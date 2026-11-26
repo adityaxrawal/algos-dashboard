@@ -1,0 +1,213 @@
+"""Live broker backed by Dhan's official `dhanhq` SDK.
+
+Only import `dhanhq` here (optional extra: pip install algo-dashboard[live]).
+Orders are sent with the venue `security_id` and `exchange_segment` from the
+`Instrument`, and our `correlationId` (= `OrderIntent.tag`) so an order can be
+reconciled without guessing. After submission the broker polls order status for
+a bounded window and returns a `Fill` with the actual traded price/quantity —
+the trading loop must only update portfolio state from real fills.
+
+Note: `IDX_I` spot indices are not tradable on Dhan; index *derivatives*
+(`FUTIDX`/`OPTIDX`) route to `NSE_FNO`, which is what the scenario configs use.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+
+import pandas as pd
+
+from ..backtest.costs import CostModel
+from ..types import Fill, Instrument, OrderIntent, OrderType, ProductType, Segment
+from .broker import Broker, OrderResult
+
+logger = logging.getLogger(__name__)
+
+_ORDER_TYPE = {
+    OrderType.MARKET: "MARKET",
+    OrderType.LIMIT: "LIMIT",
+    OrderType.STOP_MARKET: "STOP_LOSS_MARKET",
+    OrderType.STOP_LIMIT: "STOP_LOSS",
+}
+
+_FILLED_STATUSES = {"TRADED", "EXECUTED", "COMPLETED", "FILLED"}
+_REJECTED_STATUSES = {"REJECTED", "CANCELLED", "EXPIRED", "FAILED"}
+
+
+class DhanBroker(Broker):
+    def __init__(
+        self,
+        client_id: str,
+        access_token: str,
+        default_product: ProductType = ProductType.INTRADAY,
+        cost_model: CostModel | None = None,
+        fill_timeout_s: float = 5.0,
+        fill_poll_s: float = 0.5,
+        _client=None,
+    ) -> None:
+        if _client is not None:
+            self._dhan = _client
+        else:
+            try:
+                from dhanhq import DhanContext, dhanhq  # type: ignore
+            except ImportError as exc:  # pragma: no cover
+                raise RuntimeError("pip install dhanhq (or algo-dashboard[live]) to use DhanBroker") from exc
+            self._dhan = dhanhq(DhanContext(client_id, access_token))
+        self.default_product = default_product
+        self.costs = cost_model or CostModel()
+        self.fill_timeout_s = fill_timeout_s
+        self.fill_poll_s = fill_poll_s
+
+    # ---- Broker interface -------------------------------------------------
+
+    def place(self, intent: OrderIntent, instrument: Instrument, ref_price: float) -> OrderResult:
+        segment = self._segment_for(instrument)
+        order_type = _ORDER_TYPE.get(intent.order_type, "MARKET")
+        price = float(intent.limit_price or (0 if order_type == "MARKET" else ref_price))
+        trigger = float(intent.stop_price or 0)
+
+        try:
+            raw = self._dhan.place_order(
+                security_id=str(instrument.security_id),
+                exchange_segment=segment,
+                transaction_type=intent.side.value,
+                quantity=int(intent.quantity),
+                order_type=order_type,
+                product_type=intent.product.value,
+                price=price,
+                trigger_price=trigger,
+                validity="DAY",
+                tag=intent.tag or None,
+            )
+        except Exception as exc:  # SDK raises on transport errors
+            logger.exception("Dhan order failed")
+            return OrderResult(False, "", f"transport error: {exc}")
+
+        status = raw.get("status") if isinstance(raw, dict) else "failure"
+        order_id = str((raw.get("data") or {}).get("orderId", "")) if isinstance(raw, dict) else ""
+        message = str(raw.get("remarks", "")) if isinstance(raw, dict) else str(raw)
+        if status != "success":
+            logger.error("Dhan rejected order: %s", message)
+            return OrderResult(False, order_id, message or "order rejected")
+
+        logger.info(
+            "Dhan order placed id=%s %s %s (%s) x%d",
+            order_id, intent.side.value, intent.symbol, instrument.security_id, intent.quantity,
+        )
+        fill = self._await_fill(order_id, intent, instrument)
+        if fill is not None:
+            return OrderResult(True, order_id, "filled", fill=fill)
+        return OrderResult(True, order_id, "submitted, fill pending")
+
+    def cancel(self, order_id: str) -> bool:
+        raw = self._dhan.cancel_order(order_id)
+        return isinstance(raw, dict) and raw.get("status") == "success"
+
+    def open_orders(self) -> list[dict]:
+        raw = self._dhan.get_order_list()
+        data = raw.get("data") if isinstance(raw, dict) else None
+        if not isinstance(data, list):
+            return []
+        return [o for o in data if str(o.get("orderStatus", "")).upper() in ("PENDING", "TRIGGER PENDING", "OPEN")]
+
+    def positions(self) -> dict[str, int]:
+        raw = self._dhan.get_positions() if hasattr(self._dhan, "get_positions") else {}
+        data = raw.get("data") if isinstance(raw, dict) else None
+        out: dict[str, int] = {}
+        if isinstance(data, list):
+            for row in data:
+                sym = str(row.get("securityId") or row.get("tradingSymbol"))
+                qty = int(float(row.get("netQty") or row.get("quantity") or 0))
+                if sym and qty:
+                    out[sym] = qty
+        return out
+
+    def funds(self) -> dict:
+        raw = self._dhan.get_fund_limits() if hasattr(self._dhan, "get_fund_limits") else {}
+        return raw.get("data", {}) if isinstance(raw, dict) else {}
+
+    def reconcile(self, correlation_id: str) -> dict:
+        """Fetch order status by our correlationId (idempotency check)."""
+        raw = self._dhan.get_order_by_correlationID(correlation_id)
+        return raw.get("data", {}) if isinstance(raw, dict) else {}
+
+    # ---- internals --------------------------------------------------------
+
+    @staticmethod
+    def _segment_for(instrument: Instrument) -> str:
+        # IDX_I spot is not tradable; its derivatives trade on NSE_FNO.
+        if instrument.segment in (Segment.NSE_FNO, Segment.IDX_I):
+            return "NSE_FNO"
+        return "NSE_EQ"
+
+    def _await_fill(self, order_id: str, intent: OrderIntent, instrument: Instrument) -> Fill | None:
+        """Bounded poll of order status; returns a Fill once the venue reports it."""
+        deadline = time.monotonic() + self.fill_timeout_s
+        while time.monotonic() < deadline:
+            order = self._order_status(order_id)
+            if order:
+                state = str(order.get("orderStatus", "")).upper()
+                if state in _FILLED_STATUSES:
+                    return self._build_fill(order, intent, instrument)
+                if state in _REJECTED_STATUSES:
+                    logger.error("Dhan order %s ended %s: %s", order_id, state, order.get("rejectionReason", ""))
+                    return None
+            if self.fill_poll_s > 0:
+                time.sleep(self.fill_poll_s)
+        logger.warning("Dhan order %s fill not confirmed within %.1fs", order_id, self.fill_timeout_s)
+        return None
+
+    def _order_status(self, order_id: str) -> dict:
+        try:
+            raw = self._dhan.get_order_by_id(order_id)
+        except Exception:  # noqa: BLE001 - transient; keep polling
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        data = raw.get("data")
+        return data if isinstance(data, dict) else {}
+
+    def _build_fill(self, order: dict, intent: OrderIntent, instrument: Instrument) -> Fill:
+        price = _first_float(order, ("tradedPrice", "averageTradedPrice", "avgTradedPrice", "price"))
+        if price is None or price <= 0:
+            price = 0.0
+        qty = _first_float(order, ("tradedQuantity", "filledQuantity"))
+        if qty is None or qty <= 0:
+            remaining = _first_float(order, ("remainingQuantity",)) or 0.0
+            qty = max(float(intent.quantity) - remaining, 0.0)
+        qty_i = int(qty) if qty > 0 else int(intent.quantity)
+
+        breakdown = self.costs.fill_cost(
+            price, qty_i, intent.side.value, intent.product,
+            instrument.segment, instrument.instrument_type,
+        )
+        return Fill(
+            symbol=intent.symbol,
+            side=intent.side,
+            quantity=qty_i,
+            price=price,
+            timestamp=_order_ts(order),
+            costs=breakdown,
+            tag=intent.tag,
+        )
+
+
+def _first_float(row: dict, keys: tuple[str, ...]) -> float | None:
+    for key in keys:
+        if key in row and row[key] is not None:
+            try:
+                return float(row[key])
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def _order_ts(order: dict) -> pd.Timestamp:
+    for key in ("orderDateTime", "orderTime", "updatedTime", "exchangeTime"):
+        if order.get(key):
+            try:
+                return pd.Timestamp(order[key])
+            except (TypeError, ValueError):
+                continue
+    return pd.Timestamp.now(tz="Asia/Kolkata")

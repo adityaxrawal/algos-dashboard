@@ -1,0 +1,156 @@
+"""Market data feeds for the trading loop.
+
+QuoteFeed is the seam: the runner polls it every few seconds and never talks to
+Dhan directly, so tests drive the loop with a fake feed.
+
+Volume semantics: `Quote.volume` is the *traded volume delta since the previous
+poll* (not Dhan's cumulative day volume). The feed converts cumulative counters
+to deltas so LiveBarBuilder can accumulate true per-bar volume.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Protocol
+
+import pandas as pd
+
+from ..data.dhan_client import DhanClient
+from ..types import Instrument
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class Quote:
+    symbol: str
+    ltp: float
+    volume: float | None = None  # delta since previous poll (not cumulative)
+    ts: pd.Timestamp | None = None
+
+
+class QuoteFeed(Protocol):
+    def fetch(self, symbols: list[str]) -> dict[str, Quote]:
+        ...
+
+    def history(self, symbol: str, interval_min: int, from_date: str, to_date: str) -> pd.DataFrame:
+        """Minute candles for warmup (best effort)."""
+        ...
+
+
+class DhanQuoteFeed:
+    """Polls Dhan marketfeed snapshots and serves intraday candles for warmup."""
+
+    def __init__(self, client: DhanClient, instruments: dict[str, Instrument]) -> None:
+        self.client = client
+        self.instruments = instruments
+        self._prev_cum_vol: dict[str, float] = {}
+
+    def fetch(self, symbols: list[str]) -> dict[str, Quote]:
+        request: dict[str, list[str]] = {}
+        for sym in symbols:
+            inst = self.instruments.get(sym)
+            if inst is None:
+                continue
+            seg = self._segment(inst)
+            request.setdefault(seg, []).append(str(inst.security_id))
+
+        out: dict[str, Quote] = {}
+        # quote carries volume; fall back to ltp when quote is unavailable
+        for endpoint in ("quote", "ltp"):
+            if not request:
+                break
+            try:
+                body = getattr(self.client, endpoint)(request)
+            except Exception:
+                logger.warning("Dhan %s fetch failed", endpoint, exc_info=True)
+                continue
+            data = body.get("data", {}) if isinstance(body, dict) else {}
+            for seg, entries in data.items():
+                if not isinstance(entries, dict):
+                    continue
+                for sec_id, payload in entries.items():
+                    sym = self._symbol_for(sec_id, seg)
+                    if sym is None or not isinstance(payload, dict):
+                        continue
+                    ltp = payload.get("last_price") or payload.get("ltp")
+                    if ltp is None:
+                        continue
+                    quote = out.get(sym) or Quote(symbol=sym, ltp=float(ltp))
+                    quote.ltp = float(ltp)
+                    delta = self._volume_delta(sym, payload)
+                    if delta is not None:
+                        quote.volume = delta
+                    out[sym] = quote
+            if out:
+                break
+        return out
+
+    def history(self, symbol: str, interval_min: int, from_date: str, to_date: str) -> pd.DataFrame:
+        inst = self.instruments.get(symbol)
+        try:
+            return self.client.intraday_minute(
+                security_id=str(inst.security_id) if inst else symbol,
+                exchange_segment=self._segment(inst) if inst else "NSE_EQ",
+                instrument=inst.instrument_type if inst else "EQUITY",
+                from_date=from_date,
+                to_date=to_date,
+                interval=interval_min,
+            )
+        except Exception:
+            logger.warning("Dhan history fetch failed for %s", symbol, exc_info=True)
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+
+    # ---- internals --------------------------------------------------------
+
+    @staticmethod
+    def _segment(inst: Instrument) -> str:
+        # IDX_I spot is not tradable; its derivatives trade on NSE_FNO
+        from ..types import Segment
+
+        if inst.segment in (Segment.NSE_FNO, Segment.IDX_I):
+            return "NSE_FNO"
+        return "NSE_EQ"
+
+    def _volume_delta(self, sym: str, payload: dict) -> float | None:
+        """Convert Dhan's cumulative day volume into a per-poll delta."""
+        cum = payload.get("volume")
+        if cum is None:
+            return None
+        try:
+            cum = float(cum)
+        except (TypeError, ValueError):
+            return None
+        prev = self._prev_cum_vol.get(sym)
+        self._prev_cum_vol[sym] = cum
+        if prev is None:
+            return 0.0  # first poll: baseline only, delta unknown
+        return max(0.0, cum - prev)
+
+    def _symbol_for(self, security_id: str, segment: str) -> str | None:
+        for sym, inst in self.instruments.items():
+            want_seg = self._segment(inst)
+            if str(inst.security_id) == str(security_id) and want_seg == segment:
+                return sym
+        return None
+
+
+class FakeQuoteFeed:
+    """Deterministic feed for tests and the demo mode."""
+
+    def __init__(self, prices: dict[str, float], history: dict[str, pd.DataFrame] | None = None) -> None:
+        self.prices = dict(prices)
+        self.history_frames = history or {}
+        self.calls = 0
+
+    def fetch(self, symbols: list[str]) -> dict[str, Quote]:
+        self.calls += 1
+        return {
+            sym: Quote(symbol=sym, ltp=self.prices[sym], ts=pd.Timestamp.now(tz="Asia/Kolkata"))
+            for sym in symbols
+            if sym in self.prices
+        }
+
+    def history(self, symbol: str, interval_min: int, from_date: str, to_date: str) -> pd.DataFrame:
+        return self.history_frames.get(symbol, pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
