@@ -1,0 +1,161 @@
+:root {
+  --bg: #0f1216;
+  --panel: #171c22;
+  --text: #e6e9ee;
+  --muted: #8b95a3;
+  --accent: #4da3ff;
+  --pos: #34c98e;
+  --neg: #f0616d;
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+h1 {
+  font-size: 20px;
+  letter-spacing: 0.02em;
+}
+
+h2 {
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tab {
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.tab.active {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.stats {
+  display: flex;
+  gap: 24px;
+  margin: 24px 0;
+}
+
+.stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stats strong {
+  font-size: 22px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pos {
+  color: var(--pos);
+}
+
+.neg {
+  color: var(--neg);
+}
+
+.error {
+  color: var(--neg);
+  background: rgba(240, 97, 109, 0.1);
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.curve {
+  width: 100%;
+  height: 220px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--panel);
+}
+
+th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.metrics div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.curve-dd {
+  width: 100%;
+  height: 70px;
+  background: var(--panel);
+  border-radius: 0 0 8px 8px;
+}
+
+.axis-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.mode-filter {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
