@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "algo-dashboard"
+version = "0.1.0"
+description = "Indian market algo trading: research, backtest, and Dhan execution"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "pyarrow>=14.0",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+live = ["dhanhq>=2.0.0"]
+dashboard = ["fastapi>=0.110", "uvicorn>=0.29"]
+dev = ["pytest>=7.0", "ruff>=0.4"]
+
+[project.scripts]
+algod = "algo_dashboard.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/algo_dashboard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
