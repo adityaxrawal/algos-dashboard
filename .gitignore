@@ -4,9 +4,9 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Secrets & data
+# Secrets & data (root-level generated artifacts only)
 .env
-data/
+/data/
 
 # Node
 dashboard/node_modules/
