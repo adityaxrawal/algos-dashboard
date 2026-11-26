@@ -1,0 +1,29 @@
+{
+  "strategy": "s4-gap",
+  "mode": "paper",
+  "capital": 300000,
+  "bar_interval_min": 5,
+  "poll_seconds": 5,
+  "square_off": "15:00",
+  "entry_start": "09:30",
+  "entry_end": "14:30",
+  "slippage_bps": 8,
+  "events_csv": "config/events.csv",
+  "symbols": [
+    {
+      "symbol": "BANKNIFTY",
+      "segment": "IDX_I",
+      "instrument": "FUTIDX",
+      "security_id": "25",
+      "lot_size": 35,
+      "margin_pct": 0.12
+    }
+  ],
+  "params": {
+    "lot_size": 35,
+    "min_gap_pct": 0.0035,
+    "min_fade_gap_pct": 0.0045,
+    "stop_cap_pct": 0.006,
+    "target_gap_mult": 1.5
+  }
+}

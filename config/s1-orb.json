@@ -1,0 +1,29 @@
+{
+  "strategy": "s1-orb",
+  "mode": "paper",
+  "capital": 300000,
+  "bar_interval_min": 5,
+  "poll_seconds": 5,
+  "square_off": "15:00",
+  "entry_start": "09:20",
+  "entry_end": "14:30",
+  "slippage_bps": 8,
+  "symbols": [
+    {
+      "symbol": "NIFTY",
+      "segment": "IDX_I",
+      "instrument": "FUTIDX",
+      "security_id": "13",
+      "lot_size": 75,
+      "margin_pct": 0.12
+    }
+  ],
+  "params": {
+    "lot_size": 75,
+    "max_or_width_pct": 0.0055,
+    "min_or_width_pct": 0.0012,
+    "max_gap_pct": 0.012,
+    "target_r": 1.5,
+    "risk_per_trade_pct": 0.012
+  }
+}

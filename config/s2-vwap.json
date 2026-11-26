@@ -1,0 +1,28 @@
+{
+  "strategy": "s2-vwap",
+  "mode": "paper",
+  "capital": 300000,
+  "bar_interval_min": 5,
+  "poll_seconds": 5,
+  "square_off": "15:00",
+  "entry_start": "09:45",
+  "entry_end": "14:30",
+  "slippage_bps": 8,
+  "symbols": [
+    {
+      "symbol": "BANKNIFTY",
+      "segment": "IDX_I",
+      "instrument": "FUTIDX",
+      "security_id": "25",
+      "lot_size": 35,
+      "margin_pct": 0.12
+    }
+  ],
+  "params": {
+    "lot_size": 35,
+    "max_gap_pct": 0.0035,
+    "adx_max": 22.0,
+    "band_std_mult": 2.0,
+    "max_trades_per_day": 2
+  }
+}
