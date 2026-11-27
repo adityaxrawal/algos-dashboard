@@ -54,8 +54,9 @@
     "top_n": 5,
     "holding_days": 5,
     "capital_fraction": 0.6,
-    "per_name_fraction": 0.15,
+    "per_name_fraction": 0.12,
     "stop_pct_cap": 0.06,
+    "exit_rank_floor": 5,
     "benchmark": "NIFTY"
   },
   "allow_overnight": true

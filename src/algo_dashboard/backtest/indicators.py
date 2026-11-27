@@ -95,8 +95,3 @@ def squeeze_on(frame: pd.DataFrame, bb_window: int = 20, bb_std: float = 2.0, kc
     bb = bollinger(frame["close"], bb_window, bb_std)
     kc = keltner(frame, kc_window, kc_mult)
     return (bb["upper"] < kc["upper"]) & (bb["lower"] > kc["lower"])
-
-
-def rolling_rank(series: pd.Series, window: int) -> pd.Series:
-    """Cross-sectional-style percentile rank over a rolling window (0..1)."""
-    return series.rolling(window).apply(lambda s: s.rank(pct=True).iloc[-1], raw=False)

@@ -25,7 +25,7 @@ import pandas as pd
 
 from ..backtest.indicators import atr
 from ..types import OrderIntent, OrderType, ProductType, Side
-from .base import Strategy
+from .base import Strategy, deserialize_state_value, serialize_state_value
 
 
 @dataclass
@@ -41,7 +41,7 @@ class MomentumConfig:
     atr_period: int = 14
     max_positions: int = 5
     capital_fraction: float = 0.60      # deploy at most 60% of capital (incl. held)
-    per_name_fraction: float = 0.15     # at most 15% of capital per name
+    per_name_fraction: float = 0.12     # 60% / 5 names = 12% per name (HIGH-03)
     risk_off_ma: int = 50               # if benchmark < MA, halve size
     benchmark: str = ""                 # e.g. "NIFTY"; empty disables
     min_price: float = 50.0
@@ -58,29 +58,62 @@ class MomentumBasket(Strategy):
         self._last_rebalance: pd.Timestamp | None = None
         self._last_scores: dict[str, float] = {}
 
+    def dump_state(self) -> dict:
+        return {
+            "held": serialize_state_value(self._held),
+            "last_rebalance": serialize_state_value(self._last_rebalance),
+            "last_scores": dict(self._last_scores),
+        }
+
+    def load_state(self, data: dict) -> None:
+        if isinstance(data.get("held"), dict):
+            self._held = deserialize_state_value(data["held"])
+        if data.get("last_rebalance") is not None:
+            self._last_rebalance = deserialize_state_value(data["last_rebalance"])
+        if isinstance(data.get("last_scores"), dict):
+            self._last_scores = dict(data["last_scores"])
+
     def on_bar(self, ctx) -> list[OrderIntent]:
         cfg = self.cfg
         ts = ctx.now
         intents: list[OrderIntent] = []
-        # CR-05: drop armed entries whose orders never filled (only once sym printed a bar)
+        # CR-05 / CRIT-03: drop armed entries whose orders never filled (once settled
+        # and not still pending at broker), and flatten unmanaged orphan positions.
         for sym in list(self._held):
             held = self._held[sym]
             frame_sym = ctx.history.get(sym)
             has_bar = frame_sym is not None and not frame_sym.empty and frame_sym.index[-1] >= ts
             if (
                 not ctx.position(sym).is_open
+                and not ctx.has_pending(sym)
                 and held.get("entry_ts") is not None
                 and ts > held["entry_ts"]
                 and has_bar
             ):
                 self._held.pop(sym, None)
             elif ctx.position(sym).is_open and not held.get("anchored"):
-                # Anchor stop to actual fill price (pos.avg_price) rather than signal close
+                # Anchor stop to actual fill price (pos.avg_price) on gap-ups,
+                # while keeping the initial planned stop as floor on gap-downs (HIGH-04).
                 avg_px = float(ctx.position(sym).avg_price)
                 if avg_px > 0 and "stop_pct" in held:
                     held["entry_price"] = avg_px
-                    held["stop"] = avg_px * (1.0 - held["stop_pct"])
+                    held["stop"] = max(held["stop"], avg_px * (1.0 - held["stop_pct"]))
                     held["anchored"] = True
+
+        for sym in self.symbols:
+            pos = ctx.position(sym)
+            if pos.is_open and sym not in self._held and not ctx.has_pending(sym):
+                intents.append(
+                    OrderIntent(
+                        sym,
+                        Side.SELL if pos.quantity > 0 else Side.BUY,
+                        abs(pos.quantity),
+                        OrderType.MARKET,
+                        product=pos.product,
+                        tag=f"s3-{sym}-flatten",
+                        reason="flatten unknown position",
+                    )
+                )
 
         intents += self._stop_exits(ctx)
 
@@ -90,14 +123,26 @@ class MomentumBasket(Strategy):
         if self._last_rebalance is not None:
             last_week = (self._last_rebalance.isocalendar()[0], self._last_rebalance.isocalendar()[1])
         if iso_week == last_week:
-            intents += self._time_exits(ctx)
+            need_keep = any(
+                ctx.position(sym).is_open
+                and not ctx.has_pending(sym)
+                and held.get("bars", 0) + 1 >= cfg.holding_days
+                for sym, held in self._held.items()
+            )
+            keep_set: set[str] | None = None
+            if need_keep:
+                scores_now = self._score_universe(ctx)
+                keep_set = set(
+                    [s for s, _ in scores_now if s in ctx.last_prices and ctx.last_price(s) >= cfg.min_price][: cfg.top_n]
+                )
+            intents += self._time_exits(ctx, keep_symbols=keep_set)
             return intents
-        self._last_rebalance = ts
 
         scores = self._score_universe(ctx)
         if not scores:
             intents += self._time_exits(ctx)
             return intents
+        self._last_rebalance = ts
         self._last_scores = dict(scores)
 
         intents += self._rank_exits(ctx, scores)
@@ -113,9 +158,13 @@ class MomentumBasket(Strategy):
         intents += self._time_exits(ctx, keep_symbols=set(eligible_top))
 
         benchmark_soft = False
-        if cfg.benchmark and cfg.benchmark in ctx.history:
-            bench = ctx.history_of(cfg.benchmark, cfg.risk_off_ma + 1)
-            if len(bench) >= cfg.risk_off_ma:
+        if cfg.benchmark:
+            bench = None
+            if hasattr(ctx, "benchmark_history") and cfg.benchmark in ctx.benchmark_history:
+                bench = ctx.benchmark_history[cfg.benchmark].iloc[-(cfg.risk_off_ma + 1) :]
+            elif cfg.benchmark in ctx.history:
+                bench = ctx.history_of(cfg.benchmark, cfg.risk_off_ma + 1)
+            if bench is not None and len(bench) >= cfg.risk_off_ma:
                 benchmark_soft = float(bench["close"].iloc[-1]) < float(
                     bench["close"].rolling(cfg.risk_off_ma).mean().iloc[-1]
                 )
@@ -164,6 +213,8 @@ class MomentumBasket(Strategy):
         out: list[OrderIntent] = []
         keep = keep_symbols or set()
         for sym, held in list(self._held.items()):
+            if not ctx.position(sym).is_open or ctx.has_pending(sym):
+                continue
             held["bars"] = held.get("bars", 0) + 1
             if held["bars"] >= self.cfg.holding_days:
                 if sym in keep:
@@ -184,7 +235,7 @@ class MomentumBasket(Strategy):
     def _stop_exits(self, ctx) -> list[OrderIntent]:
         out: list[OrderIntent] = []
         for sym, held in list(self._held.items()):
-            if sym not in ctx.last_prices:
+            if not ctx.position(sym).is_open or ctx.has_pending(sym) or sym not in ctx.last_prices:
                 continue
             px = ctx.last_price(sym)
             stop = held["stop"]
@@ -201,6 +252,8 @@ class MomentumBasket(Strategy):
         out: list[OrderIntent] = []
         rank_pos = {sym: i + 1 for i, (sym, _) in enumerate(scores)}
         for sym in list(self._held):
+            if not ctx.position(sym).is_open or ctx.has_pending(sym):
+                continue
             if rank_pos.get(sym, 10**9) > self.cfg.exit_rank_floor:
                 qty = abs(ctx.position(sym).quantity)
                 if qty > 0:
@@ -217,20 +270,28 @@ class MomentumBasket(Strategy):
         volnorm: dict[str, float] = {}
         volrat: dict[str, float] = {}
         for sym in self.symbols:
+            if cfg.benchmark and sym == cfg.benchmark:
+                continue
             frame = ctx.history_of(sym)
             if len(frame) < cfg.momentum_window + 5:
                 continue
-            close = frame["close"]
-            base = float(close.iloc[-cfg.momentum_window - 1])
+            tail_len = max(cfg.momentum_window + 1, cfg.vol_window + 1)
+            c_arr = frame["close"].iloc[-tail_len:].to_numpy(dtype=float)
+            base = float(c_arr[-cfg.momentum_window - 1])
             if base <= 0:
                 continue
-            ret20 = float(close.iloc[-1] / base - 1.0)
-            ret_series = close.pct_change().dropna().iloc[-cfg.vol_window:]
-            vol = float(ret_series.std()) if len(ret_series) > 1 else float("nan")
+            ret20 = float(c_arr[-1] / base - 1.0)
+            ret_tail = c_arr[-(cfg.vol_window + 1) :]
+            if len(ret_tail) >= 2 and np.all(np.isfinite(ret_tail)) and np.all(ret_tail[:-1] != 0.0):
+                rets_arr = (ret_tail[1:] - ret_tail[:-1]) / ret_tail[:-1]
+                vol = float(np.std(rets_arr[-cfg.vol_window :], ddof=1)) if len(rets_arr) > 1 else float("nan")
+            else:
+                ret_series = frame["close"].pct_change().dropna().iloc[-cfg.vol_window :]
+                vol = float(ret_series.std()) if len(ret_series) > 1 else float("nan")
             if not np.isfinite(vol) or vol <= 0:
                 continue
-            v = frame["volume"]
-            vr = float(v.iloc[-cfg.volume_short:].mean() / max(v.iloc[-cfg.volume_long:].mean(), 1.0))
+            v_arr = frame["volume"].iloc[-cfg.volume_long :].to_numpy(dtype=float)
+            vr = float(v_arr[-cfg.volume_short :].mean() / max(float(v_arr.mean()), 1.0))
             rets[sym] = ret20
             volnorm[sym] = ret20 / vol      # volatility-normalized momentum
             volrat[sym] = vr

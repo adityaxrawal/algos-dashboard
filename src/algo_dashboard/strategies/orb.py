@@ -24,7 +24,14 @@ from dataclasses import dataclass
 from datetime import time
 
 from ..types import OrderIntent, OrderType, ProductType, Side
-from .base import Strategy, current_session, prev_session
+from .base import (
+    Strategy,
+    current_session,
+    deserialize_state_value,
+    order_qty_from_context,
+    prev_session,
+    serialize_state_value,
+)
 
 
 @dataclass
@@ -42,7 +49,8 @@ class ORBConfig:
     target_r: float = 1.5  # target = 1.5 x OR width from entry
     trail_r: float = 0.5   # after target: trail at 0.5 x OR width
     risk_per_trade_pct: float = 0.012
-    lot_size: int = 75
+    lots: int = 1
+    lot_size: int | None = None  # optional explicit qty override; None derives from ctx.instrument
 
 
 class OpeningRangeBreakout(Strategy):
@@ -56,6 +64,14 @@ class OpeningRangeBreakout(Strategy):
         self._vol_cache_len: int = 0
         self._vol_cache_last_ts = None
 
+    def dump_state(self) -> dict:
+        return {"state": serialize_state_value(self._state)}
+
+    def load_state(self, data: dict) -> None:
+        raw = data.get("state")
+        if isinstance(raw, dict):
+            self._state = deserialize_state_value(raw)
+
     def on_bar(self, ctx) -> list[OrderIntent]:
         cfg = self.cfg
         frame = ctx.history_of(self.symbol)
@@ -65,8 +81,9 @@ class OpeningRangeBreakout(Strategy):
         day = ts.date()
         state = self._state
 
-        # fresh session: reset
+        # fresh session: flatten any lingering MIS position if yesterday's 15:00 bar was missing
         if state.get("day") != day:
+            pos_prev = ctx.position(self.symbol)
             prev = prev_session(frame, ts)
             gap = None
             session_now = current_session(frame, ts)
@@ -79,6 +96,12 @@ class OpeningRangeBreakout(Strategy):
             state.update(day=day, gap=gap, or_high=None, or_low=None,
                          armed=False, armed_at=None, side=None, stop=None,
                          target=None, trail=None, target_hit=False)
+            if pos_prev.is_open and not ctx.has_pending(self.symbol):
+                return [OrderIntent(
+                    self.symbol, Side.SELL if pos_prev.quantity > 0 else Side.BUY, abs(pos_prev.quantity),
+                    OrderType.MARKET, product=ProductType.INTRADAY,
+                    tag=f"s1-{day}-missed-eod", reason="missed-eod square-off",
+                )]
 
         # --- mark the opening range (ignore pre-market bars before or_start) ---
         if ts.time() < cfg.or_start:
@@ -94,23 +117,25 @@ class OpeningRangeBreakout(Strategy):
         if state.get("or_high") is None or state.get("or_low") is None:
             return []
 
-        # CR-05: the engine's position is the truth — an armed entry that never
-        # filled must NOT route us into exit management (naked opposite risk),
-        # and must NOT permanently lock out that direction for the rest of the day (HI-05).
+        # CR-05 / CRIT-03: the engine's position is the truth, except while a
+        # broker order is still pending in flight (preserve armed state until settled).
         pos = ctx.position(self.symbol)
-        if state.get("armed") and not pos.is_open and state.get("armed_at") is not None and ts > state["armed_at"]:
+        pending = ctx.has_pending(self.symbol)
+        if state.get("armed") and not pos.is_open and not pending and state.get("armed_at") is not None and ts > state["armed_at"]:
             prev_side = state.get("side")
             if prev_side in ("long", "short"):
                 state[f"{prev_side}_done"] = False
             state.update(armed=False, side=None, stop=None, target=None, trail=None, target_hit=False)
         if pos.is_open:
+            if pending:
+                return []
             if state.get("side") is None:
                 qty = abs(pos.quantity)
                 return [OrderIntent(self.symbol, Side.SELL if pos.quantity > 0 else Side.BUY, qty,
                                     OrderType.MARKET, product=ProductType.INTRADAY,
                                     tag=f"s1-{day}-flatten", reason="flatten unknown position")]
             return self._manage(ctx, state, frame)
-        if state.get("armed"):
+        if state.get("armed") or pending:
             return []  # entry order still in flight — never arm a second one
 
         or_high, or_low = state["or_high"], state["or_low"]
@@ -133,7 +158,7 @@ class OpeningRangeBreakout(Strategy):
             return []
 
         close = float(bar["close"])
-        qty = cfg.lot_size
+        qty = self._order_qty(ctx)
 
         def _risk_ok(stop: float) -> bool:
             # spec: skip the trade if the stop distance implies more than
@@ -206,13 +231,16 @@ class OpeningRangeBreakout(Strategy):
         else:
             prev_bars = frame.iloc[-1 - cfg.volume_lookback : -1]
             avg_vol = float(prev_bars["volume"].mean()) if len(prev_bars) else 0.0
-        return avg_vol == 0 or bar_vol > cfg.volume_confirm_mult * avg_vol
+        return avg_vol > 0 and bar_vol > cfg.volume_confirm_mult * avg_vol
+
+    def _order_qty(self, ctx) -> int:
+        return order_qty_from_context(ctx, self.symbol, self.cfg.lot_size, self.cfg.lots)
 
     def _manage(self, ctx, state: dict, frame) -> list[OrderIntent]:
         cfg = self.cfg
         ts = ctx.now
         close = float(frame["close"].iloc[-1])
-        qty = abs(ctx.position(self.symbol).quantity) or cfg.lot_size
+        qty = abs(ctx.position(self.symbol).quantity) or self._order_qty(ctx)
         tag = f"s1-{state['day']}-{state['side']}"
         is_long = state["side"] == "long"
 
