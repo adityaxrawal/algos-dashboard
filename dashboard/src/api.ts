@@ -63,7 +63,9 @@ export interface StrategyScenario {
   square_off: string;
   allow_overnight: boolean;
   max_notional_per_trade: number | null;
+  max_loss_per_day_inr: number | null;
   max_positions: number | null;
+  max_order_qty: number | null;
   symbols: {
     symbol: string;
     segment: string;
@@ -100,12 +102,69 @@ export interface OrderRecord {
   reason?: string;
 }
 
+export interface JournalKPIs {
+  n_trades: number;
+  wins: number;
+  win_rate_pct: number;
+  net_pnl: number;
+  gross_pnl: number;
+  total_costs: number;
+}
+
 export interface JournalState {
   trades: Trade[];
   fills: FillRecord[];
   orders: OrderRecord[];
   daily_pnl: { exit_ts?: string; net_pnl: number }[];
   counts: { trades: number; fills: number; orders: number };
+  kpis?: JournalKPIs;
+}
+
+export interface HeartbeatRecord {
+  strategy: string;
+  mode: string;
+  status: string;
+  pid: number;
+  ts: string;
+  cash: number;
+  equity: number;
+  daily_pnl: number;
+  kill_switch: boolean;
+  pending_orders: number;
+}
+
+export interface LivePosition {
+  strategy: string;
+  mode: string;
+  symbol: string;
+  quantity: number;
+  avg_price: number;
+  ltp: number;
+  unrealized_pnl: number;
+  product: string;
+  tag: string;
+  stop?: number | null;
+}
+
+export interface PositionsState {
+  heartbeats: HeartbeatRecord[];
+  positions: LivePosition[];
+}
+
+export interface ValidationReport {
+  name: string;
+  verdict: string;
+  n_trades: number;
+  selection_score?: number;
+  overall?: Summary;
+  walk_forward?: {
+    in_sample?: Summary;
+    out_of_sample?: Summary;
+    n_splits?: number;
+  };
+  regimes?: Record<string, Record<string, number | null>>;
+  cost_stress?: Record<string, unknown>[];
+  sensitivity?: Record<string, unknown>[];
 }
 
 export interface Status {
@@ -122,15 +181,21 @@ async function getJSON<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function modeQuery(mode?: string): string {
+  return mode && mode !== "all" ? `?mode=${encodeURIComponent(mode)}` : "";
+}
+
 export const api = {
   listBacktests: () => getJSON<string[]>("/api/backtests"),
   trades: (name: string) => getJSON<Trade[]>(`/api/backtests/${name}/trades`),
   equity: (name: string) => getJSON<EquityPoint[]>(`/api/backtests/${name}/equity`),
   summary: (name: string) => getJSON<Summary>(`/api/backtests/${name}/summary`),
   comparison: () => getJSON<ComparisonRow[]>("/api/comparison"),
+  validation: () => getJSON<ValidationReport[]>("/api/validation"),
   strategies: () => getJSON<StrategyScenario[]>("/api/strategies"),
   journalTrades: () => getJSON<Trade[]>("/api/journal/trades"),
-  journalState: () => getJSON<JournalState>("/api/journal/state"),
+  journalState: (mode?: string) => getJSON<JournalState>(`/api/journal/state${modeQuery(mode)}`),
+  positions: (mode?: string) => getJSON<PositionsState>(`/api/positions${modeQuery(mode)}`),
   status: () => getJSON<Status>("/api/status"),
 };
 

@@ -202,3 +202,49 @@ th {
   padding: 2px 8px;
   border-radius: 999px;
 }
+
+.chart-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.y-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 72px;
+  height: 220px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.table-controls,
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.table-controls input[type="search"] {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid rgba(139, 149, 163, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  min-width: 220px;
+  font-size: 13px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

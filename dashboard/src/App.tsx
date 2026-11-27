@@ -5,61 +5,140 @@ import {
   EquityPoint,
   FillRecord,
   fmt,
+  HeartbeatRecord,
   JournalState,
+  LivePosition,
   OrderRecord,
+  PositionsState,
   Status,
   StrategyScenario,
   Summary,
   Trade,
+  ValidationReport,
 } from "./api";
 
-/* ---------- chart: timestamp-scaled equity + drawdown ---------- */
+/* ---------- chart: timestamp-scaled equity + drawdown + hover ---------- */
 
-function EquityChart({ points }: { points: EquityPoint[] }) {
-  if (points.length < 2) return <p className="muted">No equity data.</p>;
-  const t0 = new Date(points[0].timestamp).getTime();
-  const t1 = new Date(points[points.length - 1].timestamp).getTime();
-  const tSpan = t1 - t0 || 1;
+function EquityChart({
+  points,
+  seedPeakZero = false,
+}: {
+  points: EquityPoint[];
+  seedPeakZero?: boolean;
+}) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  if (points.length === 0) return <p className="muted">No equity data.</p>;
+
   const values = points.map((p) => p.equity);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
+  const rawMin = seedPeakZero ? Math.min(0, ...values) : Math.min(...values);
+  const rawMax = seedPeakZero ? Math.max(0, ...values) : Math.max(...values);
+  const span = rawMax - rawMin || 1;
+  const baseline = seedPeakZero ? 0 : points[0].equity;
 
-  let peak = -Infinity;
+  let peak = seedPeakZero ? 0 : -Infinity;
   const dd = values.map((v) => {
     peak = Math.max(peak, v);
-    return peak - v;
+    return Math.max(0, peak - v);
   });
-  const maxDdInr = Math.max(...dd);
+  const maxDdInr = Math.max(0, ...dd);
   const ddScale = Math.max(maxDdInr, 1);
 
   const W = 800;
   const H = 220;
   const DH = 70;
-  const xOf = (p: EquityPoint) => ((new Date(p.timestamp).getTime() - t0) / tSpan) * W;
-  const yOf = (v: number) => H - ((v - min) / span) * H;
+  const PAD = 6;
+  const t0 = new Date(points[0].timestamp).getTime();
+  const t1 = new Date(points[points.length - 1].timestamp).getTime();
+  const tSpan = t1 - t0 || 1;
+
+  const xOf = (idx: number) =>
+    points.length === 1
+      ? W / 2
+      : ((new Date(points[idx].timestamp).getTime() - t0) / tSpan) * W;
+  const yOf = (v: number) => PAD + (1 - (v - rawMin) / span) * (H - 2 * PAD);
 
   const ddPath =
-    points.map((p, i) => `${i ? "L" : "M"}${xOf(p).toFixed(1)},${((dd[i] / ddScale) * DH).toFixed(1)}`).join(" ") +
-    ` L${W},${DH} L0,${DH} Z`;
+    points.length === 1
+      ? `M0,${((dd[0] / ddScale) * DH).toFixed(1)} L${W},${((dd[0] / ddScale) * DH).toFixed(1)} L${W},${DH} L0,${DH} Z`
+      : points
+          .map((_p, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)},${((dd[i] / ddScale) * DH).toFixed(1)}`)
+          .join(" ") + ` L${W},${DH} L0,${DH} Z`;
+
+  const hiIdx = hoverIdx !== null && hoverIdx < points.length ? hoverIdx : null;
 
   return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="curve" preserveAspectRatio="none">
-        <polyline
-          points={points.map((p) => `${xOf(p).toFixed(1)},${yOf(p.equity).toFixed(1)}`).join(" ")}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth="2"
-        />
-      </svg>
-      <svg viewBox={`0 0 ${W} ${DH}`} className="curve-dd" preserveAspectRatio="none">
-        <path d={ddPath} fill="rgba(240,97,109,0.25)" stroke="var(--neg)" strokeWidth="1" />
-      </svg>
-      <div className="axis-row muted">
-        <span>{points[0].timestamp.slice(0, 10)}</span>
-        <span>drawdown (₹{fmt(maxDdInr, 0)} max)</span>
-        <span>{points[points.length - 1].timestamp.slice(0, 10)}</span>
+    <div className="chart-wrap">
+      <div className="y-labels muted">
+        <span>₹{fmt(rawMax, 0)}</span>
+        <span>₹{fmt((rawMax + rawMin) / 2, 0)}</span>
+        <span>₹{fmt(rawMin, 0)}</span>
+      </div>
+      <div className="chart-body">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          className="curve"
+          preserveAspectRatio="none"
+          onMouseMove={(e) => {
+            if (points.length === 1) {
+              setHoverIdx(0);
+              return;
+            }
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / (rect.width || 1)));
+            setHoverIdx(Math.min(points.length - 1, Math.round(frac * (points.length - 1))));
+          }}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          <line
+            x1="0"
+            y1={yOf(baseline).toFixed(1)}
+            x2={W}
+            y2={yOf(baseline).toFixed(1)}
+            stroke="rgba(139,149,163,0.3)"
+            strokeDasharray="4 4"
+            strokeWidth="1"
+          />
+          {points.length > 1 ? (
+            <polyline
+              points={points.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.equity).toFixed(1)}`).join(" ")}
+              fill="none"
+              stroke="var(--accent)"
+              strokeWidth="2"
+            />
+          ) : (
+            <circle cx={xOf(0)} cy={yOf(points[0].equity)} r="5" fill="var(--accent)" />
+          )}
+          {hiIdx !== null && (
+            <>
+              <line
+                x1={xOf(hiIdx).toFixed(1)}
+                y1="0"
+                x2={xOf(hiIdx).toFixed(1)}
+                y2={H}
+                stroke="rgba(255,255,255,0.25)"
+                strokeWidth="1"
+              />
+              <circle
+                cx={xOf(hiIdx).toFixed(1)}
+                cy={yOf(points[hiIdx].equity).toFixed(1)}
+                r="4"
+                fill="var(--text)"
+              />
+            </>
+          )}
+        </svg>
+        <svg viewBox={`0 0 ${W} ${DH}`} className="curve-dd" preserveAspectRatio="none">
+          <path d={ddPath} fill="rgba(240,97,109,0.25)" stroke="var(--neg)" strokeWidth="1" />
+        </svg>
+        <div className="axis-row muted">
+          <span>{points[0].timestamp.slice(0, 10)}</span>
+          <span>
+            {hiIdx !== null
+              ? `${points[hiIdx].timestamp.slice(0, 16)} · ₹${fmt(points[hiIdx].equity, 0)} (DD ₹${fmt(dd[hiIdx], 0)})`
+              : `drawdown (₹${fmt(maxDdInr, 0)} max)`}
+          </span>
+          <span>{points[points.length - 1].timestamp.slice(0, 10)}</span>
+        </div>
       </div>
     </div>
   );
@@ -76,6 +155,8 @@ function MetricsGrid({ s }: { s: Summary | null }) {
     ["Sortino (daily)", fmt(s.sortino)],
     ["Calmar", fmt(s.calmar_ratio)],
     ["Ann. Vol", s.annualized_vol_pct !== undefined ? `${fmt(s.annualized_vol_pct)}%` : "—"],
+    ["Alpha (ann.)", s.alpha_annual_pct !== undefined && s.alpha_annual_pct !== null ? `${fmt(s.alpha_annual_pct)}%` : "—"],
+    ["Beta", fmt(s.beta)],
     ["Max DD", `${fmt(s.max_drawdown_pct)}%`],
     ["Max DD ₹", fmt(s.max_drawdown_inr, 0)],
     ["Win rate", `${fmt(s.win_rate_pct, 1)}%`],
@@ -103,43 +184,127 @@ function MetricsGrid({ s }: { s: Summary | null }) {
   );
 }
 
-/* ---------- trades table ---------- */
+/* ---------- trades table (search + side filter + pagination + hold/return) ---------- */
 
-function TradesTable({ trades }: { trades: Trade[] }) {
+function formatHold(entryTs?: string, exitTs?: string): string {
+  if (!entryTs || !exitTs) return "—";
+  const mins = Math.max(0, Math.round((new Date(exitTs).getTime() - new Date(entryTs).getTime()) / 60_000));
+  if (!Number.isFinite(mins)) return "—";
+  if (mins >= 1440) return `${(mins / 1440).toFixed(1)}d`;
+  if (mins >= 60) return `${(mins / 60).toFixed(1)}h`;
+  return `${mins}m`;
+}
+
+function tradeReturnPct(t: Trade): number | null {
+  if (!t.entry_price || !t.quantity) return null;
+  const notional = Math.abs(t.entry_price * t.quantity);
+  return notional > 0 ? (t.net_pnl / notional) * 100 : null;
+}
+
+function TradesTable({ trades, totalCount }: { trades: Trade[]; totalCount?: number }) {
+  const [query, setQuery] = useState("");
+  const [sideFilter, setSideFilter] = useState("ALL");
+  const [page, setPage] = useState(0);
+  const PAGE_SIZE = 25;
+
+  const q = query.trim().toLowerCase();
+  const filtered = trades.filter((t) => {
+    if (sideFilter !== "ALL" && t.side !== sideFilter) return false;
+    if (!q) return true;
+    return (
+      String(t.symbol ?? "").toLowerCase().includes(q) ||
+      String(t.tag ?? "").toLowerCase().includes(q) ||
+      String(t.reason ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageRows = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
   if (!trades.length) return <p className="muted">No trades yet.</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Symbol</th><th>Tag</th><th>Mode</th><th>Side</th><th>Qty</th>
-          <th>Entry</th><th>Exit</th><th>Entry TS</th><th>Exit TS</th>
-          <th>Gross PnL</th><th>Costs</th><th>Net PnL</th><th>Reason</th>
-        </tr>
-      </thead>
-      <tbody>
-        {trades.map((t, i) => (
-          <tr key={i}>
-            <td>{t.symbol ?? "—"}</td>
-            <td>{t.tag ?? "—"}</td>
-            <td>{t.mode ?? "backtest"}</td>
-            <td>{t.side ?? "—"}</td>
-            <td>{t.quantity ?? "—"}</td>
-            <td>{fmt(t.entry_price)}</td>
-            <td>{fmt(t.exit_price)}</td>
-            <td>{t.entry_ts ? String(t.entry_ts).slice(0, 16) : "—"}</td>
-            <td>{t.exit_ts ? String(t.exit_ts).slice(0, 16) : "—"}</td>
-            <td>{fmt(t.gross_pnl, 0)}</td>
-            <td>{fmt(t.costs)}</td>
-            <td className={(t.net_pnl ?? 0) >= 0 ? "pos" : "neg"}>{fmt(t.net_pnl, 0)}</td>
-            <td>{t.reason ?? "—"}</td>
+    <div>
+      <div className="table-controls">
+        <input
+          type="search"
+          placeholder="Filter symbol, tag, or reason..."
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(0);
+          }}
+        />
+        <div className="subnav">
+          {["ALL", "BUY", "SELL"].map((s) => (
+            <button
+              key={s}
+              className={sideFilter === s ? "tab active" : "tab"}
+              onClick={() => {
+                setSideFilter(s);
+                setPage(0);
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <span className="muted">
+          Showing {pageRows.length} of {filtered.length}
+          {totalCount && totalCount > trades.length ? ` (capped to latest ${trades.length} of ${totalCount})` : ""}
+        </span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Symbol</th><th>Tag</th><th>Mode</th><th>Side</th><th>Qty</th>
+            <th>Entry</th><th>Exit</th><th>Hold</th><th>Ret %</th>
+            <th>Gross PnL</th><th>Costs</th><th>Net PnL</th><th>Reason</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {pageRows.map((t, i) => {
+            const ret = tradeReturnPct(t);
+            return (
+              <tr key={`${t.symbol}-${t.exit_ts}-${i}`}>
+                <td>{t.symbol ?? "—"}</td>
+                <td>{t.tag ?? "—"}</td>
+                <td>{t.mode ?? "backtest"}</td>
+                <td>{t.side ?? "—"}</td>
+                <td>{t.quantity ?? "—"}</td>
+                <td>{fmt(t.entry_price)}</td>
+                <td>{fmt(t.exit_price)}</td>
+                <td>{formatHold(t.entry_ts, t.exit_ts)}</td>
+                <td className={(ret ?? 0) >= 0 ? "pos" : "neg"}>{ret !== null ? `${fmt(ret)}%` : "—"}</td>
+                <td>{fmt(t.gross_pnl, 0)}</td>
+                <td>{fmt(t.costs)}</td>
+                <td className={(t.net_pnl ?? 0) >= 0 ? "pos" : "neg"}>{fmt(t.net_pnl, 0)}</td>
+                <td>{t.reason ?? "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {totalPages > 1 && (
+        <div className="pager">
+          <button className="tab" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+            Prev
+          </button>
+          <span className="muted">Page {safePage + 1} / {totalPages}</span>
+          <button
+            className="tab"
+            disabled={safePage >= totalPages - 1}
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
-/* ---------- fills & orders blotters ---------- */
+/* ---------- fills, orders, rejections, positions ---------- */
 
 function FillsTable({ fills }: { fills: FillRecord[] }) {
   if (!fills.length) return <p className="muted">No fills logged yet.</p>;
@@ -199,7 +364,78 @@ function OrdersTable({ orders }: { orders: OrderRecord[] }) {
   );
 }
 
-/* ---------- comparison leaderboard & strategy overview ---------- */
+function PositionsPanel({ state }: { state: PositionsState | null }) {
+  const heartbeats: HeartbeatRecord[] = state?.heartbeats ?? [];
+  const positions: LivePosition[] = state?.positions ?? [];
+  return (
+    <div className="stack">
+      <div>
+        <h2>Live Engine Heartbeats</h2>
+        {!heartbeats.length ? (
+          <p className="muted">No active loop heartbeat snapshots (`algod run` writes `data/journal/heartbeat-*.json`).</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th><th>Mode</th><th>Status</th><th>PID</th><th>Updated</th>
+                <th>Cash</th><th>Equity</th><th>Day PnL</th><th>Pending</th><th>Kill Switch</th>
+              </tr>
+            </thead>
+            <tbody>
+              {heartbeats.map((h) => (
+                <tr key={`${h.strategy}-${h.mode}`}>
+                  <td>{h.strategy}</td>
+                  <td>{h.mode}</td>
+                  <td className={h.status === "running" ? "pos" : "muted"}>{h.status}</td>
+                  <td>{h.pid}</td>
+                  <td>{String(h.ts).slice(0, 19)}</td>
+                  <td>₹{fmt(h.cash, 0)}</td>
+                  <td>₹{fmt(h.equity, 0)}</td>
+                  <td className={h.daily_pnl >= 0 ? "pos" : "neg"}>₹{fmt(h.daily_pnl, 0)}</td>
+                  <td>{h.pending_orders}</td>
+                  <td className={h.kill_switch ? "neg" : "pos"}>{h.kill_switch ? "TRIGGERED" : "armed"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div>
+        <h2>Open Positions</h2>
+        {!positions.length ? (
+          <p className="muted">No open positions in active heartbeats.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th><th>Mode</th><th>Symbol</th><th>Qty</th><th>Avg Entry</th>
+                <th>LTP</th><th>Stop</th><th>Unrealized PnL</th><th>Product</th><th>Tag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {positions.map((p) => (
+                <tr key={`${p.strategy}-${p.mode}-${p.symbol}`}>
+                  <td>{p.strategy}</td>
+                  <td>{p.mode}</td>
+                  <td>{p.symbol}</td>
+                  <td>{p.quantity}</td>
+                  <td>{fmt(p.avg_price)}</td>
+                  <td>{fmt(p.ltp)}</td>
+                  <td>{p.stop !== null && p.stop !== undefined ? fmt(p.stop) : "—"}</td>
+                  <td className={p.unrealized_pnl >= 0 ? "pos" : "neg"}>₹{fmt(p.unrealized_pnl, 0)}</td>
+                  <td>{p.product}</td>
+                  <td>{p.tag}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- comparison, validation & strategy overview ---------- */
 
 function ComparisonTable({ rows }: { rows: ComparisonRow[] }) {
   if (!rows.length) return <p className="muted">No comparison CSV found (run `algod compare` or `algod demo`).</p>;
@@ -231,6 +467,45 @@ function ComparisonTable({ rows }: { rows: ComparisonRow[] }) {
   );
 }
 
+function ValidationView({ reports }: { reports: ValidationReport[] }) {
+  if (!reports.length) {
+    return <p className="muted">No validation reports saved yet (run `algod validate &lt;strategy&gt;`).</p>;
+  }
+  return (
+    <div className="stack">
+      {reports.map((r) => (
+        <div key={r.name} className="strategy-card">
+          <div className="strategy-head">
+            <strong>{r.name}</strong>
+            <span className={`pill ${r.verdict === "PASS" ? "pos" : "neg"}`}>
+              {r.verdict} · {r.n_trades} trades · score {fmt(r.selection_score, 3)}
+            </span>
+          </div>
+          {r.overall && <MetricsGrid s={r.overall} />}
+          {r.regimes && Object.keys(r.regimes).length > 0 && (
+            <table>
+              <thead>
+                <tr><th>Regime</th><th>Days</th><th>Ann. Return %</th><th>Sharpe</th><th>Max DD %</th></tr>
+              </thead>
+              <tbody>
+                {Object.entries(r.regimes).map(([reg, st]) => (
+                  <tr key={reg}>
+                    <td>{reg}</td>
+                    <td>{st.n_days ?? "—"}</td>
+                    <td>{fmt(st.ann_return_pct)}</td>
+                    <td>{fmt(st.sharpe)}</td>
+                    <td>{fmt(st.max_drawdown_pct)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function StrategiesOverview({ items }: { items: StrategyScenario[] }) {
   if (!items.length) return <p className="muted">No strategy configs found under config/.</p>;
   return (
@@ -246,11 +521,18 @@ function StrategiesOverview({ items }: { items: StrategyScenario[] }) {
             Overnight: {s.allow_overnight ? "yes" : "no"}
           </p>
           <p className="muted">
-            Max notional/trade: {s.max_notional_per_trade ? `₹${fmt(s.max_notional_per_trade, 0)}` : "default (₹250k)"}
+            Limits — Max notional/trade: {s.max_notional_per_trade ? `₹${fmt(s.max_notional_per_trade, 0)}` : "₹250,000"} ·
+            Daily loss cap: {s.max_loss_per_day_inr ? `₹${fmt(s.max_loss_per_day_inr, 0)}` : "default (2%)"} ·
+            Max qty: {s.max_order_qty ?? "default"} · Max pos: {s.max_positions ?? "unlimited"}
           </p>
           <p className="muted">
             Symbols: {s.symbols.map((sym) => `${sym.symbol} (${sym.instrument}×${sym.lot_size})`).join(", ")}
           </p>
+          {Object.keys(s.params ?? {}).length > 0 && (
+            <p className="muted">
+              Params: {Object.entries(s.params).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")}
+            </p>
+          )}
         </div>
       ))}
     </div>
@@ -259,9 +541,9 @@ function StrategiesOverview({ items }: { items: StrategyScenario[] }) {
 
 /* ---------- app ---------- */
 
-type ViewTab = "backtest" | "journal" | "comparison" | "strategies";
+type ViewTab = "backtest" | "journal" | "comparison" | "validation" | "strategies";
 type Mode = "all" | "paper" | "live";
-type JournalSubTab = "trades" | "fills" | "orders";
+type JournalSubTab = "trades" | "fills" | "orders" | "positions" | "rejections";
 
 export default function App() {
   const [names, setNames] = useState<string[]>([]);
@@ -272,7 +554,9 @@ export default function App() {
   const [equity, setEquity] = useState<EquityPoint[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [journalState, setJournalState] = useState<JournalState | null>(null);
+  const [positionsState, setPositionsState] = useState<PositionsState | null>(null);
   const [compRows, setCompRows] = useState<ComparisonRow[]>([]);
+  const [valReports, setValReports] = useState<ValidationReport[]>([]);
   const [strategyConfigs, setStrategyConfigs] = useState<StrategyScenario[]>([]);
   const [opsStatus, setOpsStatus] = useState<Status | null>(null);
   const [mode, setMode] = useState<Mode>("all");
@@ -286,15 +570,17 @@ export default function App() {
         setActive((prev) => prev || (list.length ? list[list.length - 1] : ""));
       })
       .catch(() => setError("API unreachable — start it with: uvicorn algo_dashboard.api:app --port 8000"));
-    api.journalState().then(setJournalState).catch(() => setJournalState(null));
+    api.journalState(mode).then(setJournalState).catch(() => setJournalState(null));
+    api.positions(mode).then(setPositionsState).catch(() => setPositionsState(null));
     api.comparison().then(setCompRows).catch(() => setCompRows([]));
+    api.validation().then(setValReports).catch(() => setValReports([]));
     api.strategies().then(setStrategyConfigs).catch(() => setStrategyConfigs([]));
     api.status().then(setOpsStatus).catch(() => setOpsStatus(null));
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 30_000); // auto-refresh
+    const id = setInterval(load, 30_000);
     return () => clearInterval(id);
   }, [load]);
 
@@ -315,15 +601,25 @@ export default function App() {
   }, [active]);
 
   const journalTrades = journalState?.trades ?? [];
-  const shownTrades =
-    tab === "journal"
-      ? journalTrades.filter((t) => mode === "all" || t.mode === mode)
-      : trades;
-  const totalPnl = shownTrades.reduce((sum, t) => sum + (t.net_pnl ?? 0), 0);
-  const totalCosts = shownTrades.reduce((sum, t) => sum + (t.costs ?? 0), 0);
-  const wins = shownTrades.filter((t) => (t.net_pnl ?? 0) > 0).length;
+  const shownTrades = tab === "journal" ? journalTrades : trades;
 
-  // Build cumulative daily PnL equity series for live journal view
+  const btWins = trades.filter((t) => (t.net_pnl ?? 0) > 0).length;
+  const kpiTrades = tab === "journal" ? (journalState?.kpis?.n_trades ?? journalTrades.length) : trades.length;
+  const kpiWinRate =
+    tab === "journal"
+      ? (journalState?.kpis?.win_rate_pct ?? (journalTrades.length ? (journalTrades.filter((t) => (t.net_pnl ?? 0) > 0).length / journalTrades.length) * 100 : 0))
+      : trades.length
+      ? (btWins / trades.length) * 100
+      : 0;
+  const kpiNetPnl =
+    tab === "journal"
+      ? (journalState?.kpis?.net_pnl ?? journalTrades.reduce((s, t) => s + (t.net_pnl ?? 0), 0))
+      : trades.reduce((s, t) => s + (t.net_pnl ?? 0), 0);
+  const kpiCosts =
+    tab === "journal"
+      ? (journalState?.kpis?.total_costs ?? journalTrades.reduce((s, t) => s + (t.costs ?? 0), 0))
+      : trades.reduce((s, t) => s + (t.costs ?? 0), 0);
+
   let cumEq = 0;
   const liveCurve: EquityPoint[] = (journalState?.daily_pnl ?? []).map((d) => {
     cumEq += d.net_pnl ?? 0;
@@ -331,6 +627,13 @@ export default function App() {
   });
 
   const dataEntries = Object.entries(opsStatus?.data_latest ?? {});
+  const hasDemoRun = names.some((n) => n.startsWith("demo") || n.startsWith("DEMO")) || dataEntries.some(([k]) => k.startsWith("DEMO-"));
+  const staleThresholdMs = 5 * 86_400_000;
+  const nowMs = Date.now();
+  const staleSeries = dataEntries.filter(([, ts]) => {
+    const parsed = new Date(ts).getTime();
+    return Number.isFinite(parsed) && nowMs - parsed > staleThresholdMs;
+  });
 
   return (
     <main>
@@ -352,6 +655,9 @@ export default function App() {
           <button className={tab === "comparison" ? "tab active" : "tab"} onClick={() => setTab("comparison")}>
             comparison
           </button>
+          <button className={tab === "validation" ? "tab active" : "tab"} onClick={() => setTab("validation")}>
+            validation
+          </button>
           <button className={tab === "strategies" ? "tab active" : "tab"} onClick={() => setTab("strategies")}>
             strategies &amp; risk
           </button>
@@ -371,6 +677,8 @@ export default function App() {
           <span className={opsStatus.rejections > 0 ? "neg" : ""}>
             Order rejections: {opsStatus.rejections}
           </span>
+          {staleSeries.length > 0 && <span className="neg">Stale series: {staleSeries.length}</span>}
+          {hasDemoRun && <span className="pill">SYNTHETIC DEMO PRESENT</span>}
         </section>
       )}
 
@@ -378,19 +686,19 @@ export default function App() {
         <section className="stats">
           <div>
             <span className="muted">Trades</span>
-            <strong>{shownTrades.length}</strong>
+            <strong>{kpiTrades}</strong>
           </div>
           <div>
             <span className="muted">Win rate</span>
-            <strong>{shownTrades.length ? fmt((wins / shownTrades.length) * 100, 1) : "0"}%</strong>
+            <strong>{fmt(kpiWinRate, 1)}%</strong>
           </div>
           <div>
             <span className="muted">Net PnL</span>
-            <strong className={totalPnl >= 0 ? "pos" : "neg"}>₹{fmt(totalPnl, 0)}</strong>
+            <strong className={kpiNetPnl >= 0 ? "pos" : "neg"}>₹{fmt(kpiNetPnl, 0)}</strong>
           </div>
           <div>
             <span className="muted">Total Costs</span>
-            <strong>₹{fmt(totalCosts, 0)}</strong>
+            <strong>₹{fmt(kpiCosts, 0)}</strong>
           </div>
           {tab === "journal" && (
             <div className="mode-filter">
@@ -428,6 +736,13 @@ export default function App() {
         </section>
       )}
 
+      {tab === "validation" && (
+        <section>
+          <h2>Walk-Forward &amp; Regime Validation</h2>
+          <ValidationView reports={valReports} />
+        </section>
+      )}
+
       {tab === "strategies" && (
         <>
           <section>
@@ -439,12 +754,19 @@ export default function App() {
             {dataEntries.length ? (
               <table>
                 <thead>
-                  <tr><th>Series</th><th>Latest Bar</th></tr>
+                  <tr><th>Series</th><th>Latest Bar</th><th>Status</th></tr>
                 </thead>
                 <tbody>
-                  {dataEntries.map(([k, v]) => (
-                    <tr key={k}><td>{k}</td><td>{v}</td></tr>
-                  ))}
+                  {dataEntries.map(([k, v]) => {
+                    const isStale = Number.isFinite(new Date(v).getTime()) && nowMs - new Date(v).getTime() > staleThresholdMs;
+                    return (
+                      <tr key={k}>
+                        <td>{k}</td>
+                        <td>{v}</td>
+                        <td className={isStale ? "neg" : "pos"}>{isStale ? "stale" : "fresh"}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             ) : (
@@ -458,12 +780,15 @@ export default function App() {
         <>
           <section>
             <h2>Cumulative Realized PnL &amp; Drawdown</h2>
-            <EquityChart points={liveCurve} />
+            <EquityChart points={liveCurve} seedPeakZero />
           </section>
           <section>
             <div className="subnav">
+              <button className={journalSub === "positions" ? "tab active" : "tab"} onClick={() => setJournalSub("positions")}>
+                Positions ({positionsState?.positions.length ?? 0})
+              </button>
               <button className={journalSub === "trades" ? "tab active" : "tab"} onClick={() => setJournalSub("trades")}>
-                Trades ({shownTrades.length})
+                Trades ({journalState?.counts.trades ?? 0})
               </button>
               <button className={journalSub === "fills" ? "tab active" : "tab"} onClick={() => setJournalSub("fills")}>
                 Fills ({journalState?.counts.fills ?? 0})
@@ -471,10 +796,15 @@ export default function App() {
               <button className={journalSub === "orders" ? "tab active" : "tab"} onClick={() => setJournalSub("orders")}>
                 Orders ({journalState?.counts.orders ?? 0})
               </button>
+              <button className={journalSub === "rejections" ? "tab active" : "tab"} onClick={() => setJournalSub("rejections")}>
+                Rejections ({opsStatus?.rejections ?? 0})
+              </button>
             </div>
-            {journalSub === "trades" && <TradesTable trades={shownTrades} />}
+            {journalSub === "positions" && <PositionsPanel state={positionsState} />}
+            {journalSub === "trades" && <TradesTable trades={shownTrades} totalCount={journalState?.counts.trades} />}
             {journalSub === "fills" && <FillsTable fills={journalState?.fills ?? []} />}
             {journalSub === "orders" && <OrdersTable orders={journalState?.orders ?? []} />}
+            {journalSub === "rejections" && <OrdersTable orders={opsStatus?.recent_rejections ?? []} />}
           </section>
         </>
       )}
