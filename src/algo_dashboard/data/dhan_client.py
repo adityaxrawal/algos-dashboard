@@ -147,6 +147,66 @@ class DhanClient:
                     return float(entry[key])
         return None
 
+    def rolling_option(
+        self,
+        security_id: str,
+        exchange_segment: str,
+        instrument: str,
+        from_date: str,
+        to_date: str,
+        interval: int = 5,
+        expiry_flag: str = "WEEK",
+        expiry_code: int = 1,
+        strike: str = "ATM",
+        drv_option_type: str = "CALL",
+        required_data: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Historical rolling option data (`POST /charts/rollingoption`)."""
+        payload = {
+            "exchangeSegment": exchange_segment,
+            "interval": str(interval),
+            "securityId": int(security_id) if str(security_id).isdigit() else str(security_id),
+            "instrument": instrument,
+            "expiryFlag": expiry_flag,
+            "expiryCode": expiry_code,
+            "strike": strike,
+            "drvOptionType": drv_option_type,
+            "requiredData": required_data or ["open", "high", "low", "close", "volume", "oi", "iv", "spot"],
+            "fromDate": from_date,
+            "toDate": to_date,
+        }
+        return self._request("POST", "/charts/rollingoption", payload)
+
+    # ---- read-only account endpoints --------------------------------------
+
+    def fund_limits(self) -> dict[str, Any]:
+        """Fetch Dhan account fund limits (`GET /fundlimit`)."""
+        return self._request("GET", "/fundlimit")
+
+    def positions(self) -> list[dict[str, Any]]:
+        """Fetch Dhan open/day positions (`GET /positions`)."""
+        body = self._request("GET", "/positions")
+        if isinstance(body, list):
+            return body
+        data = body.get("data", []) if isinstance(body, dict) else []
+        return data if isinstance(data, list) else []
+
+    def holdings(self) -> list[dict[str, Any]]:
+        """Fetch Dhan demat holdings (`GET /holdings`)."""
+        body = self._request("GET", "/holdings")
+        if isinstance(body, list):
+            return body
+        data = body.get("data", []) if isinstance(body, dict) else []
+        return data if isinstance(data, list) else []
+
+    def order_list(self) -> list[dict[str, Any]]:
+        """Fetch today's Dhan order book (`GET /orders`)."""
+        body = self._request("GET", "/orders")
+        if isinstance(body, list):
+            return body
+        data = body.get("data", []) if isinstance(body, dict) else []
+        return data if isinstance(data, list) else []
+
 
 def _candles_to_frame(body: dict[str, Any]) -> pd.DataFrame:
     """Normalize Dhan candle payloads to an OHLCV DataFrame indexed by IST.
