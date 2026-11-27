@@ -6,15 +6,16 @@ import logging
 import math
 import time
 from dataclasses import dataclass
-from datetime import date
-from pathlib import Path
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
 
 import pandas as pd
 
 from ..config import Settings
-from ..types import Instrument, Segment
-from .dhan_client import DhanAPIError, DhanClient
+from .dhan_client import DhanClient
 from .instruments import INDEX_SEEDS, InstrumentMaster, _first_col
 
 logger = logging.getLogger(__name__)
@@ -62,8 +63,11 @@ class DhanMarketService:
 
     def _cached(self, key: str, loader) -> Any:
         now = time.monotonic()
+        expired = [k for k, v in self._cache.items() if (now - v.ts) >= self.ttl]
+        for k in expired:
+            self._cache.pop(k, None)
         entry = self._cache.get(key)
-        if entry is not None and (now - entry.ts) < self.ttl:
+        if entry is not None:
             return entry.value
         val = loader()
         self._cache[key] = _CacheEntry(ts=now, value=val)
@@ -364,7 +368,6 @@ class DhanMarketService:
                 buys = depth.get("buy") or []
                 sells = depth.get("sell") or []
                 oi = float(q.get("oi") or 0.0)
-                oi_prev = float(q.get("oi_day_high") or 0.0)
                 leg = {
                     "security_id": sec_id,
                     "symbol": str(row[sym_col]),
@@ -396,6 +399,7 @@ class DhanMarketService:
                 "total_ce_oi": total_ce_oi,
                 "total_pe_oi": total_pe_oi,
                 "strikes": [by_strike[s] for s in target_strikes],
+                "ts": datetime.now(IST).isoformat(),
                 "error": None,
             }
 
@@ -455,6 +459,7 @@ def _normalize_quote(meta: dict[str, str], sec_id: str, payload: dict[str, Any])
         "best_bid": _num(buys[0].get("price")) if buys else None,
         "best_ask": _num(sells[0].get("price")) if sells else None,
         "depth": {"buy": buys, "sell": sells},
+        "ts": datetime.now(IST).isoformat(),
     }
 
 

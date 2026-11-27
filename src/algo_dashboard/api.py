@@ -23,6 +23,10 @@ from .data.ws_feed import MARKET_HUB, TELEMETRY_BUS
 
 logger = logging.getLogger(__name__)
 
+_BODY_REQ = Body(...)
+_BODY_NONE = Body(default=None)
+_BODY_EMPTY = Body(default={})
+
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
@@ -122,17 +126,28 @@ def list_backtests() -> list[str]:
 
 
 def _safe_name(name: str) -> str:
-    import re
+    from .config import validate_safe_name
 
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
-        raise HTTPException(400, "invalid backtest name")
-    return name
+    try:
+        return validate_safe_name(name, "name")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _backtest_file(name: str, suffix: str) -> Path:
+    from .config import ensure_within
+
+    safe = _safe_name(name)
+    base = _data_dir() / "backtests"
+    try:
+        return ensure_within(base / f"{safe}{suffix}", base)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/backtests/{name}/trades")
 def backtest_trades(name: str) -> list[dict]:
-    name = _safe_name(name)
-    path = _data_dir() / "backtests" / f"{name}-trades.csv"
+    path = _backtest_file(name, "-trades.csv")
     if not path.exists():
         raise HTTPException(404, f"no trade log for {name}")
     return _frame_records(_read_csv_safe(path), date_format="iso")
@@ -140,8 +155,7 @@ def backtest_trades(name: str) -> list[dict]:
 
 @app.get("/api/backtests/{name}/equity")
 def backtest_equity(name: str) -> list[dict]:
-    name = _safe_name(name)
-    path = _data_dir() / "backtests" / f"{name}-equity.csv"
+    path = _backtest_file(name, "-equity.csv")
     if not path.exists():
         raise HTTPException(404, f"no equity curve for {name}")
     frame = _read_csv_safe(path, parse_dates=True)
@@ -169,8 +183,7 @@ def journal_daily_pnl() -> list[dict]:
 
 @app.get("/api/backtests/{name}/summary")
 def backtest_summary(name: str) -> dict:
-    name = _safe_name(name)
-    path = _data_dir() / "backtests" / f"{name}-summary.json"
+    path = _backtest_file(name, "-summary.json")
     if not path.exists():
         raise HTTPException(404, f"no summary for {name}")
     return _json_safe(json.loads(path.read_text()))
@@ -263,14 +276,32 @@ def _daily_pnl_from_trades(trades: pd.DataFrame) -> pd.DataFrame:
     return daily.sort_values("exit_ts")
 
 
+_JOURNAL_CACHE: dict[tuple[str, str], tuple[int, pd.DataFrame]] = {}
+
+
+def _cached_journal_table(journal_dir: Path, filename: str, loader) -> pd.DataFrame:
+    path = journal_dir / filename
+    if not path.exists():
+        return loader()
+    mtime_ns = path.stat().st_mtime_ns
+    key = (str(journal_dir), filename)
+    cached = _JOURNAL_CACHE.get(key)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1].copy()
+    df = loader()
+    _JOURNAL_CACHE[key] = (mtime_ns, df)
+    return df.copy()
+
+
 @app.get("/api/journal/state")
 def journal_state(mode: str | None = None, limit: int = 200) -> dict:
     from .execution.journal import TradeJournal
 
-    journal = TradeJournal(_data_dir() / "journal")
-    trades = _filter_mode(journal.trades(), mode)
-    fills = _filter_mode(journal.fills(), mode)
-    orders = _filter_mode(journal.orders(), mode)
+    j_dir = _data_dir() / "journal"
+    journal = TradeJournal(j_dir)
+    trades = _filter_mode(_cached_journal_table(j_dir, "trades.csv", journal.trades), mode)
+    fills = _filter_mode(_cached_journal_table(j_dir, "fills.csv", journal.fills), mode)
+    orders = _filter_mode(_cached_journal_table(j_dir, "orders.csv", journal.orders), mode)
 
     n_trades = len(trades)
     if n_trades:
@@ -425,7 +456,7 @@ def list_deployments() -> list[dict]:
 
 
 @app.put("/api/deployments/{strategy}/{mode}/config")
-def update_deployment_config(strategy: str, mode: str, patch: dict = Body(...)) -> dict:
+def update_deployment_config(strategy: str, mode: str, patch: dict = _BODY_REQ) -> dict:
     try:
         return _json_safe(_manager().update_config(strategy, mode, patch))
     except FileNotFoundError as exc:
@@ -435,7 +466,7 @@ def update_deployment_config(strategy: str, mode: str, patch: dict = Body(...)) 
 
 
 @app.post("/api/deployments/{strategy}/{mode}/start")
-def start_deployment(strategy: str, mode: str, body: dict | None = Body(default=None)) -> dict:
+def start_deployment(strategy: str, mode: str, body: dict | None = _BODY_NONE) -> dict:
     confirm_live = bool((body or {}).get("confirm_live", False))
     try:
         return _json_safe(_manager().start(strategy, mode, confirm_live=confirm_live))
@@ -449,7 +480,10 @@ def start_deployment(strategy: str, mode: str, body: dict | None = Body(default=
 
 @app.post("/api/deployments/{strategy}/{mode}/stop")
 def stop_deployment(strategy: str, mode: str) -> dict:
-    return _json_safe(_manager().stop(strategy, mode))
+    try:
+        return _json_safe(_manager().stop(strategy, mode))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/api/deployments/{strategy}/{mode}/pause")
@@ -478,7 +512,10 @@ def square_off_deployment(strategy: str, mode: str) -> dict:
 
 @app.post("/api/deployments/{strategy}/{mode}/reset-kill")
 def reset_kill_deployment(strategy: str, mode: str) -> dict:
-    return _json_safe(_manager().reset_kill_switch(strategy, mode))
+    try:
+        return _json_safe(_manager().reset_kill_switch(strategy, mode))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/api/deployments/kill-all")
@@ -516,9 +553,12 @@ def strategy_bars(strategy: str, symbol: str | None = None, timeframe: str | Non
     tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
 
     store = BarStore(_data_dir())
-    frame = store.load(target_sym, tf)
+    try:
+        frame = store.load(target_sym, tf)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if frame is None or frame.empty:
-        return {"strategy": strategy, "symbol": target_sym, "timeframe": tf, "bars": [], "overlays": {}}
+        return {"strategy": strategy, "symbol": target_sym, "timeframe": tf, "last_ts": None, "bars": [], "overlays": {}}
 
     frame = frame.tail(max(10, min(limit, 2000))).copy()
     overlays: dict[str, list[dict]] = {}
@@ -553,6 +593,7 @@ def strategy_bars(strategy: str, symbol: str | None = None, timeframe: str | Non
         "symbol": target_sym,
         "timeframe": tf,
         "symbols": sc.names(),
+        "last_ts": bars_out[-1]["time"] if bars_out else None,
         "bars": bars_out,
         "overlays": overlays,
     })
@@ -583,27 +624,27 @@ def get_job(job_id: str) -> dict:
 
 
 @app.post("/api/jobs/backtest")
-def submit_backtest(body: dict = Body(...)) -> dict:
+def submit_backtest(body: dict = _BODY_REQ) -> dict:
     return _json_safe(_jobs().run_backtest(body))
 
 
 @app.post("/api/jobs/compare")
-def submit_compare(body: dict = Body(default={})) -> dict:
+def submit_compare(body: dict = _BODY_EMPTY) -> dict:
     return _json_safe(_jobs().run_compare(body))
 
 
 @app.post("/api/jobs/validate")
-def submit_validate(body: dict = Body(...)) -> dict:
+def submit_validate(body: dict = _BODY_REQ) -> dict:
     return _json_safe(_jobs().run_validate(body))
 
 
 @app.post("/api/jobs/data/fetch")
-def submit_data_fetch(body: dict = Body(...)) -> dict:
+def submit_data_fetch(body: dict = _BODY_REQ) -> dict:
     return _json_safe(_jobs().run_data_fetch(body))
 
 
 @app.post("/api/jobs/data/instruments")
-def submit_instruments_refresh(body: dict = Body(default={})) -> dict:
+def submit_instruments_refresh(body: dict = _BODY_EMPTY) -> dict:
     return _json_safe(_jobs().run_instruments_refresh(body))
 
 
@@ -641,6 +682,8 @@ def dhan_instruments(segment: str = "NSE_EQ", q: str = "", limit: int = 50) -> l
 
 @app.get("/api/data/store")
 def data_store_inventory() -> list[dict]:
+    import pyarrow.parquet as pq
+
     from .data.store import BarStore
 
     store = BarStore(_data_dir())
@@ -648,13 +691,24 @@ def data_store_inventory() -> list[dict]:
     for tf in ("daily", "5m", "1m"):
         for sym in store.symbols(tf):
             path = store._path(sym, tf)
-            frame = store.load(sym, tf)
+            n_bars = 0
+            first_ts = None
+            last_ts = None
+            if path.exists():
+                pf = pq.ParquetFile(path)
+                n_bars = int(pf.metadata.num_rows)
+                if n_bars > 0:
+                    idx_df = pd.read_parquet(path, columns=[])
+                    if len(idx_df.index) > 0:
+                        first_ts = str(idx_df.index[0])
+                        last_ts = str(idx_df.index[-1])
             rows.append({
                 "symbol": sym,
                 "timeframe": tf,
-                "bars": len(frame) if frame is not None else 0,
-                "first_ts": str(frame.index[0]) if (frame is not None and not frame.empty) else None,
-                "last_ts": str(frame.index[-1]) if (frame is not None and not frame.empty) else None,
+                "is_demo": sym.startswith("DEMO-"),
+                "bars": n_bars,
+                "first_ts": first_ts,
+                "last_ts": last_ts,
                 "size_kb": round(path.stat().st_size / 1024, 1) if path.exists() else 0.0,
             })
     return _json_safe(rows)
@@ -674,12 +728,26 @@ def get_events() -> dict:
 
 
 @app.put("/api/data/events")
-def put_events(body: dict = Body(...)) -> dict:
+def put_events(body: dict = _BODY_REQ) -> dict:
+    import csv
+    import io
+
     cfg_dir = _data_dir().parent / "config"
     if not cfg_dir.exists():
         cfg_dir = Path("config")
     path = cfg_dir / "events.csv"
     raw = str(body.get("raw", ""))
+    reader = csv.DictReader(io.StringIO(raw))
+    if not reader.fieldnames or "date" not in [f.strip() for f in reader.fieldnames]:
+        raise HTTPException(400, "events.csv must include a 'date' header column")
+    for idx, row in enumerate(reader, start=2):
+        d_str = (row.get("date") or "").strip()
+        if not d_str:
+            raise HTTPException(400, f"missing date on row {idx}")
+        try:
+            pd.Timestamp(d_str)
+        except Exception as exc:
+            raise HTTPException(400, f"invalid date {d_str!r} on row {idx}") from exc
     path.write_text(raw)
     return {"status": "saved", "bytes": len(raw)}
 

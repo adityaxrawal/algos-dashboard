@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from collections import deque
 from datetime import datetime
 from typing import Any
@@ -20,6 +21,7 @@ class TelemetryBus:
     def __init__(self, max_logs: int = 500) -> None:
         self._clients: set[WebSocket] = set()
         self._logs: deque[dict[str, Any]] = deque(maxlen=max_logs)
+        self._log_lock = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -41,7 +43,8 @@ class TelemetryBus:
             "data": payload,
         }
         if event_type in ("log", "alert", "order", "fill", "rejection", "job"):
-            self._logs.append(msg)
+            with self._log_lock:
+                self._logs.append(msg)
         if not self._clients:
             return
         if self._loop is not None and self._loop.is_running():
@@ -49,17 +52,20 @@ class TelemetryBus:
 
     async def _broadcast(self, msg: dict[str, Any]) -> None:
         text = json.dumps(msg, default=str)
-        dead: list[WebSocket] = []
-        for ws in list(self._clients):
-            try:
-                await ws.send_text(text)
-            except Exception:  # noqa: BLE001
-                dead.append(ws)
-        for ws in dead:
-            self._clients.discard(ws)
+        clients = list(self._clients)
+        if not clients:
+            return
+        results = await asyncio.gather(
+            *(asyncio.wait_for(ws.send_text(text), timeout=2.0) for ws in clients),
+            return_exceptions=True,
+        )
+        for ws, res in zip(clients, results):
+            if isinstance(res, Exception):
+                self._clients.discard(ws)
 
     def recent_logs(self, worker: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
-        items = list(self._logs)
+        with self._log_lock:
+            items = list(self._logs)
         if worker and worker != "all":
             items = [m for m in items if m.get("worker") == worker]
         return items[-limit:]
@@ -99,15 +105,26 @@ class MarketFeedHub:
                         if s not in all_syms:
                             all_syms.append(s)
                 snap = await asyncio.to_thread(svc.quotes, all_syms or None)
-                payload = json.dumps({"type": "quotes", **snap}, default=str)
-                dead: list[WebSocket] = []
-                for ws in list(self._clients):
-                    try:
-                        await ws.send_text(payload)
-                    except Exception:  # noqa: BLE001
-                        dead.append(ws)
-                for ws in dead:
-                    self.disconnect(ws)
+                all_quotes = snap.get("quotes") or []
+                clients = list(self._clients)
+
+                def _payload_for(ws: WebSocket, snap: dict[str, Any] = snap, all_quotes: list[dict[str, Any]] = all_quotes) -> str:
+                    sub = self._subscriptions.get(ws)
+                    if sub:
+                        sub_set = set(sub)
+                        filtered = [q for q in all_quotes if q.get("symbol") in sub_set]
+                        client_snap = {**snap, "quotes": filtered}
+                    else:
+                        client_snap = snap
+                    return json.dumps({"type": "quotes", **client_snap}, default=str)
+
+                results = await asyncio.gather(
+                    *(asyncio.wait_for(ws.send_text(_payload_for(ws)), timeout=2.0) for ws in clients),
+                    return_exceptions=True,
+                )
+                for ws, res in zip(clients, results):
+                    if isinstance(res, Exception):
+                        self.disconnect(ws)
             except Exception as exc:  # noqa: BLE001
                 logger.debug("market poll loop error: %s", exc)
             await asyncio.sleep(2.0)
