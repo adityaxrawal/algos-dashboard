@@ -15,7 +15,6 @@ import json
 import logging
 import os
 import threading
-import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from datetime import time as dtime
@@ -291,6 +290,21 @@ class TradingLoop:
         instead of flattening or orphaning them.
         """
         saved_positions = self._restore_state()
+        self._restore_risk_from_heartbeat()
+        if hasattr(self.broker, "reconcile"):
+            pending_tags: list[str] = []
+            for meta in saved_positions.values():
+                tag = meta.get("tag") if isinstance(meta, dict) else None
+                if tag and tag not in pending_tags:
+                    pending_tags.append(str(tag))
+            for oid in self._pending_orders:
+                if oid and oid not in pending_tags:
+                    pending_tags.append(str(oid))
+            for corr_id in pending_tags:
+                try:
+                    self.broker.reconcile(corr_id)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("startup reconcile failed for %s: %s", corr_id, exc)
         sec_to_sym = {str(inst.security_id): sym for sym, inst in self.instruments.items()}
         entries: list[dict] = []
         try:
@@ -360,7 +374,26 @@ class TradingLoop:
 
     def run_once(self, now_ts: pd.Timestamp) -> None:
         self._reconcile_pending(now_ts)
-        quotes = self.feed.fetch(list(self.instruments))
+        raw_quotes = self.feed.fetch(list(self.instruments))
+        max_age_s = 86_400.0 if self.cfg.timeframe == "daily" else max(self.cfg.poll_seconds * 12.0, 120.0)
+        quotes: dict = {}
+        if raw_quotes:
+            now_ist = pd.Timestamp(now_ts)
+            if now_ist.tzinfo is None:
+                now_ist = now_ist.tz_localize("Asia/Kolkata")
+            else:
+                now_ist = now_ist.tz_convert("Asia/Kolkata")
+            for sym, q in raw_quotes.items():
+                if q.ts is not None:
+                    q_ts = pd.Timestamp(q.ts)
+                    if q_ts.tzinfo is None:
+                        q_ts = q_ts.tz_localize("Asia/Kolkata")
+                    else:
+                        q_ts = q_ts.tz_convert("Asia/Kolkata")
+                    if (now_ist - q_ts).total_seconds() > max_age_s:
+                        logger.warning("dropping stale quote for %s (ts=%s)", sym, q.ts)
+                        continue
+                quotes[sym] = q
         if not quotes:
             # CR-12 (ops): surface a dead feed and halt new risk instead of
             # silently trading on stale prices
@@ -371,6 +404,7 @@ class TradingLoop:
                     f"market feed down ({self._feed_failures} consecutive empty fetches)",
                 )
                 self.risk.engage_kill_switch()
+            self._write_heartbeat("halted" if self.risk.kill_switch else "feed_down")
             return
         self._feed_failures = 0
         for sym, quote in quotes.items():
@@ -511,7 +545,8 @@ class TradingLoop:
         # latest version instead of duplicating the timestamp.
         if bar_ts in frame.index:
             frame = frame.drop(index=bar_ts)
-        self.history[sym] = pd.concat([frame, row])
+        max_rows = max(self.cfg.warmup_days * 100, self.cfg.daily_warmup_days, 2000)
+        self.history[sym] = pd.concat([frame, row]).iloc[-max_rows:]
 
     def _reconcile_pending(self, now_ts: pd.Timestamp) -> None:
         """Poll broker for previously timed-out pending orders before making new decisions."""
@@ -648,6 +683,37 @@ class TradingLoop:
         pos_tags = payload.get("position_tags")
         return pos_tags if isinstance(pos_tags, dict) else {}
 
+    def _restore_risk_from_heartbeat(self) -> None:
+        """Restore same-day IST daily_pnl and kill_switch from the persisted heartbeat."""
+        if not self._heartbeat_path.exists():
+            return
+        try:
+            hb = json.loads(self._heartbeat_path.read_text())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ignoring corrupt heartbeat %s: %s", self._heartbeat_path, exc)
+            return
+        hb_ts = hb.get("ts")
+        if not hb_ts:
+            return
+        try:
+            hb_day = pd.Timestamp(hb_ts)
+            if hb_day.tzinfo is None:
+                hb_day = hb_day.tz_localize("Asia/Kolkata")
+            else:
+                hb_day = hb_day.tz_convert("Asia/Kolkata")
+            now_ist = pd.Timestamp(self._clock())
+            if now_ist.tzinfo is None:
+                now_ist = now_ist.tz_localize("Asia/Kolkata")
+            else:
+                now_ist = now_ist.tz_convert("Asia/Kolkata")
+        except Exception:  # noqa: BLE001
+            return
+        if hb_day.date() == now_ist.date():
+            self.risk.daily_pnl = float(hb.get("daily_pnl", 0.0) or 0.0)
+            self.risk.daily_pnl_date = now_ist.date()
+            if hb.get("kill_switch"):
+                self.risk.kill_switch = True
+
     def _write_heartbeat(self, status: str = "running") -> None:
         margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
         equity = self.portfolio.equity(self.prices, margin_rates)
@@ -683,8 +749,8 @@ class TradingLoop:
         if self._on_event is not None:
             try:
                 self._on_event("heartbeat", payload, f"{self.cfg.strategy_name}:{self.cfg.mode}")
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("heartbeat callback failed: %s", exc)
 
     def _context(self, now_ts: pd.Timestamp | None = None) -> Context:
         margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}

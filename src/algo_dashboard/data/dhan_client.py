@@ -49,6 +49,8 @@ class DhanClient:
         for attempt in range(self.max_retries):
             try:
                 resp = self.session.request(method, url, json=payload, timeout=self.timeout)
+                if resp.status_code in (401, 403):
+                    raise DhanAPIError(f"Auth error HTTP {resp.status_code} on {path}: {resp.text[:200]}")
                 if resp.status_code == 429 or resp.status_code >= 500:
                     raise DhanAPIError(f"HTTP {resp.status_code}: {resp.text[:200]}")
                 resp.raise_for_status()
@@ -56,7 +58,15 @@ class DhanClient:
                 if isinstance(body, dict) and body.get("status") == "failure":
                     raise DhanAPIError(f"{path} failed: {body.get('remarks', body)}")
                 return body
-            except (requests.RequestException, DhanAPIError) as exc:
+            except DhanAPIError as exc:
+                if "Auth error HTTP 401" in str(exc) or "Auth error HTTP 403" in str(exc):
+                    raise
+                last_err = exc
+                if attempt < self.max_retries - 1:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                break
+            except requests.RequestException as exc:
                 last_err = exc
                 if attempt < self.max_retries - 1:
                     time.sleep(1.5 * (attempt + 1))

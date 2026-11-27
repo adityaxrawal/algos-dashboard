@@ -72,10 +72,17 @@ class TradeJournal:
     def orders(self) -> pd.DataFrame:
         return self._read("orders.csv", ORDER_FIELDS)
 
-    def daily_pnl(self) -> pd.DataFrame:
+    def daily_pnl(self, strategy: str | None = None, mode: str | None = None) -> pd.DataFrame:
         trades = self.trades()
         if trades.empty:
             return trades
+        if strategy is not None and "strategy" in trades.columns:
+            trades = trades[trades["strategy"] == strategy]
+        if mode is not None and "mode" in trades.columns:
+            trades = trades[trades["mode"] == mode]
+        if trades.empty:
+            return trades
+        trades = trades.copy()
         trades["exit_ts"] = pd.to_datetime(trades["exit_ts"])
         return trades.groupby(trades["exit_ts"].dt.date)["net_pnl"].sum().reset_index(name="net_pnl")
 

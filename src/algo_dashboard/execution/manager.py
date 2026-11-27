@@ -52,8 +52,9 @@ class _BarStoreFallbackFeed:
 
         out = {}
         for sym in symbols:
-            tf = "5m" if self.store.load(sym, "5m") is not None else "daily"
-            frame = self.store.load(sym, tf)
+            frame = self.store.load(sym, "5m")
+            if frame is None:
+                frame = self.store.load(sym, "daily")
             if frame is not None and not frame.empty:
                 out[sym] = Quote(symbol=sym, ltp=float(frame["close"].iloc[-1]), volume=0.0)
         return out
@@ -78,14 +79,27 @@ class DeploymentManager:
         self._workers: dict[tuple[str, str], _WorkerHandle] = {}
         self._lock = threading.Lock()
 
+    def _validate_strategy_mode(self, strategy: str, mode: str | None = None) -> None:
+        from ..config import validate_safe_name
+
+        validate_safe_name(strategy, "strategy")
+        if mode is not None and mode not in VALID_MODES:
+            raise ValueError(f"mode must be one of {VALID_MODES}")
+
     def _base_config_path(self, strategy: str) -> Path:
-        path = self.config_dir / f"{strategy}.json"
+        from ..config import ensure_within
+
+        self._validate_strategy_mode(strategy)
+        path = ensure_within(self.config_dir / f"{strategy}.json", self.config_dir)
         if not path.exists():
             raise FileNotFoundError(f"Unknown strategy config: {strategy}")
         return path
 
     def _override_path(self, strategy: str, mode: str) -> Path:
-        return self.deployments_dir / f"{strategy}.{mode}.json"
+        from ..config import ensure_within
+
+        self._validate_strategy_mode(strategy, mode)
+        return ensure_within(self.deployments_dir / f"{strategy}.{mode}.json", self.deployments_dir)
 
     def load_config(self, strategy: str, mode: str) -> dict[str, Any]:
         if mode not in VALID_MODES:
@@ -196,9 +210,13 @@ class DeploymentManager:
             raise ValueError(f"mode must be one of {VALID_MODES}")
         settings = Settings.load()
         if mode == "live":
-            if not settings.live_trading_enabled and not confirm_live:
+            if not settings.live_trading_enabled:
                 raise PermissionError(
-                    "Live trading requires LIVE_TRADING_ENABLED=true in .env or explicit confirmation"
+                    "Live trading is disabled: set LIVE_TRADING_ENABLED=true in .env"
+                )
+            if not confirm_live:
+                raise PermissionError(
+                    "Live trading requires explicit confirmation (confirm_live=true)"
                 )
             if not settings.has_dhan_credentials:
                 raise ValueError("Dhan credentials required for live trading")
@@ -229,7 +247,7 @@ class DeploymentManager:
             client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
             feed = DhanQuoteFeed(client, instruments)
         else:
-            broker = PaperBroker(cost_model=costs, starting_cash=scenario.capital)
+            broker = PaperBroker(cost_model=costs, starting_capital=scenario.capital)
             if settings.has_dhan_credentials:
                 client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
                 feed = DhanQuoteFeed(client, instruments)
@@ -277,7 +295,7 @@ class DeploymentManager:
             try:
                 loop.warmup()
                 loop.run()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Worker %s crashed", worker_id)
                 TELEMETRY_BUS.emit("alert", {"msg": f"Worker {worker_id} error: {exc}"}, worker=worker_id, level="error")
             finally:
@@ -290,6 +308,7 @@ class DeploymentManager:
         return {"status": "started", "strategy": strategy, "mode": mode}
 
     def stop(self, strategy: str, mode: str) -> dict[str, Any]:
+        self._validate_strategy_mode(strategy, mode)
         with self._lock:
             handle = self._workers.get((strategy, mode))
         if not handle or not handle.thread.is_alive():
@@ -299,6 +318,7 @@ class DeploymentManager:
         return {"status": "stopped", "strategy": strategy, "mode": mode}
 
     def pause(self, strategy: str, mode: str) -> dict[str, Any]:
+        self._validate_strategy_mode(strategy, mode)
         with self._lock:
             handle = self._workers.get((strategy, mode))
         if not handle or not handle.thread.is_alive():
@@ -308,6 +328,7 @@ class DeploymentManager:
         return {"status": "paused", "strategy": strategy, "mode": mode}
 
     def resume(self, strategy: str, mode: str) -> dict[str, Any]:
+        self._validate_strategy_mode(strategy, mode)
         with self._lock:
             handle = self._workers.get((strategy, mode))
         if not handle or not handle.thread.is_alive():
@@ -317,6 +338,7 @@ class DeploymentManager:
         return {"status": "running", "strategy": strategy, "mode": mode}
 
     def square_off(self, strategy: str, mode: str) -> dict[str, Any]:
+        self._validate_strategy_mode(strategy, mode)
         with self._lock:
             handle = self._workers.get((strategy, mode))
         if not handle or not handle.thread.is_alive():
@@ -326,18 +348,23 @@ class DeploymentManager:
         return {"status": "squared_off", "strategy": strategy, "mode": mode}
 
     def reset_kill_switch(self, strategy: str, mode: str) -> dict[str, Any]:
+        from ..config import ensure_within
+        from .runner import _atomic_write_json
+
+        self._validate_strategy_mode(strategy, mode)
         with self._lock:
             handle = self._workers.get((strategy, mode))
         if handle and handle.thread.is_alive():
             handle.loop.reset_kill_switch()
         else:
-            hb_path = self.data_dir / "journal" / f"heartbeat-{strategy}-{mode}.json"
+            journal_dir = self.data_dir / "journal"
+            hb_path = ensure_within(journal_dir / f"heartbeat-{strategy}-{mode}.json", journal_dir)
             if hb_path.exists():
                 hb = json.loads(hb_path.read_text())
                 hb["kill_switch"] = False
                 if hb.get("status") == "halted":
                     hb["status"] = "stopped"
-                hb_path.write_text(json.dumps(hb, indent=2))
+                _atomic_write_json(hb_path, hb)
         TELEMETRY_BUS.emit("log", {"msg": f"Reset kill-switch for {strategy} ({mode})"}, worker=f"{strategy}:{mode}")
         return {"status": "reset", "strategy": strategy, "mode": mode}
 
@@ -350,8 +377,8 @@ class DeploymentManager:
                 try:
                     h.loop.risk.engage_kill_switch()
                     h.loop.square_off()
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("kill_all square-off failed for %s:%s: %s", h.strategy, h.mode, exc)
                 h.stop_event.set()
                 affected.append(f"{h.strategy}:{h.mode}")
         for h in handles:
