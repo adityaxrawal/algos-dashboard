@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from ..config import ensure_within, validate_safe_name
+
 COLUMNS = ["open", "high", "low", "close", "volume", "oi"]
 
 
@@ -20,8 +22,10 @@ class BarStore:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, symbol: str, timeframe: str) -> Path:
-        safe = symbol.replace("/", "_")
-        return self.root / timeframe / f"{safe}.parquet"
+        validate_safe_name(symbol, "symbol")
+        validate_safe_name(timeframe, "timeframe")
+        path = self.root / timeframe / f"{symbol}.parquet"
+        return ensure_within(path, self.root)
 
     def save(self, symbol: str, frame: pd.DataFrame, timeframe: str = "daily") -> Path:
         frame = frame.copy()

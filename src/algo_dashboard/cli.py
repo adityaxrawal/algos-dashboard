@@ -348,7 +348,20 @@ def cmd_walkforward(args, settings: Settings) -> None:
     missing = [s for s in symbols if s not in data]
     if missing:
         sys.exit(f"no bars in store for: {missing}")
+    from datetime import date as _date
+
     train = tuple(args.train.split(":"))
+    test = tuple(args.test.split(":"))
+    for label, pair in (("--train", train), ("--test", test)):
+        if len(pair) != 2:
+            sys.exit(f"{label} must be START:END (YYYY-MM-DD:YYYY-MM-DD)")
+        try:
+            d_start = _date.fromisoformat(pair[0])
+            d_end = _date.fromisoformat(pair[1])
+        except ValueError:
+            sys.exit(f"{label} dates must be YYYY-MM-DD, got {pair!r}")
+        if d_start >= d_end:
+            sys.exit(f"{label} start must be before end: {pair[0]} >= {pair[1]}")
     test = tuple(args.test.split(":"))
     if len(train) != 2 or len(test) != 2:
         sys.exit("use --train 2022-01-01:2023-12-31 --test 2024-01-01:2025-06-30")
@@ -386,6 +399,8 @@ def cmd_run(args, settings: Settings) -> None:
 
     scenario = load_scenario(args.config)
     mode = args.mode or scenario.mode
+    if mode == "live" and not settings.live_trading_enabled:
+        sys.exit("live mode is disabled: set LIVE_TRADING_ENABLED=true in .env")
     strategy = build_strategy(scenario)
     instruments = scenario.instruments()
 
@@ -605,6 +620,16 @@ def cmd_validate(args, settings: Settings) -> None:
 
     train = tuple(args.train.split(":"))
     test = tuple(args.test.split(":"))
+    for label, pair in (("--train", train), ("--test", test)):
+        if len(pair) != 2:
+            sys.exit(f"{label} must be START:END (YYYY-MM-DD:YYYY-MM-DD)")
+        try:
+            d_start = _date.fromisoformat(pair[0])
+            d_end = _date.fromisoformat(pair[1])
+        except ValueError:
+            sys.exit(f"{label} dates must be YYYY-MM-DD, got {pair!r}")
+        if d_start >= d_end:
+            sys.exit(f"{label} start must be before end: {pair[0]} >= {pair[1]}")
     from .strategies import STRATEGY_TIMEFRAME
 
     instruments = {s: resolved["instruments"][s] for s in data}
