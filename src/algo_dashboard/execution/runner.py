@@ -11,11 +11,14 @@ configured time, sleep, repeat.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from datetime import time as dtime
+from pathlib import Path
 
 import pandas as pd
 
@@ -50,6 +53,7 @@ class LoopConfig:
     daily_warmup_days: int = 90         # daily history lookback for S3/S5
     max_iterations: int | None = None  # tests use bounded loops
     feed_failure_limit: int = 5         # consecutive empty fetches before safe-mode halt
+    order_wait_s: float = 0.5           # bounded synchronous wait before async reconciliation
 
 
 class LiveBarBuilder:
@@ -205,6 +209,8 @@ class TradingLoop:
         self.notifier = notifier or Notifier()
         self.portfolio = PortfolioState(cash=starting_capital)
         self.history: dict[str, pd.DataFrame] = {s: pd.DataFrame(columns=["open", "high", "low", "close", "volume"]) for s in instruments}
+        self.daily_history: dict[str, pd.DataFrame] = {}
+        self.benchmark_history: dict[str, pd.DataFrame] = {}
         self.prices: dict[str, float] = {}
         self.bars = LiveBarBuilder(self.cfg.bar_interval_min)
         self._daily_state: dict[str, dict] = {}
@@ -214,6 +220,8 @@ class TradingLoop:
         self._square_off_done = False
         self._started = False
         self._feed_failures = 0
+        self._state_path = self.journal.root / f"state-{self.cfg.strategy_name}-{self.cfg.mode}.json"
+        self._heartbeat_path = self.journal.root / f"heartbeat-{self.cfg.strategy_name}-{self.cfg.mode}.json"
 
     # ---- lifecycle --------------------------------------------------------
 
@@ -222,6 +230,10 @@ class TradingLoop:
         lookback = self.cfg.daily_warmup_days if self.cfg.timeframe == "daily" else self.cfg.warmup_days * 2
         from_date = (today - timedelta(days=lookback)).isoformat()
         to_date = today.isoformat()
+        from ..data.quality import validate_ohlcv
+
+        need_daily = self.cfg.timeframe != "daily" and bool(getattr(self.strategy, "needs_daily_history", False))
+        daily_from = (today - timedelta(days=self.cfg.daily_warmup_days)).isoformat()
         for sym in self.instruments:
             if self.cfg.timeframe == "daily" and hasattr(self.feed, "daily_history"):
                 frame = self.feed.daily_history(sym, from_date, to_date)
@@ -231,22 +243,32 @@ class TradingLoop:
                 # CR-07/CR-11: validate + dedupe on ingestion; do NOT also seed
                 # the bar builder (that used to replay these bars a second time).
                 # Timestamp tz enters at the feed boundary (DhanClient -> IST).
-                from ..data.quality import validate_ohlcv
-
                 self.history[sym] = validate_ohlcv(frame)
                 self.prices[sym] = float(self.history[sym]["close"].iloc[-1])
+            if need_daily and hasattr(self.feed, "daily_history"):
+                d_frame = self.feed.daily_history(sym, daily_from, to_date)
+                if d_frame is not None and not d_frame.empty:
+                    self.daily_history[sym] = validate_ohlcv(d_frame)
+
+        bench_sym = getattr(getattr(self.strategy, "cfg", None), "benchmark", "")
+        if bench_sym and bench_sym not in self.instruments and hasattr(self.feed, "daily_history"):
+            b_frame = self.feed.daily_history(bench_sym, daily_from, to_date)
+            if b_frame is not None and not b_frame.empty:
+                self.benchmark_history[bench_sym] = validate_ohlcv(b_frame)
         self.reconcile_startup()
         self.strategy.on_start(self._context())
         self._started = True
+        self._write_heartbeat("warmed")
         logger.info("warmup done: %s", {s: len(f) for s, f in self.history.items()})
 
     def reconcile_startup(self) -> None:
-        """Adopt broker-side positions the loop does not know about (restart).
+        """Adopt broker-side positions and restore persisted strategy state on restart.
 
-        Without this, a restarted loop would double-order against live holdings.
-        Recovered positions map securityId -> symbol when needed and preserve
-        broker productType (so CNC/MARGIN swing holdings are not squared off at 15:00).
+        Restores strategy stops/targets/half_done flags from the atomic state
+        snapshot when available so restarts continue managing open positions
+        instead of flattening or orphaning them.
         """
+        saved_positions = self._restore_state()
         sec_to_sym = {str(inst.security_id): sym for sym, inst in self.instruments.items()}
         entries: list[dict] = []
         try:
@@ -259,7 +281,13 @@ class TradingLoop:
                     {"symbol": k, "quantity": qty, "product": default_prod, "avg_price": 0.0}
                     for k, qty in broker_pos.items()
                 ]
-        except Exception:  # noqa: BLE001 - paper brokers without state, offline runs
+        except Exception as exc:
+            logger.exception("startup position reconciliation failed")
+            if self.cfg.mode == "live":
+                self.notifier.send(
+                    f"[{self.cfg.strategy_name}] startup reconciliation failed: {exc}",
+                    level="error",
+                )
             return
 
         for item in entries:
@@ -276,13 +304,18 @@ class TradingLoop:
                     product = ProductType(str(product))
                 except ValueError:
                     product = ProductType.CNC if self.cfg.timeframe == "daily" else ProductType.INTRADAY
+            saved_meta = saved_positions.get(sym, {})
+            restored_tag = saved_meta.get("tag") or "recovered"
+            opened_at = pd.Timestamp(saved_meta["opened_at"]) if saved_meta.get("opened_at") else None
+            entry_costs = float(saved_meta.get("entry_costs") or 0.0)
             self.portfolio.positions[sym] = Position(
                 symbol=sym, quantity=qty, avg_price=price,
-                product=product, tag="recovered",
+                product=product, tag=restored_tag, opened_at=opened_at, entry_costs=entry_costs,
             )
-            msg = f"[{self.cfg.strategy_name}] recovered open position {sym} x{qty} ({product.value}) from broker at startup"
+            level = "info" if saved_meta.get("tag") else "error"
+            msg = f"[{self.cfg.strategy_name}] recovered open position {sym} x{qty} ({product.value}) tag={restored_tag}"
             logger.warning(msg)
-            self.notifier.send(msg, level="error")
+            self.notifier.send(msg, level=level)
 
     def run(self) -> None:
         if not self._started:
@@ -328,6 +361,7 @@ class TradingLoop:
             drained = self.bars.flush_due(now_ts)
 
         if not drained:
+            self._write_heartbeat("running")
             return
 
         for sym, bar in drained:
@@ -340,6 +374,8 @@ class TradingLoop:
         intents = self.strategy.on_bar(ctx) or []
         for intent in intents:
             self._execute(intent, now_ts)
+        self._save_state()
+        self._write_heartbeat("running")
 
     def _update_daily_bars(self, quotes: dict, now_ts: pd.Timestamp) -> list[tuple[str, pd.Series]]:
         """Accumulate intraday quotes into one bar per trading day, finalized once at daily_eval_time."""
@@ -421,6 +457,8 @@ class TradingLoop:
         if not self._square_off_done:
             self.square_off()
         self.strategy.on_end(self._context())
+        self._save_state()
+        self._write_heartbeat("stopped")
         logger.info("loop finished | cash=%.0f | positions=%s", self.portfolio.cash, self.broker.positions())
 
     # ---- internals --------------------------------------------------------
@@ -493,7 +531,12 @@ class TradingLoop:
             self.notifier.rejection(self.cfg.strategy_name, intent.symbol, rejection)
             return
 
-        result = self.broker.place(intent, self.instruments[intent.symbol], ref_price)
+        try:
+            result = self.broker.place(
+                intent, self.instruments[intent.symbol], ref_price, timeout_s=self.cfg.order_wait_s
+            )
+        except TypeError:
+            result = self.broker.place(intent, self.instruments[intent.symbol], ref_price)
         if not result.ok:
             self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
                 "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
@@ -538,10 +581,76 @@ class TradingLoop:
                 self.risk.record_fill_pnl(realized["net_pnl"], now=now_ts)
             else:
                 self.risk.record_fill_pnl(realized["net_pnl"])
+        self._save_state()
         self.notifier.fill(self.cfg.strategy_name, fill.side.value, fill.symbol, fill.quantity, fill.price)
+
+    def _save_state(self) -> None:
+        """Atomically persist strategy state and open position metadata."""
+        if not hasattr(self.strategy, "dump_state"):
+            return
+        pos_meta = {
+            sym: {
+                "tag": pos.tag,
+                "opened_at": pos.opened_at.isoformat() if pos.opened_at is not None else None,
+                "entry_costs": float(pos.entry_costs),
+            }
+            for sym, pos in self.portfolio.positions.items()
+            if pos.is_open
+        }
+        payload = {
+            "strategy": self.cfg.strategy_name,
+            "mode": self.cfg.mode,
+            "strategy_state": self.strategy.dump_state(),
+            "position_tags": pos_meta,
+        }
+        _atomic_write_json(self._state_path, payload)
+
+    def _restore_state(self) -> dict[str, dict]:
+        if not self._state_path.exists():
+            return {}
+        try:
+            payload = json.loads(self._state_path.read_text())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ignoring corrupt state snapshot %s: %s", self._state_path, exc)
+            return {}
+        if hasattr(self.strategy, "load_state") and isinstance(payload.get("strategy_state"), dict):
+            self.strategy.load_state(payload["strategy_state"])
+        pos_tags = payload.get("position_tags")
+        return pos_tags if isinstance(pos_tags, dict) else {}
+
+    def _write_heartbeat(self, status: str = "running") -> None:
+        margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        equity = self.portfolio.equity(self.prices, margin_rates)
+        positions_out = {
+            sym: {
+                "quantity": int(pos.quantity),
+                "avg_price": float(pos.avg_price),
+                "ltp": float(self.prices.get(sym, pos.avg_price)),
+                "unrealized_pnl": float(pos.unrealized(self.prices.get(sym, pos.avg_price))),
+                "product": pos.product.value,
+                "tag": pos.tag,
+            }
+            for sym, pos in self.portfolio.positions.items()
+            if pos.is_open
+        }
+        payload = {
+            "strategy": self.cfg.strategy_name,
+            "mode": self.cfg.mode,
+            "status": status,
+            "pid": os.getpid(),
+            "ts": pd.Timestamp(self._clock()).isoformat(),
+            "cash": float(self.portfolio.cash),
+            "equity": float(equity),
+            "daily_pnl": float(getattr(self.risk, "daily_pnl", 0.0)),
+            "kill_switch": bool(getattr(self.risk, "kill_switch", False)),
+            "pending_orders": len(self._pending_orders),
+            "positions": positions_out,
+        }
+        _atomic_write_json(self._heartbeat_path, payload)
 
     def _context(self, now_ts: pd.Timestamp | None = None) -> Context:
         margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        pending = frozenset(m["intent"].symbol for m in self._pending_orders.values())
         return Context(
             now=now_ts or pd.Timestamp(self._clock()),
             cash=self.portfolio.cash,
@@ -550,4 +659,14 @@ class TradingLoop:
             last_prices=self.prices,
             positions=self.portfolio.positions,
             instruments=self.instruments,
+            pending_symbols=pending,
+            daily_history=self.daily_history,
+            benchmark_history=self.benchmark_history,
         )
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, default=str))
+    os.replace(tmp, path)

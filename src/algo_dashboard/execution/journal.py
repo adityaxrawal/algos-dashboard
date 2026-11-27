@@ -8,6 +8,7 @@ and are safe to append to across restarts.
 from __future__ import annotations
 
 import csv
+import fcntl
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -82,13 +83,18 @@ class TradeJournal:
 
     def _append(self, filename: str, fields: list[str], row: dict[str, Any]) -> None:
         path = self.root / filename
-        with self._lock:
-            is_new = not path.exists()
-            with path.open("a", newline="") as fh:
+        with self._lock, path.open("a+", newline="") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                fh.seek(0, 2)
+                is_new = fh.tell() == 0
                 writer = csv.DictWriter(fh, fieldnames=fields)
                 if is_new:
                     writer.writeheader()
                 writer.writerow({k: row.get(k, "") for k in fields})
+                fh.flush()
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
     def _read(self, filename: str, fields: list[str]) -> pd.DataFrame:
         path = self.root / filename
