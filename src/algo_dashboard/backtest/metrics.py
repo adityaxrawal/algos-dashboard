@@ -52,11 +52,18 @@ class Metrics:
         }
 
 
-def max_drawdown(equity: pd.Series) -> tuple[float, float]:
+def max_drawdown(equity: pd.Series, starting_capital: float | None = None) -> tuple[float, float]:
     """Return (max drawdown %, max drawdown in INR)."""
-    peak = equity.cummax()
-    dd = equity - peak
-    dd_pct = (dd / peak).replace([np.inf, -np.inf], 0.0)
+    if equity.empty:
+        return 0.0, 0.0
+    if starting_capital is not None and starting_capital > 0 and float(equity.iloc[0]) != float(starting_capital):
+        base = pd.Series([float(starting_capital)], index=[equity.index[0] - pd.Timedelta(nanoseconds=1)])
+        series = pd.concat([base, equity.astype(float)])
+    else:
+        series = equity.astype(float)
+    peak = series.cummax()
+    dd = series - peak
+    dd_pct = (dd / peak).replace([np.inf, -np.inf], 0.0).fillna(0.0)
     return float(dd_pct.min() * 100), float(dd.min())
 
 
@@ -96,10 +103,22 @@ def sortino_ratio(
     return float(excess.mean() / semi * np.sqrt(periods_per_year))
 
 
-def daily_returns(equity: pd.Series) -> pd.Series:
-    """Standardized daily returns: end-of-day equity, pct_change."""
+def daily_returns(equity: pd.Series, starting_capital: float | None = None) -> pd.Series:
+    """Standardized daily returns: end-of-day equity, pct_change.
+
+    If `starting_capital` is given and Day 0's closing equity already differs
+    from `starting_capital`, Day 0's return vs `starting_capital` is included.
+    """
     eod = equity.resample("1D").last().dropna()
-    return eod.pct_change().dropna()
+    if eod.empty:
+        return pd.Series(dtype="float64")
+    rets = eod.pct_change().dropna()
+    if starting_capital is not None and starting_capital > 0 and not math.isclose(
+        float(eod.iloc[0]), float(starting_capital), rel_tol=1e-12, abs_tol=1e-12
+    ):
+        day0_ret = pd.Series([float(eod.iloc[0]) / float(starting_capital) - 1.0], index=[eod.index[0]])
+        rets = pd.concat([day0_ret, rets])
+    return rets
 
 
 def _streaks(pnls: pd.Series) -> tuple[int, int]:
@@ -135,19 +154,22 @@ def compute_metrics(
         return Metrics(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
     # risk-adjusted metrics standardized to daily returns (any timeframe)
-    daily = daily_returns(equity)
+    daily = daily_returns(equity, starting_capital=starting_capital)
     mar_daily = risk_free_annual / TRADING_DAYS_PER_YEAR
     ann_vol = float(daily.std() * np.sqrt(TRADING_DAYS_PER_YEAR) * 100) if len(daily) >= 2 else 0.0
 
-    days = (equity.index[-1] - equity.index[0]).days
-    years = days / 365.25
-    total_return = equity.iloc[-1] / starting_capital - 1.0
-    if starting_capital > 0 and years >= 1 / 365:
-        cagr = (equity.iloc[-1] / starting_capital) ** (1 / years) - 1.0
-    else:
-        # sub-day span: CAGR is not meaningful (and would overflow)
+    span = equity.index[-1] - equity.index[0]
+    years = span.total_seconds() / (365.25 * 86400.0)
+    total_return = equity.iloc[-1] / starting_capital - 1.0 if starting_capital > 0 else 0.0
+    if starting_capital <= 0 or span < pd.Timedelta(days=30):
+        # Short span (<30 calendar days): CAGR annualization is misleading/explosive
         cagr = 0.0
-    dd_pct, dd_inr = max_drawdown(equity)
+    elif equity.iloc[-1] <= 0:
+        # Blowup: equity <= 0 means -100% total return (avoid NaN/RuntimeWarning from negative base power)
+        cagr = -1.0
+    else:
+        cagr = (float(equity.iloc[-1]) / starting_capital) ** (1.0 / years) - 1.0
+    dd_pct, dd_inr = max_drawdown(equity, starting_capital=starting_capital)
     calmar = (float(cagr * 100) / abs(dd_pct)) if abs(dd_pct) > 0 else 0.0
     net_total_inr = float(equity.iloc[-1] - starting_capital)
     recovery = (net_total_inr / abs(dd_inr)) if abs(dd_inr) > 0 else 0.0
@@ -196,7 +218,19 @@ def compute_metrics(
     beta_val: float | None = None
     if benchmark_equity is not None and not benchmark_equity.dropna().empty:
         bench_daily = daily_returns(benchmark_equity.dropna())
-        joined = pd.concat([daily.rename("p"), bench_daily.rename("b")], axis=1).dropna()
+        p_norm = daily.copy()
+        p_norm.index = (
+            p_norm.index.tz_convert("Asia/Kolkata").tz_localize(None)
+            if getattr(p_norm.index, "tz", None) is not None
+            else p_norm.index
+        ).normalize()
+        b_norm = bench_daily.copy()
+        b_norm.index = (
+            b_norm.index.tz_convert("Asia/Kolkata").tz_localize(None)
+            if getattr(b_norm.index, "tz", None) is not None
+            else b_norm.index
+        ).normalize()
+        joined = pd.concat([p_norm.rename("p"), b_norm.rename("b")], axis=1, sort=True).dropna()
         if len(joined) >= 2:
             var_b = float(joined["b"].var(ddof=1))
             if var_b > 0:

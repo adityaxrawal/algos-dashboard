@@ -13,11 +13,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from ..types import Instrument
 from .compare import run_one, selection_score, walk_forward
 from .costs import CostModel
+from .engine import BacktestResult
 from .metrics import Metrics
 
 
@@ -78,6 +80,12 @@ def _trades_in_window(trades: pd.DataFrame, start, end) -> pd.DataFrame:
     return trades[(exits >= start) & (exits <= end)]
 
 
+def _to_ist_index(idx: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    if getattr(idx, "tz", None) is None:
+        return idx.tz_localize("Asia/Kolkata")
+    return idx.tz_convert("Asia/Kolkata")
+
+
 def regime_breakdown(
     strategy_factory,
     data: dict[str, pd.DataFrame],
@@ -87,13 +95,18 @@ def regime_breakdown(
     capital: float = 300_000.0,
     risk_factory=None,
     universe=None,
+    benchmark_symbol: str = "NIFTY",
+    result: BacktestResult | None = None,
 ) -> list[RegimeReport]:
-    """Run the strategy once, bucket its trades by the benchmark regime at exit."""
-    result = run_one(
-        "validate", strategy_factory(), data, instruments, cost_model, capital,
-        risk=risk_factory() if risk_factory else None,
-        universe=universe,
-    )
+    """Bucket trades by benchmark regime at exit (reuses `result` when supplied)."""
+    if result is None:
+        result = run_one(
+            "validate", strategy_factory(), data, instruments, cost_model, capital,
+            risk=risk_factory() if risk_factory else None,
+            universe=universe,
+            benchmark=benchmark,
+            benchmark_symbol=benchmark_symbol,
+        )
     labels = benchmark_regimes(benchmark)
 
     reports: list[RegimeReport] = []
@@ -101,14 +114,17 @@ def regime_breakdown(
     if all_trades.empty:
         return [RegimeReport("all", 0, 0.0, result.metrics)]
 
-    exits = pd.to_datetime(all_trades["exit_ts"])
-    # regime label: last benchmark bar at or before the exit
-    def _label(ts: pd.Timestamp) -> str:
-        prior = labels.loc[:ts]
-        return str(prior.iloc[-1]) if len(prior) else "warmup"
+    if labels.empty:
+        regime_labels = ["warmup"] * len(all_trades)
+    else:
+        lbl_idx = _to_ist_index(pd.DatetimeIndex(labels.index))
+        exits_idx = _to_ist_index(pd.DatetimeIndex(pd.to_datetime(all_trades["exit_ts"])))
+        pos = lbl_idx.searchsorted(exits_idx, side="right") - 1
+        lbl_vals = labels.to_numpy()
+        regime_labels = [str(lbl_vals[i]) if i >= 0 else "warmup" for i in pos]
 
     all_trades = all_trades.copy()
-    all_trades["regime"] = [_label(ts) for ts in exits]
+    all_trades["regime"] = regime_labels
     for regime, grp in all_trades.groupby("regime"):
         wins = grp[grp["net_pnl"] > 0]
         losses = grp[grp["net_pnl"] <= 0]
@@ -146,21 +162,29 @@ def validation_report(
     capital: float = 300_000.0,
     risk_factory=None,
     universe=None,
+    benchmark_symbol: str = "NIFTY",
 ) -> dict:
     """The full pre-deployment report: regimes + walk-forward stability."""
     result = run_one(
         "validate", strategy_factory(), data, instruments, cost_model, capital,
         risk=risk_factory() if risk_factory else None,
         universe=universe,
+        benchmark=benchmark,
+        benchmark_symbol=benchmark_symbol,
     )
-    years = max((result.equity.index[-1] - result.equity.index[0]).days / 365.25, 1e-9)
+    years = (
+        max((result.equity.index[-1] - result.equity.index[0]).total_seconds() / (365.25 * 86400.0), 1e-9)
+        if len(result.equity) >= 2
+        else 0.0
+    )
     regimes = regime_breakdown(
         strategy_factory, data, instruments, benchmark, cost_model, capital,
-        risk_factory=risk_factory, universe=universe,
+        risk_factory=risk_factory, universe=universe, benchmark_symbol=benchmark_symbol,
+        result=result,
     )
     wf = walk_forward(
         strategy_factory, data, instruments, train_slice, test_slice, cost_model, capital,
-        risk_factory=risk_factory, universe=universe,
+        risk_factory=risk_factory, universe=universe, benchmark=benchmark, benchmark_symbol=benchmark_symbol,
     )
     return {
         "overall": result.metrics.as_dict(),
@@ -170,6 +194,78 @@ def validation_report(
         "n_trades": int(result.metrics.n_trades),
         "verdict": _verdict(result.metrics, wf),
     }
+
+
+def cost_stress_report(
+    strategy_factory,
+    data: dict[str, pd.DataFrame],
+    instruments: dict[str, Instrument],
+    cost_model: CostModel | None = None,
+    slippage_multipliers: tuple[float, ...] = (1.0, 2.0, 3.0),
+    capital: float = 300_000.0,
+    risk_factory=None,
+    universe=None,
+    benchmark: pd.DataFrame | None = None,
+    benchmark_symbol: str = "NIFTY",
+) -> list[dict]:
+    """Evaluate strategy sensitivity across slippage multipliers (1x, 2x, 3x)."""
+    base = cost_model or CostModel()
+    rows: list[dict] = []
+    for mult in slippage_multipliers:
+        stressed = CostModel(
+            slippage_pct=base.slippage_pct * mult,
+            slippage_ticks=base.slippage_ticks * mult,
+        )
+        res = run_one(
+            f"stress-{mult}x", strategy_factory(), data, instruments, stressed, capital,
+            risk=risk_factory() if risk_factory else None,
+            universe=universe,
+            benchmark=benchmark,
+            benchmark_symbol=benchmark_symbol,
+        )
+        rows.append({
+            "slippage_mult": mult,
+            "total_return_pct": round(res.metrics.total_return_pct, 4),
+            "sharpe": round(res.metrics.sharpe, 4),
+            "expectancy_inr": round(res.metrics.expectancy_inr, 2),
+            "n_trades": int(res.metrics.n_trades),
+            "total_costs_inr": round(res.metrics.total_costs_inr, 2),
+        })
+    return rows
+
+
+def parameter_sensitivity(
+    strategy_builder,
+    param_grid: list[dict],
+    data: dict[str, pd.DataFrame],
+    instruments: dict[str, Instrument],
+    cost_model: CostModel | None = None,
+    capital: float = 300_000.0,
+    risk_factory=None,
+    universe=None,
+) -> list[dict]:
+    """Run a parameter perturbation grid and report score/return/Sharpe stability."""
+    rows: list[dict] = []
+    for params in param_grid:
+        res = run_one(
+            "param", strategy_builder(params), data, instruments, cost_model, capital,
+            risk=risk_factory() if risk_factory else None, universe=universe,
+        )
+        years = (
+            max((res.equity.index[-1] - res.equity.index[0]).total_seconds() / (365.25 * 86400.0), 1e-9)
+            if len(res.equity) >= 2
+            else 0.0
+        )
+        score = selection_score(res.metrics, years, capital)
+        rows.append({
+            "params": dict(params),
+            "score": round(float(score) if np.isfinite(score) else 0.0, 4),
+            "total_return_pct": round(res.metrics.total_return_pct, 4),
+            "sharpe": round(res.metrics.sharpe, 4),
+            "max_drawdown_pct": round(res.metrics.max_drawdown_pct, 4),
+            "n_trades": int(res.metrics.n_trades),
+        })
+    return rows
 
 
 def _verdict(metrics: Metrics, wf: dict) -> str:

@@ -35,7 +35,7 @@ class ComparisonRow:
 def _years_of(equity: pd.Series) -> float:
     if len(equity) < 2:
         return 0.0
-    return max((equity.index[-1] - equity.index[0]).days / 365.25, 1e-9)
+    return max((equity.index[-1] - equity.index[0]).total_seconds() / (365.25 * 86400.0), 1e-9)
 
 
 def selection_score(metrics: Metrics, years: float, starting_capital: float = 100_000.0) -> float:
@@ -64,11 +64,15 @@ def run_one(
     risk: RiskGate | None = None,
     universe=None,
     trade_start: pd.Timestamp | str | None = None,
+    benchmark: pd.DataFrame | None = None,
+    benchmark_symbol: str = "NIFTY",
 ) -> BacktestResult:
     engine = BacktestEngine(
         instruments, cost_model=cost_model, starting_capital=capital, risk=risk, universe=universe
     )
-    return engine.run(strategy, data, trade_start=trade_start)
+    return engine.run(
+        strategy, data, trade_start=trade_start, benchmark=benchmark, benchmark_symbol=benchmark_symbol
+    )
 
 
 def compare(
@@ -79,12 +83,17 @@ def compare(
     capital: float = 300_000.0,
     risk_factory: Callable[[], RiskGate] | None = None,
     universe=None,
+    benchmark: pd.DataFrame | None = None,
+    benchmark_symbol: str = "NIFTY",
 ) -> pd.DataFrame:
     """Run every strategy factory over the same data; return a ranked DataFrame."""
     rows: list[dict] = []
     for name, factory in strategies.items():
         risk = risk_factory() if risk_factory else None
-        result = run_one(name, factory(), data, instruments, cost_model, capital, risk=risk, universe=universe)
+        result = run_one(
+            name, factory(), data, instruments, cost_model, capital,
+            risk=risk, universe=universe, benchmark=benchmark, benchmark_symbol=benchmark_symbol,
+        )
         years = _years_of(result.equity)
         row = ComparisonRow(strategy=name, metrics=result.metrics, years=years,
                             score=selection_score(result.metrics, years, capital))
@@ -104,6 +113,8 @@ def walk_forward(
     risk_factory: Callable[[], RiskGate] | None = None,
     universe=None,
     warmup_days: int = 90,
+    benchmark: pd.DataFrame | None = None,
+    benchmark_symbol: str = "NIFTY",
 ) -> dict:
     """Report train vs test metrics with identical parameters (stability check).
 
@@ -127,13 +138,27 @@ def walk_forward(
 
     train_data, _ = _slice_data(train_slice, pre_days=0)
     test_data, test_trade_start = _slice_data(test_slice, pre_days=warmup_days)
+    train_bench = (
+        benchmark.loc[train_slice[0] : train_slice[1]]
+        if benchmark is not None and isinstance(train_slice, tuple)
+        else benchmark
+    )
+    test_bench = None
+    if benchmark is not None:
+        if isinstance(test_slice, tuple):
+            b_start = (pd.Timestamp(test_slice[0]) - pd.Timedelta(days=warmup_days)).strftime("%Y-%m-%d")
+            test_bench = benchmark.loc[b_start : test_slice[1]]
+        else:
+            test_bench = benchmark
     train = run_one(
         "train", strategy_factory(), train_data, instruments, cost_model, capital,
         risk=risk_factory() if risk_factory else None, universe=universe,
+        benchmark=train_bench, benchmark_symbol=benchmark_symbol,
     )
     test = run_one(
         "test", strategy_factory(), test_data, instruments, cost_model, capital,
-        risk=risk_factory() if risk_factory else None, universe=universe, trade_start=test_trade_start,
+        risk=risk_factory() if risk_factory else None, universe=universe,
+        trade_start=test_trade_start, benchmark=test_bench, benchmark_symbol=benchmark_symbol,
     )
 
     train_years = _years_of(train.equity)
