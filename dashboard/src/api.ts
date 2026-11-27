@@ -27,17 +27,83 @@ export interface Summary {
   max_drawdown_pct: number;
   max_drawdown_inr: number;
   win_rate_pct: number;
-  profit_factor: number;
+  profit_factor: number | null;
   expectancy_inr: number;
   n_trades: number;
   avg_holding_days: number;
   exposure_pct: number;
+  calmar_ratio?: number;
+  annualized_vol_pct?: number;
+  avg_win_inr?: number;
+  avg_loss_inr?: number;
+  payoff_ratio?: number | null;
+  recovery_factor?: number;
+  max_consec_wins?: number;
+  max_consec_losses?: number;
+  total_costs_inr?: number;
+  alpha_annual_pct?: number | null;
+  beta?: number | null;
+}
+
+export interface ComparisonRow extends Summary {
+  strategy: string;
+  years?: number;
+  score: number;
+}
+
+export interface StrategyScenario {
+  config_file: string;
+  strategy: string;
+  mode: string;
+  timeframe: string;
+  capital: number;
+  bar_interval_min: number;
+  entry_start: string;
+  entry_end: string;
+  square_off: string;
+  allow_overnight: boolean;
+  max_notional_per_trade: number | null;
+  max_positions: number | null;
+  symbols: {
+    symbol: string;
+    segment: string;
+    instrument: string;
+    lot_size: number;
+    margin_pct: number;
+  }[];
+  params: Record<string, unknown>;
+}
+
+export interface FillRecord {
+  ts?: string;
+  strategy?: string;
+  mode?: string;
+  symbol?: string;
+  side?: string;
+  quantity?: number;
+  price?: number;
+  costs?: number;
+  tag?: string;
+  reason?: string;
+}
+
+export interface OrderRecord {
+  ts?: string;
+  strategy?: string;
+  mode?: string;
+  symbol?: string;
+  side?: string;
+  quantity?: number;
+  order_type?: string;
+  status?: string;
+  order_id?: string;
+  reason?: string;
 }
 
 export interface JournalState {
   trades: Trade[];
-  fills: Record<string, unknown>[];
-  orders: Record<string, unknown>[];
+  fills: FillRecord[];
+  orders: OrderRecord[];
   daily_pnl: { exit_ts?: string; net_pnl: number }[];
   counts: { trades: number; fills: number; orders: number };
 }
@@ -47,6 +113,7 @@ export interface Status {
   n_trades: number;
   data_latest: Record<string, string>;
   rejections: number;
+  recent_rejections?: OrderRecord[];
 }
 
 async function getJSON<T>(path: string): Promise<T> {
@@ -60,7 +127,8 @@ export const api = {
   trades: (name: string) => getJSON<Trade[]>(`/api/backtests/${name}/trades`),
   equity: (name: string) => getJSON<EquityPoint[]>(`/api/backtests/${name}/equity`),
   summary: (name: string) => getJSON<Summary>(`/api/backtests/${name}/summary`),
-  comparison: () => getJSON<(Summary & { strategy: string; score: number })[]>("/api/comparison"),
+  comparison: () => getJSON<ComparisonRow[]>("/api/comparison"),
+  strategies: () => getJSON<StrategyScenario[]>("/api/strategies"),
   journalTrades: () => getJSON<Trade[]>("/api/journal/trades"),
   journalState: () => getJSON<JournalState>("/api/journal/state"),
   status: () => getJSON<Status>("/api/status"),

@@ -159,3 +159,46 @@ th {
   display: flex;
   gap: 6px;
 }
+
+.ops-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-radius: 6px;
+  margin-top: 12px;
+}
+
+.subnav {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.strategy-card {
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.strategy-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.pill {
+  font-size: 11px;
+  color: var(--accent);
+  background: rgba(77, 163, 255, 0.12);
+  padding: 2px 8px;
+  border-radius: 999px;
+}

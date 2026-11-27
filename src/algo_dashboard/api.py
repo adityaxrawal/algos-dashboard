@@ -7,13 +7,18 @@ Then: cd dashboard && npm install && npm run dev   (proxies /api to :8000)
 from __future__ import annotations
 
 import json
+import logging
+import math
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import Settings
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="algo-dashboard bridge", version="0.1.0")
 app.add_middleware(
@@ -26,6 +31,39 @@ app.add_middleware(
 
 def _data_dir() -> Path:
     return Settings.load().data_dir
+
+
+# mtime_ns -> (mtime_ns, latest_ts_str) cache for BarStore parquet tails
+_PARQUET_TAIL_CACHE: dict[Path, tuple[int, str | None]] = {}
+
+
+def _json_safe(obj: Any) -> Any:
+    """Recursively convert non-finite floats (inf/-inf/NaN) to None for RFC-8259 JSON."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+def _read_csv_safe(path: Path, **kwargs) -> pd.DataFrame:
+    if not path.exists() or path.stat().st_size == 0:
+        return pd.DataFrame()
+    try:
+        return pd.read_csv(path, **kwargs)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+
+
+def _frame_records(frame: pd.DataFrame, date_format: str | None = None) -> list[dict]:
+    if frame.empty:
+        return []
+    kw = {"orient": "records"}
+    if date_format:
+        kw["date_format"] = date_format
+    return _json_safe(json.loads(frame.to_json(**kw)))
 
 
 @app.get("/api/health")
@@ -56,8 +94,7 @@ def backtest_trades(name: str) -> list[dict]:
     path = _data_dir() / "backtests" / f"{name}-trades.csv"
     if not path.exists():
         raise HTTPException(404, f"no trade log for {name}")
-    frame = pd.read_csv(path)
-    return json.loads(frame.to_json(orient="records", date_format="iso"))
+    return _frame_records(_read_csv_safe(path), date_format="iso")
 
 
 @app.get("/api/backtests/{name}/equity")
@@ -66,9 +103,11 @@ def backtest_equity(name: str) -> list[dict]:
     path = _data_dir() / "backtests" / f"{name}-equity.csv"
     if not path.exists():
         raise HTTPException(404, f"no equity curve for {name}")
-    frame = pd.read_csv(path, parse_dates=True)
+    frame = _read_csv_safe(path, parse_dates=True)
+    if frame.empty:
+        return []
     frame.columns = ["timestamp", "equity"][: len(frame.columns)]
-    return json.loads(frame.to_json(orient="records", date_format="iso"))
+    return _frame_records(frame, date_format="iso")
 
 
 @app.get("/api/journal/trades")
@@ -76,7 +115,7 @@ def journal_trades() -> list[dict]:
     from .execution.journal import TradeJournal
 
     frame = TradeJournal(_data_dir() / "journal").trades()
-    return json.loads(frame.to_json(orient="records", date_format="iso"))
+    return _frame_records(frame, date_format="iso")
 
 
 @app.get("/api/journal/daily-pnl")
@@ -84,7 +123,7 @@ def journal_daily_pnl() -> list[dict]:
     from .execution.journal import TradeJournal
 
     frame = TradeJournal(_data_dir() / "journal").daily_pnl()
-    return json.loads(frame.to_json(orient="records", date_format="iso"))
+    return _frame_records(frame, date_format="iso")
 
 
 @app.get("/api/backtests/{name}/summary")
@@ -93,7 +132,7 @@ def backtest_summary(name: str) -> dict:
     path = _data_dir() / "backtests" / f"{name}-summary.json"
     if not path.exists():
         raise HTTPException(404, f"no summary for {name}")
-    return json.loads(path.read_text())
+    return _json_safe(json.loads(path.read_text()))
 
 
 @app.get("/api/comparison")
@@ -102,8 +141,45 @@ def comparison() -> list[dict]:
     files = sorted(folder.glob("comparison-*.csv")) if folder.exists() else []
     if not files:
         return []
-    frame = pd.read_csv(files[-1])
-    return json.loads(frame.to_json(orient="records"))
+    return _frame_records(_read_csv_safe(files[-1]))
+
+
+@app.get("/api/strategies")
+def strategies() -> list[dict]:
+    """Return configured strategy scenarios from config/s*.json for the UI overview."""
+    from .scenario import load_scenario
+
+    cfg_dir = _data_dir().parent / "config"
+    if not cfg_dir.exists():
+        cfg_dir = Path("config")
+    out: list[dict] = []
+    for path in sorted(cfg_dir.glob("s*.json")):
+        try:
+            sc = load_scenario(path)
+        except (ValueError, KeyError, OSError) as exc:
+            logger.warning("skipping unreadable scenario %s: %s", path.name, exc)
+            continue
+        out.append({
+            "config_file": path.name,
+            "strategy": sc.strategy,
+            "mode": sc.mode,
+            "timeframe": sc.timeframe,
+            "capital": sc.capital,
+            "bar_interval_min": sc.bar_interval_min,
+            "entry_start": sc.entry_start.strftime("%H:%M"),
+            "entry_end": sc.entry_end.strftime("%H:%M"),
+            "square_off": sc.square_off.strftime("%H:%M"),
+            "allow_overnight": sc.allow_overnight,
+            "max_notional_per_trade": sc.max_notional_per_trade,
+            "max_positions": sc.max_positions,
+            "symbols": [
+                {"symbol": s.symbol, "segment": s.segment, "instrument": s.instrument,
+                 "lot_size": s.lot_size, "margin_pct": s.margin_pct}
+                for s in sc.symbols
+            ],
+            "params": sc.params,
+        })
+    return out
 
 
 @app.get("/api/journal/state")
@@ -113,10 +189,10 @@ def journal_state() -> dict:
     journal = TradeJournal(_data_dir() / "journal")
     trades, fills, orders = journal.trades(), journal.fills(), journal.orders()
     return {
-        "trades": json.loads(trades.tail(200).to_json(orient="records", date_format="iso")),
-        "fills": json.loads(fills.tail(200).to_json(orient="records", date_format="iso")),
-        "orders": json.loads(orders.tail(200).to_json(orient="records", date_format="iso")),
-        "daily_pnl": json.loads(journal.daily_pnl().to_json(orient="records", date_format="iso")),
+        "trades": _frame_records(trades.tail(200), date_format="iso"),
+        "fills": _frame_records(fills.tail(200), date_format="iso"),
+        "orders": _frame_records(orders.tail(200), date_format="iso"),
+        "daily_pnl": _frame_records(journal.daily_pnl(), date_format="iso"),
         "counts": {"trades": len(trades), "fills": len(fills), "orders": len(orders)},
     }
 
@@ -130,16 +206,28 @@ def status() -> dict:
     data_dir = _data_dir()
     journal = TradeJournal(data_dir / "journal")
     trades = journal.trades()
+    orders = journal.orders()
     store = BarStore(data_dir)
     latest: dict[str, str] = {}
     for tf in ("daily", "5m", "1m"):
         for sym in store.symbols(tf):
+            path = store._path(sym, tf)
+            mtime_ns = path.stat().st_mtime_ns if path.exists() else 0
+            cached = _PARQUET_TAIL_CACHE.get(path)
+            if cached is not None and cached[0] == mtime_ns:
+                if cached[1] is not None:
+                    latest[f"{sym}@{tf}"] = cached[1]
+                continue
             frame = store.load(sym, tf)
-            if frame is not None and not frame.empty:
-                latest[f"{sym}@{tf}"] = str(frame.index[-1])
+            ts_str = str(frame.index[-1]) if (frame is not None and not frame.empty) else None
+            _PARQUET_TAIL_CACHE[path] = (mtime_ns, ts_str)
+            if ts_str is not None:
+                latest[f"{sym}@{tf}"] = ts_str
+    rejected_df = orders[orders["status"] == "rejected"] if len(orders) else pd.DataFrame()
     return {
         "last_trade_ts": str(trades["exit_ts"].iloc[-1]) if len(trades) else None,
         "n_trades": len(trades),
         "data_latest": latest,
-        "rejections": int((journal.orders()["status"] == "rejected").sum()) if len(journal.orders()) else 0,
+        "rejections": len(rejected_df),
+        "recent_rejections": _frame_records(rejected_df.tail(10)),
     }
