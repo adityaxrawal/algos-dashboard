@@ -34,13 +34,15 @@ class PaperBroker(Broker):
         self._orders: list[dict] = []
         self._fills: list[Fill] = []
         self._seq = 0
+        self._dp_charged: set[tuple[object, str]] = set()
 
     # ---- Broker interface -------------------------------------------------
 
     def place(self, intent: OrderIntent, instrument: Instrument, ref_price: float) -> OrderResult:
         self._seq += 1
         order_id = f"paper-{self._seq}"
-        price = self._fill_price(intent, ref_price)
+        tick_size = instrument.tick_size if instrument is not None else 0.05
+        price = self._fill_price(intent, ref_price, tick_size=tick_size)
         if price is None:
             self._orders.append({"order_id": order_id, "status": "rejected", "reason": "no ref price", "intent": intent})
             return OrderResult(False, order_id, "no reference price")
@@ -48,6 +50,10 @@ class PaperBroker(Broker):
         margin_rate = instrument.margin_pct if instrument is not None else self.margin_rates.get(intent.symbol, 1.0)
         self._margin_rates[intent.symbol] = margin_rate
 
+        fill_ts = pd.Timestamp.now(tz="Asia/Kolkata")
+        is_deriv = instrument.is_deriv if instrument is not None else (intent.product == ProductType.MARGIN)
+        dp_key = (fill_ts.date(), intent.symbol)
+        charge_dp = (not is_deriv) and intent.product == ProductType.CNC and intent.side == Side.SELL and (dp_key not in self._dp_charged)
         costs = self.costs.fill_cost(
             price,
             intent.quantity,
@@ -55,7 +61,10 @@ class PaperBroker(Broker):
             intent.product,
             segment=instrument.segment if instrument is not None else _segment_of(intent),
             instrument_type=instrument.instrument_type if instrument is not None else "EQUITY",
+            charge_dp=charge_dp,
         )
+        if charge_dp and costs.get("dp_charge", 0.0) > 0:
+            self._dp_charged.add(dp_key)
         total_cost = sum(costs.values())
         prev = self._positions.get(intent.symbol, 0)
         avg = self._avg.get(intent.symbol, price)
@@ -87,7 +96,7 @@ class PaperBroker(Broker):
             side=intent.side,
             quantity=intent.quantity,
             price=price,
-            timestamp=pd.Timestamp.now(tz="Asia/Kolkata"),
+            timestamp=fill_ts,
             costs=costs,
             tag=intent.tag,
         )
@@ -120,23 +129,23 @@ class PaperBroker(Broker):
                 value += abs(qty) * avg * rate + (prices[sym] - avg) * qty
         return value
 
-    def _fill_price(self, intent: OrderIntent, ref_price: float) -> float | None:
+    def _fill_price(self, intent: OrderIntent, ref_price: float, tick_size: float = 0.05) -> float | None:
         if ref_price <= 0:
             return None
         if intent.order_type == OrderType.MARKET:
-            return self.costs.slippage_price(ref_price, intent.side.value)
+            return self.costs.slippage_price(ref_price, intent.side.value, tick_size=tick_size)
         if intent.order_type == OrderType.LIMIT and intent.limit_price:
             if intent.side == Side.BUY and ref_price <= intent.limit_price:
-                return self.costs.slippage_price(ref_price, intent.side.value)
+                return self.costs.slippage_price(ref_price, intent.side.value, tick_size=tick_size)
             if intent.side == Side.SELL and ref_price >= intent.limit_price:
-                return self.costs.slippage_price(ref_price, intent.side.value)
+                return self.costs.slippage_price(ref_price, intent.side.value, tick_size=tick_size)
             return None
         if intent.order_type == OrderType.STOP_MARKET and intent.stop_price:
             triggered = (intent.side == Side.BUY and ref_price >= intent.stop_price) or (
                 intent.side == Side.SELL and ref_price <= intent.stop_price
             )
-            return self.costs.slippage_price(ref_price, intent.side.value) if triggered else None
-        return self.costs.slippage_price(ref_price, intent.side.value)
+            return self.costs.slippage_price(ref_price, intent.side.value, tick_size=tick_size) if triggered else None
+        return self.costs.slippage_price(ref_price, intent.side.value, tick_size=tick_size)
 
 
 def _segment_of(intent: OrderIntent):

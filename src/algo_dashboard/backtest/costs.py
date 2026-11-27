@@ -54,11 +54,21 @@ class CostModel:
         product: ProductType,
         segment: Segment,
         instrument_type: str,
+        charge_dp: bool = True,
     ) -> dict[str, float]:
         """Return a breakdown of charges for one fill. All values >= 0 (INR)."""
+        inst_upper = instrument_type.upper()
+        if inst_upper == "INDEX":
+            raise ValueError(
+                f"Spot index ({segment.value}/{instrument_type}) is non-tradable; "
+                "use a tradable contract (EQUITY, FUTIDX, OPTIDX, FUTSTK, OPTSTK)."
+            )
+        if inst_upper not in ("EQUITY", "FUTIDX", "OPTIDX", "FUTSTK", "OPTSTK"):
+            raise ValueError(f"Unsupported instrument_type: {instrument_type!r}")
+
         turnover = price * quantity
         is_buy = side == "BUY"
-        is_fno = segment in (Segment.NSE_FNO,) or instrument_type != "EQUITY"
+        is_fno = segment in (Segment.NSE_FNO,) or inst_upper != "EQUITY"
 
         # Brokerage
         if product == ProductType.CNC:
@@ -70,7 +80,7 @@ class CostModel:
 
         # STT (charged on the taxed leg)
         if is_fno:
-            if instrument_type.startswith("FUT"):
+            if inst_upper.startswith("FUT"):
                 stt = 0.0 if is_buy else turnover * self.stt_futures_sell_pct
             else:
                 stt = 0.0 if is_buy else turnover * self.stt_options_sell_pct
@@ -81,7 +91,7 @@ class CostModel:
 
         # Exchange transaction charges
         if is_fno:
-            txn = turnover * (self.txn_nse_futures_pct if instrument_type.startswith("FUT") else self.txn_nse_options_pct)
+            txn = turnover * (self.txn_nse_futures_pct if inst_upper.startswith("FUT") else self.txn_nse_options_pct)
         else:
             txn = turnover * self.txn_nse_equity_pct
 
@@ -89,7 +99,7 @@ class CostModel:
         ipft = turnover * self.ipft_pct
         dp_charge = (
             self.dp_charge_delivery_sell
-            if (not is_fno and product == ProductType.CNC and not is_buy)
+            if (charge_dp and not is_fno and product == ProductType.CNC and not is_buy)
             else 0.0
         )
         gst = (brokerage + txn + sebi + ipft + dp_charge) * self.gst_pct
@@ -115,6 +125,11 @@ class CostModel:
         }
 
     def slippage_price(self, price: float, side: str, tick_size: float = 0.05) -> float:
-        """Adverse price adjustment applied to fills."""
+        """Adverse price adjustment applied to fills, snapped to `tick_size` when slippage > 0."""
         slip = price * self.slippage_pct + self.slippage_ticks * tick_size
-        return price + slip if side == "BUY" else price - slip
+        if slip == 0:
+            return price
+        raw = price + slip if side == "BUY" else price - slip
+        if tick_size and tick_size > 0:
+            raw = round(raw / tick_size) * tick_size
+        return round(raw, 6)
