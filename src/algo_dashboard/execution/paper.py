@@ -10,6 +10,7 @@ import logging
 
 import pandas as pd
 
+from ..accounting import apply_fill_accounting
 from ..backtest.costs import CostModel
 from ..types import Fill, Instrument, OrderIntent, OrderType, ProductType, Side
 from .broker import Broker, OrderResult
@@ -56,49 +57,30 @@ class PaperBroker(Broker):
             instrument_type=instrument.instrument_type if instrument is not None else "EQUITY",
         )
         total_cost = sum(costs.values())
-        signed = intent.quantity * intent.side.sign
         prev = self._positions.get(intent.symbol, 0)
-        new_qty = prev + signed
         avg = self._avg.get(intent.symbol, price)
+        acc = apply_fill_accounting(
+            prev_qty=prev,
+            prev_avg=avg,
+            fill_qty=intent.quantity,
+            side_sign=intent.side.sign,
+            price=price,
+            total_cost=total_cost,
+            margin_rate=margin_rate,
+        )
 
         # Cash accounting. Closing/reducing fills are always allowed — a lack of
         # free cash must never trap an open position. Only opening / increasing
         # exposure (including the leftover side of a reversal) needs capital.
-        if prev == 0 or prev * signed > 0:
-            delta = -(price * intent.quantity * margin_rate + total_cost)
-            if self.cash + delta < 0:
-                self._orders.append({"order_id": order_id, "status": "rejected", "reason": "insufficient capital"})
-                return OrderResult(False, order_id, "insufficient capital")
-            self.cash += delta
-            if prev == 0:
-                self._avg[intent.symbol] = price
-            else:  # scale-in: weighted average entry
-                self._avg[intent.symbol] = (avg * abs(prev) + price * intent.quantity) / (abs(prev) + intent.quantity)
-        elif abs(signed) <= abs(prev):
-            # pure reduce / close: release margin on the closed part, realize PnL
-            closed = intent.quantity
-            direction = 1 if prev > 0 else -1
-            self.cash += closed * avg * margin_rate + (price - avg) * closed * direction - total_cost
-            if new_qty == 0:
-                self._avg.pop(intent.symbol, None)
+        if (acc.opened_or_scaled or acc.reversed_side) and self.cash + acc.cash_delta < 0:
+            self._orders.append({"order_id": order_id, "status": "rejected", "reason": "insufficient capital"})
+            return OrderResult(False, order_id, "insufficient capital")
+        self.cash += acc.cash_delta
+        if acc.new_qty == 0:
+            self._avg.pop(intent.symbol, None)
         else:
-            # reversal: close the old position, open the leftover at this price
-            closed = abs(prev)
-            direction = 1 if prev > 0 else -1
-            leftover = abs(new_qty)
-            delta = (
-                closed * avg * margin_rate
-                + (price - avg) * closed * direction
-                - total_cost
-                - price * leftover * margin_rate
-            )
-            if self.cash + delta < 0:
-                self._orders.append({"order_id": order_id, "status": "rejected", "reason": "insufficient capital"})
-                return OrderResult(False, order_id, "insufficient capital")
-            self.cash += delta
-            self._avg[intent.symbol] = price  # leftover opens here
-
-        self._positions[intent.symbol] = new_qty
+            self._avg[intent.symbol] = acc.new_avg_price
+        self._positions[intent.symbol] = acc.new_qty
 
         fill = Fill(
             symbol=intent.symbol,

@@ -97,6 +97,7 @@ class Position:
     product: ProductType = ProductType.INTRADAY
     tag: str = ""
     opened_at: pd.Timestamp | None = None
+    entry_costs: float = 0.0
 
     @property
     def is_open(self) -> bool:

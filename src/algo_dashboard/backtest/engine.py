@@ -19,6 +19,7 @@ from typing import Protocol
 
 import pandas as pd
 
+from ..accounting import apply_fill_accounting, mark_to_market_equity
 from ..types import (
     Instrument,
     OrderIntent,
@@ -101,12 +102,14 @@ class BacktestEngine:
         starting_capital: float = 300_000.0,
         risk: RiskGate | None = None,
         order_ttl_bars: int = 1,
+        universe=None,
     ) -> None:
         self.instruments = instruments
         self.costs = cost_model or CostModel()
         self.starting_capital = starting_capital
         self.risk = risk
         self.order_ttl_bars = order_ttl_bars
+        self.universe = universe
 
         self.cash = starting_capital
         self.positions: dict[str, Position] = {}
@@ -120,7 +123,12 @@ class BacktestEngine:
 
     # ---- public API -------------------------------------------------------
 
-    def run(self, strategy, data: dict[str, pd.DataFrame]) -> BacktestResult:
+    def run(
+        self,
+        strategy,
+        data: dict[str, pd.DataFrame],
+        trade_start: pd.Timestamp | str | None = None,
+    ) -> BacktestResult:
         for sym in data:
             if sym not in self.instruments:
                 raise KeyError(f"{sym} missing from instruments map")
@@ -137,50 +145,111 @@ class BacktestEngine:
                 final_cash=self.cash,
                 final_positions=dict(self.positions),
             )
-        # CR (Phase 4): zero-copy prefix views instead of per-bar pd.concat
+        start_ts = pd.Timestamp(trade_start) if trade_start is not None else None
+        if start_ts is not None and timeline[0].tzinfo is not None and start_ts.tzinfo is None:
+            start_ts = start_ts.tz_localize(timeline[0].tzinfo)
+
+        # CR (Phase 4): zero-copy prefix views updated only when a symbol's cursor advances
         cursors: dict[str, int] = {sym: 0 for sym in data}
+        views: dict[str, pd.DataFrame] = {sym: df.iloc[:0] for sym, df in data.items()}
+        empty_views: dict[str, pd.DataFrame] = {sym: df.iloc[:0] for sym, df in data.items()}
         last_prices: dict[str, float] = {}
         equity_curve: list[tuple[pd.Timestamp, float]] = []
+        invested_curve: list[tuple[pd.Timestamp, float]] = []
 
-        def _prefixes() -> dict[str, pd.DataFrame]:
-            return {sym: df.iloc[: cursors[sym]] for sym, df in data.items()}
+        def _prefixes(allowed: set[str] | None) -> dict[str, pd.DataFrame]:
+            if allowed is None:
+                return views
+            return {sym: (views[sym] if sym in allowed else empty_views[sym]) for sym in data}
 
-        strategy.on_start(self._context(timeline[0], _prefixes(), last_prices))
+        init_allowed = set(self.universe.members_at(timeline[0].date())) if self.universe is not None else None
+        strategy.on_start(self._context(timeline[0], _prefixes(init_allowed), last_prices))
 
         for ts in timeline:
+            allowed = set(self.universe.members_at(ts.date())) if self.universe is not None else None
+            present_bars: dict[str, int] = {}
             for sym, df in data.items():
                 new_pos = int(df.index.searchsorted(ts, side="right"))
                 if new_pos > cursors[sym]:
                     cursors[sym] = new_pos
+                    views[sym] = df.iloc[:new_pos]
                     last_prices[sym] = float(df["close"].iloc[new_pos - 1])
+                    if df.index[new_pos - 1] == ts:
+                        present_bars[sym] = new_pos - 1
             self._last_prices = last_prices
 
-            self._resolve_pending(ts, data)
+            if start_ts is not None and ts < start_ts:
+                continue
 
-            ctx = self._context(ts, _prefixes(), last_prices)
+            # Close positions whose symbol left the point-in-time universe (survivorship control)
+            if allowed is not None:
+                self._close_delisted(ts, allowed, last_prices)
+                self.pending = [o for o in self.pending if o.intent.symbol in allowed]
+
+            self._resolve_pending(ts, data, present_bars)
+
+            visible_prices = (
+                {s: p for s, p in last_prices.items() if s in allowed}
+                if allowed is not None
+                else last_prices
+            )
+            ctx = self._context(ts, _prefixes(allowed), visible_prices)
             intents = strategy.on_bar(ctx) or []
             for intent in intents:
-                self._queue(intent, ts, last_prices.get(intent.symbol, 0.0))
+                if allowed is not None and intent.symbol not in allowed:
+                    continue
+                self._queue(intent, ts, visible_prices.get(intent.symbol, 0.0))
 
             equity_curve.append((ts, self._equity(last_prices)))
+            invested_curve.append((ts, self._invested_capital()))
 
-        self._force_close(timeline[-1], last_prices)
+        final_ts = equity_curve[-1][0] if equity_curve else timeline[-1]
+        self._force_close(final_ts, last_prices)
         # CR-06: the final equity point must include force-close fills/costs
         if equity_curve:
-            equity_curve[-1] = (timeline[-1], self._equity(last_prices))
-        strategy.on_end(self._context(timeline[-1], _prefixes(), last_prices))
+            equity_curve[-1] = (final_ts, self._equity(last_prices))
+            invested_curve[-1] = (final_ts, self._invested_capital())
+        end_allowed = set(self.universe.members_at(final_ts.date())) if self.universe is not None else None
+        strategy.on_end(self._context(final_ts, _prefixes(end_allowed), last_prices))
 
         equity = pd.Series(dict(equity_curve), name="equity")
+        invested = pd.Series(dict(invested_curve), name="invested")
         trades_df = pd.DataFrame(self.trades)
         return BacktestResult(
             equity=equity,
             trades=trades_df,
             orders=pd.DataFrame(self.order_log),
             fills=pd.DataFrame(self.fill_log),
-            metrics=compute_metrics(equity, trades_df, self.starting_capital),
+            metrics=compute_metrics(equity, trades_df, self.starting_capital, invested=invested),
             final_cash=self.cash,
             final_positions=dict(self.positions),
         )
+
+    def _invested_capital(self) -> float:
+        return sum(
+            abs(pos.quantity) * pos.avg_price * self.instruments[sym].margin_pct
+            for sym, pos in self.positions.items()
+            if pos.is_open and sym in self.instruments
+        )
+
+    def _close_delisted(self, ts: pd.Timestamp, allowed: set[str], last_prices: dict[str, float]) -> None:
+        for sym, pos in list(self.positions.items()):
+            if pos.is_open and sym not in allowed and sym in last_prices:
+                price = last_prices[sym]
+                intent = OrderIntent(
+                    symbol=sym,
+                    side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                    quantity=abs(pos.quantity),
+                    order_type=OrderType.MARKET,
+                    product=pos.product,
+                    tag=pos.tag or "universe-exit",
+                    reason="universe exit",
+                )
+                order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
+                fill_price = self._try_fill(
+                    order, pd.Series({"open": price, "high": price, "low": price, "close": price})
+                )
+                self._apply_fill(order, fill_price if fill_price is not None else price, ts)
 
     # ---- internals -------------------------------------------------------
 
@@ -196,41 +265,50 @@ class BacktestEngine:
         )
 
     def _equity(self, last_prices: dict[str, float]) -> float:
-        value = self.cash
-        for sym, pos in self.positions.items():
-            if not pos.is_open or sym not in last_prices:
-                continue
-            inst = self.instruments[sym]
-            margin_rate = inst.margin_pct
-            tied = abs(pos.quantity) * pos.avg_price * margin_rate
-            unrealized = (last_prices[sym] - pos.avg_price) * pos.quantity
-            value += tied + unrealized
-        return value
+        margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        return mark_to_market_equity(self.cash, self.positions, last_prices, margin_rates)
 
     def _queue(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float = 0.0) -> None:
         if intent.quantity <= 0:
             return
         inst = self.instruments[intent.symbol]
-        reason = (
-            self.risk.approve(intent, self.cash, self._equity(self._last_prices), self.positions, ref_price)
-            if self.risk
-            else None
-        )
+        reason = self._risk_approve(intent, ts, ref_price, inst.lot_size)
         if reason:
             self.order_log.append(_order_row(ts, intent, "rejected", reason))
             return
         self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst))
         self.order_log.append(_order_row(ts, intent, "queued", ""))
 
-    def _resolve_pending(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame]) -> None:
+    def _risk_approve(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float, lot_size: int) -> str | None:
+        if self.risk is None:
+            return None
+        equity = self._equity(self._last_prices)
+        from ..execution.risk import RiskManager
+
+        if isinstance(self.risk, RiskManager):
+            return self.risk.approve(
+                intent, self.cash, equity, self.positions, ref_price, lot_size=lot_size, now=ts
+            )
+        return self.risk.approve(intent, self.cash, equity, self.positions, ref_price)
+
+    def _resolve_pending(
+        self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int] | None = None
+    ) -> None:
         still: list[PendingOrder] = []
         for order in self.pending:
             sym = order.intent.symbol
+            if present_bars is not None:
+                row_idx = present_bars.get(sym)
+                if row_idx is None:
+                    still.append(order)
+                    continue
+                bar = data[sym].iloc[row_idx]
+            else:
+                if ts not in data[sym].index:
+                    still.append(order)
+                    continue
+                bar = data[sym].loc[ts]
             order.bars_held += 1
-            if ts not in data[sym].index:
-                still.append(order)
-                continue
-            bar = data[sym].loc[ts]
             fill_price = self._try_fill(order, bar)
             if fill_price is not None:
                 self._apply_fill(order, fill_price, ts)
@@ -243,17 +321,18 @@ class BacktestEngine:
     def _try_fill(self, order: PendingOrder, bar: pd.Series) -> float | None:
         intent = order.intent
         side = intent.side
+        tick = order.instrument.tick_size
         o, high, low = float(bar["open"]), float(bar["high"]), float(bar["low"])
 
         if intent.order_type == OrderType.MARKET:
-            return self.costs.slippage_price(o, side.value)
+            return self.costs.slippage_price(o, side.value, tick_size=tick)
 
         if intent.order_type == OrderType.LIMIT and intent.limit_price is not None:
             lim = intent.limit_price
             if side == Side.BUY and low <= lim:
-                return self.costs.slippage_price(min(o, lim), side.value)
+                return self.costs.slippage_price(min(o, lim), side.value, tick_size=tick)
             if side == Side.SELL and high >= lim:
-                return self.costs.slippage_price(max(o, lim), side.value)
+                return self.costs.slippage_price(max(o, lim), side.value, tick_size=tick)
             return None
 
         if intent.order_type in (OrderType.STOP_MARKET, OrderType.STOP_LIMIT) and intent.stop_price is not None:
@@ -265,10 +344,14 @@ class BacktestEngine:
             if intent.order_type == OrderType.STOP_LIMIT and intent.limit_price is not None:
                 lim = intent.limit_price
                 if side == Side.BUY and raw > lim:
-                    return self.costs.slippage_price(lim, side.value)
-                if side == Side.SELL and raw < lim:
-                    return self.costs.slippage_price(lim, side.value)
-            return self.costs.slippage_price(raw, side.value)
+                    if low > lim:
+                        return None  # bar never traded back down to limit
+                    raw = lim
+                elif side == Side.SELL and raw < lim:
+                    if high < lim:
+                        return None  # bar never traded back up to limit
+                    raw = lim
+            return self.costs.slippage_price(raw, side.value, tick_size=tick)
         return None
 
     def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp) -> None:
@@ -276,7 +359,6 @@ class BacktestEngine:
         sym = intent.symbol
         inst = order.instrument
         qty = intent.quantity
-        signed = qty * intent.side.sign
 
         cost_breakdown = self.costs.fill_cost(
             price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type
@@ -285,32 +367,35 @@ class BacktestEngine:
 
         pos = self.positions.setdefault(sym, Position(symbol=sym))
         prev_qty = pos.quantity
-        new_qty = prev_qty + signed
-        margin_rate = inst.margin_pct
+        acc = apply_fill_accounting(
+            prev_qty=prev_qty,
+            prev_avg=pos.avg_price,
+            fill_qty=qty,
+            side_sign=intent.side.sign,
+            price=price,
+            total_cost=total_cost,
+            margin_rate=inst.margin_pct,
+        )
 
-        opening = prev_qty == 0 or (prev_qty > 0 and signed > 0) or (prev_qty < 0 and signed < 0)
-
-        if opening:
-            required = price * qty * margin_rate + total_cost
-            if required > self.cash:
+        if acc.opened_or_scaled:
+            if -acc.cash_delta > self.cash:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
-            self.cash -= required
+            self.cash += acc.cash_delta
             if prev_qty == 0:
-                pos.avg_price = price
+                pos.avg_price = acc.new_avg_price
                 pos.opened_at = ts
                 pos.product = intent.product
                 pos.tag = intent.tag or pos.tag
                 self._open_trades[(sym, pos.tag)] = {
-                    "entry_price": price,
+                    "entry_price": acc.new_avg_price,
                     "entry_ts": ts,
                     "quantity": qty,
                     "side": intent.side,
                     "costs": total_cost,
                 }
             else:
-                total_units = abs(prev_qty) + qty
-                pos.avg_price = (pos.avg_price * abs(prev_qty) + price * qty) / total_units
+                pos.avg_price = acc.new_avg_price
                 key = (sym, pos.tag)
                 if key in self._open_trades:
                     self._open_trades[key]["quantity"] += qty
@@ -318,71 +403,70 @@ class BacktestEngine:
                     # CR-06: keep the round-turn entry price consistent with the
                     # weighted average used for PnL arithmetic
                     self._open_trades[key]["entry_price"] = pos.avg_price
-            pos.quantity = new_qty
+            pos.quantity = acc.new_qty
 
         else:  # closing / reducing, possibly with a reversal leftover
-            closed = min(abs(prev_qty), qty)
-            direction = 1 if prev_qty > 0 else -1
-            avg = pos.avg_price
-            gross = (price - avg) * closed * direction
-            released_margin = closed * avg * margin_rate
-            reverses = new_qty * prev_qty < 0
-            leftover = abs(new_qty) if reverses else 0
-            delta = released_margin + gross - total_cost
-            if reverses:
-                delta -= price * leftover * margin_rate
             # CR-06: validate the reversal's leftover margin BEFORE mutating cash,
             # so an underfunded flip is rejected atomically (no negative cash).
-            if reverses and self.cash + delta < 0:
+            if acc.reversed_side and self.cash + acc.cash_delta < 0:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
-            self.cash += delta
+            avg = pos.avg_price
+            self.cash += acc.cash_delta
 
             key = (sym, pos.tag)
             entry = self._open_trades.pop(key, None) or {
                 "entry_price": avg,
                 "entry_ts": pos.opened_at or ts,
-                "quantity": closed,
+                "quantity": acc.closed_qty,
                 "side": Side.BUY if prev_qty > 0 else Side.SELL,
                 "costs": 0.0,
             }
             entry_costs = entry.get("costs", 0.0) + total_cost
+            net_pnl = acc.gross_pnl - entry_costs
             self.trades.append(
                 {
                     "symbol": sym,
                     "tag": pos.tag or intent.tag,
                     "side": (entry["side"].value if isinstance(entry["side"], Side) else entry["side"]),
-                    "quantity": closed,
+                    "quantity": acc.closed_qty,
                     # CR-06: log the weighted average entry so that
                     # gross_pnl == (exit_price - entry_price) * qty * direction
                     "entry_price": avg,
                     "exit_price": price,
                     "entry_ts": entry["entry_ts"],
                     "exit_ts": ts,
-                    "gross_pnl": gross,
+                    "gross_pnl": acc.gross_pnl,
                     "costs": entry_costs,
-                    "net_pnl": gross - entry_costs,
+                    "net_pnl": net_pnl,
                     "reason": intent.reason,
                 }
             )
-            if reverses:
+            if self.risk is not None and hasattr(self.risk, "record_fill_pnl"):
+                from ..execution.risk import RiskManager
+
+                if isinstance(self.risk, RiskManager):
+                    self.risk.record_fill_pnl(net_pnl, now=ts)
+                else:
+                    self.risk.record_fill_pnl(net_pnl)
+            if acc.reversed_side:
                 # leftover opens a fresh round turn in the opposite direction
-                pos.avg_price = price
+                pos.avg_price = acc.new_avg_price
                 pos.opened_at = ts
                 pos.product = intent.product
                 pos.tag = intent.tag or pos.tag
-                pos.quantity = new_qty
+                pos.quantity = acc.new_qty
                 self._open_trades[(sym, pos.tag)] = {
-                    "entry_price": price,
+                    "entry_price": acc.new_avg_price,
                     "entry_ts": ts,
-                    "quantity": leftover,
+                    "quantity": abs(acc.new_qty),
                     "side": intent.side,
                     "costs": 0.0,
                 }
-            elif new_qty == 0:
+            elif acc.new_qty == 0:
                 self.positions[sym] = Position(symbol=sym)
             else:
-                pos.quantity = new_qty
+                pos.quantity = acc.new_qty
 
         self.fill_log.append(
             {
