@@ -19,7 +19,7 @@ from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import Settings
-from .data.ws_feed import MARKET_HUB, TELEMETRY_BUS
+from .data.ws_feed import TELEMETRY_BUS
 
 logger = logging.getLogger(__name__)
 
@@ -165,22 +165,6 @@ def backtest_equity(name: str) -> list[dict]:
     return _frame_records(frame, date_format="iso")
 
 
-@app.get("/api/journal/trades")
-def journal_trades() -> list[dict]:
-    from .execution.journal import TradeJournal
-
-    frame = TradeJournal(_data_dir() / "journal").trades()
-    return _frame_records(frame, date_format="iso")
-
-
-@app.get("/api/journal/daily-pnl")
-def journal_daily_pnl() -> list[dict]:
-    from .execution.journal import TradeJournal
-
-    frame = TradeJournal(_data_dir() / "journal").daily_pnl()
-    return _frame_records(frame, date_format="iso")
-
-
 @app.get("/api/backtests/{name}/summary")
 def backtest_summary(name: str) -> dict:
     path = _backtest_file(name, "-summary.json")
@@ -212,46 +196,6 @@ def validation_reports() -> list[dict]:
             continue
         if isinstance(payload, dict):
             out.append({"name": path.stem, **_json_safe(payload)})
-    return out
-
-
-@app.get("/api/strategies")
-def strategies() -> list[dict]:
-    """Return configured strategy scenarios from config/s*.json for the UI overview."""
-    from .scenario import load_scenario
-
-    cfg_dir = _data_dir().parent / "config"
-    if not cfg_dir.exists():
-        cfg_dir = Path("config")
-    out: list[dict] = []
-    for path in sorted(cfg_dir.glob("s*.json")):
-        try:
-            sc = load_scenario(path)
-        except (ValueError, KeyError, OSError) as exc:
-            logger.warning("skipping unreadable scenario %s: %s", path.name, exc)
-            continue
-        out.append({
-            "config_file": path.name,
-            "strategy": sc.strategy,
-            "mode": sc.mode,
-            "timeframe": sc.timeframe,
-            "capital": sc.capital,
-            "bar_interval_min": sc.bar_interval_min,
-            "entry_start": sc.entry_start.strftime("%H:%M"),
-            "entry_end": sc.entry_end.strftime("%H:%M"),
-            "square_off": sc.square_off.strftime("%H:%M"),
-            "allow_overnight": sc.allow_overnight,
-            "max_notional_per_trade": sc.max_notional_per_trade,
-            "max_loss_per_day_inr": sc.max_loss_per_day_inr,
-            "max_positions": sc.max_positions,
-            "max_order_qty": sc.max_order_qty,
-            "symbols": [
-                {"symbol": s.symbol, "segment": s.segment, "instrument": s.instrument,
-                 "lot_size": s.lot_size, "margin_pct": s.margin_pct}
-                for s in sc.symbols
-            ],
-            "params": sc.params,
-        })
     return out
 
 
@@ -411,42 +355,6 @@ def positions(mode: str | None = None) -> dict:
     return _json_safe({"heartbeats": heartbeats, "positions": pos_rows})
 
 
-@app.get("/api/status")
-def status() -> dict:
-    """Operational status: journal activity + data freshness from the BarStore."""
-    from .data.store import BarStore
-    from .execution.journal import TradeJournal
-
-    data_dir = _data_dir()
-    journal = TradeJournal(data_dir / "journal")
-    trades = journal.trades()
-    orders = journal.orders()
-    store = BarStore(data_dir)
-    latest: dict[str, str] = {}
-    for tf in ("daily", "5m", "1m"):
-        for sym in store.symbols(tf):
-            path = store._path(sym, tf)
-            mtime_ns = path.stat().st_mtime_ns if path.exists() else 0
-            cached = _PARQUET_TAIL_CACHE.get(path)
-            if cached is not None and cached[0] == mtime_ns:
-                if cached[1] is not None:
-                    latest[f"{sym}@{tf}"] = cached[1]
-                continue
-            frame = store.load(sym, tf)
-            ts_str = str(frame.index[-1]) if (frame is not None and not frame.empty) else None
-            _PARQUET_TAIL_CACHE[path] = (mtime_ns, ts_str)
-            if ts_str is not None:
-                latest[f"{sym}@{tf}"] = ts_str
-    rejected_df = orders[orders["status"] == "rejected"] if len(orders) else pd.DataFrame()
-    return {
-        "last_trade_ts": str(trades["exit_ts"].iloc[-1]) if len(trades) else None,
-        "n_trades": len(trades),
-        "data_latest": latest,
-        "rejections": len(rejected_df),
-        "recent_rejections": _frame_records(rejected_df.tail(10), date_format="iso"),
-    }
-
-
 # ---- Deployments & Lifecycle Control ------------------------------------
 
 
@@ -524,16 +432,6 @@ def kill_all_deployments() -> dict:
 
 
 # ---- Strategy Internals & Charts ----------------------------------------
-
-
-@app.get("/api/strategies/{strategy}/{mode}/telemetry")
-def strategy_telemetry(strategy: str, mode: str) -> dict:
-    try:
-        return _json_safe(_manager().telemetry(strategy, mode))
-    except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/strategies/{strategy}/bars")
@@ -615,14 +513,6 @@ def list_jobs(limit: int = 30) -> list[dict]:
     return _json_safe(_jobs().list_jobs(limit=limit))
 
 
-@app.get("/api/jobs/{job_id}")
-def get_job(job_id: str) -> dict:
-    job = _jobs().get(job_id)
-    if job is None:
-        raise HTTPException(404, f"unknown job {job_id}")
-    return _json_safe(job)
-
-
 @app.post("/api/jobs/backtest")
 def submit_backtest(body: dict = _BODY_REQ) -> dict:
     return _json_safe(_jobs().run_backtest(body))
@@ -659,22 +549,6 @@ def dhan_status() -> dict:
 @app.get("/api/dhan/account")
 def dhan_account() -> dict:
     return _json_safe(_market().account_snapshot())
-
-
-@app.get("/api/dhan/quote")
-def dhan_quote(symbols: str | None = None) -> dict:
-    sym_list = [s.strip() for s in symbols.split(",") if s.strip()] if symbols else None
-    return _json_safe(_market().quotes(sym_list))
-
-
-@app.get("/api/dhan/option-chain")
-def dhan_option_chain(underlying: str = "NIFTY", expiry: str | None = None, strikes: int = 10) -> dict:
-    return _json_safe(_market().option_chain(underlying=underlying, expiry=expiry, strikes_around_atm=strikes))
-
-
-@app.get("/api/dhan/instruments")
-def dhan_instruments(segment: str = "NSE_EQ", q: str = "", limit: int = 50) -> list[dict]:
-    return _json_safe(_market().search_instruments(segment=segment, query=q, limit=limit))
 
 
 # ---- Data Store & Events ------------------------------------------------
@@ -758,22 +632,6 @@ def put_events(body: dict = _BODY_REQ) -> dict:
 @app.get("/api/logs")
 def get_logs(worker: str | None = None, limit: int = 200) -> list[dict]:
     return _json_safe(TELEMETRY_BUS.recent_logs(worker=worker, limit=limit))
-
-
-@app.websocket("/ws/market")
-async def ws_market(ws: WebSocket) -> None:
-    await MARKET_HUB.connect(ws)
-    try:
-        while True:
-            msg = await ws.receive_text()
-            try:
-                data = json.loads(msg)
-                if isinstance(data, dict) and isinstance(data.get("symbols"), list):
-                    MARKET_HUB.update_subscription(ws, [str(s) for s in data["symbols"]])
-            except json.JSONDecodeError:
-                pass
-    except WebSocketDisconnect:
-        MARKET_HUB.disconnect(ws)
 
 
 @app.websocket("/ws/telemetry")
