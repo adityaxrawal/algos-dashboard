@@ -11,7 +11,7 @@ here acquires data — that remains the operator's step (see docs/04-validation.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -212,7 +212,8 @@ def cost_stress_report(
     base = cost_model or CostModel()
     rows: list[dict] = []
     for mult in slippage_multipliers:
-        stressed = CostModel(
+        stressed = replace(
+            base,
             slippage_pct=base.slippage_pct * mult,
             slippage_ticks=base.slippage_ticks * mult,
         )

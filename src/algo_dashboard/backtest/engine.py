@@ -188,8 +188,35 @@ class BacktestEngine:
             return {sym: (views[sym] if sym in allowed else empty_views[sym]) for sym in data}
 
         init_allowed = set(self.universe.members_at(timeline[0].date())) if self.universe is not None else None
-        strategy.on_start(self._context(timeline[0], _prefixes(init_allowed), last_prices, bench_view))
         is_intraday = any(ts_val.hour != 0 or ts_val.minute != 0 for ts_val in timeline[:10])
+        daily_by_sym: dict[str, pd.DataFrame] = {}
+        daily_dates_by_sym: dict[str, np.ndarray] = {}
+        if is_intraday:
+            for sym, df in data.items():
+                if not df.empty:
+                    d_df = (
+                        df.resample("1D")
+                        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+                        .dropna(subset=["close"])
+                    )
+                    daily_by_sym[sym] = d_df
+                    daily_dates_by_sym[sym] = d_df.index.date
+
+        def _daily_for(cur_date, allowed_syms: set[str] | None) -> dict[str, pd.DataFrame]:
+            if not is_intraday:
+                return _prefixes(allowed_syms)
+            out: dict[str, pd.DataFrame] = {}
+            for sym, d_df in daily_by_sym.items():
+                if allowed_syms is not None and sym not in allowed_syms:
+                    out[sym] = d_df.iloc[:0]
+                else:
+                    idx_end = int(np.searchsorted(daily_dates_by_sym[sym], cur_date, side="left"))
+                    out[sym] = d_df.iloc[:idx_end]
+            return out
+
+        cached_daily_date = timeline[0].date()
+        daily_view = _daily_for(cached_daily_date, init_allowed)
+        strategy.on_start(self._context(timeline[0], _prefixes(init_allowed), last_prices, bench_view, daily_view))
         prev_date = timeline[0].date()
 
         for bar_i, ts in enumerate(timeline):
@@ -243,7 +270,10 @@ class BacktestEngine:
                 if allowed is not None
                 else last_prices
             )
-            ctx = self._context(ts, _prefixes(allowed), visible_prices, bench_view)
+            if ts.date() != cached_daily_date or not is_intraday:
+                cached_daily_date = ts.date()
+                daily_view = _daily_for(cached_daily_date, allowed)
+            ctx = self._context(ts, _prefixes(allowed), visible_prices, bench_view, daily_view)
             intents = strategy.on_bar(ctx) or []
             for intent in intents:
                 if allowed is not None and intent.symbol not in allowed:
@@ -260,7 +290,9 @@ class BacktestEngine:
             equity_curve[-1] = (final_ts, self._equity(last_prices))
             invested_curve[-1] = (final_ts, self._invested_capital())
         end_allowed = set(self.universe.members_at(final_ts.date())) if self.universe is not None else None
-        strategy.on_end(self._context(final_ts, _prefixes(end_allowed), last_prices, bench_view))
+        strategy.on_end(
+            self._context(final_ts, _prefixes(end_allowed), last_prices, bench_view, _daily_for(final_ts.date(), end_allowed))
+        )
 
         equity = pd.Series(dict(equity_curve), name="equity")
         invested = pd.Series(dict(invested_curve), name="invested")
@@ -340,7 +372,7 @@ class BacktestEngine:
 
     # ---- internals -------------------------------------------------------
 
-    def _context(self, ts, seen, last_prices, benchmark_history=None) -> Context:
+    def _context(self, ts, seen, last_prices, benchmark_history=None, daily_history=None) -> Context:
         return Context(
             now=ts,
             cash=self.cash,
@@ -351,6 +383,7 @@ class BacktestEngine:
             instruments=self.instruments,
             pending_symbols=frozenset(o.intent.symbol for o in self.pending),
             benchmark_history=benchmark_history or {},
+            daily_history=daily_history or {},
         )
 
     def _equity(self, last_prices: dict[str, float]) -> float:

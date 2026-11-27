@@ -11,18 +11,17 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..backtest.compare import compare as compare_strategies
-from ..backtest.costs import CostModel
-from ..backtest.engine import BacktestEngine
-from ..backtest.validate import validate_strategy
-from ..config import Settings
-from ..data.dhan_client import DhanClient
-from ..data.events import load_events
-from ..data.instruments import InstrumentMaster
-from ..data.store import BarStore
-from ..data.ws_feed import TELEMETRY_BUS
-from ..scenario import build_strategy, load_scenario
-from ..strategies import STRATEGIES, STRATEGY_TIMEFRAME
+from .backtest.compare import compare as compare_strategies
+from .backtest.costs import CostModel
+from .backtest.engine import BacktestEngine
+from .backtest.validate import validation_report as validate_strategy
+from .config import Settings
+from .data.dhan_client import DhanClient
+from .data.instruments import InstrumentMaster
+from .data.store import BarStore
+from .data.ws_feed import TELEMETRY_BUS
+from .scenario import build_strategy, load_scenario
+from .strategies import STRATEGIES, STRATEGY_TIMEFRAME
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +70,13 @@ class JobRunner:
     def submit(self, kind: str, fn, *args, **kwargs) -> dict[str, Any]:
         job_id = uuid.uuid4().hex[:10]
         rec = JobRecord(job_id=job_id, kind=kind)
+        if len(self._jobs) >= 100:
+            finished = sorted(
+                (j for j in self._jobs.values() if j.status in ("completed", "failed")),
+                key=lambda j: j.created_at,
+            )
+            for old in finished[: len(self._jobs) - 99]:
+                self._jobs.pop(old.job_id, None)
         self._jobs[job_id] = rec
 
         def _log(msg: str, progress: int | None = None) -> None:
@@ -89,7 +95,7 @@ class JobRunner:
                 rec.status = "completed"
                 rec.finished_at = datetime.now().isoformat(timespec="seconds")
                 _log(f"Completed {kind}", 100)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.exception("Job %s (%s) failed", job_id, kind)
                 rec.status = "failed"
                 rec.error = str(exc)
@@ -142,21 +148,48 @@ class JobRunner:
         instruments = {s: scenario.instruments()[s] for s in data if s in scenario.instruments()}
         strat = build_strategy(scenario)
         bench_sym = params.get("benchmark") or scenario.params.get("benchmark") or "NIFTY"
-        bench = data.get(bench_sym) or store.load(bench_sym, tf) or store.load(bench_sym, "daily")
+        bench = data.get(bench_sym)
+        if bench is None:
+            bench = store.load(bench_sym, tf)
+        if bench is None and tf != "daily":
+            bench = store.load(bench_sym, "daily")
         if bench is not None and (from_d or to_d):
             bench = bench.loc[from_d:to_d]
+
+        from .execution.risk import RiskLimits, RiskManager
+
+        defaults = RiskLimits()
+        min_margin = min((i.margin_pct for i in instruments.values()), default=1.0)
+        default_notional = max(defaults.max_notional_per_trade, capital / max(min_margin, 1e-6))
+        risk = RiskManager(
+            RiskLimits(
+                entry_start=scenario.entry_start,
+                entry_end=scenario.entry_end,
+                square_off=scenario.square_off,
+                allow_overnight=scenario.allow_overnight,
+                max_notional_per_trade=scenario.max_notional_per_trade or default_notional,
+                max_loss_per_day_inr=scenario.max_loss_per_day_inr or defaults.max_loss_per_day_inr,
+                max_positions=scenario.max_positions or max(defaults.max_positions, len(instruments)),
+                max_order_qty=scenario.max_order_qty or defaults.max_order_qty,
+            )
+        )
 
         log("Running BacktestEngine...", 50)
         engine = BacktestEngine(
             instruments=instruments,
             cost_model=CostModel(slippage_pct=slippage_bps / 10_000),
             starting_capital=capital,
+            risk=risk,
         )
         result = engine.run(strat, data, benchmark=bench, benchmark_symbol=str(bench_sym))
         summary = result.summary()
 
         run_name = params.get("name") or f"{strategy_key}-{date.today().isoformat()}"
-        out = settings.data_dir / "backtests" / run_name
+        from .config import ensure_within, validate_safe_name
+
+        validate_safe_name(run_name, "backtest name")
+        backtests_dir = settings.data_dir / "backtests"
+        out = ensure_within(backtests_dir / run_name, backtests_dir)
         out.parent.mkdir(parents=True, exist_ok=True)
         result.trades.to_csv(f"{out}-trades.csv", index=False)
         result.equity.to_frame().to_csv(f"{out}-equity.csv")
@@ -170,7 +203,7 @@ class JobRunner:
         tf = params.get("timeframe", "daily")
         capital = float(params.get("capital", 300_000.0))
         store = BarStore(settings.data_dir)
-        symbols = params.get("symbols") or store.symbols(tf)
+        symbols = params.get("symbols") or [s for s in store.symbols(tf) if not s.startswith("DEMO-")]
         if not symbols:
             raise ValueError(f"No symbols in BarStore for timeframe={tf}")
         data = store.load_many(symbols, tf)
@@ -180,7 +213,7 @@ class JobRunner:
 
         instruments = _default_instruments(list(data))
         factories = {k: (lambda d=data, key=k: _build_default(key, list(d))) for k in strat_keys}
-        table = compare_strategies(factories, data, instruments, starting_capital=capital)
+        table = compare_strategies(factories, data, instruments, capital=capital)
         out = settings.data_dir / "backtests" / f"comparison-{date.today().isoformat()}.csv"
         out.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(out, index=False)
@@ -189,21 +222,42 @@ class JobRunner:
 
     @staticmethod
     def _do_validate(log, params: dict[str, Any]) -> dict[str, Any]:
+        from .config import ensure_within, validate_safe_name
+
         settings = Settings.load()
-        strategy_key = params["strategy"]
+        strategy_key = validate_safe_name(params["strategy"], "strategy")
         cfg_dir = settings.data_dir.parent / "config" if (settings.data_dir.parent / "config").exists() else Path("config")
-        scenario = load_scenario(cfg_dir / f"{strategy_key}.json")
+        cfg_path = ensure_within(cfg_dir / f"{strategy_key}.json", cfg_dir)
+        scenario = load_scenario(cfg_path)
         tf = "daily" if scenario.timeframe == "daily" else f"{scenario.bar_interval_min}m"
         store = BarStore(settings.data_dir)
         data = store.load_many(scenario.names(), tf)
         if not data:
             raise ValueError(f"No {tf} bars found for {strategy_key}")
         log(f"Running walk-forward & stress validation for {strategy_key}", 40)
+        bench_sym = str(params.get("benchmark") or scenario.params.get("benchmark") or "NIFTY")
+        bench = data.get(bench_sym)
+        if bench is None:
+            bench = store.load(bench_sym, tf)
+        if bench is None and tf != "daily":
+            bench = store.load(bench_sym, "daily")
+        if bench is None or bench.empty:
+            bench = next(iter(data.values()))
+
+        all_dates = sorted({ts.date() for df in data.values() for ts in df.index})
+        split_idx = max(1, int(len(all_dates) * 0.7))
+        train_slice = (all_dates[0].isoformat(), all_dates[min(split_idx - 1, len(all_dates) - 1)].isoformat())
+        test_slice = (all_dates[min(split_idx, len(all_dates) - 1)].isoformat(), all_dates[-1].isoformat())
+
         report = validate_strategy(
-            factory=lambda: build_strategy(scenario),
+            strategy_factory=lambda: build_strategy(scenario),
             data=data,
             instruments=scenario.instruments(),
-            starting_capital=scenario.capital,
+            benchmark=bench,
+            train_slice=train_slice,
+            test_slice=test_slice,
+            capital=scenario.capital,
+            benchmark_symbol=bench_sym,
         )
         out = settings.data_dir / "backtests" / f"validation-{strategy_key}-{date.today().isoformat()}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
