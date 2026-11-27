@@ -19,6 +19,7 @@ from datetime import time as dtime
 
 import pandas as pd
 
+from ..accounting import apply_fill_accounting, mark_to_market_equity
 from ..backtest.costs import CostModel
 from ..backtest.engine import Context
 from ..types import Instrument, OrderIntent, OrderType, Position, ProductType, Side
@@ -38,12 +39,15 @@ MARKET_CLOSE = dtime(15, 30)
 class LoopConfig:
     strategy_name: str = "strategy"
     mode: str = "paper"                 # paper | live
+    timeframe: str = "intraday"         # intraday | daily
     poll_seconds: float = 5.0
     bar_interval_min: int = 5
+    daily_eval_time: dtime = dtime(15, 15)
     square_off: dtime = dtime(15, 0)
     entry_start: dtime = dtime(9, 20)
     entry_end: dtime = dtime(14, 45)
     warmup_days: int = 5                # Dhan intraday window
+    daily_warmup_days: int = 90         # daily history lookback for S3/S5
     max_iterations: int | None = None  # tests use bounded loops
     feed_failure_limit: int = 5         # consecutive empty fetches before safe-mode halt
 
@@ -84,6 +88,14 @@ class LiveBarBuilder:
         if volume_delta is not None:
             state["volume"] += float(volume_delta)
 
+    def flush_due(self, now_ts: pd.Timestamp) -> list[tuple[str, pd.Series]]:
+        """Finalize any open bar whose slot has already elapsed as of `now_ts`."""
+        current_slot = now_ts.floor(self.interval)
+        for sym in list(self._state):
+            if self._open_ts[sym] < current_slot:
+                self._finalize(sym)
+        return self.drain()
+
     def flush_open_bars(self) -> list[tuple[str, pd.Series]]:
         """Force-complete any in-progress bars (session end / shutdown)."""
         for sym in list(self._state):
@@ -111,52 +123,56 @@ class PortfolioState:
     def apply(self, symbol: str, side: Side, qty: int, price: float, costs: float, margin_rate: float,
               tag: str, ts: pd.Timestamp, product: ProductType = ProductType.INTRADAY) -> dict | None:
         """Update cash/position from a fill. Returns a realized trade dict when a round turn closes."""
-        signed = qty * side.sign
         pos = self.positions.setdefault(symbol, Position(symbol=symbol))
         prev = pos.quantity
+        acc = apply_fill_accounting(
+            prev_qty=prev,
+            prev_avg=pos.avg_price,
+            fill_qty=qty,
+            side_sign=side.sign,
+            price=price,
+            total_cost=costs,
+            margin_rate=margin_rate,
+        )
+        self.cash += acc.cash_delta
         realized = None
 
-        if prev == 0 or prev * signed > 0:
-            self.cash -= price * qty * margin_rate + costs
+        if acc.opened_or_scaled:
             if prev == 0:
-                pos.avg_price = price
                 pos.opened_at = ts
                 pos.tag = tag or pos.tag
                 pos.product = product
+                pos.entry_costs = costs
             else:
-                pos.avg_price = (pos.avg_price * abs(prev) + price * qty) / (abs(prev) + qty)
-            pos.quantity = prev + signed
+                pos.entry_costs += costs
+            pos.avg_price = acc.new_avg_price
+            pos.quantity = acc.new_qty
         else:
-            closed = min(abs(prev), qty)
-            direction = 1 if prev > 0 else -1
-            gross = (price - pos.avg_price) * closed * direction
-            self.cash += closed * pos.avg_price * margin_rate + gross - costs
+            frac = acc.closed_qty / abs(prev)
+            entry_cost_share = pos.entry_costs * frac
+            pos.entry_costs = max(0.0, pos.entry_costs - entry_cost_share)
+            total_round_turn_cost = entry_cost_share + costs
             realized = {
                 "symbol": symbol, "tag": pos.tag or tag,
                 "side": Side.BUY.value if prev > 0 else Side.SELL.value,
-                "quantity": closed, "entry_price": pos.avg_price, "exit_price": price,
+                "quantity": acc.closed_qty, "entry_price": pos.avg_price, "exit_price": price,
                 "entry_ts": pos.opened_at, "exit_ts": ts,
-                "gross_pnl": gross, "costs": costs, "net_pnl": gross - costs, "reason": tag,
+                "gross_pnl": acc.gross_pnl, "costs": total_round_turn_cost,
+                "net_pnl": acc.gross_pnl - total_round_turn_cost, "reason": tag,
             }
-            new_qty = prev + signed
-            if new_qty == 0:
+            if acc.new_qty == 0:
                 self.positions[symbol] = Position(symbol=symbol)
-            elif new_qty * prev < 0:
-                pos.quantity = new_qty
-                pos.avg_price = price
+            elif acc.reversed_side:
+                pos.quantity = acc.new_qty
+                pos.avg_price = acc.new_avg_price
                 pos.opened_at = ts
+                pos.entry_costs = 0.0
             else:
-                pos.quantity = new_qty
+                pos.quantity = acc.new_qty
         return realized
 
     def equity(self, prices: dict[str, float], margin_rates: dict[str, float]) -> float:
-        value = self.cash
-        for sym, pos in self.positions.items():
-            if not pos.is_open or sym not in prices:
-                continue
-            rate = margin_rates.get(sym, 1.0)
-            value += abs(pos.quantity) * pos.avg_price * rate + (prices[sym] - pos.avg_price) * pos.quantity
-        return value
+        return mark_to_market_equity(self.cash, self.positions, prices, margin_rates)
 
 
 class TradingLoop:
@@ -191,6 +207,10 @@ class TradingLoop:
         self.history: dict[str, pd.DataFrame] = {s: pd.DataFrame(columns=["open", "high", "low", "close", "volume"]) for s in instruments}
         self.prices: dict[str, float] = {}
         self.bars = LiveBarBuilder(self.cfg.bar_interval_min)
+        self._daily_state: dict[str, dict] = {}
+        self._daily_date: date | None = None
+        self._daily_eval_done: date | None = None
+        self._pending_orders: dict[str, dict] = {}
         self._square_off_done = False
         self._started = False
         self._feed_failures = 0
@@ -199,10 +219,14 @@ class TradingLoop:
 
     def warmup(self) -> None:
         today = date.today()
-        from_date = (today - timedelta(days=self.cfg.warmup_days * 2)).isoformat()
+        lookback = self.cfg.daily_warmup_days if self.cfg.timeframe == "daily" else self.cfg.warmup_days * 2
+        from_date = (today - timedelta(days=lookback)).isoformat()
         to_date = today.isoformat()
         for sym in self.instruments:
-            frame = self.feed.history(sym, self.cfg.bar_interval_min, from_date, to_date)
+            if self.cfg.timeframe == "daily" and hasattr(self.feed, "daily_history"):
+                frame = self.feed.daily_history(sym, from_date, to_date)
+            else:
+                frame = self.feed.history(sym, self.cfg.bar_interval_min, from_date, to_date)
             if frame is not None and not frame.empty:
                 # CR-07/CR-11: validate + dedupe on ingestion; do NOT also seed
                 # the bar builder (that used to replay these bars a second time).
@@ -220,22 +244,43 @@ class TradingLoop:
         """Adopt broker-side positions the loop does not know about (restart).
 
         Without this, a restarted loop would double-order against live holdings.
-        Recovered positions are marked with tag "recovered": strategies flatten
-        unknown-position state, and the square-off timer still applies.
+        Recovered positions map securityId -> symbol when needed and preserve
+        broker productType (so CNC/MARGIN swing holdings are not squared off at 15:00).
         """
+        sec_to_sym = {str(inst.security_id): sym for sym, inst in self.instruments.items()}
+        entries: list[dict] = []
         try:
-            broker_pos = self.broker.positions()
+            if hasattr(self.broker, "position_details"):
+                entries = self.broker.position_details()
+            else:
+                broker_pos = self.broker.positions()
+                default_prod = ProductType.CNC if self.cfg.timeframe == "daily" else ProductType.INTRADAY
+                entries = [
+                    {"symbol": k, "quantity": qty, "product": default_prod, "avg_price": 0.0}
+                    for k, qty in broker_pos.items()
+                ]
         except Exception:  # noqa: BLE001 - paper brokers without state, offline runs
             return
-        for sym, qty in broker_pos.items():
-            if not qty or sym in self.portfolio.positions and self.portfolio.positions[sym].is_open:
+
+        for item in entries:
+            raw_sym = str(item.get("symbol", ""))
+            sym = raw_sym if raw_sym in self.instruments else sec_to_sym.get(raw_sym, raw_sym)
+            qty = int(item.get("quantity", 0) or 0)
+            if not sym or not qty or (sym in self.portfolio.positions and self.portfolio.positions[sym].is_open):
                 continue
-            price = self.prices.get(sym, 0.0)
+            avg_price = float(item.get("avg_price") or 0.0)
+            price = avg_price if avg_price > 0 else self.prices.get(sym, 0.0)
+            product = item.get("product")
+            if not isinstance(product, ProductType):
+                try:
+                    product = ProductType(str(product))
+                except ValueError:
+                    product = ProductType.CNC if self.cfg.timeframe == "daily" else ProductType.INTRADAY
             self.portfolio.positions[sym] = Position(
-                symbol=sym, quantity=int(qty), avg_price=price,
-                product=ProductType.INTRADAY, tag="recovered",
+                symbol=sym, quantity=qty, avg_price=price,
+                product=product, tag="recovered",
             )
-            msg = f"[{self.cfg.strategy_name}] recovered open position {sym} x{qty} from broker at startup"
+            msg = f"[{self.cfg.strategy_name}] recovered open position {sym} x{qty} ({product.value}) from broker at startup"
             logger.warning(msg)
             self.notifier.send(msg, level="error")
 
@@ -258,6 +303,7 @@ class TradingLoop:
         self.shutdown()
 
     def run_once(self, now_ts: pd.Timestamp) -> None:
+        self._reconcile_pending(now_ts)
         quotes = self.feed.fetch(list(self.instruments))
         if not quotes:
             # CR-12 (ops): surface a dead feed and halt new risk instead of
@@ -273,15 +319,77 @@ class TradingLoop:
         self._feed_failures = 0
         for sym, quote in quotes.items():
             self.prices[sym] = quote.ltp
-            self.bars.update(sym, now_ts, quote.ltp, quote.volume)
 
-        for sym, bar in self.bars.drain():
+        if self.cfg.timeframe == "daily":
+            drained = self._update_daily_bars(quotes, now_ts)
+        else:
+            for sym, quote in quotes.items():
+                self.bars.update(sym, now_ts, quote.ltp, quote.volume)
+            drained = self.bars.flush_due(now_ts)
+
+        if not drained:
+            return
+
+        for sym, bar in drained:
             self._append_bar(sym, bar)
 
-        ctx = self._context(now_ts)
+        # Pass the completed bar's open timestamp as ctx.now so strategy time
+        # gates (e.g. 09:25 < 09:30 for S1 OR) match BacktestEngine bar-for-bar.
+        bar_ts = max(bar.name for _, bar in drained)
+        ctx = self._context(bar_ts)
         intents = self.strategy.on_bar(ctx) or []
         for intent in intents:
             self._execute(intent, now_ts)
+
+    def _update_daily_bars(self, quotes: dict, now_ts: pd.Timestamp) -> list[tuple[str, pd.Series]]:
+        """Accumulate intraday quotes into one bar per trading day, finalized once at daily_eval_time."""
+        ts_ist = now_ts.tz_convert("Asia/Kolkata") if now_ts.tzinfo else now_ts
+        today = ts_ist.date()
+        completed: list[tuple[str, pd.Series]] = []
+
+        # If the clock moved to a new date without flushing yesterday's bar, flush it first.
+        has_tz = now_ts.tzinfo is not None or any(
+            getattr(f.index, "tz", None) is not None for f in self.history.values() if not f.empty
+        )
+        if self._daily_date is not None and today != self._daily_date and self._daily_state:
+            if self._daily_eval_done != self._daily_date:
+                prev_stamp = self._daily_stamp(self._daily_date, has_tz)
+                for sym, st in self._daily_state.items():
+                    completed.append((sym, pd.Series(st, name=prev_stamp)))
+                self._daily_eval_done = self._daily_date
+            self._daily_state.clear()
+
+        self._daily_date = today
+        for sym, quote in quotes.items():
+            st = self._daily_state.get(sym)
+            vol = float(quote.volume or 0.0)
+            if st is None:
+                self._daily_state[sym] = {
+                    "open": quote.ltp,
+                    "high": quote.ltp,
+                    "low": quote.ltp,
+                    "close": quote.ltp,
+                    "volume": vol,
+                }
+            else:
+                st["high"] = max(st["high"], quote.ltp)
+                st["low"] = min(st["low"], quote.ltp)
+                st["close"] = quote.ltp
+                st["volume"] += vol
+
+        if ts_ist.time() >= self.cfg.daily_eval_time and self._daily_eval_done != today and self._daily_state:
+            stamp = self._daily_stamp(today, has_tz)
+            for sym, st in self._daily_state.items():
+                completed.append((sym, pd.Series(st, name=stamp)))
+            self._daily_eval_done = today
+            self._daily_state.clear()
+
+        return completed
+
+    @staticmethod
+    def _daily_stamp(day: date, tz_aware: bool) -> pd.Timestamp:
+        stamp = pd.Timestamp(day)
+        return stamp.tz_localize("Asia/Kolkata") if tz_aware else stamp
 
     def square_off(self) -> None:
         """EOD flatten — INTRADAY (MIS) positions only.
@@ -318,24 +426,65 @@ class TradingLoop:
     # ---- internals --------------------------------------------------------
 
     def _append_bar(self, sym: str, bar: pd.Series) -> None:
-        row = pd.DataFrame([bar.values], columns=list(bar.index), index=pd.DatetimeIndex([bar.name]))
+        bar_ts = pd.Timestamp(bar.name)
         frame = self.history[sym]
         if frame.empty:
-            self.history[sym] = row
+            self.history[sym] = pd.DataFrame([bar.values], columns=list(bar.index), index=pd.DatetimeIndex([bar_ts]))
             return
+        frame_tz = getattr(frame.index, "tz", None)
+        if frame_tz is not None:
+            bar_ts = bar_ts.tz_localize(frame_tz) if bar_ts.tzinfo is None else bar_ts.tz_convert(frame_tz)
+        elif bar_ts.tzinfo is not None:
+            frame = frame.copy()
+            frame.index = frame.index.tz_localize("Asia/Kolkata")
+            bar_ts = bar_ts.tz_convert("Asia/Kolkata")
+        row = pd.DataFrame([bar.values], columns=list(bar.index), index=pd.DatetimeIndex([bar_ts]))
         # CR-07: an in-progress bar from warmup may be rebuilt live — keep the
         # latest version instead of duplicating the timestamp.
-        if row.index[0] in frame.index:
-            frame = frame.drop(index=row.index[0])
+        if bar_ts in frame.index:
+            frame = frame.drop(index=bar_ts)
         self.history[sym] = pd.concat([frame, row])
 
+    def _reconcile_pending(self, now_ts: pd.Timestamp) -> None:
+        """Poll broker for previously timed-out pending orders before making new decisions."""
+        if not self._pending_orders or not hasattr(self.broker, "check_order"):
+            return
+        for order_id, meta in list(self._pending_orders.items()):
+            intent: OrderIntent = meta["intent"]
+            inst = self.instruments[intent.symbol]
+            status, fill, reason = self.broker.check_order(order_id, intent, inst)
+            if status == "filled" and fill is not None:
+                self._pending_orders.pop(order_id, None)
+                self._record_fill(intent, order_id, fill, inst.margin_pct, now_ts)
+            elif status == "rejected":
+                self._pending_orders.pop(order_id, None)
+                self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                    "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
+                    "order_type": intent.order_type.value, "status": "rejected",
+                    "order_id": order_id, "reason": reason or intent.reason,
+                })
+                self.notifier.rejection(self.cfg.strategy_name, intent.symbol, reason)
+
+    def _has_pending(self, symbol: str) -> bool:
+        return any(m["intent"].symbol == symbol for m in self._pending_orders.values())
+
     def _execute(self, intent: OrderIntent, now_ts: pd.Timestamp) -> None:
-        margin_rate = self.instruments[intent.symbol].margin_pct
+        if self._has_pending(intent.symbol):
+            logger.warning("skipping %s %s: pending order already open", intent.side.value, intent.symbol)
+            return
+        inst = self.instruments[intent.symbol]
+        margin_rate = inst.margin_pct
         equity = self.portfolio.equity(self.prices, {s: i.margin_pct for s, i in self.instruments.items()})
         ref_price = self.prices.get(intent.symbol, 0.0)
-        rejection = self.risk.approve(
-            intent, self.portfolio.cash, equity, self.portfolio.positions, ref_price
-        )
+        if isinstance(self.risk, RiskManager):
+            rejection = self.risk.approve(
+                intent, self.portfolio.cash, equity, self.portfolio.positions, ref_price,
+                lot_size=inst.lot_size, now=now_ts,
+            )
+        else:
+            rejection = self.risk.approve(
+                intent, self.portfolio.cash, equity, self.portfolio.positions, ref_price
+            )
         if rejection:
             self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
                 "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
@@ -355,7 +504,9 @@ class TradingLoop:
             return
 
         if result.fill is None:
-            # accepted by the venue but not yet filled: do NOT touch portfolio state
+            # accepted by the venue but not yet filled: track for reconciliation & do NOT touch portfolio state
+            if result.order_id:
+                self._pending_orders[result.order_id] = {"intent": intent, "ts": now_ts}
             self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
                 "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
                 "order_type": intent.order_type.value, "status": "pending",
@@ -367,13 +518,15 @@ class TradingLoop:
             )
             return
 
+        self._record_fill(intent, result.order_id, result.fill, margin_rate, now_ts)
+
+    def _record_fill(self, intent: OrderIntent, order_id: str, fill, margin_rate: float, now_ts: pd.Timestamp) -> None:
         self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
             "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
             "order_type": intent.order_type.value, "status": "filled",
-            "order_id": result.order_id, "reason": result.message or intent.reason,
+            "order_id": order_id, "reason": intent.reason,
         })
 
-        fill = result.fill
         self.journal.log_fill(self.cfg.strategy_name, self.cfg.mode, fill, reason=intent.reason)
         realized = self.portfolio.apply(
             fill.symbol, fill.side, fill.quantity, fill.price, fill.total_cost,
@@ -381,7 +534,10 @@ class TradingLoop:
         )
         if realized:
             self.journal.log_trade(self.cfg.strategy_name, self.cfg.mode, realized)
-            self.risk.record_fill_pnl(realized["net_pnl"])
+            if isinstance(self.risk, RiskManager):
+                self.risk.record_fill_pnl(realized["net_pnl"], now=now_ts)
+            else:
+                self.risk.record_fill_pnl(realized["net_pnl"])
         self.notifier.fill(self.cfg.strategy_name, fill.side.value, fill.symbol, fill.quantity, fill.price)
 
     def _context(self, now_ts: pd.Timestamp | None = None) -> Context:

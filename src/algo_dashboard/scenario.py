@@ -66,6 +66,7 @@ class RunScenario:
     strategy: str
     symbols: list[SymbolSpec]
     mode: str = "paper"
+    timeframe: str = "intraday"
     capital: float = 300_000.0
     bar_interval_min: int = 5
     poll_seconds: float = 5.0
@@ -76,6 +77,10 @@ class RunScenario:
     event_days: set = field(default_factory=set)
     slippage_bps: float = 5.0
     allow_overnight: bool = False  # required for CNC/MARGIN swing entries (S3/S5)
+    max_notional_per_trade: float | None = None
+    max_loss_per_day_inr: float | None = None
+    max_positions: int | None = None
+    max_order_qty: int | None = None
 
     def instruments(self) -> dict[str, Instrument]:
         return {s.symbol: s.to_instrument() for s in self.symbols}
@@ -127,10 +132,16 @@ def load_scenario(path: str | Path) -> RunScenario:
     if not symbols:
         raise ValueError(f"{path}: 'symbols' must be a non-empty list")
 
+    from .strategies import STRATEGY_TIMEFRAME
+
+    strategy_name = raw["strategy"]
+    timeframe = raw.get("timeframe") or STRATEGY_TIMEFRAME.get(strategy_name, "intraday")
+
     return RunScenario(
-        strategy=raw["strategy"],
+        strategy=strategy_name,
         symbols=symbols,
         mode=raw.get("mode", "paper"),
+        timeframe=timeframe,
         capital=float(raw.get("capital", 300_000)),
         bar_interval_min=int(raw.get("bar_interval_min", 5)),
         poll_seconds=float(raw.get("poll_seconds", 5)),
@@ -141,6 +152,14 @@ def load_scenario(path: str | Path) -> RunScenario:
         event_days=events,
         slippage_bps=float(raw.get("slippage_bps", 5.0)),
         allow_overnight=bool(raw.get("allow_overnight", False)),
+        max_notional_per_trade=(
+            float(raw["max_notional_per_trade"]) if raw.get("max_notional_per_trade") is not None else None
+        ),
+        max_loss_per_day_inr=(
+            float(raw["max_loss_per_day_inr"]) if raw.get("max_loss_per_day_inr") is not None else None
+        ),
+        max_positions=int(raw["max_positions"]) if raw.get("max_positions") is not None else None,
+        max_order_qty=int(raw["max_order_qty"]) if raw.get("max_order_qty") is not None else None,
     )
 
 

@@ -1,6 +1,7 @@
 {
   "strategy": "s3-momentum",
   "mode": "paper",
+  "timeframe": "daily",
   "capital": 300000,
   "bar_interval_min": 60,
   "poll_seconds": 30,
@@ -8,6 +9,8 @@
   "entry_start": "09:20",
   "entry_end": "15:00",
   "slippage_bps": 5,
+  "max_notional_per_trade": 250000,
+  "max_positions": 5,
   "symbols": [
     {
       "symbol": "HDFCBANK",
@@ -52,7 +55,8 @@
     "holding_days": 5,
     "capital_fraction": 0.6,
     "per_name_fraction": 0.15,
-    "stop_pct_cap": 0.06
+    "stop_pct_cap": 0.06,
+    "benchmark": "NIFTY"
   },
   "allow_overnight": true
 }

@@ -129,7 +129,11 @@ def cmd_backtest(args, settings: Settings) -> None:
     if args.strategy not in STRATEGIES:
         sys.exit(f"unknown strategy {args.strategy}; choices: {list(STRATEGIES)}")
 
-    instruments = _default_instruments(list(data), args.lot_size, args.margin_pct)
+    from .strategies import STRATEGIES, STRATEGY_TIMEFRAME
+
+    instruments = _default_instruments(
+        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    )
 
     cls = STRATEGIES[args.strategy]
     if cls.__name__ in ("MomentumBasket", "SqueezeBreakout"):
@@ -137,10 +141,13 @@ def cmd_backtest(args, settings: Settings) -> None:
     else:
         strategy = cls(symbols[0])
 
+    allow_overnight = STRATEGY_TIMEFRAME.get(args.strategy) == "daily"
+    risk = _backtest_risk_factory(instruments, args.capital, allow_overnight=allow_overnight)()
     engine = BacktestEngine(
         instruments=instruments,
         cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
         starting_capital=args.capital,
+        risk=risk,
     )
     result = engine.run(strategy, data)
 
@@ -189,6 +196,7 @@ def _compare_frame(data, instruments, args) -> pd.DataFrame:
         factories, data, instruments,
         cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
         capital=args.capital,
+        risk_factory=_backtest_risk_factory(instruments, args.capital, allow_overnight=is_daily),
     )
 
 
@@ -198,7 +206,9 @@ def cmd_compare(args, settings: Settings) -> None:
     missing = [s for s in args.symbols if s not in data]
     if missing:
         sys.exit(f"no bars in store for: {missing}. Run `algod fetch-history` or `algod demo` first.")
-    instruments = _default_instruments(list(data), args.lot_size, args.margin_pct)
+    instruments = _default_instruments(
+        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    )
     frame = _compare_frame(data, instruments, args)
     print(f"\n=== strategy comparison ({args.timeframe} bars, capital ₹{args.capital:,.0f}) ===")
     print(frame.to_string(index=False))
@@ -218,12 +228,19 @@ def cmd_walkforward(args, settings: Settings) -> None:
     test = tuple(args.test.split(":"))
     if len(train) != 2 or len(test) != 2:
         sys.exit("use --train 2022-01-01:2023-12-31 --test 2024-01-01:2025-06-30")
-    instruments = _default_instruments(list(data), args.lot_size, args.margin_pct)
+    from .strategies import STRATEGY_TIMEFRAME
+
+    instruments = _default_instruments(
+        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    )
     report = walk_forward(
         lambda: _build_strategy(args.strategy, list(data)),
         data, instruments, train, test,
         cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
         capital=args.capital,
+        risk_factory=_backtest_risk_factory(
+            instruments, args.capital, allow_overnight=(STRATEGY_TIMEFRAME.get(args.strategy) == "daily")
+        ),
     )
     print(f"\n=== walk-forward: {args.strategy} ===")
     print(json.dumps(report, indent=2))
@@ -266,7 +283,7 @@ def cmd_run(args, settings: Settings) -> None:
             sys.exit("live mode requires DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN in .env")
         from .execution.dhan_live import DhanBroker
 
-        broker = DhanBroker(settings.dhan_client_id, settings.dhan_access_token)
+        broker = DhanBroker(settings.dhan_client_id, settings.dhan_access_token, instruments=instruments)
         feed = _dhan_feed(settings, scenario, instruments)
     else:
         if not settings.has_dhan_credentials and not args.demo_feed:
@@ -283,8 +300,25 @@ def cmd_run(args, settings: Settings) -> None:
             BarStore(settings.data_dir), scenario
         )
 
+    defaults = RiskLimits()
     risk = RiskManager(
         RiskLimits(
+            max_loss_per_day_inr=(
+                scenario.max_loss_per_day_inr
+                if scenario.max_loss_per_day_inr is not None
+                else defaults.max_loss_per_day_inr
+            ),
+            max_positions=(
+                scenario.max_positions if scenario.max_positions is not None else defaults.max_positions
+            ),
+            max_notional_per_trade=(
+                scenario.max_notional_per_trade
+                if scenario.max_notional_per_trade is not None
+                else defaults.max_notional_per_trade
+            ),
+            max_order_qty=(
+                scenario.max_order_qty if scenario.max_order_qty is not None else defaults.max_order_qty
+            ),
             entry_start=scenario.entry_start,
             entry_end=scenario.entry_end,
             square_off=scenario.square_off,
@@ -300,6 +334,7 @@ def cmd_run(args, settings: Settings) -> None:
         config=LoopConfig(
             strategy_name=scenario.strategy,
             mode=mode,
+            timeframe=scenario.timeframe,
             poll_seconds=scenario.poll_seconds,
             bar_interval_min=scenario.bar_interval_min,
             square_off=scenario.square_off,
@@ -350,11 +385,42 @@ def _safe_find(master: InstrumentMaster, symbol: str, segment: str):
         return None
 
 
-def _default_instruments(symbols: list[str], lot_size: int = 1, margin_pct: float = 1.0) -> dict:
+def _default_instruments(
+    symbols: list[str],
+    lot_size: int = 1,
+    margin_pct: float = 1.0,
+    segment: str = "NSE_EQ",
+    instrument_type: str = "EQUITY",
+) -> dict:
+    seg = Segment(segment)
     return {
-        s: Instrument(str(i), s, Segment.NSE_EQ, "EQUITY", lot_size=lot_size, margin_pct=margin_pct)
+        s: Instrument(str(i), s, seg, instrument_type, lot_size=lot_size, margin_pct=margin_pct)
         for i, s in enumerate(symbols, start=1)
     }
+
+
+def _backtest_risk_factory(instruments: dict[str, Instrument], capital: float, allow_overnight: bool = False):
+    """Build a per-run RiskManager factory aligned with live risk limits and instrument margins."""
+    from datetime import time as dtime
+
+    from .execution.risk import RiskLimits, RiskManager
+
+    min_margin = min((i.margin_pct for i in instruments.values()), default=1.0)
+    max_notional = max(250_000.0, capital / max(min_margin, 1e-6))
+    max_positions = max(5, len(instruments))
+
+    def _factory() -> RiskManager:
+        return RiskManager(
+            RiskLimits(
+                max_positions=max_positions,
+                max_notional_per_trade=max_notional,
+                entry_start=dtime(9, 15),
+                entry_end=dtime(15, 0),
+                allow_overnight=allow_overnight,
+            )
+        )
+
+    return _factory
 
 
 def cmd_validate(args, settings: Settings) -> None:
@@ -374,6 +440,7 @@ def cmd_validate(args, settings: Settings) -> None:
     if "DEMO-" in "".join(args.symbols) or "DEMO-" in args.benchmark:
         sys.exit("validation requires REAL data — demo/synthetic bars cannot validate an edge.")
 
+    uni = None
     if args.universe:
         from .data.universe import PointInTimeUniverse
 
@@ -385,12 +452,20 @@ def cmd_validate(args, settings: Settings) -> None:
 
     train = tuple(args.train.split(":"))
     test = tuple(args.test.split(":"))
-    instruments = _default_instruments(list(data), args.lot_size, args.margin_pct)
+    from .strategies import STRATEGY_TIMEFRAME
+
+    instruments = _default_instruments(
+        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    )
     report = validation_report(
         lambda: _build_strategy(args.strategy, list(data)),
         data, instruments, bench, train, test,
         cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
         capital=args.capital,
+        risk_factory=_backtest_risk_factory(
+            instruments, args.capital, allow_overnight=(STRATEGY_TIMEFRAME.get(args.strategy) == "daily")
+        ),
+        universe=uni,
     )
     print(f"\n=== validation report: {args.strategy} ===")
     print(json.dumps(report, indent=2, default=str))
@@ -446,6 +521,11 @@ def cmd_instruments(args, settings: Settings) -> None:
 def _add_instrument_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--lot-size", type=int, default=1, help="instrument lot size (F&O)")
     p.add_argument("--margin-pct", type=float, default=1.0, help="capital fraction per notional (0.12 for index futures)")
+    p.add_argument("--segment", default="NSE_EQ", choices=["NSE_EQ", "NSE_FNO", "IDX_I"], help="exchange segment")
+    p.add_argument(
+        "--instrument", default="EQUITY", choices=["EQUITY", "FUTIDX", "OPTIDX", "FUTSTK", "OPTSTK"],
+        help="instrument type for cost model",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

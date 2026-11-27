@@ -1,6 +1,7 @@
 {
   "strategy": "s5-squeeze",
   "mode": "paper",
+  "timeframe": "daily",
   "capital": 300000,
   "bar_interval_min": 60,
   "poll_seconds": 30,
@@ -8,6 +9,7 @@
   "entry_start": "09:20",
   "entry_end": "15:00",
   "slippage_bps": 5,
+  "max_notional_per_trade": 250000,
   "symbols": [
     {
       "symbol": "RELIANCE",

@@ -8,6 +8,7 @@
   "entry_start": "09:20",
   "entry_end": "14:30",
   "slippage_bps": 8,
+  "max_notional_per_trade": 2500000,
   "symbols": [
     {
       "symbol": "NIFTY",
