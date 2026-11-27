@@ -9,12 +9,14 @@ not the sample std of the negative returns only.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 TRADING_DAYS_PER_YEAR = 252
+DEFAULT_RISK_FREE_ANNUAL = 0.065  # ~Indian 91-day T-bill yield
 
 
 @dataclass
@@ -31,9 +33,23 @@ class Metrics:
     n_trades: int
     avg_holding_days: float
     exposure_pct: float
+    calmar_ratio: float = 0.0
+    annualized_vol_pct: float = 0.0
+    avg_win_inr: float = 0.0
+    avg_loss_inr: float = 0.0
+    payoff_ratio: float = 0.0
+    recovery_factor: float = 0.0
+    max_consec_wins: int = 0
+    max_consec_losses: int = 0
+    total_costs_inr: float = 0.0
+    alpha_annual_pct: float | None = None
+    beta: float | None = None
 
     def as_dict(self) -> dict:
-        return {k: round(v, 4) if isinstance(v, float) else v for k, v in self.__dict__.items()}
+        return {
+            k: (round(v, 4) if isinstance(v, float) and math.isfinite(v) else v)
+            for k, v in self.__dict__.items()
+        }
 
 
 def max_drawdown(equity: pd.Series) -> tuple[float, float]:
@@ -86,19 +102,33 @@ def daily_returns(equity: pd.Series) -> pd.Series:
     return eod.pct_change().dropna()
 
 
+def _streaks(pnls: pd.Series) -> tuple[int, int]:
+    max_w = max_l = cur_w = cur_l = 0
+    for val in pnls:
+        if val > 0:
+            cur_w += 1
+            cur_l = 0
+            max_w = max(max_w, cur_w)
+        else:
+            cur_l += 1
+            cur_w = 0
+            max_l = max(max_l, cur_l)
+    return max_w, max_l
+
+
 def compute_metrics(
     equity: pd.Series,
     trades: pd.DataFrame,
     starting_capital: float,
-    risk_free_annual: float = 0.0,
+    risk_free_annual: float = DEFAULT_RISK_FREE_ANNUAL,
+    invested: pd.Series | None = None,
+    benchmark_equity: pd.Series | None = None,
 ) -> Metrics:
     """Compute headline metrics from an equity curve and a round-turn trade log.
 
-    `risk_free_annual` is the annual risk-free/MAR rate (e.g. 0.065 for the
-    Indian 91-day T-bill). Default 0 keeps results self-comparable; pass the
-    current T-bill yield for absolute Sharpe/Sortino figures.
-
-    trades columns expected: symbol, net_pnl, entry_ts, exit_ts, quantity, entry_price.
+    `risk_free_annual` defaults to the Indian 91-day T-bill proxy (6.5%).
+    `invested` (optional): per-bar capital tied in positions for true capital utilization.
+    `benchmark_equity` (optional): benchmark curve for daily CAPM alpha/beta.
     """
     equity = equity.dropna()
     if equity.empty:
@@ -107,6 +137,7 @@ def compute_metrics(
     # risk-adjusted metrics standardized to daily returns (any timeframe)
     daily = daily_returns(equity)
     mar_daily = risk_free_annual / TRADING_DAYS_PER_YEAR
+    ann_vol = float(daily.std() * np.sqrt(TRADING_DAYS_PER_YEAR) * 100) if len(daily) >= 2 else 0.0
 
     days = (equity.index[-1] - equity.index[0]).days
     years = days / 365.25
@@ -117,30 +148,62 @@ def compute_metrics(
         # sub-day span: CAGR is not meaningful (and would overflow)
         cagr = 0.0
     dd_pct, dd_inr = max_drawdown(equity)
+    calmar = (float(cagr * 100) / abs(dd_pct)) if abs(dd_pct) > 0 else 0.0
+    net_total_inr = float(equity.iloc[-1] - starting_capital)
+    recovery = (net_total_inr / abs(dd_inr)) if abs(dd_inr) > 0 else 0.0
 
     n_trades = len(trades)
     if n_trades > 0:
         wins = trades[trades["net_pnl"] > 0]
         losses = trades[trades["net_pnl"] <= 0]
         win_rate = len(wins) / n_trades * 100
-        gross_win = wins["net_pnl"].sum()
-        gross_loss = -losses["net_pnl"].sum()
+        gross_win = float(wins["net_pnl"].sum())
+        gross_loss = float(-losses["net_pnl"].sum())
         profit_factor = (gross_win / gross_loss) if gross_loss > 0 else float("inf") if gross_win > 0 else 0.0
-        expectancy = trades["net_pnl"].mean()
-        holding = (
-            (pd.to_datetime(trades["exit_ts"]) - pd.to_datetime(trades["entry_ts"])).dt.total_seconds() / 86400
-        ).mean()
+        expectancy = float(trades["net_pnl"].mean())
+        avg_win = float(wins["net_pnl"].mean()) if len(wins) else 0.0
+        avg_loss = float(losses["net_pnl"].mean()) if len(losses) else 0.0
+        payoff = (avg_win / abs(avg_loss)) if avg_loss < 0 else (float("inf") if avg_win > 0 else 0.0)
+        max_w, max_l = _streaks(trades["net_pnl"])
+        total_costs = float(trades["costs"].sum()) if "costs" in trades.columns else 0.0
+        holding = float(
+            ((pd.to_datetime(trades["exit_ts"]) - pd.to_datetime(trades["entry_ts"])).dt.total_seconds() / 86400).mean()
+        )
     else:
-        win_rate = profit_factor = expectancy = holding = 0.0
+        win_rate = profit_factor = expectancy = holding = avg_win = avg_loss = payoff = total_costs = 0.0
+        max_w = max_l = 0
 
-    # Exposure: fraction of bars where any position was open (approx via trades windows)
+    # Exposure: true capital utilization when `invested` is supplied; otherwise
+    # O(N_bars + N_trades log N_bars) active-interval coverage.
     exposure = 0.0
-    if n_trades > 0 and len(equity) > 0:
-        covered = set()
-        for _, t in trades.iterrows():
-            window = equity.loc[t["entry_ts"] : t["exit_ts"]]
-            covered.update(window.index)
-        exposure = len(covered) / len(equity) * 100
+    if invested is not None and len(equity) > 0:
+        aligned = invested.reindex(equity.index).fillna(0.0)
+        util = (aligned / equity.replace(0, np.nan)).clip(lower=0.0, upper=1.0).fillna(0.0)
+        exposure = float(util.mean() * 100.0)
+    elif n_trades > 0 and len(equity) > 0:
+        idx = equity.index
+        diff = np.zeros(len(idx) + 1, dtype=int)
+        for entry_ts, exit_ts in zip(pd.to_datetime(trades["entry_ts"]), pd.to_datetime(trades["exit_ts"])):
+            lo = int(idx.searchsorted(entry_ts, side="left"))
+            hi = int(idx.searchsorted(exit_ts, side="left"))
+            if hi > lo:
+                diff[lo] += 1
+                diff[hi] -= 1
+        active = np.cumsum(diff[:-1]) > 0
+        exposure = float(active.mean() * 100.0)
+
+    alpha_ann: float | None = None
+    beta_val: float | None = None
+    if benchmark_equity is not None and not benchmark_equity.dropna().empty:
+        bench_daily = daily_returns(benchmark_equity.dropna())
+        joined = pd.concat([daily.rename("p"), bench_daily.rename("b")], axis=1).dropna()
+        if len(joined) >= 2:
+            var_b = float(joined["b"].var(ddof=1))
+            if var_b > 0:
+                cov_pb = float(joined["p"].cov(joined["b"]))
+                beta_val = cov_pb / var_b
+                alpha_daily = (float(joined["p"].mean()) - mar_daily) - beta_val * (float(joined["b"].mean()) - mar_daily)
+                alpha_ann = alpha_daily * TRADING_DAYS_PER_YEAR * 100.0
 
     return Metrics(
         total_return_pct=float(total_return * 100),
@@ -155,4 +218,15 @@ def compute_metrics(
         n_trades=int(n_trades),
         avg_holding_days=float(holding),
         exposure_pct=float(exposure),
+        calmar_ratio=float(calmar),
+        annualized_vol_pct=ann_vol,
+        avg_win_inr=avg_win,
+        avg_loss_inr=avg_loss,
+        payoff_ratio=float(payoff),
+        recovery_factor=float(recovery),
+        max_consec_wins=max_w,
+        max_consec_losses=max_l,
+        total_costs_inr=total_costs,
+        alpha_annual_pct=alpha_ann,
+        beta=beta_val,
     )

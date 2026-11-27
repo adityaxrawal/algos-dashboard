@@ -22,29 +22,19 @@ def rsi(close: pd.Series, period: int = 14) -> pd.Series:
     return 100 - 100 / (1 + rs)
 
 
-def atr(frame: pd.DataFrame, period: int = 14) -> pd.Series:
-    prev_close = frame["close"].shift(1)
-    tr = pd.concat(
-        [
-            frame["high"] - frame["low"],
-            (frame["high"] - prev_close).abs(),
-            (frame["low"] - prev_close).abs(),
-        ],
-        axis=1,
-    ).max(axis=1)
-    return tr.ewm(alpha=1 / period, adjust=False).mean()
-
-
 def true_range(frame: pd.DataFrame) -> pd.Series:
-    prev_close = frame["close"].shift(1)
-    return pd.concat(
-        [
-            frame["high"] - frame["low"],
-            (frame["high"] - prev_close).abs(),
-            (frame["low"] - prev_close).abs(),
-        ],
-        axis=1,
-    ).max(axis=1)
+    h = frame["high"].to_numpy(dtype=float)
+    l = frame["low"].to_numpy(dtype=float)
+    c = frame["close"].to_numpy(dtype=float)
+    prev_c = np.empty_like(c)
+    prev_c[0] = np.nan
+    prev_c[1:] = c[:-1]
+    tr = np.fmax(h - l, np.fmax(np.abs(h - prev_c), np.abs(l - prev_c)))
+    return pd.Series(tr, index=frame.index)
+
+
+def atr(frame: pd.DataFrame, period: int = 14) -> pd.Series:
+    return true_range(frame).ewm(alpha=1 / period, adjust=False).mean()
 
 
 def adx(frame: pd.DataFrame, period: int = 14) -> pd.Series:

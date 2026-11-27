@@ -38,7 +38,9 @@ class CostModel:
     stamp_delivery_buy_pct: float = 0.00015  # 0.015% on buy
     stamp_deriv_buy_pct: float = 0.00002     # 0.002% on buy
 
-    gst_pct: float = 0.18                    # 18% on brokerage + txn + sebi + ipft
+    dp_charge_delivery_sell: float = 16.0    # Dhan + CDSL DP charge per delivery SELL fill (before 18% GST)
+
+    gst_pct: float = 0.18                    # 18% on brokerage + txn + sebi + ipft + dp_charge
 
     # Slippage: fraction of price per side (set per-strategy via engine config)
     slippage_pct: float = 0.0005             # 5 bps default per side
@@ -85,7 +87,12 @@ class CostModel:
 
         sebi = turnover * self.sebi_turnover_pct
         ipft = turnover * self.ipft_pct
-        gst = (brokerage + txn + sebi + ipft) * self.gst_pct
+        dp_charge = (
+            self.dp_charge_delivery_sell
+            if (not is_fno and product == ProductType.CNC and not is_buy)
+            else 0.0
+        )
+        gst = (brokerage + txn + sebi + ipft + dp_charge) * self.gst_pct
 
         if not is_buy:
             stamp = 0.0
@@ -102,6 +109,7 @@ class CostModel:
             "transaction": round(txn, 4),
             "sebi": round(sebi, 4),
             "ipft": round(ipft, 6),
+            "dp_charge": round(dp_charge, 2),
             "gst": round(gst, 2),
             "stamp": round(stamp, 2),
         }
