@@ -13,15 +13,15 @@
   "symbols": [
     {
       "symbol": "BANKNIFTY",
-      "segment": "IDX_I",
+      "segment": "NSE_FNO",
       "instrument": "FUTIDX",
-      "security_id": "25",
+      "security_id": "",
       "lot_size": 35,
       "margin_pct": 0.12
     }
   ],
   "params": {
-    "lot_size": 35,
+    "lots": 1,
     "min_gap_pct": 0.0035,
     "min_fade_gap_pct": 0.0045,
     "stop_cap_pct": 0.006,

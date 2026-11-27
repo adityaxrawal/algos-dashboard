@@ -112,6 +112,10 @@ class DhanQuoteFeed:
 
     def daily_history(self, symbol: str, from_date: str, to_date: str) -> pd.DataFrame:
         inst = self.instruments.get(symbol)
+        if inst is None:
+            from ..data.instruments import INDEX_SEEDS
+
+            inst = INDEX_SEEDS.get(symbol.upper())
         try:
             return self.client.historical_daily(
                 security_id=str(inst.security_id) if inst else symbol,
@@ -128,12 +132,7 @@ class DhanQuoteFeed:
 
     @staticmethod
     def _segment(inst: Instrument) -> str:
-        # IDX_I spot is not tradable; its derivatives trade on NSE_FNO
-        from ..types import Segment
-
-        if inst.segment in (Segment.NSE_FNO, Segment.IDX_I):
-            return "NSE_FNO"
-        return "NSE_EQ"
+        return inst.segment.value
 
     def _volume_delta(self, sym: str, payload: dict) -> float | None:
         """Convert Dhan's cumulative day volume into a per-poll delta."""

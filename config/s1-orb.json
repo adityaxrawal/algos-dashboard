@@ -12,15 +12,15 @@
   "symbols": [
     {
       "symbol": "NIFTY",
-      "segment": "IDX_I",
+      "segment": "NSE_FNO",
       "instrument": "FUTIDX",
-      "security_id": "13",
+      "security_id": "",
       "lot_size": 75,
       "margin_pct": 0.12
     }
   ],
   "params": {
-    "lot_size": 75,
+    "lots": 1,
     "max_or_width_pct": 0.0055,
     "min_or_width_pct": 0.0012,
     "max_gap_pct": 0.012,
