@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api } from "../api/client";
+import { TablePanel } from "../components/terminal/TablePanel";
 import { useTerminalStore } from "../store/terminalStore";
 import type { MarketQuote, OptionChainResponse } from "../types/terminal";
-import { fmtNum, fmtPct } from "../utils/format";
+import { fmtAge, fmtNum, fmtPct } from "../utils/format";
 
 export function MarketsFnOView() {
   const { quotes, setQuotes } = useTerminalStore();
@@ -58,9 +59,10 @@ export function MarketsFnOView() {
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {/* Watchlist + 5-Level Market Depth */}
       <div className="grid-asymmetric">
-        <div className="panel">
-          <div className="panel-head">
-            <span>DHAN MARKET WATCHLIST (IDX_I / NSE_EQ / NSE_FNO)</span>
+        <TablePanel
+          title="DHAN MARKET WATCHLIST (IDX_I / NSE_EQ / NSE_FNO)"
+          maxHeight={280}
+          headerRight={
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <input
                 className="input"
@@ -74,68 +76,65 @@ export function MarketsFnOView() {
                 <RefreshCw size={10} /> POLL
               </button>
             </div>
-          </div>
-          <div className="table-wrap" style={{ maxHeight: 280 }}>
-            <table className="term-table">
-              <thead>
-                <tr>
-                  <th>SYMBOL</th>
-                  <th>SEG</th>
-                  <th className="r">LTP</th>
-                  <th className="r">CHG %</th>
-                  <th className="r">BID</th>
-                  <th className="r">ASK</th>
-                  <th className="r">VOL</th>
-                  <th className="r">OI</th>
-                  <th className="r">DAY H/L</th>
-                </tr>
-              </thead>
-              <tbody>
-                {quotes.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="c muted">
-                      NO LIVE QUOTES — CHECK DHAN CREDENTIALS OR MARKET HOURS
+          }
+          columns={[
+            "SYMBOL",
+            "SEG",
+            { label: "LTP", align: "r" },
+            { label: "CHG %", align: "r" },
+            { label: "BID", align: "r" },
+            { label: "ASK", align: "r" },
+            { label: "VOL", align: "r" },
+            { label: "OI", align: "r" },
+            { label: "DAY H/L", align: "r" },
+          ]}
+        >
+          <tbody>
+            {quotes.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="c muted">
+                  NO LIVE QUOTES — CHECK DHAN CREDENTIALS OR MARKET HOURS
+                </td>
+              </tr>
+            ) : (
+              quotes.map((q) => {
+                const active = selectedQuote?.security_id === q.security_id;
+                return (
+                  <tr
+                    key={`${q.segment}:${q.security_id}`}
+                    onClick={() => setSelectedQuote(q)}
+                    style={{
+                      cursor: "pointer",
+                      background: active ? "var(--amber-dim)" : undefined,
+                    }}
+                  >
+                    <td className="amber">{q.symbol}</td>
+                    <td className="muted">{q.segment}</td>
+                    <td className="r">{fmtNum(q.ltp)}</td>
+                    <td className={`r ${(q.change_pct ?? 0) >= 0 ? "pos" : "neg"}`}>
+                      {fmtPct(q.change_pct)}
+                    </td>
+                    <td className="r pos">{fmtNum(q.best_bid)}</td>
+                    <td className="r neg">{fmtNum(q.best_ask)}</td>
+                    <td className="r">{q.volume ? q.volume.toLocaleString("en-IN") : "—"}</td>
+                    <td className="r">{q.oi ? q.oi.toLocaleString("en-IN") : "—"}</td>
+                    <td className="r muted">
+                      {fmtNum(q.high)} / {fmtNum(q.low)}
                     </td>
                   </tr>
-                ) : (
-                  quotes.map((q) => {
-                    const active = selectedQuote?.security_id === q.security_id;
-                    return (
-                      <tr
-                        key={`${q.segment}:${q.security_id}`}
-                        onClick={() => setSelectedQuote(q)}
-                        style={{
-                          cursor: "pointer",
-                          background: active ? "var(--amber-dim)" : undefined,
-                        }}
-                      >
-                        <td className="amber">{q.symbol}</td>
-                        <td className="muted">{q.segment}</td>
-                        <td className="r">{fmtNum(q.ltp)}</td>
-                        <td className={`r ${(q.change_pct ?? 0) >= 0 ? "pos" : "neg"}`}>
-                          {fmtPct(q.change_pct)}
-                        </td>
-                        <td className="r pos">{fmtNum(q.best_bid)}</td>
-                        <td className="r neg">{fmtNum(q.best_ask)}</td>
-                        <td className="r">{q.volume ? q.volume.toLocaleString("en-IN") : "—"}</td>
-                        <td className="r">{q.oi ? q.oi.toLocaleString("en-IN") : "—"}</td>
-                        <td className="r muted">
-                          {fmtNum(q.high)} / {fmtNum(q.low)}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                );
+              })
+            )}
+          </tbody>
+        </TablePanel>
 
         {/* 5-Level Market Depth */}
         <div className="panel">
           <div className="panel-head">
             <span>5-LEVEL DEPTH — {selectedQuote?.symbol || "SELECT SYMBOL"}</span>
-            <span className="cyan">{selectedQuote ? `LTP ${fmtNum(selectedQuote.ltp)}` : ""}</span>
+            <span className="cyan">
+              {selectedQuote ? `LTP ${fmtNum(selectedQuote.ltp)} · AGE ${fmtAge(selectedQuote.ts)}` : ""}
+            </span>
           </div>
           <div className="panel-body">
             {!selectedQuote ? (
@@ -229,6 +228,7 @@ export function MarketsFnOView() {
             >
               <RefreshCw size={10} /> REFRESH CHAIN
             </button>
+            {chain?.ts && <span className="badge badge-muted">AGE {fmtAge(chain.ts)}</span>}
           </div>
           <div style={{ display: "flex", gap: 12, fontSize: 11 }}>
             <span>SPOT: <span className="cyan">{fmtNum(chain?.spot_ltp)}</span></span>

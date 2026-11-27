@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { AreaSeries, ColorType, createChart, type Time } from "lightweight-charts";
+import { AreaSeries, type Time } from "lightweight-charts";
+import { mountTerminalChart, toChartTime } from "./chartUtils";
 
 interface Props {
   series: { timestamp: string; equity: number }[];
@@ -13,22 +14,7 @@ export function EquityDrawdownChart({ series, height = 240 }: Props) {
     const el = ref.current;
     if (!el || !series.length) return;
 
-    const chart = createChart(el, {
-      width: el.clientWidth,
-      height,
-      layout: {
-        background: { type: ColorType.Solid, color: "#000000" },
-        textColor: "#7C8B9E",
-        fontFamily: "JetBrains Mono, monospace",
-        fontSize: 10,
-      },
-      grid: {
-        vertLines: { color: "#11161F" },
-        horzLines: { color: "#11161F" },
-      },
-      timeScale: { borderColor: "#1E2633", timeVisible: true },
-      rightPriceScale: { borderColor: "#1E2633" },
-    });
+    const { chart, cleanup } = mountTerminalChart(el, height, false);
 
     const area = chart.addSeries(AreaSeries, {
       lineColor: "#FF9500",
@@ -39,7 +25,7 @@ export function EquityDrawdownChart({ series, height = 240 }: Props) {
 
     const pts = series
       .map((p) => ({
-        time: Math.floor(Date.parse(p.timestamp) / 1000) as Time,
+        time: toChartTime(p.timestamp),
         value: Number(p.equity),
       }))
       .filter((p) => Number.isFinite(Number(p.time)) && Number.isFinite(p.value))
@@ -56,15 +42,7 @@ export function EquityDrawdownChart({ series, height = 240 }: Props) {
     }
     area.setData(deduped);
     chart.timeScale().fitContent();
-
-    const ro = new ResizeObserver(() => {
-      if (el) chart.applyOptions({ width: el.clientWidth });
-    });
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      chart.remove();
-    };
+    return cleanup;
   }, [series, height]);
 
   if (!series.length) {

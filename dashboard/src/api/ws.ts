@@ -1,6 +1,10 @@
 type MessageHandler = (data: unknown) => void;
 
-export function connectTerminalWS(path: string, onMessage: MessageHandler): () => void {
+export function connectTerminalWS(
+  path: string,
+  onMessage: MessageHandler,
+  onStatus?: (connected: boolean) => void,
+): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
   let retryTimer: number | undefined;
@@ -11,6 +15,10 @@ export function connectTerminalWS(path: string, onMessage: MessageHandler): () =
     const url = `${proto}//${window.location.host}${path}`;
     ws = new WebSocket(url);
 
+    ws.onopen = () => {
+      onStatus?.(true);
+    };
+
     ws.onmessage = (ev) => {
       try {
         onMessage(JSON.parse(ev.data));
@@ -20,12 +28,14 @@ export function connectTerminalWS(path: string, onMessage: MessageHandler): () =
     };
 
     ws.onclose = () => {
+      onStatus?.(false);
       if (!closed) {
         retryTimer = window.setTimeout(connect, 2500);
       }
     };
 
     ws.onerror = () => {
+      onStatus?.(false);
       ws?.close();
     };
   };

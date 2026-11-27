@@ -9,6 +9,8 @@ export function TopBar() {
     paperJournal,
     liveJournal,
     dhanStatus,
+    apiError,
+    wsConnected,
     setCommandOpen,
     setKillModalOpen,
   } = useTerminalStore();
@@ -21,8 +23,8 @@ export function TopBar() {
 
   const paperWorkers = deployments.filter((d) => d.mode === "paper" && d.is_running).length;
   const liveWorkers = deployments.filter((d) => d.mode === "live" && d.is_running).length;
-  const paperPnl = paperJournal?.kpis.net_pnl ?? 0;
-  const livePnl = liveJournal?.kpis.net_pnl ?? 0;
+  const paperPnl = paperJournal?.kpis.net_pnl;
+  const livePnl = liveJournal?.kpis.net_pnl;
 
   const phaseBadge =
     clock.phase === "LIVE"
@@ -69,12 +71,23 @@ export function TopBar() {
 
         <div className="telem-item">
           <span className="badge badge-paper">PAPER {paperWorkers}/5</span>
-          <span className={paperPnl >= 0 ? "pos" : "neg"}>{fmtINR(paperPnl)}</span>
+          <span className={paperPnl == null ? "muted" : paperPnl >= 0 ? "pos" : "neg"}>{fmtINR(paperPnl)}</span>
         </div>
 
         <div className="telem-item">
           <span className="badge badge-live">LIVE {liveWorkers}/5</span>
-          <span className={livePnl >= 0 ? "pos" : "neg"}>{fmtINR(livePnl)}</span>
+          <span className={livePnl == null ? "muted" : livePnl >= 0 ? "pos" : "neg"}>{fmtINR(livePnl)}</span>
+        </div>
+
+        <div className="telem-item">
+          <span className={`badge ${wsConnected ? "badge-pos" : "badge-muted"}`}>
+            {wsConnected ? "WS LIVE" : "WS OFF"}
+          </span>
+          {apiError && (
+            <span className="badge badge-neg" title={apiError}>
+              API ERR
+            </span>
+          )}
         </div>
 
         <button className="btn btn-neg btn-xs" onClick={() => setKillModalOpen(true)}>

@@ -145,6 +145,7 @@ export interface MarketQuote {
   best_bid: number | null;
   best_ask: number | null;
   depth: { buy: DepthLevel[]; sell: DepthLevel[] };
+  ts?: string;
 }
 
 export interface OptionLeg {
@@ -161,15 +162,16 @@ export interface OptionLeg {
 
 export interface OptionChainResponse {
   underlying: string;
-  spot_ltp: number | null;
-  atm_strike: number;
-  selected_expiry: string;
-  expiries: string[];
-  pcr: number | null;
-  max_pain: number | null;
-  total_ce_oi: number;
-  total_pe_oi: number;
-  strikes: { strike: number; ce: OptionLeg | null; pe: OptionLeg | null }[];
+  spot_ltp?: number | null;
+  atm_strike?: number;
+  selected_expiry?: string;
+  expiries?: string[];
+  pcr?: number | null;
+  max_pain?: number | null;
+  total_ce_oi?: number;
+  total_pe_oi?: number;
+  strikes?: { strike: number; ce: OptionLeg | null; pe: OptionLeg | null }[];
+  ts?: string;
   error: string | null;
 }
 
@@ -187,16 +189,16 @@ export interface BacktestSummary {
   cagr_pct?: number;
   sharpe?: number;
   sortino?: number;
-  calmar?: number;
+  calmar_ratio?: number;
   max_drawdown_pct?: number;
   max_drawdown_inr?: number;
   win_rate_pct?: number;
   profit_factor?: number | null;
-  expectancy?: number;
+  expectancy_inr?: number;
   n_trades?: number;
-  total_costs?: number;
-  alpha_pct?: number;
-  beta?: number;
+  total_costs_inr?: number;
+  alpha_annual_pct?: number | null;
+  beta?: number | null;
   [key: string]: unknown;
 }
 
@@ -204,8 +206,9 @@ export interface ValidationReport {
   name: string;
   verdict: string;
   n_trades?: number;
+  selection_score?: number;
   overall?: BacktestSummary;
-  walk_forward?: Record<string, unknown>[];
+  walk_forward?: Record<string, unknown>;
   regimes?: Record<string, unknown>[];
   cost_stress?: Record<string, unknown>[];
   param_sensitivity?: Record<string, unknown>[];
@@ -227,6 +230,7 @@ export interface JobRecord {
 export interface DataStoreRow {
   symbol: string;
   timeframe: string;
+  is_demo?: boolean;
   bars: number;
   first_ts: string | null;
   last_ts: string | null;
@@ -255,6 +259,7 @@ export interface StrategyBarsResponse {
   symbol: string;
   timeframe: string;
   symbols?: string[];
+  last_ts?: string | null;
   bars: BarPoint[];
   overlays: Record<string, { time: string; value: number }[]>;
 }

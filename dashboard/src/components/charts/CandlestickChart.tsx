@@ -1,12 +1,7 @@
 import { useEffect, useRef } from "react";
-import {
-  CandlestickSeries,
-  ColorType,
-  createChart,
-  LineSeries,
-  type Time,
-} from "lightweight-charts";
+import { CandlestickSeries, LineSeries } from "lightweight-charts";
 import type { BarPoint } from "../../types/terminal";
+import { mountTerminalChart, toChartTime } from "./chartUtils";
 
 interface Props {
   bars: BarPoint[];
@@ -26,11 +21,6 @@ const OVERLAY_COLORS: Record<string, string> = {
   ema_50: "#FF9500",
 };
 
-function toChartTime(iso: string): Time {
-  const ms = Date.parse(iso);
-  return Math.floor(ms / 1000) as Time;
-}
-
 export function CandlestickChart({ bars, overlays = {}, height = 340 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -38,26 +28,7 @@ export function CandlestickChart({ bars, overlays = {}, height = 340 }: Props) {
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = createChart(el, {
-      width: el.clientWidth,
-      height,
-      layout: {
-        background: { type: ColorType.Solid, color: "#000000" },
-        textColor: "#7C8B9E",
-        fontFamily: "JetBrains Mono, monospace",
-        fontSize: 10,
-      },
-      grid: {
-        vertLines: { color: "#11161F" },
-        horzLines: { color: "#11161F" },
-      },
-      timeScale: {
-        borderColor: "#1E2633",
-        timeVisible: true,
-        secondsVisible: false,
-      },
-      rightPriceScale: { borderColor: "#1E2633" },
-    });
+    const { chart, cleanup } = mountTerminalChart(el, height, false);
 
     const candles = chart.addSeries(CandlestickSeries, {
       upColor: "#00C853",
@@ -95,16 +66,7 @@ export function CandlestickChart({ bars, overlays = {}, height = 340 }: Props) {
     });
 
     chart.timeScale().fitContent();
-
-    const ro = new ResizeObserver(() => {
-      if (el) chart.applyOptions({ width: el.clientWidth });
-    });
-    ro.observe(el);
-
-    return () => {
-      ro.disconnect();
-      chart.remove();
-    };
+    return cleanup;
   }, [bars, overlays, height]);
 
   if (!bars.length) {

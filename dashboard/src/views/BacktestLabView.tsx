@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Play, ShieldCheck, GitCompare } from "lucide-react";
 import { api } from "../api/client";
 import { EquityDrawdownChart } from "../components/charts/EquityDrawdownChart";
+import { TablePanel } from "../components/terminal/TablePanel";
+import { TradesTable } from "../components/terminal/TradesTable";
 import { useTerminalStore } from "../store/terminalStore";
 import type { BacktestSummary } from "../types/terminal";
 import { fmtINR, fmtNum, fmtPct } from "../utils/format";
@@ -201,12 +203,19 @@ export function BacktestLabView() {
             <div className="kpi-box">
               <div className="kpi-label">WIN RATE / PF</div>
               <div className="kpi-val">{fmtNum(summary?.win_rate_pct, 1)}%</div>
-              <div className="kpi-sub">PF {summary?.profit_factor != null ? fmtNum(summary.profit_factor) : "∞"}</div>
+              <div className="kpi-sub">
+                PF{" "}
+                {summary == null
+                  ? "—"
+                  : summary.profit_factor === Infinity || (summary.profit_factor == null && (summary.n_trades ?? 0) > 0)
+                    ? "∞"
+                    : fmtNum(summary.profit_factor)}
+              </div>
             </div>
             <div className="kpi-box">
               <div className="kpi-label">TRADES / COSTS</div>
-              <div className="kpi-val">{summary?.n_trades ?? 0}</div>
-              <div className="kpi-sub">COSTS {fmtINR(summary?.total_costs)}</div>
+              <div className="kpi-val">{summary?.n_trades ?? "—"}</div>
+              <div className="kpi-sub">COSTS {fmtINR(summary?.total_costs_inr)}</div>
             </div>
           </div>
 
@@ -217,37 +226,9 @@ export function BacktestLabView() {
             </div>
           </div>
 
-          <div className="panel">
-            <div className="panel-head"><span>BACKTEST TRADES ({trades.length})</span></div>
-            <div className="table-wrap" style={{ maxHeight: 240 }}>
-              <table className="term-table">
-                <thead>
-                  <tr>
-                    <th>SYMBOL</th>
-                    <th>SIDE</th>
-                    <th className="r">QTY</th>
-                    <th className="r">ENTRY</th>
-                    <th className="r">EXIT</th>
-                    <th className="r">NET P&amp;L</th>
-                    <th>REASON</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trades.slice(-100).reverse().map((t, i) => (
-                    <tr key={i}>
-                      <td className="amber">{String(t.symbol || "")}</td>
-                      <td className={t.side === "BUY" ? "pos" : "neg"}>{String(t.side || "")}</td>
-                      <td className="r">{String(t.quantity || "")}</td>
-                      <td className="r">{fmtNum(Number(t.entry_price))}</td>
-                      <td className="r">{fmtNum(Number(t.exit_price))}</td>
-                      <td className={`r ${Number(t.net_pnl) >= 0 ? "pos" : "neg"}`}>{fmtINR(Number(t.net_pnl))}</td>
-                      <td className="muted">{String(t.reason || "")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <TablePanel title={`BACKTEST TRADES (${trades.length})`}>
+            <TradesTable trades={trades.slice(-100).reverse()} showReason />
+          </TablePanel>
         </>
       )}
 

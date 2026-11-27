@@ -1,5 +1,7 @@
 import { Play, Pause, Square, Zap, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
+import { TablePanel } from "../components/terminal/TablePanel";
+import { TradesTable } from "../components/terminal/TradesTable";
 import { useTerminalStore } from "../store/terminalStore";
 import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
 
@@ -54,21 +56,21 @@ export function FleetView() {
       <div className="kpi-strip">
         <div className="kpi-box">
           <div className="kpi-label">PAPER CAPITAL / P&amp;L</div>
-          <div className={`kpi-val ${(paperJournal?.kpis.net_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>
-            {fmtINR(paperJournal?.kpis.net_pnl ?? 0)}
+          <div className={`kpi-val ${paperJournal?.kpis.net_pnl == null ? "muted" : paperJournal.kpis.net_pnl >= 0 ? "pos" : "neg"}`}>
+            {fmtINR(paperJournal?.kpis.net_pnl)}
           </div>
           <div className="kpi-sub">
-            ALLOC {fmtINR(paperCapital)} · {paperJournal?.kpis.n_trades ?? 0} TRADES
+            ALLOC {fmtINR(paperCapital)} · {paperJournal?.kpis.n_trades ?? "—"} TRADES
           </div>
         </div>
 
         <div className="kpi-box">
           <div className="kpi-label">LIVE CAPITAL / P&amp;L</div>
-          <div className={`kpi-val ${(liveJournal?.kpis.net_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>
-            {fmtINR(liveJournal?.kpis.net_pnl ?? 0)}
+          <div className={`kpi-val ${liveJournal?.kpis.net_pnl == null ? "muted" : liveJournal.kpis.net_pnl >= 0 ? "pos" : "neg"}`}>
+            {fmtINR(liveJournal?.kpis.net_pnl)}
           </div>
           <div className="kpi-sub">
-            ALLOC {fmtINR(liveCapital)} · {liveJournal?.kpis.n_trades ?? 0} TRADES
+            ALLOC {fmtINR(liveCapital)} · {liveJournal?.kpis.n_trades ?? "—"} TRADES
           </div>
         </div>
 
@@ -82,8 +84,8 @@ export function FleetView() {
 
         <div className="kpi-box">
           <div className="kpi-label">PAPER WIN RATE</div>
-          <div className="kpi-val">{fmtNum(paperJournal?.kpis.win_rate_pct ?? 0, 1)}%</div>
-          <div className="kpi-sub">COSTS {fmtINR(paperJournal?.kpis.total_costs ?? 0)}</div>
+          <div className="kpi-val">{fmtNum(paperJournal?.kpis.win_rate_pct, 1)}%</div>
+          <div className="kpi-sub">COSTS {fmtINR(paperJournal?.kpis.total_costs)}</div>
         </div>
 
         <div className="kpi-box">
@@ -194,8 +196,8 @@ export function FleetView() {
                       </div>
                     </td>
                     <td>
-                      <span className={(paper?.heartbeat?.daily_pnl ?? 0) >= 0 ? "pos" : "neg"}>
-                        {fmtINR(paper?.heartbeat?.daily_pnl ?? 0)}
+                      <span className={paper?.heartbeat?.daily_pnl == null ? "muted" : paper.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}>
+                        {fmtINR(paper?.heartbeat?.daily_pnl)}
                       </span>
                       <div className="muted" style={{ fontSize: 10 }}>{pPosCount} POS</div>
                     </td>
@@ -247,8 +249,8 @@ export function FleetView() {
                       </div>
                     </td>
                     <td>
-                      <span className={(live?.heartbeat?.daily_pnl ?? 0) >= 0 ? "pos" : "neg"}>
-                        {fmtINR(live?.heartbeat?.daily_pnl ?? 0)}
+                      <span className={live?.heartbeat?.daily_pnl == null ? "muted" : live.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}>
+                        {fmtINR(live?.heartbeat?.daily_pnl)}
                       </span>
                       <div className="muted" style={{ fontSize: 10 }}>{lPosCount} POS</div>
                     </td>
@@ -299,101 +301,59 @@ export function FleetView() {
 
       {/* Bottom Split: Open Positions + Recent Rejections */}
       <div className="grid-2">
-        <div className="panel">
-          <div className="panel-head">
-            <span>ACTIVE OPEN POSITIONS (PAPER &amp; LIVE)</span>
-            <span className="muted">{openPositions.length} OPEN</span>
-          </div>
-          <div className="table-wrap" style={{ maxHeight: 220 }}>
-            <table className="term-table">
-              <thead>
-                <tr>
-                  <th>STRAT</th>
-                  <th>MODE</th>
-                  <th>SYMBOL</th>
-                  <th className="r">QTY</th>
-                  <th className="r">AVG</th>
-                  <th className="r">LTP</th>
-                  <th className="r">STOP</th>
-                  <th className="r">UPNL</th>
+        <TablePanel
+          title="ACTIVE OPEN POSITIONS (PAPER &amp; LIVE)"
+          headerRight={<span className="muted">{openPositions.length} OPEN</span>}
+          maxHeight={220}
+          columns={[
+            "STRAT",
+            "MODE",
+            "SYMBOL",
+            { label: "QTY", align: "r" },
+            { label: "AVG", align: "r" },
+            { label: "LTP", align: "r" },
+            { label: "STOP", align: "r" },
+            { label: "UPNL", align: "r" },
+          ]}
+        >
+          <tbody>
+            {openPositions.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="c muted">NO OPEN POSITIONS</td>
+              </tr>
+            ) : (
+              openPositions.map((p, i) => (
+                <tr key={`${p.strategy}-${p.mode}-${p.symbol}-${i}`}>
+                  <td className="amber">{p.strategy}</td>
+                  <td>
+                    <span className={`badge ${p.mode === "live" ? "badge-live" : "badge-paper"}`}>
+                      {p.mode}
+                    </span>
+                  </td>
+                  <td>{p.symbol}</td>
+                  <td className={`r ${p.quantity > 0 ? "pos" : "neg"}`}>{p.quantity}</td>
+                  <td className="r">{fmtNum(p.avg_price)}</td>
+                  <td className="r">{fmtNum(p.ltp)}</td>
+                  <td className="r muted">{p.stop ? fmtNum(p.stop) : "—"}</td>
+                  <td className={`r ${(p.unrealized_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>
+                    {fmtINR(p.unrealized_pnl)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {openPositions.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="c muted">NO OPEN POSITIONS</td>
-                  </tr>
-                ) : (
-                  openPositions.map((p, i) => (
-                    <tr key={`${p.strategy}-${p.mode}-${p.symbol}-${i}`}>
-                      <td className="amber">{p.strategy}</td>
-                      <td>
-                        <span className={`badge ${p.mode === "live" ? "badge-live" : "badge-paper"}`}>
-                          {p.mode}
-                        </span>
-                      </td>
-                      <td>{p.symbol}</td>
-                      <td className={`r ${p.quantity > 0 ? "pos" : "neg"}`}>{p.quantity}</td>
-                      <td className="r">{fmtNum(p.avg_price)}</td>
-                      <td className="r">{fmtNum(p.ltp)}</td>
-                      <td className="r muted">{p.stop ? fmtNum(p.stop) : "—"}</td>
-                      <td className={`r ${(p.unrealized_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>
-                        {fmtINR(p.unrealized_pnl)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              ))
+            )}
+          </tbody>
+        </TablePanel>
 
-        <div className="panel">
-          <div className="panel-head">
-            <span>RECENT JOURNAL TRADES (PAPER + LIVE)</span>
-            <span className="muted">LATEST 10</span>
-          </div>
-          <div className="table-wrap" style={{ maxHeight: 220 }}>
-            <table className="term-table">
-              <thead>
-                <tr>
-                  <th>STRAT</th>
-                  <th>MODE</th>
-                  <th>SYMBOL</th>
-                  <th>SIDE</th>
-                  <th className="r">QTY</th>
-                  <th className="r">ENTRY</th>
-                  <th className="r">EXIT</th>
-                  <th className="r">NET P&amp;L</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...(paperJournal?.trades || []), ...(liveJournal?.trades || [])]
-                  .slice(-10)
-                  .reverse()
-                  .map((t, i) => {
-                    const net = Number(t.net_pnl || 0);
-                    return (
-                      <tr key={i}>
-                        <td className="amber">{String(t.strategy || "")}</td>
-                        <td>
-                          <span className={`badge ${t.mode === "live" ? "badge-live" : "badge-paper"}`}>
-                            {String(t.mode || "")}
-                          </span>
-                        </td>
-                        <td>{String(t.symbol || "")}</td>
-                        <td className={t.side === "BUY" ? "pos" : "neg"}>{String(t.side || "")}</td>
-                        <td className="r">{String(t.quantity || "")}</td>
-                        <td className="r">{fmtNum(Number(t.entry_price))}</td>
-                        <td className="r">{fmtNum(Number(t.exit_price))}</td>
-                        <td className={`r ${net >= 0 ? "pos" : "neg"}`}>{fmtINR(net)}</td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <TablePanel
+          title="RECENT JOURNAL TRADES (PAPER + LIVE)"
+          headerRight={<span className="muted">LATEST 10</span>}
+          maxHeight={220}
+        >
+          <TradesTable
+            trades={[...(paperJournal?.trades || []), ...(liveJournal?.trades || [])].slice(-10).reverse()}
+            showStrategyMode
+          />
+        </TablePanel>
       </div>
 
       {/* Live Deploy Confirmation Modal */}

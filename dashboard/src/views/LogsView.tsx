@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TablePanel } from "../components/terminal/TablePanel";
 import { useTerminalStore } from "../store/terminalStore";
 
 export function LogsView() {
@@ -13,45 +14,32 @@ export function LogsView() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div className="panel">
-        <div className="panel-head">
-          <span>BACKGROUND JOBS ({jobs.length})</span>
-        </div>
-        <div className="table-wrap" style={{ maxHeight: 180 }}>
-          <table className="term-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>KIND</th>
-                <th>STATUS</th>
-                <th className="r">PROGRESS</th>
-                <th>CREATED</th>
-                <th>DETAIL</th>
+      <TablePanel
+        title={`BACKGROUND JOBS (${jobs.length})`}
+        maxHeight={180}
+        columns={["ID", "KIND", "STATUS", { label: "PROGRESS", align: "r" }, "CREATED", "DETAIL"]}
+      >
+        <tbody>
+          {jobs.length === 0 ? (
+            <tr><td colSpan={6} className="c muted">NO BACKGROUND JOBS</td></tr>
+          ) : (
+            jobs.map((j) => (
+              <tr key={j.job_id}>
+                <td className="cyan">{j.job_id}</td>
+                <td className="amber">{j.kind}</td>
+                <td>
+                  <span className={`badge ${j.status === "completed" ? "badge-pos" : j.status === "failed" ? "badge-neg" : "badge-cyan"}`}>
+                    {j.status}
+                  </span>
+                </td>
+                <td className="r">{j.progress}%</td>
+                <td className="muted">{j.created_at}</td>
+                <td className="muted">{j.error || j.logs[j.logs.length - 1] || "—"}</td>
               </tr>
-            </thead>
-            <tbody>
-              {jobs.length === 0 ? (
-                <tr><td colSpan={6} className="c muted">NO BACKGROUND JOBS</td></tr>
-              ) : (
-                jobs.map((j) => (
-                  <tr key={j.job_id}>
-                    <td className="cyan">{j.job_id}</td>
-                    <td className="amber">{j.kind}</td>
-                    <td>
-                      <span className={`badge ${j.status === "completed" ? "badge-pos" : j.status === "failed" ? "badge-neg" : "badge-cyan"}`}>
-                        {j.status}
-                      </span>
-                    </td>
-                    <td className="r">{j.progress}%</td>
-                    <td className="muted">{j.created_at}</td>
-                    <td className="muted">{j.error || j.logs[j.logs.length - 1] || "—"}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            ))
+          )}
+        </tbody>
+      </TablePanel>
 
       <div className="panel">
         <div className="panel-head">

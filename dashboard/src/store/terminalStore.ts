@@ -35,12 +35,15 @@ interface TerminalStore {
   jobs: JobRecord[];
   logs: TelemetryEvent[];
   toast: { text: string; level: "info" | "ok" | "err" } | null;
+  apiError: string | null;
+  wsConnected: boolean;
 
   setWorkspace: (ws: WorkspaceId) => void;
   setSelectedStrategy: (s: string, modeTab?: StrategyTabMode) => void;
   setSelectedModeTab: (m: StrategyTabMode) => void;
   setCommandOpen: (v: boolean) => void;
   setKillModalOpen: (v: boolean) => void;
+  setWsConnected: (v: boolean) => void;
   showToast: (text: string, level?: "info" | "ok" | "err") => void;
 
   refreshCore: () => Promise<void>;
@@ -77,6 +80,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   jobs: [],
   logs: [],
   toast: null,
+  apiError: null,
+  wsConnected: false,
 
   setWorkspace: (workspace) => set({ workspace }),
   setSelectedStrategy: (selectedStrategy, modeTab) =>
@@ -87,6 +92,7 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   setSelectedModeTab: (selectedModeTab) => set({ selectedModeTab }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setKillModalOpen: (killModalOpen) => set({ killModalOpen }),
+  setWsConnected: (wsConnected) => set({ wsConnected }),
 
   showToast: (text, level = "info") => {
     set({ toast: { text, level } });
@@ -105,6 +111,13 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       api.jobs(),
       api.logs("all", 200),
     ]);
+    const results = [deps, paperJ, liveJ, pos, dhan, jobs, logs];
+    const firstErr = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    const apiError = firstErr
+      ? firstErr.reason instanceof Error
+        ? firstErr.reason.message
+        : String(firstErr.reason)
+      : null;
     set({
       deployments: deps.status === "fulfilled" ? deps.value : get().deployments,
       paperJournal: paperJ.status === "fulfilled" ? paperJ.value : get().paperJournal,
@@ -113,6 +126,7 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       dhanStatus: dhan.status === "fulfilled" ? dhan.value : get().dhanStatus,
       jobs: jobs.status === "fulfilled" ? jobs.value : get().jobs,
       logs: logs.status === "fulfilled" ? logs.value : get().logs,
+      apiError,
     });
   },
 

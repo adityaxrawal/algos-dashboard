@@ -52,7 +52,7 @@ export function SideRail() {
       >
         STRATEGIES
       </div>
-      {(strategies.length ? strategies : ["s1-orb", "s2-vwap", "s3-momentum", "s4-gap", "s5-squeeze"]).map((s) => {
+      {strategies.map((s) => {
         const paper = deployments.find((d) => d.strategy === s && d.mode === "paper");
         const live = deployments.find((d) => d.strategy === s && d.mode === "live");
         const active = workspace === "F2_STRATEGY" && selectedStrategy === s;

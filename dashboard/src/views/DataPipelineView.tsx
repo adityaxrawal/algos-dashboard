@@ -3,6 +3,7 @@ import { Download, RefreshCw, Save } from "lucide-react";
 import { api } from "../api/client";
 import { useTerminalStore } from "../store/terminalStore";
 import type { DataStoreRow } from "../types/terminal";
+import { fmtAge } from "../utils/format";
 
 export function DataPipelineView() {
   const { showToast } = useTerminalStore();
@@ -152,11 +153,18 @@ export function DataPipelineView() {
                 ) : (
                   inventory.map((r) => (
                     <tr key={`${r.symbol}-${r.timeframe}`}>
-                      <td className="amber">{r.symbol}</td>
+                      <td className="amber">
+                        {r.symbol}
+                        {(r.is_demo || r.symbol.startsWith("DEMO-")) && (
+                          <span className="pill" style={{ marginLeft: 6 }}>DEMO</span>
+                        )}
+                      </td>
                       <td className="cyan">{r.timeframe}</td>
                       <td className="r">{r.bars.toLocaleString("en-IN")}</td>
                       <td className="muted">{r.first_ts || "—"}</td>
-                      <td className="muted">{r.last_ts || "—"}</td>
+                      <td className="muted">
+                        {r.last_ts ? `${r.last_ts} (${fmtAge(r.last_ts)})` : "—"}
+                      </td>
                       <td className="r">{r.size_kb}</td>
                     </tr>
                   ))

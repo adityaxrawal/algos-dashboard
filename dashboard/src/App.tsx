@@ -23,31 +23,34 @@ const FKEY_MAP: Record<string, WorkspaceId> = {
   F7: "F7_LOGS",
 };
 
-export function App() {
-  const {
-    workspace,
-    setWorkspace,
-    setCommandOpen,
-    killModalOpen,
-    setKillModalOpen,
-    killAll,
-    refreshCore,
-    refreshBacktests,
-    pushTelemetryEvent,
-    setQuotes,
-    toast,
-  } = useTerminalStore();
+function App() {
+  const workspace = useTerminalStore((s) => s.workspace);
+  const setWorkspace = useTerminalStore((s) => s.setWorkspace);
+  const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
+  const killModalOpen = useTerminalStore((s) => s.killModalOpen);
+  const setKillModalOpen = useTerminalStore((s) => s.setKillModalOpen);
+  const killAll = useTerminalStore((s) => s.killAll);
+  const refreshCore = useTerminalStore((s) => s.refreshCore);
+  const refreshBacktests = useTerminalStore((s) => s.refreshBacktests);
+  const pushTelemetryEvent = useTerminalStore((s) => s.pushTelemetryEvent);
+  const setQuotes = useTerminalStore((s) => s.setQuotes);
+  const setWsConnected = useTerminalStore((s) => s.setWsConnected);
+  const toast = useTerminalStore((s) => s.toast);
 
   useEffect(() => {
     refreshCore();
     refreshBacktests();
     const id = window.setInterval(refreshCore, 5000);
 
-    const closeTelem = connectTerminalWS("/ws/telemetry", (msg) => {
-      if (msg && typeof msg === "object" && "type" in msg) {
-        pushTelemetryEvent(msg as TelemetryEvent);
-      }
-    });
+    const closeTelem = connectTerminalWS(
+      "/ws/telemetry",
+      (msg) => {
+        if (msg && typeof msg === "object" && "type" in msg) {
+          pushTelemetryEvent(msg as TelemetryEvent);
+        }
+      },
+      setWsConnected,
+    );
     const closeMarket = connectTerminalWS("/ws/market", (msg) => {
       if (msg && typeof msg === "object" && "quotes" in msg) {
         setQuotes((msg as { quotes: MarketQuote[] }).quotes || []);

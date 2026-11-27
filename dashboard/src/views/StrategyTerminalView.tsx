@@ -2,70 +2,33 @@ import { useEffect, useState } from "react";
 import { Play, Pause, Square, Zap, RotateCcw, Save } from "lucide-react";
 import { api } from "../api/client";
 import { CandlestickChart } from "../components/charts/CandlestickChart";
+import { TablePanel } from "../components/terminal/TablePanel";
+import { TradesTable } from "../components/terminal/TradesTable";
 import { useTerminalStore } from "../store/terminalStore";
-import type { StrategyBarsResponse, StrategyMode, StrategyTabMode } from "../types/terminal";
+import type { BarPoint, StrategyBarsResponse, StrategyMode, StrategyTabMode } from "../types/terminal";
 import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
 
-const STRATEGY_RULES: Record<
-  string,
-  { title: string; timeframe: string; rules: string[]; stateKeys: string[] }
-> = {
-  "s1-orb": {
-    title: "S1: Opening Range Breakout (NIFTY 5m)",
-    timeframe: "Intraday 5m · 09:20–14:30 · Square-off 15:00",
+const EMPTY_BARS: BarPoint[] = [];
+const EMPTY_OVERLAYS: Record<string, { time: string; value: number }[]> = {};
+
+function buildConfigSummary(strategy: string, dep: ReturnType<typeof useTerminalStore.getState>["deployments"][number] | undefined) {
+  if (!dep) {
+    return { title: strategy, timeframe: "—", rules: ["Configuration not loaded."] };
+  }
+  const cfg = dep.config;
+  const tf = cfg.timeframe === "daily" ? "Daily" : `${cfg.bar_interval_min ?? 5}m`;
+  const syms = (cfg.symbols || []).map((s) => s.symbol).join(", ") || "—";
+  const paramLines = Object.entries(cfg.params || {}).map(([k, v]) => `${k}: ${String(v)}`);
+  return {
+    title: `${strategy.toUpperCase()} (${syms})`,
+    timeframe: `${tf} · ${cfg.entry_start ?? "—"}–${cfg.entry_end ?? "—"} · Square-off ${cfg.square_off ?? "—"}`,
     rules: [
-      "1. Capture Opening Range (OR) High/Low from 09:15–09:30 IST.",
-      "2. Filter: OR width within [min_or_width_pct, max_or_width_pct] & |gap| <= max_gap_pct.",
-      "3. Trigger: Breakout above OR High (Long) or below OR Low (Short) with volume surge.",
-      "4. Exit: Opposite OR bound stop, target_r * risk target, or 15:00 EOD square-off.",
+      `Capital: ${fmtINR(cfg.capital)} · Slippage: ${cfg.slippage_bps ?? "—"} bps`,
+      `Risk: Max Notional ${fmtINR(cfg.max_notional_per_trade)} · Max Daily Loss ${fmtINR(cfg.max_loss_per_day_inr)}`,
+      ...(paramLines.length ? [`Params: ${paramLines.join(" · ")}`] : []),
     ],
-    stateKeys: ["or_high", "or_low", "or_ready", "long_done", "short_done", "stop", "target"],
-  },
-  "s2-vwap": {
-    title: "S2: VWAP Mean Reversion (BANKNIFTY 5m)",
-    timeframe: "Intraday 5m · 09:45–14:30 · Square-off 15:00",
-    rules: [
-      "1. Day-type filter: |gap| <= max_gap_pct, ADX(14) <= adx_max (range-bound regime).",
-      "2. Compute causal session VWAP and ±2.0σ / ±0.5σ bands.",
-      "3. Trigger: Fade extremes beyond ±2σ back toward session VWAP when RSI confirms.",
-      "4. Exit: VWAP target, stop loss, max_trades_per_day cap, or 15:00 square-off.",
-    ],
-    stateKeys: ["vwap", "upper_band", "lower_band", "adx", "trades_today", "stop", "target"],
-  },
-  "s3-momentum": {
-    title: "S3: Cross-Sectional Momentum Basket (NSE_EQ Daily)",
-    timeframe: "Daily Swing 3–5d · Overnight CNC",
-    rules: [
-      "1. Rank NSE_EQ basket by 20-day volatility-normalized momentum & volume ratio.",
-      "2. Regime filter: NIFTY vs 50-DMA (RISK-ON 1.0x vs RISK-OFF 0.5x exposure).",
-      "3. Hold top_n names (up to capital_fraction), rebalance on holding_days / rank floor.",
-      "4. Exit: Stop-loss cap (stop_pct_cap) or rank drops below exit_rank_floor.",
-    ],
-    stateKeys: ["regime", "held", "ranks", "rebalance_due"],
-  },
-  "s4-gap": {
-    title: "S4: Gap Continuation / Fade (BANKNIFTY 5m)",
-    timeframe: "Intraday 5m · 09:30–14:30 · Square-off 15:00",
-    rules: [
-      "1. Exclude macro/expiry event days from config/events.csv.",
-      "2. Measure overnight gap % vs previous close at 09:15 open.",
-      "3. Continuation if gap >= min_gap_pct holds above OR; Fade if gap >= min_fade_gap_pct reverses.",
-      "4. Exit: stop_cap_pct stop, target_gap_mult target, or 15:00 square-off.",
-    ],
-    stateKeys: ["gap_pct", "regime", "entry_price", "stop", "target"],
-  },
-  "s5-squeeze": {
-    title: "S5: TTM Squeeze Breakout (NSE_EQ Daily)",
-    timeframe: "Daily Swing · Overnight CNC",
-    rules: [
-      "1. Detect Bollinger Bands (20, 2.0) compressed inside Keltner Channels (20, 1.5xATR).",
-      "2. Require squeeze duration >= min_squeeze_sessions.",
-      "3. Trigger: Expansion release with momentum direction.",
-      "4. Exit: stop_atr_mult * ATR(14) trailing stop or holding_days time exit.",
-    ],
-    stateKeys: ["squeeze_counts", "held", "atr"],
-  },
-};
+  };
+}
 
 export function StrategyTerminalView() {
   const {
@@ -110,7 +73,10 @@ export function StrategyTerminalView() {
         setBarsResp(res);
         if (res.symbol) setSelectedSymbol(res.symbol);
       })
-      .catch(() => setBarsResp(null));
+      .catch((err) => {
+        setBarsResp(null);
+        showToast(err instanceof Error ? err.message : String(err), "err");
+      });
   }, [selectedStrategy]);
 
   useEffect(() => {
@@ -118,7 +84,9 @@ export function StrategyTerminalView() {
     api
       .strategyBars(selectedStrategy, selectedSymbol, undefined, 300)
       .then(setBarsResp)
-      .catch(() => {});
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : String(err), "err");
+      });
   }, [selectedSymbol, selectedStrategy]);
 
   useEffect(() => {
@@ -135,12 +103,7 @@ export function StrategyTerminalView() {
     });
   }, [dep?.strategy, dep?.mode]);
 
-  const rules = STRATEGY_RULES[selectedStrategy] || {
-    title: selectedStrategy,
-    timeframe: dep?.timeframe || "—",
-    rules: [],
-    stateKeys: [],
-  };
+  const rules = buildConfigSummary(selectedStrategy, dep);
 
   const journal = activeExecMode === "live" ? liveJournal : paperJournal;
   const stratOrders = (journal?.orders || []).filter((o) => o.strategy === selectedStrategy).slice(-30).reverse();
@@ -174,7 +137,7 @@ export function StrategyTerminalView() {
       <div className="panel">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 8px", borderBottom: "1px solid var(--border)" }}>
           <div style={{ display: "flex", gap: 4 }}>
-            {(strategies.length ? strategies : ["s1-orb", "s2-vwap", "s3-momentum", "s4-gap", "s5-squeeze"]).map((s) => (
+            {strategies.map((s) => (
               <button
                 key={s}
                 className={`btn btn-xs ${selectedStrategy === s ? "btn-amber" : ""}`}
@@ -218,7 +181,11 @@ export function StrategyTerminalView() {
             )}
           </div>
           <div className="panel-body" style={{ padding: 0 }}>
-            <CandlestickChart bars={barsResp?.bars || []} overlays={barsResp?.overlays || {}} height={330} />
+            <CandlestickChart
+              bars={barsResp?.bars ?? EMPTY_BARS}
+              overlays={barsResp?.overlays ?? EMPTY_OVERLAYS}
+              height={330}
+            />
           </div>
         </div>
 
@@ -240,7 +207,7 @@ export function StrategyTerminalView() {
 
             <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
               <div className="mono muted" style={{ fontSize: 10, marginBottom: 4 }}>
-                LIVE TELEMETRY ({activeExecMode.toUpperCase()} · HB {fmtAge(dep?.heartbeat?.ts)})
+                LIVE TELEMETRY ({activeExecMode.toUpperCase()} · HB {fmtAge(dep?.heartbeat?.ts)} · BARS {fmtAge(barsResp?.last_ts)})
               </div>
               <pre
                 className="mono"
@@ -255,7 +222,9 @@ export function StrategyTerminalView() {
                   color: "var(--cyan)",
                 }}
               >
-                {JSON.stringify(dep?.strategy_state || { status: "idle / awaiting bars" }, null, 2)}
+                {dep?.strategy_state && Object.keys(dep.strategy_state).length > 0
+                  ? JSON.stringify(dep.strategy_state, null, 2)
+                  : "—"}
               </pre>
             </div>
           </div>
@@ -264,48 +233,41 @@ export function StrategyTerminalView() {
 
       {/* Mode-Specific Workspace */}
       {selectedModeTab === "backtest" ? (
-        <div className="panel">
-          <div className="panel-head">
-            <span>RECENT BACKTESTS FOR {selectedStrategy}</span>
-          </div>
-          <div className="table-wrap">
-            <table className="term-table">
-              <thead>
-                <tr>
-                  <th>RUN NAME</th>
-                  <th className="r">RETURN %</th>
-                  <th className="r">CAGR %</th>
-                  <th className="r">SHARPE</th>
-                  <th className="r">MAX DD %</th>
-                  <th className="r">WIN RATE</th>
-                  <th className="r">TRADES</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stratBacktests.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="c muted">NO BACKTESTS SAVED — RUN ONE IN F4 BACKTEST LAB</td>
+        <TablePanel
+          title={`RECENT BACKTESTS FOR ${selectedStrategy}`}
+          columns={[
+            "RUN NAME",
+            { label: "RETURN %", align: "r" },
+            { label: "CAGR %", align: "r" },
+            { label: "SHARPE", align: "r" },
+            { label: "MAX DD %", align: "r" },
+            { label: "WIN RATE", align: "r" },
+            { label: "TRADES", align: "r" },
+          ]}
+        >
+          <tbody>
+            {stratBacktests.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="c muted">NO BACKTESTS SAVED — RUN ONE IN F4 BACKTEST LAB</td>
+              </tr>
+            ) : (
+              stratBacktests.map((name) => {
+                const s = backtestSummaries[name];
+                return (
+                  <tr key={name}>
+                    <td className="amber">{name}</td>
+                    <td className={`r ${(s?.total_return_pct ?? 0) >= 0 ? "pos" : "neg"}`}>{fmtPct(s?.total_return_pct)}</td>
+                    <td className="r">{fmtPct(s?.cagr_pct)}</td>
+                    <td className="r">{fmtNum(s?.sharpe)}</td>
+                    <td className="r neg">{fmtNum(s?.max_drawdown_pct)}%</td>
+                    <td className="r">{fmtNum(s?.win_rate_pct, 1)}%</td>
+                    <td className="r">{s?.n_trades ?? "—"}</td>
                   </tr>
-                ) : (
-                  stratBacktests.map((name) => {
-                    const s = backtestSummaries[name];
-                    return (
-                      <tr key={name}>
-                        <td className="amber">{name}</td>
-                        <td className={`r ${(s?.total_return_pct ?? 0) >= 0 ? "pos" : "neg"}`}>{fmtPct(s?.total_return_pct)}</td>
-                        <td className="r">{fmtPct(s?.cagr_pct)}</td>
-                        <td className="r">{fmtNum(s?.sharpe)}</td>
-                        <td className="r neg">{fmtNum(s?.max_drawdown_pct)}%</td>
-                        <td className="r">{fmtNum(s?.win_rate_pct, 1)}%</td>
-                        <td className="r">{s?.n_trades ?? "—"}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                );
+              })
+            )}
+          </tbody>
+        </TablePanel>
       ) : (
         <>
           {/* Paper / Live Lifecycle & Isolated Config */}
@@ -363,8 +325,8 @@ export function StrategyTerminalView() {
                   </div>
                   <div className="kpi-box">
                     <div className="kpi-label">DAILY P&amp;L</div>
-                    <div className={`kpi-val ${(dep?.heartbeat?.daily_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>
-                      {fmtINR(dep?.heartbeat?.daily_pnl ?? 0)}
+                    <div className={`kpi-val ${dep?.heartbeat?.daily_pnl == null ? "muted" : dep.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}`}>
+                      {fmtINR(dep?.heartbeat?.daily_pnl)}
                     </div>
                   </div>
                   <div className="kpi-box">
@@ -427,77 +389,32 @@ export function StrategyTerminalView() {
 
           {/* Isolated Orders & Trades */}
           <div className="grid-2">
-            <div className="panel">
-              <div className="panel-head">
-                <span>{selectedStrategy} [{activeExecMode.toUpperCase()}] ORDERS</span>
-              </div>
-              <div className="table-wrap" style={{ maxHeight: 200 }}>
-                <table className="term-table">
-                  <thead>
-                    <tr>
-                      <th>TS</th>
-                      <th>SYMBOL</th>
-                      <th>SIDE</th>
-                      <th className="r">QTY</th>
-                      <th>STATUS</th>
-                      <th>REASON</th>
+            <TablePanel
+              title={`${selectedStrategy} [${activeExecMode.toUpperCase()}] ORDERS`}
+              maxHeight={200}
+              columns={["TS", "SYMBOL", "SIDE", { label: "QTY", align: "r" }, "STATUS", "REASON"]}
+            >
+              <tbody>
+                {stratOrders.length === 0 ? (
+                  <tr><td colSpan={6} className="c muted">NO ORDERS</td></tr>
+                ) : (
+                  stratOrders.map((o, i) => (
+                    <tr key={i}>
+                      <td className="muted">{String(o.ts || "").slice(11, 19)}</td>
+                      <td>{String(o.symbol || "")}</td>
+                      <td className={o.side === "BUY" ? "pos" : "neg"}>{String(o.side || "")}</td>
+                      <td className="r">{String(o.quantity || "")}</td>
+                      <td><span className={`badge ${o.status === "rejected" ? "badge-neg" : "badge-pos"}`}>{String(o.status || "")}</span></td>
+                      <td className="muted">{String(o.reason || "")}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {stratOrders.length === 0 ? (
-                      <tr><td colSpan={6} className="c muted">NO ORDERS</td></tr>
-                    ) : (
-                      stratOrders.map((o, i) => (
-                        <tr key={i}>
-                          <td className="muted">{String(o.ts || "").slice(11, 19)}</td>
-                          <td>{String(o.symbol || "")}</td>
-                          <td className={o.side === "BUY" ? "pos" : "neg"}>{String(o.side || "")}</td>
-                          <td className="r">{String(o.quantity || "")}</td>
-                          <td><span className={`badge ${o.status === "rejected" ? "badge-neg" : "badge-pos"}`}>{String(o.status || "")}</span></td>
-                          <td className="muted">{String(o.reason || "")}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </TablePanel>
 
-            <div className="panel">
-              <div className="panel-head">
-                <span>{selectedStrategy} [{activeExecMode.toUpperCase()}] TRADES</span>
-              </div>
-              <div className="table-wrap" style={{ maxHeight: 200 }}>
-                <table className="term-table">
-                  <thead>
-                    <tr>
-                      <th>SYMBOL</th>
-                      <th>SIDE</th>
-                      <th className="r">QTY</th>
-                      <th className="r">ENTRY</th>
-                      <th className="r">EXIT</th>
-                      <th className="r">NET P&amp;L</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {stratTrades.length === 0 ? (
-                      <tr><td colSpan={6} className="c muted">NO CLOSED TRADES</td></tr>
-                    ) : (
-                      stratTrades.map((t, i) => (
-                        <tr key={i}>
-                          <td>{String(t.symbol || "")}</td>
-                          <td className={t.side === "BUY" ? "pos" : "neg"}>{String(t.side || "")}</td>
-                          <td className="r">{String(t.quantity || "")}</td>
-                          <td className="r">{fmtNum(Number(t.entry_price))}</td>
-                          <td className="r">{fmtNum(Number(t.exit_price))}</td>
-                          <td className={`r ${Number(t.net_pnl) >= 0 ? "pos" : "neg"}`}>{fmtINR(Number(t.net_pnl))}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <TablePanel title={`${selectedStrategy} [${activeExecMode.toUpperCase()}] TRADES`} maxHeight={200}>
+              <TradesTable trades={stratTrades} emptyText="NO CLOSED TRADES" />
+            </TablePanel>
           </div>
         </>
       )}

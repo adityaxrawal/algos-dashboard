@@ -6,13 +6,15 @@ import type { DhanAccountSnapshot } from "../types/terminal";
 import { fmtINR, fmtNum } from "../utils/format";
 
 export function BlotterRiskView() {
-  const { deployments, paperJournal, liveJournal } = useTerminalStore();
+  const { deployments, paperJournal, liveJournal, showToast } = useTerminalStore();
   const [account, setAccount] = useState<DhanAccountSnapshot | null>(null);
   const [modeFilter, setModeFilter] = useState<"all" | "paper" | "live">("all");
   const [tab, setTab] = useState<"orders" | "fills" | "trades">("orders");
 
   const loadAccount = () => {
-    api.dhanAccount().then(setAccount).catch(() => {});
+    api.dhanAccount().then(setAccount).catch((err) => {
+      showToast(err instanceof Error ? err.message : String(err), "err");
+    });
   };
 
   useEffect(() => {
@@ -46,15 +48,25 @@ export function BlotterRiskView() {
               <div className="kpi-strip">
                 <div className="kpi-box">
                   <div className="kpi-label">AVAIL BALANCE</div>
-                  <div className="kpi-val pos">{fmtINR(Number(funds.availabelBalance ?? funds.availableBalance ?? 0))}</div>
+                  <div className="kpi-val pos">
+                    {fmtINR(
+                      (funds.availabelBalance ?? funds.availableBalance) != null
+                        ? Number(funds.availabelBalance ?? funds.availableBalance)
+                        : null,
+                    )}
+                  </div>
                 </div>
                 <div className="kpi-box">
                   <div className="kpi-label">UTILIZED</div>
-                  <div className="kpi-val amber">{fmtINR(Number(funds.utilizedAmount ?? 0))}</div>
+                  <div className="kpi-val amber">
+                    {fmtINR(funds.utilizedAmount != null ? Number(funds.utilizedAmount) : null)}
+                  </div>
                 </div>
                 <div className="kpi-box">
                   <div className="kpi-label">SOD LIMIT</div>
-                  <div className="kpi-val cyan">{fmtINR(Number(funds.sodLimit ?? 0))}</div>
+                  <div className="kpi-val cyan">
+                    {fmtINR(funds.sodLimit != null ? Number(funds.sodLimit) : null)}
+                  </div>
                 </div>
                 <div className="kpi-box">
                   <div className="kpi-label">BROKER POS / HOLD</div>
@@ -81,15 +93,15 @@ export function BlotterRiskView() {
               </thead>
               <tbody>
                 {deployments.map((d) => {
-                  const pnl = d.heartbeat?.daily_pnl ?? 0;
-                  const limit = d.config.max_loss_per_day_inr ?? 15000;
+                  const pnl = d.heartbeat?.daily_pnl;
+                  const limit = d.config.max_loss_per_day_inr;
                   return (
                     <tr key={`${d.strategy}-${d.mode}`}>
                       <td>
                         <span className="amber">{d.strategy}</span>{" "}
                         <span className={`badge ${d.mode === "live" ? "badge-live" : "badge-paper"}`}>{d.mode}</span>
                       </td>
-                      <td className={`r ${pnl >= 0 ? "pos" : "neg"}`}>{fmtINR(pnl)}</td>
+                      <td className={`r ${pnl == null ? "muted" : pnl >= 0 ? "pos" : "neg"}`}>{fmtINR(pnl)}</td>
                       <td className="r muted">{fmtINR(limit)}</td>
                       <td>
                         <span className={`badge ${d.heartbeat?.kill_switch ? "badge-neg" : "badge-pos"}`}>
@@ -171,16 +183,16 @@ export function BlotterRiskView() {
                         ? `${fmtNum(Number(r.entry_price))} / ${fmtNum(Number(r.exit_price))}`
                         : r.price
                         ? fmtNum(Number(r.price))
-                        : String(r.order_type || "MARKET")}
+                        : String(r.order_type || "—")}
                     </td>
                     <td className="r">
                       {tab === "trades" ? (
-                        <span className={Number(r.net_pnl) >= 0 ? "pos" : "neg"}>
-                          {fmtINR(Number(r.net_pnl))}
+                        <span className={r.net_pnl == null ? "muted" : Number(r.net_pnl) >= 0 ? "pos" : "neg"}>
+                          {fmtINR(r.net_pnl != null ? Number(r.net_pnl) : null)}
                         </span>
                       ) : (
-                        <span className={`badge ${r.status === "rejected" ? "badge-neg" : "badge-pos"}`}>
-                          {String(r.status || "filled")}
+                        <span className={`badge ${r.status === "rejected" ? "badge-neg" : r.status ? "badge-pos" : "badge-muted"}`}>
+                          {String(r.status || "—")}
                         </span>
                       )}
                     </td>
