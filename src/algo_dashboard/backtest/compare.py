@@ -15,7 +15,7 @@ import pandas as pd
 
 from ..types import Instrument
 from .costs import CostModel
-from .engine import BacktestEngine, BacktestResult
+from .engine import BacktestEngine, BacktestResult, RiskGate
 from .metrics import Metrics
 
 
@@ -61,9 +61,14 @@ def run_one(
     instruments: dict[str, Instrument],
     cost_model: CostModel | None = None,
     capital: float = 300_000.0,
+    risk: RiskGate | None = None,
+    universe=None,
+    trade_start: pd.Timestamp | str | None = None,
 ) -> BacktestResult:
-    engine = BacktestEngine(instruments, cost_model=cost_model, starting_capital=capital)
-    return engine.run(strategy, data)
+    engine = BacktestEngine(
+        instruments, cost_model=cost_model, starting_capital=capital, risk=risk, universe=universe
+    )
+    return engine.run(strategy, data, trade_start=trade_start)
 
 
 def compare(
@@ -72,11 +77,14 @@ def compare(
     instruments: dict[str, Instrument],
     cost_model: CostModel | None = None,
     capital: float = 300_000.0,
+    risk_factory: Callable[[], RiskGate] | None = None,
+    universe=None,
 ) -> pd.DataFrame:
     """Run every strategy factory over the same data; return a ranked DataFrame."""
     rows: list[dict] = []
     for name, factory in strategies.items():
-        result = run_one(name, factory(), data, instruments, cost_model, capital)
+        risk = risk_factory() if risk_factory else None
+        result = run_one(name, factory(), data, instruments, cost_model, capital, risk=risk, universe=universe)
         years = _years_of(result.equity)
         row = ComparisonRow(strategy=name, metrics=result.metrics, years=years,
                             score=selection_score(result.metrics, years, capital))
@@ -93,21 +101,40 @@ def walk_forward(
     test_slice: slice | tuple[str, str],
     cost_model: CostModel | None = None,
     capital: float = 300_000.0,
+    risk_factory: Callable[[], RiskGate] | None = None,
+    universe=None,
+    warmup_days: int = 90,
 ) -> dict:
     """Report train vs test metrics with identical parameters (stability check).
 
     Parameters are never fitted here — this answers "does the rule hold out of
-    sample?", not "what are the best parameters?".
+    sample?", not "what are the best parameters?". The test window receives a
+    pre-test warmup buffer (`warmup_days` calendar days) for indicator lookbacks,
+    while trading and equity evaluation begin strictly at `test_slice` start.
     """
-    def _slice_data(sl) -> dict[str, pd.DataFrame]:
+    def _slice_data(sl, pre_days: int = 0) -> tuple[dict[str, pd.DataFrame], pd.Timestamp | None]:
         if isinstance(sl, tuple):
             start, end = sl
-            return {s: f.loc[start:end] for s, f in data.items()}
-        return {s: f.iloc[sl] for s, f in data.items()}
+            start_ts = pd.Timestamp(start)
+            buf_start = (start_ts - pd.Timedelta(days=pre_days)).strftime("%Y-%m-%d") if pre_days else start
+            return {s: f.loc[buf_start:end] for s, f in data.items()}, (start_ts if pre_days else None)
+        if pre_days and isinstance(sl, slice):
+            start_i = max(0, (sl.start or 0) - pre_days)
+            sliced = {s: f.iloc[start_i:sl.stop] for s, f in data.items()}
+            first_ts = next((f.index[sl.start] for f in data.values() if sl.start and len(f) > sl.start), None)
+            return sliced, first_ts
+        return {s: f.iloc[sl] for s, f in data.items()}, None
 
-    train_data, test_data = _slice_data(train_slice), _slice_data(test_slice)
-    train = run_one("train", strategy_factory(), train_data, instruments, cost_model, capital)
-    test = run_one("test", strategy_factory(), test_data, instruments, cost_model, capital)
+    train_data, _ = _slice_data(train_slice, pre_days=0)
+    test_data, test_trade_start = _slice_data(test_slice, pre_days=warmup_days)
+    train = run_one(
+        "train", strategy_factory(), train_data, instruments, cost_model, capital,
+        risk=risk_factory() if risk_factory else None, universe=universe,
+    )
+    test = run_one(
+        "test", strategy_factory(), test_data, instruments, cost_model, capital,
+        risk=risk_factory() if risk_factory else None, universe=universe, trade_start=test_trade_start,
+    )
 
     train_years = _years_of(train.equity)
     test_years = _years_of(test.equity)
