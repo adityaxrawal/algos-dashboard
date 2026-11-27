@@ -24,7 +24,13 @@ class OrderResult:
 
 class Broker(ABC):
     @abstractmethod
-    def place(self, intent: OrderIntent, instrument: Instrument, ref_price: float) -> OrderResult:
+    def place(
+        self,
+        intent: OrderIntent,
+        instrument: Instrument,
+        ref_price: float,
+        timeout_s: float | None = None,
+    ) -> OrderResult:
         """Submit an order. `instrument` carries the venue security_id/segment;
         `ref_price` is the best known market price (LTP)."""
 

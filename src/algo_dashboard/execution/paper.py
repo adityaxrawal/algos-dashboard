@@ -38,7 +38,13 @@ class PaperBroker(Broker):
 
     # ---- Broker interface -------------------------------------------------
 
-    def place(self, intent: OrderIntent, instrument: Instrument, ref_price: float) -> OrderResult:
+    def place(
+        self,
+        intent: OrderIntent,
+        instrument: Instrument,
+        ref_price: float,
+        timeout_s: float | None = None,
+    ) -> OrderResult:
         self._seq += 1
         order_id = f"paper-{self._seq}"
         tick_size = instrument.tick_size if instrument is not None else 0.05
