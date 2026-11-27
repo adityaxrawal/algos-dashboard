@@ -38,7 +38,7 @@ def make_daily(symbol: str, n: int = 180, seed: int = 0, start: str = "2024-01-0
 
 def make_intraday(symbol: str, n_sessions: int = 30, interval: int = 5, seed: int = 0) -> pd.DataFrame:
     rng = np.random.default_rng(abs(hash(symbol)) % (2**32) + seed)
-    base = 22_000 if "NIFTY" in symbol.upper() else 48_000
+    base = 48_000 if "BANKNIFTY" in symbol.upper() else 22_000
     frames = []
     for day in pd.bdate_range("2024-06-03", periods=n_sessions):
         times = pd.date_range(f"{day.date()} 09:15", f"{day.date()} 15:00", freq=f"{interval}min")

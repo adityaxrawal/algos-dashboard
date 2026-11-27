@@ -3,9 +3,11 @@
 Commands:
   fetch-history   Pull daily bars from Dhan into the local parquet store
   collect-bars    Append recent minute bars (run daily to build history)
+  import-csv      Import external CSV/Parquet OHLCV bars into BarStore
   backtest        Run a strategy backtest and print the metrics report
   compare         Rank all strategies on the same data (selection protocol)
   walkforward     Train/test stability report for one strategy
+  validate        Run full walk-forward, regime, and cost/param stress validation
   run             Paper or live trading loop from a JSON scenario config
   demo            Generate synthetic data and run the comparison (no creds)
   instruments     Refresh the instrument master CSV for a segment
@@ -117,63 +119,163 @@ def cmd_collect_bars(args, settings: Settings) -> None:
 INTRADAY_WINDOW_DAYS = 7  # calendar days covering the 5 trading-day API window
 
 
-def cmd_backtest(args, settings: Settings) -> None:
-    from .strategies import STRATEGIES
+def _load_cli_scenario(args, settings: Settings):
+    """Resolve optional --config scenario, events calendar, and symbol/instrument list."""
+    from pathlib import Path
 
-    store = BarStore(settings.data_dir)
-    symbols = args.symbols
-    data = store.load_many(symbols, "daily" if args.timeframe == "daily" else args.timeframe, args.from_, args.to)
-    missing = [s for s in symbols if s not in data]
-    if missing:
-        sys.exit(f"no bars in store for: {missing}. Run `algod fetch-history` first.")
-    if args.strategy not in STRATEGIES:
-        sys.exit(f"unknown strategy {args.strategy}; choices: {list(STRATEGIES)}")
+    from .data.events import load_events
+    from .scenario import load_scenario
+
+    scenario = load_scenario(args.config) if getattr(args, "config", None) else None
+    events_path = getattr(args, "events_csv", None)
+    if events_path is None:
+        default_events = Path("config/events.csv")
+        events_path = str(default_events) if default_events.exists() else None
+    events = set(scenario.event_days) if scenario is not None else set()
+    if events_path:
+        events |= load_events(events_path)
+
+    symbols = list(args.symbols) if getattr(args, "symbols", None) else (scenario.names() if scenario else [])
+    if not symbols:
+        sys.exit("provide --symbols or --config with a non-empty symbols list")
+
+    strategy_key = getattr(args, "strategy", None) or (scenario.strategy if scenario else None)
+    capital = (
+        float(args.capital)
+        if getattr(args, "capital", None) is not None
+        else (scenario.capital if scenario else 300_000.0)
+    )
+    slippage_bps = (
+        float(args.slippage_bps)
+        if getattr(args, "slippage_bps", None) is not None
+        else (scenario.slippage_bps if scenario else 5.0)
+    )
+    timeframe = getattr(args, "timeframe", None)
+    if timeframe is None:
+        if scenario is not None:
+            timeframe = "daily" if scenario.timeframe == "daily" else f"{scenario.bar_interval_min}m"
+        else:
+            timeframe = "daily"
+
+    if scenario is not None and not getattr(args, "symbols", None):
+        instruments = scenario.instruments()
+    else:
+        base = scenario.instruments() if scenario is not None else {}
+        fallback = _default_instruments(
+            symbols,
+            getattr(args, "lot_size", 1),
+            getattr(args, "margin_pct", 1.0),
+            segment=getattr(args, "segment", "NSE_EQ"),
+            instrument_type=getattr(args, "instrument", "EQUITY"),
+        )
+        instruments = {s: base.get(s, fallback[s]) for s in symbols}
+
+    bench_sym = getattr(args, "benchmark", None) or (
+        str(scenario.params.get("benchmark")) if scenario and scenario.params.get("benchmark") else ""
+    )
+    return {
+        "scenario": scenario,
+        "strategy": strategy_key,
+        "symbols": symbols,
+        "instruments": instruments,
+        "capital": capital,
+        "slippage_bps": slippage_bps,
+        "timeframe": timeframe,
+        "events": events,
+        "benchmark_symbol": bench_sym or "NIFTY",
+        "benchmark_requested": bool(getattr(args, "benchmark", None) or (scenario and scenario.params.get("benchmark"))),
+    }
+
+
+def _load_benchmark(store: BarStore, timeframe: str, bench_sym: str, data: dict[str, pd.DataFrame],
+                    from_=None, to=None) -> pd.DataFrame | None:
+    if bench_sym in data:
+        return data[bench_sym]
+    tf = "daily" if timeframe == "daily" else timeframe
+    frame = store.load(bench_sym, tf)
+    if frame is None and tf != "daily":
+        frame = store.load(bench_sym, "daily")
+    if frame is not None and not frame.empty and (from_ or to):
+        frame = frame.loc[from_:to]
+    return frame
+
+
+def cmd_backtest(args, settings: Settings) -> None:
+    from pathlib import Path
 
     from .strategies import STRATEGIES, STRATEGY_TIMEFRAME
 
-    instruments = _default_instruments(
-        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    resolved = _load_cli_scenario(args, settings)
+    strategy_key = resolved["strategy"]
+    if not strategy_key or strategy_key not in STRATEGIES:
+        sys.exit(f"unknown strategy {strategy_key}; choices: {list(STRATEGIES)}")
+
+    store = BarStore(settings.data_dir)
+    symbols = resolved["symbols"]
+    tf = "daily" if resolved["timeframe"] == "daily" else resolved["timeframe"]
+    data = store.load_many(symbols, tf, args.from_, args.to)
+    missing = [s for s in symbols if s not in data]
+    if missing:
+        sys.exit(f"no bars in store for: {missing}. Run `algod fetch-history` first.")
+
+    instruments = {s: resolved["instruments"][s] for s in data}
+    strategy = _build_strategy(
+        strategy_key, list(data), scenario=resolved["scenario"], events=resolved["events"]
     )
+    bench_sym = resolved["benchmark_symbol"]
+    bench = _load_benchmark(store, tf, bench_sym, data, args.from_, args.to)
 
-    cls = STRATEGIES[args.strategy]
-    if cls.__name__ in ("MomentumBasket", "SqueezeBreakout"):
-        strategy = cls(symbols)
-    else:
-        strategy = cls(symbols[0])
-
-    allow_overnight = STRATEGY_TIMEFRAME.get(args.strategy) == "daily"
-    risk = _backtest_risk_factory(instruments, args.capital, allow_overnight=allow_overnight)()
+    scenario = resolved["scenario"]
+    allow_overnight = (
+        scenario.allow_overnight
+        if scenario is not None
+        else (STRATEGY_TIMEFRAME.get(strategy_key) == "daily")
+    )
+    risk = _backtest_risk_factory(instruments, resolved["capital"], allow_overnight=allow_overnight)()
     engine = BacktestEngine(
         instruments=instruments,
-        cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
-        starting_capital=args.capital,
+        cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
+        starting_capital=resolved["capital"],
         risk=risk,
     )
-    result = engine.run(strategy, data)
+    result = engine.run(strategy, data, benchmark=bench, benchmark_symbol=bench_sym)
 
-    print(f"\n=== {args.strategy} backtest ===")
+    print(f"\n=== {strategy_key} backtest ===")
     print(json.dumps(result.summary(), indent=2))
     if not result.trades.empty:
-        out = settings.data_dir / "backtests" / f"{args.strategy}-{date.today().isoformat()}"
+        out = settings.data_dir / "backtests" / f"{strategy_key}-{date.today().isoformat()}"
         out.parent.mkdir(parents=True, exist_ok=True)
         result.trades.to_csv(f"{out}-trades.csv", index=False)
         result.equity.to_frame().to_csv(f"{out}-equity.csv")
         # CR-14: metrics persist alongside the CSVs so the dashboard can serve them
-        from pathlib import Path
-
         Path(f"{out}-summary.json").write_text(json.dumps(result.summary(), indent=2))
         print(f"\ntrades -> {out}-trades.csv")
 
 
-def _build_strategy(strategy_key: str, symbols: list[str]):
-    """Build a strategy instance from the sX-* key with default configs."""
+def _build_strategy(strategy_key: str, symbols: list[str], scenario=None, events: set | None = None):
+    """Build a strategy instance from an sX-* key, honoring scenario params and events."""
     from .scenario import RunScenario, SymbolSpec, build_strategy
 
-    scenario = RunScenario(strategy=strategy_key, symbols=[SymbolSpec(symbol=s) for s in symbols])
-    return build_strategy(scenario)
+    if scenario is not None and scenario.strategy == strategy_key:
+        sc = RunScenario(
+            strategy=scenario.strategy,
+            symbols=[SymbolSpec(symbol=s) for s in symbols],
+            params=dict(scenario.params),
+            event_days=set(scenario.event_days) | (events or set()),
+        )
+        return build_strategy(sc)
+
+    sc = RunScenario(
+        strategy=strategy_key,
+        symbols=[SymbolSpec(symbol=s) for s in symbols],
+        event_days=set(events or set()),
+    )
+    return build_strategy(sc)
 
 
-def _compare_frame(data, instruments, args) -> pd.DataFrame:
+def _compare_frame(data, instruments, args, benchmark: pd.DataFrame | None = None,
+                   benchmark_symbol: str = "NIFTY", events: set | None = None,
+                   scenario=None) -> pd.DataFrame:
     from .strategies import STRATEGIES, STRATEGY_TIMEFRAME
 
     wanted = args.strategy or list(STRATEGIES)
@@ -191,26 +293,42 @@ def _compare_frame(data, instruments, args) -> pd.DataFrame:
     for key in compatible:
         if key not in STRATEGIES:
             sys.exit(f"unknown strategy {key}; choices: {sorted(STRATEGIES)}")
-        factories[key] = (lambda k=key: _build_strategy(k, list(data)))
+        factories[key] = (
+            lambda k=key: _build_strategy(k, list(data), scenario=scenario, events=events)
+        )
     return compare_strategies(
         factories, data, instruments,
         cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
         capital=args.capital,
         risk_factory=_backtest_risk_factory(instruments, args.capital, allow_overnight=is_daily),
+        benchmark=benchmark,
+        benchmark_symbol=benchmark_symbol,
     )
 
 
 def cmd_compare(args, settings: Settings) -> None:
+    resolved = _load_cli_scenario(args, settings)
     store = BarStore(settings.data_dir)
-    data = store.load_many(args.symbols, args.timeframe, args.from_, args.to)
-    missing = [s for s in args.symbols if s not in data]
+    symbols = resolved["symbols"]
+    tf = resolved["timeframe"]
+    data = store.load_many(symbols, tf, args.from_, args.to)
+    missing = [s for s in symbols if s not in data]
     if missing:
         sys.exit(f"no bars in store for: {missing}. Run `algod fetch-history` or `algod demo` first.")
-    instruments = _default_instruments(
-        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    instruments = {s: resolved["instruments"][s] for s in data}
+    bench_sym = resolved["benchmark_symbol"]
+    bench = _load_benchmark(store, tf, bench_sym, data, args.from_, args.to)
+    cmp_args = argparse.Namespace(
+        strategy=args.strategy,
+        slippage_bps=resolved["slippage_bps"],
+        capital=resolved["capital"],
+        timeframe=tf,
     )
-    frame = _compare_frame(data, instruments, args)
-    print(f"\n=== strategy comparison ({args.timeframe} bars, capital ₹{args.capital:,.0f}) ===")
+    frame = _compare_frame(
+        data, instruments, cmp_args, benchmark=bench, benchmark_symbol=bench_sym,
+        events=resolved["events"], scenario=resolved["scenario"],
+    )
+    print(f"\n=== strategy comparison ({tf} bars, capital ₹{resolved['capital']:,.0f}) ===")
     print(frame.to_string(index=False))
     out = settings.data_dir / "backtests" / f"comparison-{date.today().isoformat()}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -219,9 +337,15 @@ def cmd_compare(args, settings: Settings) -> None:
 
 
 def cmd_walkforward(args, settings: Settings) -> None:
+    resolved = _load_cli_scenario(args, settings)
+    strategy_key = resolved["strategy"]
+    if not strategy_key:
+        sys.exit("provide --strategy or --config")
     store = BarStore(settings.data_dir)
-    data = store.load_many(args.symbols, args.timeframe)
-    missing = [s for s in args.symbols if s not in data]
+    symbols = resolved["symbols"]
+    tf = resolved["timeframe"]
+    data = store.load_many(symbols, tf)
+    missing = [s for s in symbols if s not in data]
     if missing:
         sys.exit(f"no bars in store for: {missing}")
     train = tuple(args.train.split(":"))
@@ -230,19 +354,25 @@ def cmd_walkforward(args, settings: Settings) -> None:
         sys.exit("use --train 2022-01-01:2023-12-31 --test 2024-01-01:2025-06-30")
     from .strategies import STRATEGY_TIMEFRAME
 
-    instruments = _default_instruments(
-        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    instruments = {s: resolved["instruments"][s] for s in data}
+    bench_sym = resolved["benchmark_symbol"]
+    bench = _load_benchmark(store, tf, bench_sym, data)
+    scenario = resolved["scenario"]
+    allow_overnight = (
+        scenario.allow_overnight
+        if scenario is not None
+        else (STRATEGY_TIMEFRAME.get(strategy_key) == "daily")
     )
     report = walk_forward(
-        lambda: _build_strategy(args.strategy, list(data)),
+        lambda: _build_strategy(strategy_key, list(data), scenario=scenario, events=resolved["events"]),
         data, instruments, train, test,
-        cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
-        capital=args.capital,
-        risk_factory=_backtest_risk_factory(
-            instruments, args.capital, allow_overnight=(STRATEGY_TIMEFRAME.get(args.strategy) == "daily")
-        ),
+        cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
+        capital=resolved["capital"],
+        risk_factory=_backtest_risk_factory(instruments, resolved["capital"], allow_overnight=allow_overnight),
+        benchmark=bench,
+        benchmark_symbol=bench_sym,
     )
-    print(f"\n=== walk-forward: {args.strategy} ===")
+    print(f"\n=== walk-forward: {strategy_key} ===")
     print(json.dumps(report, indent=2))
 
 
@@ -259,19 +389,34 @@ def cmd_run(args, settings: Settings) -> None:
     strategy = build_strategy(scenario)
     instruments = scenario.instruments()
 
-    # resolve missing security IDs from the instrument master (offline cache)
+    # resolve missing security IDs (or non-tradable IDX_I specs) from the instrument master
     master = InstrumentMaster(settings.data_dir / "instruments")
     for spec in scenario.symbols:
-        if spec.security_id:
+        needs_resolve = (not spec.security_id) or (spec.segment == "IDX_I" and spec.instrument != "INDEX")
+        if not needs_resolve:
             continue
-        found = _safe_find(master, spec.symbol, spec.segment)
+        target_seg = "NSE_FNO" if spec.segment == "IDX_I" else spec.segment
+        found = _safe_find(master, spec.symbol, target_seg, instrument_type=spec.instrument)
         if found:
-            instruments[spec.symbol] = found
+            instruments[spec.symbol] = Instrument(
+                security_id=found.security_id,
+                symbol=spec.symbol,
+                segment=found.segment,
+                instrument_type=found.instrument_type,
+                lot_size=found.lot_size or spec.lot_size,
+                margin_pct=spec.margin_pct,
+                tick_size=found.tick_size,
+            )
             logger.info("resolved %s -> securityId=%s lot=%d", spec.symbol, found.security_id, found.lot_size)
-        else:
+        elif mode == "live" or settings.has_dhan_credentials:
             sys.exit(
                 f"no securityId for {spec.symbol}. Fill it in the config, or run "
-                f"`algod instruments --segment {spec.segment}` first."
+                f"`algod instruments --segment {target_seg}` first."
+            )
+        else:
+            logger.warning(
+                "no cached %s contract for %s; using synthetic paper id %s (--demo-feed)",
+                target_seg, spec.symbol, instruments[spec.symbol].security_id,
             )
 
     cost_model = CostModel(slippage_pct=scenario.slippage_bps / 10_000)
@@ -378,9 +523,9 @@ def _demo_feed(store: BarStore, scenario):
     return FakeQuoteFeed(prices, history)
 
 
-def _safe_find(master: InstrumentMaster, symbol: str, segment: str):
+def _safe_find(master: InstrumentMaster, symbol: str, segment: str, instrument_type: str | None = None):
     try:
-        return master.find(symbol, segment)
+        return master.find(symbol, segment, instrument_type=instrument_type)
     except FileNotFoundError:
         return None
 
@@ -429,15 +574,23 @@ def cmd_validate(args, settings: Settings) -> None:
 
     from .backtest.validate import validation_report
 
+    resolved = _load_cli_scenario(args, settings)
+    strategy_key = resolved["strategy"]
+    if not strategy_key:
+        sys.exit("provide --strategy or --config")
+    symbols = resolved["symbols"]
+    tf = resolved["timeframe"]
+    bench_sym = resolved["benchmark_symbol"]
+
     store = BarStore(settings.data_dir)
-    data = store.load_many(args.symbols, args.timeframe)
-    missing = [s for s in args.symbols if s not in data]
+    data = store.load_many(symbols, tf)
+    missing = [s for s in symbols if s not in data]
     if missing:
         sys.exit(f"no bars in store for: {missing}. Run `algod fetch-history` first (real data required).")
-    bench = store.load(args.benchmark, args.timeframe)
+    bench = store.load(bench_sym, tf)
     if bench is None:
-        sys.exit(f"benchmark {args.benchmark} not in store — fetch it too.")
-    if "DEMO-" in "".join(args.symbols) or "DEMO-" in args.benchmark:
+        sys.exit(f"benchmark {bench_sym} not in store — fetch it too.")
+    if "DEMO-" in "".join(symbols) or "DEMO-" in bench_sym:
         sys.exit("validation requires REAL data — demo/synthetic bars cannot validate an edge.")
 
     uni = None
@@ -445,31 +598,34 @@ def cmd_validate(args, settings: Settings) -> None:
         from .data.universe import PointInTimeUniverse
 
         uni = PointInTimeUniverse(args.universe)
-        start, end = data[args.symbols[0]].index[0].date(), data[args.symbols[0]].index[-1].date()
+        start, end = data[symbols[0]].index[0].date(), data[symbols[0]].index[-1].date()
         keep = uni.members_over(start, end)
         data = {s: f for s, f in data.items() if s in keep}
-        logger.info("universe filter: %d of %d symbols valid over the sample", len(data), len(args.symbols))
+        logger.info("universe filter: %d of %d symbols valid over the sample", len(data), len(symbols))
 
     train = tuple(args.train.split(":"))
     test = tuple(args.test.split(":"))
     from .strategies import STRATEGY_TIMEFRAME
 
-    instruments = _default_instruments(
-        list(data), args.lot_size, args.margin_pct, segment=args.segment, instrument_type=args.instrument
+    instruments = {s: resolved["instruments"][s] for s in data}
+    scenario = resolved["scenario"]
+    allow_overnight = (
+        scenario.allow_overnight
+        if scenario is not None
+        else (STRATEGY_TIMEFRAME.get(strategy_key) == "daily")
     )
     report = validation_report(
-        lambda: _build_strategy(args.strategy, list(data)),
+        lambda: _build_strategy(strategy_key, list(data), scenario=scenario, events=resolved["events"]),
         data, instruments, bench, train, test,
-        cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
-        capital=args.capital,
-        risk_factory=_backtest_risk_factory(
-            instruments, args.capital, allow_overnight=(STRATEGY_TIMEFRAME.get(args.strategy) == "daily")
-        ),
+        cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
+        capital=resolved["capital"],
+        risk_factory=_backtest_risk_factory(instruments, resolved["capital"], allow_overnight=allow_overnight),
         universe=uni,
+        benchmark_symbol=bench_sym,
     )
-    print(f"\n=== validation report: {args.strategy} ===")
+    print(f"\n=== validation report: {strategy_key} ===")
     print(json.dumps(report, indent=2, default=str))
-    out = settings.data_dir / "backtests" / f"validation-{args.strategy}-{_date.today().isoformat()}.json"
+    out = settings.data_dir / "backtests" / f"validation-{strategy_key}-{_date.today().isoformat()}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, default=str))
     print(f"\nsaved -> {out}")
@@ -487,7 +643,7 @@ def cmd_demo(args, settings: Settings) -> None:
     for sym in DEMO_INTRADAY_SYMBOLS:
         inst = instruments[sym]
         instruments[sym] = Instrument(
-            inst.security_id, sym, Segment.IDX_I, "FUTIDX",
+            inst.security_id, sym, Segment.NSE_FNO, "FUTIDX",
             lot_size=75 if "NIFTY" in sym and "BANK" not in sym else 35,
             margin_pct=0.12,
         )
@@ -553,48 +709,59 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_collect_bars)
 
     p = sub.add_parser("backtest", help="run a backtest from stored bars")
-    p.add_argument("--strategy", required=True, help="s1-orb | s2-vwap | s3-momentum | s4-gap | s5-squeeze")
-    p.add_argument("--symbols", nargs="+", required=True)
+    p.add_argument("--config", default=None, help="optional JSON scenario config (e.g. config/s3-momentum.json)")
+    p.add_argument("--strategy", default=None, help="s1-orb | s2-vwap | s3-momentum | s4-gap | s5-squeeze")
+    p.add_argument("--symbols", nargs="+", default=None)
+    p.add_argument("--benchmark", default=None, help="optional benchmark symbol for regime/alpha/beta")
+    p.add_argument("--events-csv", default=None, help="macro events CSV (defaults to config/events.csv)")
     p.add_argument("--from", dest="from_", default=None)
     p.add_argument("--to", default=None)
-    p.add_argument("--timeframe", default="daily")
-    p.add_argument("--capital", type=float, default=300_000)
-    p.add_argument("--slippage-bps", type=float, default=5.0)
+    p.add_argument("--timeframe", default=None)
+    p.add_argument("--capital", type=float, default=None)
+    p.add_argument("--slippage-bps", type=float, default=None)
     _add_instrument_flags(p)
     p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("compare", help="rank all strategies on the same data (selection protocol)")
-    p.add_argument("--symbols", nargs="+", required=True)
+    p.add_argument("--config", default=None, help="optional JSON scenario config")
+    p.add_argument("--symbols", nargs="+", default=None)
     p.add_argument("--strategy", nargs="*", default=None, help="subset of strategy ids (default: all)")
+    p.add_argument("--benchmark", default=None, help="optional benchmark symbol for alpha/beta")
+    p.add_argument("--events-csv", default=None, help="macro events CSV (defaults to config/events.csv)")
     p.add_argument("--from", dest="from_", default=None)
     p.add_argument("--to", default=None)
-    p.add_argument("--timeframe", default="daily")
-    p.add_argument("--capital", type=float, default=300_000)
-    p.add_argument("--slippage-bps", type=float, default=5.0)
+    p.add_argument("--timeframe", default=None)
+    p.add_argument("--capital", type=float, default=None)
+    p.add_argument("--slippage-bps", type=float, default=None)
     _add_instrument_flags(p)
     p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("walkforward", help="train/test stability report for one strategy")
-    p.add_argument("--strategy", required=True)
-    p.add_argument("--symbols", nargs="+", required=True)
+    p.add_argument("--config", default=None, help="optional JSON scenario config")
+    p.add_argument("--strategy", default=None)
+    p.add_argument("--symbols", nargs="+", default=None)
+    p.add_argument("--benchmark", default=None, help="optional benchmark symbol for alpha/beta")
+    p.add_argument("--events-csv", default=None, help="macro events CSV (defaults to config/events.csv)")
     p.add_argument("--train", required=True, help="e.g. 2022-01-01:2023-12-31")
     p.add_argument("--test", required=True, help="e.g. 2024-01-01:2025-06-30")
-    p.add_argument("--timeframe", default="daily")
-    p.add_argument("--capital", type=float, default=300_000)
-    p.add_argument("--slippage-bps", type=float, default=5.0)
+    p.add_argument("--timeframe", default=None)
+    p.add_argument("--capital", type=float, default=None)
+    p.add_argument("--slippage-bps", type=float, default=None)
     _add_instrument_flags(p)
     p.set_defaults(func=cmd_walkforward)
 
     p = sub.add_parser("validate", help="pre-deployment report: regimes + walk-forward on real data")
-    p.add_argument("--strategy", required=True)
-    p.add_argument("--symbols", nargs="+", required=True)
+    p.add_argument("--config", default=None, help="optional JSON scenario config")
+    p.add_argument("--strategy", default=None)
+    p.add_argument("--symbols", nargs="+", default=None)
     p.add_argument("--benchmark", default="NIFTY", help="regime-labelling benchmark symbol in store")
+    p.add_argument("--events-csv", default=None, help="macro events CSV (defaults to config/events.csv)")
     p.add_argument("--train", required=True)
     p.add_argument("--test", required=True)
     p.add_argument("--universe", default=None, help="point-in-time universe CSV (symbol,valid_from,valid_to)")
-    p.add_argument("--timeframe", default="daily")
-    p.add_argument("--capital", type=float, default=300_000)
-    p.add_argument("--slippage-bps", type=float, default=5.0)
+    p.add_argument("--timeframe", default=None)
+    p.add_argument("--capital", type=float, default=None)
+    p.add_argument("--slippage-bps", type=float, default=None)
     _add_instrument_flags(p)
     p.set_defaults(func=cmd_validate)
 
