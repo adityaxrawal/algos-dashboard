@@ -69,13 +69,19 @@ def validate_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     numeric = frame[required].apply(pd.to_numeric, errors="coerce")
     finite = np.isfinite(numeric.to_numpy(dtype=float)).all(axis=1)
     # non-finite or zero/negative prices are dropped; crossed wicks are repaired below
-    valid = finite & (numeric["close"] > 0)
+    valid = (
+        finite
+        & (numeric["open"] > 0)
+        & (numeric["high"] > 0)
+        & (numeric["low"] > 0)
+        & (numeric["close"] > 0)
+    )
     frame = frame.loc[valid].copy()
     if frame.empty:
         return frame
 
     frame[required] = numeric.loc[valid]
-    frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce").fillna(0.0)
+    frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce").fillna(0.0).clip(lower=0.0)
     # repair wicks: high must bracket open/close, low likewise
     frame["high"] = frame[["open", "high", "low", "close"]].max(axis=1)
     frame["low"] = frame[["open", "high", "low", "close"]].min(axis=1)

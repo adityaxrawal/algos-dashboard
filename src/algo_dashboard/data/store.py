@@ -87,11 +87,14 @@ class BarStore:
         frame[time_col] = pd.to_datetime(frame[time_col])
         frame = frame.set_index(time_col).sort_index()
         rename = {}
-        for col in ("open", "high", "low", "close", "volume"):
+        for col in ("open", "high", "low", "close", "volume", "oi"):
             for candidate in (col, col.capitalize(), col.upper()):
                 if candidate in frame.columns:
                     rename[candidate] = col
                     break
         frame = frame.rename(columns=rename)[[c for c in COLUMNS if c in rename.values() or c in frame.columns]]
+        from .quality import ensure_ist_index, validate_ohlcv
+
+        frame = ensure_ist_index(validate_ohlcv(frame))
         self.save(symbol, frame, timeframe)
         return frame
