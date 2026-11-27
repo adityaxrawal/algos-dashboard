@@ -9,7 +9,6 @@ const MNEMONICS = [
   { cmd: "S3 PAPER", desc: "F2: s3-momentum Paper Trading Workspace" },
   { cmd: "S4 PAPER", desc: "F2: s4-gap Paper Trading Workspace" },
   { cmd: "S5 PAPER", desc: "F2: s5-squeeze Paper Trading Workspace" },
-  { cmd: "NIFTY OPT", desc: "F3: Dhan Equity & F&O Option Chain Desk" },
   { cmd: "BT", desc: "F4: Interactive Backtest & Validation Lab" },
   { cmd: "BLOTTER", desc: "F5: Execution Blotter, Risk & Dhan Account" },
   { cmd: "DATA", desc: "F6: BarStore Parquet & Ingestion Pipeline" },
@@ -47,7 +46,6 @@ export function CommandPalette() {
       return;
     }
     if (clean === "FLEET" || clean === "F1") return setWorkspace("F1_FLEET");
-    if (clean === "NIFTY OPT" || clean === "MARKETS" || clean === "F3") return setWorkspace("F3_MARKETS");
     if (clean.startsWith("BT") || clean === "F4") return setWorkspace("F4_BACKTEST");
     if (clean === "BLOTTER" || clean === "F5") return setWorkspace("F5_BLOTTER");
     if (clean === "DATA" || clean === "F6") return setWorkspace("F6_DATA");
@@ -81,7 +79,7 @@ export function CommandPalette() {
             ref={inputRef}
             className="input"
             style={{ width: "100%", fontSize: 13, padding: "6px 8px" }}
-            placeholder="Type mnemonic e.g. S1 LIVE <GO>, NIFTY OPT, BT, KILL ALL..."
+            placeholder="Type mnemonic e.g. S1 LIVE <GO>, BT, BLOTTER, KILL ALL..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

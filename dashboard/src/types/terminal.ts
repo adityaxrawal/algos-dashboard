@@ -1,7 +1,6 @@
 export type WorkspaceId =
   | "F1_FLEET"
   | "F2_STRATEGY"
-  | "F3_MARKETS"
   | "F4_BACKTEST"
   | "F5_BLOTTER"
   | "F6_DATA"
@@ -117,61 +116,6 @@ export interface DhanStatus {
   client_id_masked: string;
   live_trading_enabled: boolean;
   cached_instruments: string[];
-  error: string | null;
-}
-
-export interface DepthLevel {
-  price: number;
-  quantity: number;
-  orders?: number;
-}
-
-export interface MarketQuote {
-  symbol: string;
-  segment: string;
-  security_id: string;
-  instrument: string;
-  ltp: number | null;
-  open: number | null;
-  high: number | null;
-  low: number | null;
-  prev_close: number | null;
-  change: number | null;
-  change_pct: number | null;
-  volume: number | null;
-  oi: number | null;
-  upper_circuit: number | null;
-  lower_circuit: number | null;
-  best_bid: number | null;
-  best_ask: number | null;
-  depth: { buy: DepthLevel[]; sell: DepthLevel[] };
-  ts?: string;
-}
-
-export interface OptionLeg {
-  security_id: string;
-  symbol: string;
-  ltp: number | null;
-  volume: number | null;
-  oi: number;
-  oi_change: number | null;
-  bid: number | null;
-  ask: number | null;
-  iv: number | null;
-}
-
-export interface OptionChainResponse {
-  underlying: string;
-  spot_ltp?: number | null;
-  atm_strike?: number;
-  selected_expiry?: string;
-  expiries?: string[];
-  pcr?: number | null;
-  max_pain?: number | null;
-  total_ce_oi?: number;
-  total_pe_oi?: number;
-  strikes?: { strike: number; ce: OptionLeg | null; pe: OptionLeg | null }[];
-  ts?: string;
   error: string | null;
 }
 

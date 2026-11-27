@@ -6,8 +6,6 @@ import type {
   DhanStatus,
   JobRecord,
   JournalState,
-  MarketQuote,
-  OptionChainResponse,
   PositionsResponse,
   StrategyBarsResponse,
   StrategyMode,
@@ -35,7 +33,6 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => req<{ status: string }>("/api/health"),
   deployments: () => req<Deployment[]>("/api/deployments"),
   updateDeploymentConfig: (strategy: string, mode: StrategyMode, patch: Record<string, unknown>) =>
     req(`/api/deployments/${strategy}/${mode}/config`, {
@@ -65,8 +62,6 @@ export const api = {
     if (timeframe) p.set("timeframe", timeframe);
     return req<StrategyBarsResponse>(`/api/strategies/${strategy}/bars?${p.toString()}`);
   },
-  strategyTelemetry: (strategy: string, mode: StrategyMode) =>
-    req<Record<string, unknown>>(`/api/strategies/${strategy}/${mode}/telemetry`),
 
   journalState: (mode: "all" | "paper" | "live" = "all", limit = 250) =>
     req<JournalState>(`/api/journal/state?mode=${mode}&limit=${limit}`),
@@ -83,7 +78,6 @@ export const api = {
   validations: () => req<ValidationReport[]>("/api/validation"),
 
   jobs: () => req<JobRecord[]>("/api/jobs"),
-  job: (id: string) => req<JobRecord>(`/api/jobs/${id}`),
   submitBacktest: (body: Record<string, unknown>) =>
     req<JobRecord>("/api/jobs/backtest", { method: "POST", body: JSON.stringify(body) }),
   submitCompare: (body: Record<string, unknown>) =>
@@ -97,19 +91,6 @@ export const api = {
 
   dhanStatus: () => req<DhanStatus>("/api/dhan/status"),
   dhanAccount: () => req<DhanAccountSnapshot>("/api/dhan/account"),
-  dhanQuotes: (symbols?: string[]) => {
-    const q = symbols && symbols.length ? `?symbols=${encodeURIComponent(symbols.join(","))}` : "";
-    return req<{ connected: boolean; error: string | null; quotes: MarketQuote[] }>(`/api/dhan/quote${q}`);
-  },
-  dhanOptionChain: (underlying: string, expiry?: string, strikes = 10) => {
-    const p = new URLSearchParams({ underlying, strikes: String(strikes) });
-    if (expiry) p.set("expiry", expiry);
-    return req<OptionChainResponse>(`/api/dhan/option-chain?${p.toString()}`);
-  },
-  dhanInstruments: (segment: string, q = "", limit = 50) =>
-    req<Record<string, unknown>[]>(
-      `/api/dhan/instruments?segment=${encodeURIComponent(segment)}&q=${encodeURIComponent(q)}&limit=${limit}`
-    ),
 
   dataStore: () => req<DataStoreRow[]>("/api/data/store"),
   events: () => req<{ rows: Record<string, unknown>[]; raw: string }>("/api/data/events"),

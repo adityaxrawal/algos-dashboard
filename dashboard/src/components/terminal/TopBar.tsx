@@ -45,7 +45,7 @@ export function TopBar() {
         <button className="cmd-trigger" onClick={() => setCommandOpen(true)}>
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <Search size={12} />
-            <span>S1 &lt;GO&gt; / NIFTY OPT / BT</span>
+            <span>S1 &lt;GO&gt; / BT / BLOTTER</span>
           </span>
           <span className="muted">⌘K</span>
         </button>

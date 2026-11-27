@@ -4,19 +4,17 @@ import { CommandPalette } from "./components/terminal/CommandPalette";
 import { SideRail } from "./components/terminal/SideRail";
 import { TopBar } from "./components/terminal/TopBar";
 import { useTerminalStore } from "./store/terminalStore";
-import type { MarketQuote, TelemetryEvent, WorkspaceId } from "./types/terminal";
+import type { TelemetryEvent, WorkspaceId } from "./types/terminal";
 import { BacktestLabView } from "./views/BacktestLabView";
 import { BlotterRiskView } from "./views/BlotterRiskView";
 import { DataPipelineView } from "./views/DataPipelineView";
 import { FleetView } from "./views/FleetView";
 import { LogsView } from "./views/LogsView";
-import { MarketsFnOView } from "./views/MarketsFnOView";
 import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
 const FKEY_MAP: Record<string, WorkspaceId> = {
   F1: "F1_FLEET",
   F2: "F2_STRATEGY",
-  F3: "F3_MARKETS",
   F4: "F4_BACKTEST",
   F5: "F5_BLOTTER",
   F6: "F6_DATA",
@@ -33,7 +31,6 @@ function App() {
   const refreshCore = useTerminalStore((s) => s.refreshCore);
   const refreshBacktests = useTerminalStore((s) => s.refreshBacktests);
   const pushTelemetryEvent = useTerminalStore((s) => s.pushTelemetryEvent);
-  const setQuotes = useTerminalStore((s) => s.setQuotes);
   const setWsConnected = useTerminalStore((s) => s.setWsConnected);
   const toast = useTerminalStore((s) => s.toast);
 
@@ -51,16 +48,10 @@ function App() {
       },
       setWsConnected,
     );
-    const closeMarket = connectTerminalWS("/ws/market", (msg) => {
-      if (msg && typeof msg === "object" && "quotes" in msg) {
-        setQuotes((msg as { quotes: MarketQuote[] }).quotes || []);
-      }
-    });
 
     return () => {
       window.clearInterval(id);
       closeTelem();
-      closeMarket();
     };
   }, []);
 
@@ -92,7 +83,6 @@ function App() {
       <main className="term-main">
         {workspace === "F1_FLEET" && <FleetView />}
         {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
-        {workspace === "F3_MARKETS" && <MarketsFnOView />}
         {workspace === "F4_BACKTEST" && <BacktestLabView />}
         {workspace === "F5_BLOTTER" && <BlotterRiskView />}
         {workspace === "F6_DATA" && <DataPipelineView />}
@@ -100,7 +90,7 @@ function App() {
       </main>
 
       <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F3:MARKETS · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · ⌘K:COMMAND</span>
+        <span>F1:FLEET · F2:STRATEGY · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · ⌘K:COMMAND</span>
         <span className={toast?.level === "err" ? "neg" : toast?.level === "ok" ? "pos" : "amber"}>
           {toast ? toast.text : "READY"}
         </span>

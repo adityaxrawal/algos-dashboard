@@ -6,7 +6,6 @@ import type {
   DhanStatus,
   JobRecord,
   JournalState,
-  MarketQuote,
   PositionsResponse,
   StrategyMode,
   StrategyTabMode,
@@ -27,7 +26,6 @@ interface TerminalStore {
   liveJournal: JournalState | null;
   positions: PositionsResponse | null;
   dhanStatus: DhanStatus | null;
-  quotes: MarketQuote[];
   backtestNames: string[];
   backtestSummaries: Record<string, BacktestSummary>;
   validations: ValidationReport[];
@@ -49,7 +47,6 @@ interface TerminalStore {
   refreshCore: () => Promise<void>;
   refreshBacktests: () => Promise<void>;
   pushTelemetryEvent: (ev: TelemetryEvent) => void;
-  setQuotes: (quotes: MarketQuote[]) => void;
 
   controlWorker: (
     strategy: string,
@@ -72,7 +69,6 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   liveJournal: null,
   positions: null,
   dhanStatus: null,
-  quotes: [],
   backtestNames: [],
   backtestSummaries: {},
   validations: [],
@@ -169,8 +165,6 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       }
       return { logs: nextLogs, jobs: nextJobs };
     }),
-
-  setQuotes: (quotes) => set({ quotes }),
 
   controlWorker: async (strategy, mode, action, confirmLive = false) => {
     try {
