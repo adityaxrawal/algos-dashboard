@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
   api,
   ComparisonRow,
@@ -184,6 +184,36 @@ function MetricsGrid({ s }: { s: Summary | null }) {
   );
 }
 
+/* ---------- reusable data table ---------- */
+
+function DataTable<T>({
+  rows,
+  headers,
+  emptyText,
+  renderRow,
+}: {
+  rows: T[];
+  headers: string[];
+  emptyText?: string;
+  renderRow: (row: T, idx: number) => ReactNode;
+}) {
+  if (emptyText !== undefined && !rows.length) {
+    return <p className="muted">{emptyText}</p>;
+  }
+  return (
+    <table>
+      <thead>
+        <tr>
+          {headers.map((h) => (
+            <th key={h}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>{rows.map(renderRow)}</tbody>
+    </table>
+  );
+}
+
 /* ---------- trades table (search + side filter + pagination + hold/return) ---------- */
 
 function formatHold(entryTs?: string, exitTs?: string): string {
@@ -254,37 +284,34 @@ function TradesTable({ trades, totalCount }: { trades: Trade[]; totalCount?: num
           {totalCount && totalCount > trades.length ? ` (capped to latest ${trades.length} of ${totalCount})` : ""}
         </span>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Symbol</th><th>Tag</th><th>Mode</th><th>Side</th><th>Qty</th>
-            <th>Entry</th><th>Exit</th><th>Hold</th><th>Ret %</th>
-            <th>Gross PnL</th><th>Costs</th><th>Net PnL</th><th>Reason</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pageRows.map((t, i) => {
-            const ret = tradeReturnPct(t);
-            return (
-              <tr key={`${t.symbol}-${t.exit_ts}-${i}`}>
-                <td>{t.symbol ?? "—"}</td>
-                <td>{t.tag ?? "—"}</td>
-                <td>{t.mode ?? "backtest"}</td>
-                <td>{t.side ?? "—"}</td>
-                <td>{t.quantity ?? "—"}</td>
-                <td>{fmt(t.entry_price)}</td>
-                <td>{fmt(t.exit_price)}</td>
-                <td>{formatHold(t.entry_ts, t.exit_ts)}</td>
-                <td className={(ret ?? 0) >= 0 ? "pos" : "neg"}>{ret !== null ? `${fmt(ret)}%` : "—"}</td>
-                <td>{fmt(t.gross_pnl, 0)}</td>
-                <td>{fmt(t.costs)}</td>
-                <td className={(t.net_pnl ?? 0) >= 0 ? "pos" : "neg"}>{fmt(t.net_pnl, 0)}</td>
-                <td>{t.reason ?? "—"}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <DataTable
+        rows={pageRows}
+        headers={[
+          "Symbol", "Tag", "Mode", "Side", "Qty",
+          "Entry", "Exit", "Hold", "Ret %",
+          "Gross PnL", "Costs", "Net PnL", "Reason",
+        ]}
+        renderRow={(t, i) => {
+          const ret = tradeReturnPct(t);
+          return (
+            <tr key={`${t.symbol}-${t.exit_ts}-${i}`}>
+              <td>{t.symbol ?? "—"}</td>
+              <td>{t.tag ?? "—"}</td>
+              <td>{t.mode ?? "backtest"}</td>
+              <td>{t.side ?? "—"}</td>
+              <td>{t.quantity ?? "—"}</td>
+              <td>{fmt(t.entry_price)}</td>
+              <td>{fmt(t.exit_price)}</td>
+              <td>{formatHold(t.entry_ts, t.exit_ts)}</td>
+              <td className={(ret ?? 0) >= 0 ? "pos" : "neg"}>{ret !== null ? `${fmt(ret)}%` : "—"}</td>
+              <td>{fmt(t.gross_pnl, 0)}</td>
+              <td>{fmt(t.costs)}</td>
+              <td className={(t.net_pnl ?? 0) >= 0 ? "pos" : "neg"}>{fmt(t.net_pnl, 0)}</td>
+              <td>{t.reason ?? "—"}</td>
+            </tr>
+          );
+        }}
+      />
       {totalPages > 1 && (
         <div className="pager">
           <button className="tab" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
@@ -307,60 +334,48 @@ function TradesTable({ trades, totalCount }: { trades: Trade[]; totalCount?: num
 /* ---------- fills, orders, rejections, positions ---------- */
 
 function FillsTable({ fills }: { fills: FillRecord[] }) {
-  if (!fills.length) return <p className="muted">No fills logged yet.</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>TS</th><th>Strategy</th><th>Mode</th><th>Symbol</th><th>Side</th>
-          <th>Qty</th><th>Price</th><th>Costs</th><th>Reason</th>
+    <DataTable
+      rows={fills}
+      emptyText="No fills logged yet."
+      headers={["TS", "Strategy", "Mode", "Symbol", "Side", "Qty", "Price", "Costs", "Reason"]}
+      renderRow={(f, i) => (
+        <tr key={i}>
+          <td>{f.ts ? String(f.ts).slice(0, 19) : "—"}</td>
+          <td>{f.strategy ?? "—"}</td>
+          <td>{f.mode ?? "—"}</td>
+          <td>{f.symbol ?? "—"}</td>
+          <td>{f.side ?? "—"}</td>
+          <td>{f.quantity ?? "—"}</td>
+          <td>{fmt(f.price)}</td>
+          <td>{fmt(f.costs)}</td>
+          <td>{f.reason ?? "—"}</td>
         </tr>
-      </thead>
-      <tbody>
-        {fills.map((f, i) => (
-          <tr key={i}>
-            <td>{f.ts ? String(f.ts).slice(0, 19) : "—"}</td>
-            <td>{f.strategy ?? "—"}</td>
-            <td>{f.mode ?? "—"}</td>
-            <td>{f.symbol ?? "—"}</td>
-            <td>{f.side ?? "—"}</td>
-            <td>{f.quantity ?? "—"}</td>
-            <td>{fmt(f.price)}</td>
-            <td>{fmt(f.costs)}</td>
-            <td>{f.reason ?? "—"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      )}
+    />
   );
 }
 
 function OrdersTable({ orders }: { orders: OrderRecord[] }) {
-  if (!orders.length) return <p className="muted">No orders logged yet.</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>TS</th><th>Strategy</th><th>Mode</th><th>Symbol</th><th>Side</th>
-          <th>Qty</th><th>Type</th><th>Status</th><th>Reason</th>
+    <DataTable
+      rows={orders}
+      emptyText="No orders logged yet."
+      headers={["TS", "Strategy", "Mode", "Symbol", "Side", "Qty", "Type", "Status", "Reason"]}
+      renderRow={(o, i) => (
+        <tr key={i}>
+          <td>{o.ts ? String(o.ts).slice(0, 19) : "—"}</td>
+          <td>{o.strategy ?? "—"}</td>
+          <td>{o.mode ?? "—"}</td>
+          <td>{o.symbol ?? "—"}</td>
+          <td>{o.side ?? "—"}</td>
+          <td>{o.quantity ?? "—"}</td>
+          <td>{o.order_type ?? "—"}</td>
+          <td className={o.status === "rejected" ? "neg" : o.status === "filled" ? "pos" : ""}>{o.status ?? "—"}</td>
+          <td>{o.reason ?? "—"}</td>
         </tr>
-      </thead>
-      <tbody>
-        {orders.map((o, i) => (
-          <tr key={i}>
-            <td>{o.ts ? String(o.ts).slice(0, 19) : "—"}</td>
-            <td>{o.strategy ?? "—"}</td>
-            <td>{o.mode ?? "—"}</td>
-            <td>{o.symbol ?? "—"}</td>
-            <td>{o.side ?? "—"}</td>
-            <td>{o.quantity ?? "—"}</td>
-            <td>{o.order_type ?? "—"}</td>
-            <td className={o.status === "rejected" ? "neg" : o.status === "filled" ? "pos" : ""}>{o.status ?? "—"}</td>
-            <td>{o.reason ?? "—"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      )}
+    />
   );
 }
 
@@ -371,65 +386,53 @@ function PositionsPanel({ state }: { state: PositionsState | null }) {
     <div className="stack">
       <div>
         <h2>Live Engine Heartbeats</h2>
-        {!heartbeats.length ? (
-          <p className="muted">No active loop heartbeat snapshots (`algod run` writes `data/journal/heartbeat-*.json`).</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Strategy</th><th>Mode</th><th>Status</th><th>PID</th><th>Updated</th>
-                <th>Cash</th><th>Equity</th><th>Day PnL</th><th>Pending</th><th>Kill Switch</th>
-              </tr>
-            </thead>
-            <tbody>
-              {heartbeats.map((h) => (
-                <tr key={`${h.strategy}-${h.mode}`}>
-                  <td>{h.strategy}</td>
-                  <td>{h.mode}</td>
-                  <td className={h.status === "running" ? "pos" : "muted"}>{h.status}</td>
-                  <td>{h.pid}</td>
-                  <td>{String(h.ts).slice(0, 19)}</td>
-                  <td>₹{fmt(h.cash, 0)}</td>
-                  <td>₹{fmt(h.equity, 0)}</td>
-                  <td className={h.daily_pnl >= 0 ? "pos" : "neg"}>₹{fmt(h.daily_pnl, 0)}</td>
-                  <td>{h.pending_orders}</td>
-                  <td className={h.kill_switch ? "neg" : "pos"}>{h.kill_switch ? "TRIGGERED" : "armed"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <DataTable
+          rows={heartbeats}
+          emptyText="No active loop heartbeat snapshots (`algod run` writes `data/journal/heartbeat-*.json`)."
+          headers={[
+            "Strategy", "Mode", "Status", "PID", "Updated",
+            "Cash", "Equity", "Day PnL", "Pending", "Kill Switch",
+          ]}
+          renderRow={(h) => (
+            <tr key={`${h.strategy}-${h.mode}`}>
+              <td>{h.strategy}</td>
+              <td>{h.mode}</td>
+              <td className={h.status === "running" ? "pos" : "muted"}>{h.status}</td>
+              <td>{h.pid}</td>
+              <td>{String(h.ts).slice(0, 19)}</td>
+              <td>₹{fmt(h.cash, 0)}</td>
+              <td>₹{fmt(h.equity, 0)}</td>
+              <td className={h.daily_pnl >= 0 ? "pos" : "neg"}>₹{fmt(h.daily_pnl, 0)}</td>
+              <td>{h.pending_orders}</td>
+              <td className={h.kill_switch ? "neg" : "pos"}>{h.kill_switch ? "TRIGGERED" : "armed"}</td>
+            </tr>
+          )}
+        />
       </div>
       <div>
         <h2>Open Positions</h2>
-        {!positions.length ? (
-          <p className="muted">No open positions in active heartbeats.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Strategy</th><th>Mode</th><th>Symbol</th><th>Qty</th><th>Avg Entry</th>
-                <th>LTP</th><th>Stop</th><th>Unrealized PnL</th><th>Product</th><th>Tag</th>
-              </tr>
-            </thead>
-            <tbody>
-              {positions.map((p) => (
-                <tr key={`${p.strategy}-${p.mode}-${p.symbol}`}>
-                  <td>{p.strategy}</td>
-                  <td>{p.mode}</td>
-                  <td>{p.symbol}</td>
-                  <td>{p.quantity}</td>
-                  <td>{fmt(p.avg_price)}</td>
-                  <td>{fmt(p.ltp)}</td>
-                  <td>{p.stop !== null && p.stop !== undefined ? fmt(p.stop) : "—"}</td>
-                  <td className={p.unrealized_pnl >= 0 ? "pos" : "neg"}>₹{fmt(p.unrealized_pnl, 0)}</td>
-                  <td>{p.product}</td>
-                  <td>{p.tag}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <DataTable
+          rows={positions}
+          emptyText="No open positions in active heartbeats."
+          headers={[
+            "Strategy", "Mode", "Symbol", "Qty", "Avg Entry",
+            "LTP", "Stop", "Unrealized PnL", "Product", "Tag",
+          ]}
+          renderRow={(p) => (
+            <tr key={`${p.strategy}-${p.mode}-${p.symbol}`}>
+              <td>{p.strategy}</td>
+              <td>{p.mode}</td>
+              <td>{p.symbol}</td>
+              <td>{p.quantity}</td>
+              <td>{fmt(p.avg_price)}</td>
+              <td>{fmt(p.ltp)}</td>
+              <td>{p.stop !== null && p.stop !== undefined ? fmt(p.stop) : "—"}</td>
+              <td className={p.unrealized_pnl >= 0 ? "pos" : "neg"}>₹{fmt(p.unrealized_pnl, 0)}</td>
+              <td>{p.product}</td>
+              <td>{p.tag}</td>
+            </tr>
+          )}
+        />
       </div>
     </div>
   );
@@ -438,32 +441,29 @@ function PositionsPanel({ state }: { state: PositionsState | null }) {
 /* ---------- comparison, validation & strategy overview ---------- */
 
 function ComparisonTable({ rows }: { rows: ComparisonRow[] }) {
-  if (!rows.length) return <p className="muted">No comparison CSV found (run `algod compare` or `algod demo`).</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Strategy</th><th>Score</th><th>Return %</th><th>Sharpe</th><th>Sortino</th>
-          <th>Max DD %</th><th>Win %</th><th>PF</th><th>Expectancy ₹</th><th>Trades</th>
+    <DataTable
+      rows={rows}
+      emptyText="No comparison CSV found (run `algod compare` or `algod demo`)."
+      headers={[
+        "Strategy", "Score", "Return %", "Sharpe", "Sortino",
+        "Max DD %", "Win %", "PF", "Expectancy ₹", "Trades",
+      ]}
+      renderRow={(r, i) => (
+        <tr key={i}>
+          <td>{r.strategy}</td>
+          <td>{fmt(r.score, 4)}</td>
+          <td className={(r.total_return_pct ?? 0) >= 0 ? "pos" : "neg"}>{fmt(r.total_return_pct)}%</td>
+          <td>{fmt(r.sharpe)}</td>
+          <td>{fmt(r.sortino)}</td>
+          <td>{fmt(r.max_drawdown_pct)}%</td>
+          <td>{fmt(r.win_rate_pct, 1)}%</td>
+          <td>{r.profit_factor === null ? "∞" : fmt(r.profit_factor)}</td>
+          <td>{fmt(r.expectancy_inr, 0)}</td>
+          <td>{r.n_trades}</td>
         </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>
-            <td>{r.strategy}</td>
-            <td>{fmt(r.score, 4)}</td>
-            <td className={(r.total_return_pct ?? 0) >= 0 ? "pos" : "neg"}>{fmt(r.total_return_pct)}%</td>
-            <td>{fmt(r.sharpe)}</td>
-            <td>{fmt(r.sortino)}</td>
-            <td>{fmt(r.max_drawdown_pct)}%</td>
-            <td>{fmt(r.win_rate_pct, 1)}%</td>
-            <td>{r.profit_factor === null ? "∞" : fmt(r.profit_factor)}</td>
-            <td>{fmt(r.expectancy_inr, 0)}</td>
-            <td>{r.n_trades}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      )}
+    />
   );
 }
 
