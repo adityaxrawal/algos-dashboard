@@ -76,7 +76,7 @@ def list_backtests() -> list[str]:
     folder = _data_dir() / "backtests"
     if not folder.exists():
         return []
-    names = {p.name.split("-trades")[0] for p in folder.glob("*-trades.csv")}
+    names = {p.name.removesuffix("-trades.csv") for p in folder.glob("*-trades.csv")}
     return sorted(names)
 
 
@@ -144,6 +144,23 @@ def comparison() -> list[dict]:
     return _frame_records(_read_csv_safe(files[-1]))
 
 
+@app.get("/api/validation")
+def validation_reports() -> list[dict]:
+    """Return all saved walk-forward / regime / stress validation reports (newest first)."""
+    folder = _data_dir() / "backtests"
+    files = sorted(folder.glob("validation-*.json"), reverse=True) if folder.exists() else []
+    out: list[dict] = []
+    for path in files:
+        try:
+            payload = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("skipping unreadable validation report %s: %s", path.name, exc)
+            continue
+        if isinstance(payload, dict):
+            out.append({"name": path.stem, **_json_safe(payload)})
+    return out
+
+
 @app.get("/api/strategies")
 def strategies() -> list[dict]:
     """Return configured strategy scenarios from config/s*.json for the UI overview."""
@@ -171,7 +188,9 @@ def strategies() -> list[dict]:
             "square_off": sc.square_off.strftime("%H:%M"),
             "allow_overnight": sc.allow_overnight,
             "max_notional_per_trade": sc.max_notional_per_trade,
+            "max_loss_per_day_inr": sc.max_loss_per_day_inr,
             "max_positions": sc.max_positions,
+            "max_order_qty": sc.max_order_qty,
             "symbols": [
                 {"symbol": s.symbol, "segment": s.segment, "instrument": s.instrument,
                  "lot_size": s.lot_size, "margin_pct": s.margin_pct}
@@ -182,19 +201,142 @@ def strategies() -> list[dict]:
     return out
 
 
+def _filter_mode(frame: pd.DataFrame, mode: str | None) -> pd.DataFrame:
+    if frame.empty or not mode or mode == "all":
+        return frame
+    if "mode" not in frame.columns:
+        return frame.iloc[0:0]
+    return frame[frame["mode"] == mode]
+
+
+def _daily_pnl_from_trades(trades: pd.DataFrame) -> pd.DataFrame:
+    if trades.empty or "exit_ts" not in trades.columns or "net_pnl" not in trades.columns:
+        return pd.DataFrame(columns=["exit_ts", "net_pnl"])
+    frame = trades.copy()
+    frame["exit_ts"] = pd.to_datetime(frame["exit_ts"], errors="coerce")
+    frame = frame.dropna(subset=["exit_ts"])
+    if frame.empty:
+        return pd.DataFrame(columns=["exit_ts", "net_pnl"])
+    frame["net_pnl"] = pd.to_numeric(frame["net_pnl"], errors="coerce").fillna(0.0)
+    daily = frame.groupby(frame["exit_ts"].dt.floor("D"))["net_pnl"].sum().reset_index()
+    return daily.sort_values("exit_ts")
+
+
 @app.get("/api/journal/state")
-def journal_state() -> dict:
+def journal_state(mode: str | None = None, limit: int = 200) -> dict:
     from .execution.journal import TradeJournal
 
     journal = TradeJournal(_data_dir() / "journal")
-    trades, fills, orders = journal.trades(), journal.fills(), journal.orders()
+    trades = _filter_mode(journal.trades(), mode)
+    fills = _filter_mode(journal.fills(), mode)
+    orders = _filter_mode(journal.orders(), mode)
+
+    n_trades = len(trades)
+    if n_trades:
+        net_col = pd.to_numeric(trades["net_pnl"], errors="coerce").fillna(0.0) if "net_pnl" in trades else pd.Series(dtype=float)
+        gross_col = pd.to_numeric(trades["gross_pnl"], errors="coerce").fillna(0.0) if "gross_pnl" in trades else pd.Series(dtype=float)
+        cost_col = pd.to_numeric(trades["costs"], errors="coerce").fillna(0.0) if "costs" in trades else pd.Series(dtype=float)
+        wins = int((net_col > 0).sum()) if len(net_col) else 0
+        kpis = {
+            "n_trades": n_trades,
+            "wins": wins,
+            "win_rate_pct": float(wins / n_trades * 100.0),
+            "net_pnl": float(net_col.sum()),
+            "gross_pnl": float(gross_col.sum()),
+            "total_costs": float(cost_col.sum()),
+        }
+    else:
+        kpis = {"n_trades": 0, "wins": 0, "win_rate_pct": 0.0, "net_pnl": 0.0, "gross_pnl": 0.0, "total_costs": 0.0}
+
+    t_out = trades.tail(limit) if limit > 0 else trades
+    f_out = fills.tail(limit) if limit > 0 else fills
+    o_out = orders.tail(limit) if limit > 0 else orders
     return {
-        "trades": _frame_records(trades.tail(200), date_format="iso"),
-        "fills": _frame_records(fills.tail(200), date_format="iso"),
-        "orders": _frame_records(orders.tail(200), date_format="iso"),
-        "daily_pnl": _frame_records(journal.daily_pnl(), date_format="iso"),
+        "trades": _frame_records(t_out, date_format="iso"),
+        "fills": _frame_records(f_out, date_format="iso"),
+        "orders": _frame_records(o_out, date_format="iso"),
+        "daily_pnl": _frame_records(_daily_pnl_from_trades(trades), date_format="iso"),
         "counts": {"trades": len(trades), "fills": len(fills), "orders": len(orders)},
+        "kpis": _json_safe(kpis),
     }
+
+
+def _extract_stop_from_state(state_payload: dict | None, symbol: str) -> float | None:
+    if not isinstance(state_payload, dict):
+        return None
+    inner = state_payload.get("strategy_state")
+    if not isinstance(inner, dict):
+        return None
+    held = inner.get("held")
+    if isinstance(held, dict) and isinstance(held.get(symbol), dict):
+        val = held[symbol].get("stop")
+        return float(val) if isinstance(val, (int, float)) else None
+    st = inner.get("state")
+    if isinstance(st, dict) and isinstance(st.get("stop"), (int, float)):
+        return float(st["stop"])
+    return None
+
+
+@app.get("/api/positions")
+def positions(mode: str | None = None) -> dict:
+    """Return active loop heartbeats and open paper/live positions from journal snapshots."""
+    jdir = _data_dir() / "journal"
+    if not jdir.exists():
+        return {"heartbeats": [], "positions": []}
+
+    heartbeats: list[dict] = []
+    pos_rows: list[dict] = []
+    for hb_path in sorted(jdir.glob("heartbeat-*.json")):
+        try:
+            hb = json.loads(hb_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("skipping corrupt heartbeat %s: %s", hb_path.name, exc)
+            continue
+        if not isinstance(hb, dict):
+            continue
+        hb_mode = hb.get("mode")
+        if mode and mode != "all" and hb_mode != mode:
+            continue
+        strategy_name = str(hb.get("strategy", ""))
+        heartbeats.append({
+            "strategy": strategy_name,
+            "mode": hb_mode,
+            "status": hb.get("status"),
+            "pid": hb.get("pid"),
+            "ts": hb.get("ts"),
+            "cash": hb.get("cash"),
+            "equity": hb.get("equity"),
+            "daily_pnl": hb.get("daily_pnl"),
+            "kill_switch": bool(hb.get("kill_switch", False)),
+            "pending_orders": int(hb.get("pending_orders", 0) or 0),
+        })
+        state_path = jdir / f"state-{strategy_name}-{hb_mode}.json"
+        state_payload = None
+        if state_path.exists():
+            try:
+                state_payload = json.loads(state_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                state_payload = None
+        hb_positions = hb.get("positions")
+        if isinstance(hb_positions, dict):
+            for sym, info in hb_positions.items():
+                if not isinstance(info, dict):
+                    continue
+                pos_rows.append({
+                    "strategy": strategy_name,
+                    "mode": hb_mode,
+                    "symbol": sym,
+                    "quantity": info.get("quantity"),
+                    "avg_price": info.get("avg_price"),
+                    "ltp": info.get("ltp"),
+                    "unrealized_pnl": info.get("unrealized_pnl"),
+                    "product": info.get("product"),
+                    "tag": info.get("tag"),
+                    "stop": _extract_stop_from_state(state_payload, sym),
+                })
+
+    heartbeats.sort(key=lambda r: str(r.get("ts") or ""), reverse=True)
+    return _json_safe({"heartbeats": heartbeats, "positions": pos_rows})
 
 
 @app.get("/api/status")
@@ -229,5 +371,5 @@ def status() -> dict:
         "n_trades": len(trades),
         "data_latest": latest,
         "rejections": len(rejected_df),
-        "recent_rejections": _frame_records(rejected_df.tail(10)),
+        "recent_rejections": _frame_records(rejected_df.tail(10), date_format="iso"),
     }
