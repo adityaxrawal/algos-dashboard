@@ -6,27 +6,68 @@ Then: cd dashboard && npm install && npm run dev   (proxies /api to :8000)
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import Settings
+from .data.ws_feed import MARKET_HUB, TELEMETRY_BUS
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="algo-dashboard bridge", version="0.1.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    TELEMETRY_BUS.bind_loop(asyncio.get_running_loop())
+    yield
+
+
+app = FastAPI(title="algo-dashboard bridge", version="0.2.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
+
+_MANAGER = None
+_JOBS = None
+_MARKET = None
+
+
+def _manager():
+    global _MANAGER
+    if _MANAGER is None:
+        from .execution.manager import DeploymentManager
+
+        _MANAGER = DeploymentManager(data_dir=_data_dir())
+    return _MANAGER
+
+
+def _jobs():
+    global _JOBS
+    if _JOBS is None:
+        from .jobs import JobRunner
+
+        _JOBS = JobRunner()
+    return _JOBS
+
+
+def _market():
+    global _MARKET
+    if _MARKET is None:
+        from .data.dhan_market import DhanMarketService
+
+        _MARKET = DhanMarketService()
+    return _MARKET
 
 
 def _data_dir() -> Path:
@@ -373,3 +414,305 @@ def status() -> dict:
         "rejections": len(rejected_df),
         "recent_rejections": _frame_records(rejected_df.tail(10), date_format="iso"),
     }
+
+
+# ---- Deployments & Lifecycle Control ------------------------------------
+
+
+@app.get("/api/deployments")
+def list_deployments() -> list[dict]:
+    return _json_safe(_manager().list_deployments())
+
+
+@app.put("/api/deployments/{strategy}/{mode}/config")
+def update_deployment_config(strategy: str, mode: str, patch: dict = Body(...)) -> dict:
+    try:
+        return _json_safe(_manager().update_config(strategy, mode, patch))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/deployments/{strategy}/{mode}/start")
+def start_deployment(strategy: str, mode: str, body: dict | None = Body(default=None)) -> dict:
+    confirm_live = bool((body or {}).get("confirm_live", False))
+    try:
+        return _json_safe(_manager().start(strategy, mode, confirm_live=confirm_live))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/deployments/{strategy}/{mode}/stop")
+def stop_deployment(strategy: str, mode: str) -> dict:
+    return _json_safe(_manager().stop(strategy, mode))
+
+
+@app.post("/api/deployments/{strategy}/{mode}/pause")
+def pause_deployment(strategy: str, mode: str) -> dict:
+    try:
+        return _json_safe(_manager().pause(strategy, mode))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/deployments/{strategy}/{mode}/resume")
+def resume_deployment(strategy: str, mode: str) -> dict:
+    try:
+        return _json_safe(_manager().resume(strategy, mode))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/deployments/{strategy}/{mode}/square-off")
+def square_off_deployment(strategy: str, mode: str) -> dict:
+    try:
+        return _json_safe(_manager().square_off(strategy, mode))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/deployments/{strategy}/{mode}/reset-kill")
+def reset_kill_deployment(strategy: str, mode: str) -> dict:
+    return _json_safe(_manager().reset_kill_switch(strategy, mode))
+
+
+@app.post("/api/deployments/kill-all")
+def kill_all_deployments() -> dict:
+    return _json_safe(_manager().kill_all())
+
+
+# ---- Strategy Internals & Charts ----------------------------------------
+
+
+@app.get("/api/strategies/{strategy}/{mode}/telemetry")
+def strategy_telemetry(strategy: str, mode: str) -> dict:
+    try:
+        return _json_safe(_manager().telemetry(strategy, mode))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/strategies/{strategy}/bars")
+def strategy_bars(strategy: str, symbol: str | None = None, timeframe: str | None = None, limit: int = 300) -> dict:
+    from .backtest.indicators import bollinger, ema, keltner, vwap_session
+    from .data.store import BarStore
+    from .scenario import load_scenario
+
+    cfg_dir = _data_dir().parent / "config"
+    if not cfg_dir.exists():
+        cfg_dir = Path("config")
+    cfg_path = cfg_dir / f"{_safe_name(strategy)}.json"
+    if not cfg_path.exists():
+        raise HTTPException(404, f"unknown strategy {strategy}")
+    sc = load_scenario(cfg_path)
+    target_sym = symbol or sc.names()[0]
+    tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
+
+    store = BarStore(_data_dir())
+    frame = store.load(target_sym, tf)
+    if frame is None or frame.empty:
+        return {"strategy": strategy, "symbol": target_sym, "timeframe": tf, "bars": [], "overlays": {}}
+
+    frame = frame.tail(max(10, min(limit, 2000))).copy()
+    overlays: dict[str, list[dict]] = {}
+    if strategy == "s2-vwap" and tf != "daily":
+        vwap_s, band_std = vwap_session(frame)
+        overlays["vwap"] = _series_points(vwap_s)
+        overlays["vwap_upper"] = _series_points(vwap_s + 2.0 * band_std)
+        overlays["vwap_lower"] = _series_points(vwap_s - 2.0 * band_std)
+    elif strategy == "s5-squeeze":
+        bb = bollinger(frame["close"])
+        kc = keltner(frame)
+        overlays["bb_upper"] = _series_points(bb["upper"])
+        overlays["bb_lower"] = _series_points(bb["lower"])
+        overlays["kc_upper"] = _series_points(kc["upper"])
+        overlays["kc_lower"] = _series_points(kc["lower"])
+    elif strategy == "s3-momentum":
+        overlays["ema_20"] = _series_points(ema(frame["close"], 20))
+        overlays["ema_50"] = _series_points(ema(frame["close"], 50))
+
+    bars_out = []
+    for ts, row in frame.iterrows():
+        bars_out.append({
+            "time": ts.isoformat(),
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+            "volume": float(row.get("volume", 0.0) or 0.0),
+        })
+    return _json_safe({
+        "strategy": strategy,
+        "symbol": target_sym,
+        "timeframe": tf,
+        "symbols": sc.names(),
+        "bars": bars_out,
+        "overlays": overlays,
+    })
+
+
+def _series_points(series: pd.Series) -> list[dict]:
+    out: list[dict] = []
+    for ts, val in series.items():
+        if pd.notna(val) and math.isfinite(float(val)):
+            out.append({"time": ts.isoformat(), "value": float(val)})
+    return out
+
+
+# ---- Background Jobs (Backtest / Compare / Validate / Data) -------------
+
+
+@app.get("/api/jobs")
+def list_jobs(limit: int = 30) -> list[dict]:
+    return _json_safe(_jobs().list_jobs(limit=limit))
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str) -> dict:
+    job = _jobs().get(job_id)
+    if job is None:
+        raise HTTPException(404, f"unknown job {job_id}")
+    return _json_safe(job)
+
+
+@app.post("/api/jobs/backtest")
+def submit_backtest(body: dict = Body(...)) -> dict:
+    return _json_safe(_jobs().run_backtest(body))
+
+
+@app.post("/api/jobs/compare")
+def submit_compare(body: dict = Body(default={})) -> dict:
+    return _json_safe(_jobs().run_compare(body))
+
+
+@app.post("/api/jobs/validate")
+def submit_validate(body: dict = Body(...)) -> dict:
+    return _json_safe(_jobs().run_validate(body))
+
+
+@app.post("/api/jobs/data/fetch")
+def submit_data_fetch(body: dict = Body(...)) -> dict:
+    return _json_safe(_jobs().run_data_fetch(body))
+
+
+@app.post("/api/jobs/data/instruments")
+def submit_instruments_refresh(body: dict = Body(default={})) -> dict:
+    return _json_safe(_jobs().run_instruments_refresh(body))
+
+
+# ---- Dhan Live Market & Account -----------------------------------------
+
+
+@app.get("/api/dhan/status")
+def dhan_status() -> dict:
+    return _json_safe(_market().status())
+
+
+@app.get("/api/dhan/account")
+def dhan_account() -> dict:
+    return _json_safe(_market().account_snapshot())
+
+
+@app.get("/api/dhan/quote")
+def dhan_quote(symbols: str | None = None) -> dict:
+    sym_list = [s.strip() for s in symbols.split(",") if s.strip()] if symbols else None
+    return _json_safe(_market().quotes(sym_list))
+
+
+@app.get("/api/dhan/option-chain")
+def dhan_option_chain(underlying: str = "NIFTY", expiry: str | None = None, strikes: int = 10) -> dict:
+    return _json_safe(_market().option_chain(underlying=underlying, expiry=expiry, strikes_around_atm=strikes))
+
+
+@app.get("/api/dhan/instruments")
+def dhan_instruments(segment: str = "NSE_EQ", q: str = "", limit: int = 50) -> list[dict]:
+    return _json_safe(_market().search_instruments(segment=segment, query=q, limit=limit))
+
+
+# ---- Data Store & Events ------------------------------------------------
+
+
+@app.get("/api/data/store")
+def data_store_inventory() -> list[dict]:
+    from .data.store import BarStore
+
+    store = BarStore(_data_dir())
+    rows: list[dict] = []
+    for tf in ("daily", "5m", "1m"):
+        for sym in store.symbols(tf):
+            path = store._path(sym, tf)
+            frame = store.load(sym, tf)
+            rows.append({
+                "symbol": sym,
+                "timeframe": tf,
+                "bars": len(frame) if frame is not None else 0,
+                "first_ts": str(frame.index[0]) if (frame is not None and not frame.empty) else None,
+                "last_ts": str(frame.index[-1]) if (frame is not None and not frame.empty) else None,
+                "size_kb": round(path.stat().st_size / 1024, 1) if path.exists() else 0.0,
+            })
+    return _json_safe(rows)
+
+
+@app.get("/api/data/events")
+def get_events() -> dict:
+    cfg_dir = _data_dir().parent / "config"
+    if not cfg_dir.exists():
+        cfg_dir = Path("config")
+    path = cfg_dir / "events.csv"
+    if not path.exists():
+        return {"rows": [], "raw": ""}
+    raw = path.read_text()
+    df = _read_csv_safe(path)
+    return {"rows": _frame_records(df), "raw": raw}
+
+
+@app.put("/api/data/events")
+def put_events(body: dict = Body(...)) -> dict:
+    cfg_dir = _data_dir().parent / "config"
+    if not cfg_dir.exists():
+        cfg_dir = Path("config")
+    path = cfg_dir / "events.csv"
+    raw = str(body.get("raw", ""))
+    path.write_text(raw)
+    return {"status": "saved", "bytes": len(raw)}
+
+
+# ---- Logs & WebSockets --------------------------------------------------
+
+
+@app.get("/api/logs")
+def get_logs(worker: str | None = None, limit: int = 200) -> list[dict]:
+    return _json_safe(TELEMETRY_BUS.recent_logs(worker=worker, limit=limit))
+
+
+@app.websocket("/ws/market")
+async def ws_market(ws: WebSocket) -> None:
+    await MARKET_HUB.connect(ws)
+    try:
+        while True:
+            msg = await ws.receive_text()
+            try:
+                data = json.loads(msg)
+                if isinstance(data, dict) and isinstance(data.get("symbols"), list):
+                    MARKET_HUB.update_subscription(ws, [str(s) for s in data["symbols"]])
+            except json.JSONDecodeError:
+                pass
+    except WebSocketDisconnect:
+        MARKET_HUB.disconnect(ws)
+
+
+@app.websocket("/ws/telemetry")
+async def ws_telemetry(ws: WebSocket) -> None:
+    await TELEMETRY_BUS.connect(ws)
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        TELEMETRY_BUS.disconnect(ws)
