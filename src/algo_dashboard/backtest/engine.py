@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import numpy as np
 import pandas as pd
 
 from ..accounting import apply_fill_accounting, mark_to_market_equity
@@ -25,6 +26,7 @@ from ..types import (
     OrderIntent,
     OrderType,
     Position,
+    ProductType,
     Side,
 )
 from .costs import CostModel
@@ -65,6 +67,9 @@ class Context:
     last_prices: dict[str, float]
     positions: dict[str, Position]
     instruments: dict[str, Instrument]
+    pending_symbols: frozenset[str] = field(default_factory=frozenset)
+    daily_history: dict[str, pd.DataFrame] = field(default_factory=dict)
+    benchmark_history: dict[str, pd.DataFrame] = field(default_factory=dict)
 
     def history_of(self, symbol: str, n: int | None = None) -> pd.DataFrame:
         frame = self.history[symbol]
@@ -78,6 +83,9 @@ class Context:
 
     def instrument(self, symbol: str) -> Instrument:
         return self.instruments[symbol]
+
+    def has_pending(self, symbol: str) -> bool:
+        return symbol in self.pending_symbols
 
 
 @dataclass
@@ -120,6 +128,7 @@ class BacktestEngine:
         # (symbol, tag) -> entry state for the current round turn
         self._open_trades: dict[tuple[str, str], dict] = {}
         self._last_prices: dict[str, float] = {}
+        self._dp_charged: set[tuple[object, str]] = set()
 
     # ---- public API -------------------------------------------------------
 
@@ -128,6 +137,8 @@ class BacktestEngine:
         strategy,
         data: dict[str, pd.DataFrame],
         trade_start: pd.Timestamp | str | None = None,
+        benchmark: pd.DataFrame | None = None,
+        benchmark_symbol: str = "NIFTY",
     ) -> BacktestResult:
         for sym in data:
             if sym not in self.instruments:
@@ -153,9 +164,23 @@ class BacktestEngine:
         cursors: dict[str, int] = {sym: 0 for sym in data}
         views: dict[str, pd.DataFrame] = {sym: df.iloc[:0] for sym, df in data.items()}
         empty_views: dict[str, pd.DataFrame] = {sym: df.iloc[:0] for sym, df in data.items()}
+        sym_ts_i8: dict[str, np.ndarray] = {
+            sym: (df.index.asi8 if getattr(df.index, "unit", "ns") == "ns" else df.index.as_unit("ns").asi8)
+            for sym, df in data.items()
+        }
+        sym_closes: dict[str, np.ndarray] = {sym: df["close"].to_numpy(dtype=float) for sym, df in data.items()}
+        sym_n: dict[str, int] = {sym: len(df) for sym, df in data.items()}
+        timeline_i8 = pd.DatetimeIndex(timeline).as_unit("ns").asi8
         last_prices: dict[str, float] = {}
         equity_curve: list[tuple[pd.Timestamp, float]] = []
         invested_curve: list[tuple[pd.Timestamp, float]] = []
+        bench_cursor = 0
+        has_bench = benchmark is not None and not benchmark.empty
+        bench_view: dict[str, pd.DataFrame] = (
+            {benchmark_symbol: benchmark.iloc[:0]} if has_bench else {}
+        )
+        bench_closes = benchmark["close"].to_numpy(dtype=float) if has_bench else None
+        bench_curve: list[tuple[pd.Timestamp, float]] = []
 
         def _prefixes(allowed: set[str] | None) -> dict[str, pd.DataFrame]:
             if allowed is None:
@@ -163,20 +188,45 @@ class BacktestEngine:
             return {sym: (views[sym] if sym in allowed else empty_views[sym]) for sym in data}
 
         init_allowed = set(self.universe.members_at(timeline[0].date())) if self.universe is not None else None
-        strategy.on_start(self._context(timeline[0], _prefixes(init_allowed), last_prices))
+        strategy.on_start(self._context(timeline[0], _prefixes(init_allowed), last_prices, bench_view))
+        is_intraday = any(ts_val.hour != 0 or ts_val.minute != 0 for ts_val in timeline[:10])
+        prev_date = timeline[0].date()
 
-        for ts in timeline:
+        for bar_i, ts in enumerate(timeline):
+            ts_i8 = int(timeline_i8[bar_i])
             allowed = set(self.universe.members_at(ts.date())) if self.universe is not None else None
             present_bars: dict[str, int] = {}
             for sym, df in data.items():
-                new_pos = int(df.index.searchsorted(ts, side="right"))
-                if new_pos > cursors[sym]:
+                cur = cursors[sym]
+                n_sym = sym_n[sym]
+                ts_arr = sym_ts_i8[sym]
+                if cur < n_sym and int(ts_arr[cur]) <= ts_i8:
+                    new_pos = cur + 1
+                    if new_pos < n_sym and int(ts_arr[new_pos]) <= ts_i8:
+                        new_pos = int(np.searchsorted(ts_arr, ts_i8, side="right"))
                     cursors[sym] = new_pos
                     views[sym] = df.iloc[:new_pos]
-                    last_prices[sym] = float(df["close"].iloc[new_pos - 1])
-                    if df.index[new_pos - 1] == ts:
+                    last_prices[sym] = float(sym_closes[sym][new_pos - 1])
+                    if int(ts_arr[new_pos - 1]) == ts_i8:
                         present_bars[sym] = new_pos - 1
             self._last_prices = last_prices
+
+            if is_intraday and ts.date() != prev_date:
+                self._close_missed_intraday(ts, data, present_bars, last_prices)
+            prev_date = ts.date()
+
+            if has_bench:
+                b_ts = ts
+                if benchmark.index.tz is not None and b_ts.tzinfo is None:
+                    b_ts = b_ts.tz_localize(benchmark.index.tz)
+                elif benchmark.index.tz is None and b_ts.tzinfo is not None:
+                    b_ts = b_ts.tz_localize(None)
+                b_pos = int(benchmark.index.searchsorted(b_ts, side="right"))
+                if b_pos > bench_cursor:
+                    bench_cursor = b_pos
+                    bench_view = {benchmark_symbol: benchmark.iloc[:b_pos]}
+                if bench_cursor > 0:
+                    bench_curve.append((ts, float(bench_closes[bench_cursor - 1])))
 
             if start_ts is not None and ts < start_ts:
                 continue
@@ -193,7 +243,7 @@ class BacktestEngine:
                 if allowed is not None
                 else last_prices
             )
-            ctx = self._context(ts, _prefixes(allowed), visible_prices)
+            ctx = self._context(ts, _prefixes(allowed), visible_prices, bench_view)
             intents = strategy.on_bar(ctx) or []
             for intent in intents:
                 if allowed is not None and intent.symbol not in allowed:
@@ -210,17 +260,20 @@ class BacktestEngine:
             equity_curve[-1] = (final_ts, self._equity(last_prices))
             invested_curve[-1] = (final_ts, self._invested_capital())
         end_allowed = set(self.universe.members_at(final_ts.date())) if self.universe is not None else None
-        strategy.on_end(self._context(final_ts, _prefixes(end_allowed), last_prices))
+        strategy.on_end(self._context(final_ts, _prefixes(end_allowed), last_prices, bench_view))
 
         equity = pd.Series(dict(equity_curve), name="equity")
         invested = pd.Series(dict(invested_curve), name="invested")
+        bench_series = pd.Series(dict(bench_curve), name="benchmark") if bench_curve else None
         trades_df = pd.DataFrame(self.trades)
         return BacktestResult(
             equity=equity,
             trades=trades_df,
             orders=pd.DataFrame(self.order_log),
             fills=pd.DataFrame(self.fill_log),
-            metrics=compute_metrics(equity, trades_df, self.starting_capital, invested=invested),
+            metrics=compute_metrics(
+                equity, trades_df, self.starting_capital, invested=invested, benchmark_equity=bench_series
+            ),
             final_cash=self.cash,
             final_positions=dict(self.positions),
         )
@@ -251,9 +304,43 @@ class BacktestEngine:
                 )
                 self._apply_fill(order, fill_price if fill_price is not None else price, ts)
 
+    def _close_missed_intraday(
+        self,
+        ts: pd.Timestamp,
+        data: dict[str, pd.DataFrame],
+        present_bars: dict[str, int],
+        last_prices: dict[str, float],
+    ) -> None:
+        """Flatten any lingering INTRADAY (MIS) position when a session ended without 15:00."""
+        for sym, pos in list(self.positions.items()):
+            if not pos.is_open or pos.product != ProductType.INTRADAY:
+                continue
+            if sym in present_bars:
+                price = float(data[sym]["open"].iloc[present_bars[sym]])
+            elif sym in last_prices:
+                price = last_prices[sym]
+            else:
+                continue
+            intent = OrderIntent(
+                symbol=sym,
+                side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                quantity=abs(pos.quantity),
+                order_type=OrderType.MARKET,
+                product=pos.product,
+                tag=pos.tag or "missed-eod",
+                reason="missed-eod square-off",
+            )
+            order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
+            fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}))
+            self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+            self.pending = [
+                o for o in self.pending
+                if not (o.intent.symbol == sym and o.intent.product == ProductType.INTRADAY)
+            ]
+
     # ---- internals -------------------------------------------------------
 
-    def _context(self, ts, seen, last_prices) -> Context:
+    def _context(self, ts, seen, last_prices, benchmark_history=None) -> Context:
         return Context(
             now=ts,
             cash=self.cash,
@@ -262,6 +349,8 @@ class BacktestEngine:
             last_prices=last_prices,
             positions=self.positions,
             instruments=self.instruments,
+            pending_symbols=frozenset(o.intent.symbol for o in self.pending),
+            benchmark_history=benchmark_history or {},
         )
 
     def _equity(self, last_prices: dict[str, float]) -> float:
@@ -294,9 +383,26 @@ class BacktestEngine:
     def _resolve_pending(
         self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int] | None = None
     ) -> None:
+        # Conservative intrabar ordering: evaluate STOP_* orders before LIMIT orders
+        # so simultaneous stop+target hits on the same bar always trigger stop-first,
+        # and cancel sibling reducing orders once a position is flattened.
+        def _priority(order: PendingOrder) -> int:
+            if order.intent.order_type in (OrderType.STOP_MARKET, OrderType.STOP_LIMIT):
+                return 0
+            if order.intent.order_type == OrderType.MARKET:
+                return 1
+            return 2
+
+        ordered = sorted(self.pending, key=_priority)
         still: list[PendingOrder] = []
-        for order in self.pending:
+        closed_this_bar: set[str] = set()
+        for order in ordered:
             sym = order.intent.symbol
+            if sym in closed_this_bar:
+                pos = self.positions.get(sym)
+                if pos is None or not pos.is_open:
+                    self.order_log.append(_order_row(ts, order.intent, "cancelled", "oco sibling filled"))
+                    continue
             if present_bars is not None:
                 row_idx = present_bars.get(sym)
                 if row_idx is None:
@@ -311,7 +417,16 @@ class BacktestEngine:
             order.bars_held += 1
             fill_price = self._try_fill(order, bar)
             if fill_price is not None:
+                pos_before = self.positions.get(sym)
+                was_reducing = (
+                    pos_before is not None
+                    and pos_before.is_open
+                    and (pos_before.quantity * order.intent.side.sign < 0)
+                )
                 self._apply_fill(order, fill_price, ts)
+                pos_after = self.positions.get(sym)
+                if was_reducing and (pos_after is None or not pos_after.is_open):
+                    closed_this_bar.add(sym)
             elif order.bars_held > self.order_ttl_bars:
                 self.order_log.append(_order_row(ts, order.intent, "expired", ""))
             else:
@@ -360,9 +475,13 @@ class BacktestEngine:
         inst = order.instrument
         qty = intent.quantity
 
+        dp_key = (ts.date(), sym)
+        charge_dp = (not inst.is_deriv) and intent.product.value == "CNC" and intent.side == Side.SELL and (dp_key not in self._dp_charged)
         cost_breakdown = self.costs.fill_cost(
-            price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type
+            price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type, charge_dp=charge_dp
         )
+        if charge_dp and cost_breakdown.get("dp_charge", 0.0) > 0:
+            self._dp_charged.add(dp_key)
         total_cost = sum(cost_breakdown.values())
 
         pos = self.positions.setdefault(sym, Position(symbol=sym))
@@ -415,14 +534,21 @@ class BacktestEngine:
             self.cash += acc.cash_delta
 
             key = (sym, pos.tag)
-            entry = self._open_trades.pop(key, None) or {
-                "entry_price": avg,
-                "entry_ts": pos.opened_at or ts,
-                "quantity": acc.closed_qty,
-                "side": Side.BUY if prev_qty > 0 else Side.SELL,
-                "costs": 0.0,
-            }
-            entry_costs = entry.get("costs", 0.0) + total_cost
+            entry = self._open_trades.get(key)
+            if entry is None:
+                entry = {
+                    "entry_price": avg,
+                    "entry_ts": pos.opened_at or ts,
+                    "quantity": abs(prev_qty),
+                    "side": Side.BUY if prev_qty > 0 else Side.SELL,
+                    "costs": 0.0,
+                }
+            # HIGH-01: pro-rate entry costs across partial exits (matching PortfolioState.apply)
+            frac = min(acc.closed_qty / max(abs(prev_qty), 1), 1.0)
+            entry_cost_share = entry.get("costs", 0.0) * frac
+            entry["costs"] = max(0.0, entry.get("costs", 0.0) - entry_cost_share)
+            entry["quantity"] = max(0, int(entry.get("quantity", abs(prev_qty))) - acc.closed_qty)
+            entry_costs = entry_cost_share + total_cost
             net_pnl = acc.gross_pnl - entry_costs
             self.trades.append(
                 {
@@ -450,6 +576,7 @@ class BacktestEngine:
                 else:
                     self.risk.record_fill_pnl(net_pnl)
             if acc.reversed_side:
+                self._open_trades.pop(key, None)
                 # leftover opens a fresh round turn in the opposite direction
                 pos.avg_price = acc.new_avg_price
                 pos.opened_at = ts
@@ -464,6 +591,7 @@ class BacktestEngine:
                     "costs": 0.0,
                 }
             elif acc.new_qty == 0:
+                self._open_trades.pop(key, None)
                 self.positions[sym] = Position(symbol=sym)
             else:
                 pos.quantity = acc.new_qty
