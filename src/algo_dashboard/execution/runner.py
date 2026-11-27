@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -193,6 +194,8 @@ class TradingLoop:
         journal: TradeJournal | None = None,
         notifier: Notifier | None = None,
         clock=None,
+        stop_event: threading.Event | None = None,
+        on_event=None,
     ) -> None:
         self.strategy = strategy
         self.broker = broker
@@ -219,9 +222,28 @@ class TradingLoop:
         self._pending_orders: dict[str, dict] = {}
         self._square_off_done = False
         self._started = False
+        self._paused = False
+        self._stop_event = stop_event or threading.Event()
+        self._on_event = on_event
         self._feed_failures = 0
         self._state_path = self.journal.root / f"state-{self.cfg.strategy_name}-{self.cfg.mode}.json"
         self._heartbeat_path = self.journal.root / f"heartbeat-{self.cfg.strategy_name}-{self.cfg.mode}.json"
+
+    def pause(self) -> None:
+        self._paused = True
+        self._write_heartbeat("paused")
+
+    def resume(self) -> None:
+        self._paused = False
+        self._write_heartbeat("running")
+
+    def request_stop(self) -> None:
+        self._stop_event.set()
+
+    def reset_kill_switch(self) -> None:
+        if hasattr(self.risk, "kill_switch"):
+            self.risk.kill_switch = False
+        self._write_heartbeat("paused" if self._paused else "running")
 
     # ---- lifecycle --------------------------------------------------------
 
@@ -321,7 +343,7 @@ class TradingLoop:
         if not self._started:
             self.warmup()
         iterations = 0
-        while self.cfg.max_iterations is None or iterations < self.cfg.max_iterations:
+        while not self._stop_event.is_set() and (self.cfg.max_iterations is None or iterations < self.cfg.max_iterations):
             iterations += 1
             now_ts = pd.Timestamp(self._clock())
             now_time = now_ts.tz_convert("Asia/Kolkata").time() if now_ts.tzinfo else now_ts.time()
@@ -331,7 +353,8 @@ class TradingLoop:
             if now_time >= MARKET_CLOSE:
                 break
             self.run_once(now_ts)
-            time.sleep(self.cfg.poll_seconds)
+            if self._stop_event.wait(self.cfg.poll_seconds):
+                break
 
         self.shutdown()
 
@@ -361,7 +384,7 @@ class TradingLoop:
             drained = self.bars.flush_due(now_ts)
 
         if not drained:
-            self._write_heartbeat("running")
+            self._write_heartbeat("paused" if self._paused else "running")
             return
 
         for sym, bar in drained:
@@ -373,9 +396,16 @@ class TradingLoop:
         ctx = self._context(bar_ts)
         intents = self.strategy.on_bar(ctx) or []
         for intent in intents:
+            if self._paused:
+                pos = self.portfolio.positions.get(intent.symbol)
+                is_closing = pos is not None and pos.is_open and (
+                    (pos.quantity > 0 and intent.side == Side.SELL) or (pos.quantity < 0 and intent.side == Side.BUY)
+                )
+                if not is_closing:
+                    continue
             self._execute(intent, now_ts)
         self._save_state()
-        self._write_heartbeat("running")
+        self._write_heartbeat("paused" if self._paused else "running")
 
     def _update_daily_bars(self, quotes: dict, now_ts: pd.Timestamp) -> list[tuple[str, pd.Series]]:
         """Accumulate intraday quotes into one bar per trading day, finalized once at daily_eval_time."""
@@ -633,10 +663,12 @@ class TradingLoop:
             for sym, pos in self.portfolio.positions.items()
             if pos.is_open
         }
+        strat_state = self.strategy.dump_state() if hasattr(self.strategy, "dump_state") else {}
         payload = {
             "strategy": self.cfg.strategy_name,
             "mode": self.cfg.mode,
             "status": status,
+            "paused": self._paused,
             "pid": os.getpid(),
             "ts": pd.Timestamp(self._clock()).isoformat(),
             "cash": float(self.portfolio.cash),
@@ -645,8 +677,14 @@ class TradingLoop:
             "kill_switch": bool(getattr(self.risk, "kill_switch", False)),
             "pending_orders": len(self._pending_orders),
             "positions": positions_out,
+            "strategy_state": strat_state,
         }
         _atomic_write_json(self._heartbeat_path, payload)
+        if self._on_event is not None:
+            try:
+                self._on_event("heartbeat", payload, f"{self.cfg.strategy_name}:{self.cfg.mode}")
+            except Exception:  # noqa: BLE001
+                pass
 
     def _context(self, now_ts: pd.Timestamp | None = None) -> Context:
         margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}

@@ -1,0 +1,379 @@
+"""DeploymentManager: isolated lifecycle orchestration for (strategy, mode) workers."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..backtest.costs import CostModel
+from ..config import Settings
+from ..data.dhan_client import DhanClient
+from ..data.instruments import INDEX_SEEDS, InstrumentMaster
+from ..data.store import BarStore
+from ..data.ws_feed import TELEMETRY_BUS
+from ..scenario import RunScenario, build_strategy, load_scenario
+from ..strategies import STRATEGY_TIMEFRAME
+from ..types import ProductType
+from .dhan_live import DhanBroker
+from .feed import DhanQuoteFeed
+from .journal import TradeJournal
+from .notify import Notifier
+from .paper import PaperBroker
+from .risk import RiskLimits, RiskManager
+from .runner import LoopConfig, TradingLoop
+
+logger = logging.getLogger(__name__)
+
+VALID_MODES = ("paper", "live")
+
+
+@dataclass
+class _WorkerHandle:
+    strategy: str
+    mode: str
+    loop: TradingLoop
+    thread: threading.Thread
+    stop_event: threading.Event
+
+
+class _BarStoreFallbackFeed:
+    """Offline/paper fallback feed using BarStore when Dhan credentials are absent."""
+
+    def __init__(self, store: BarStore, instruments: dict) -> None:
+        self.store = store
+        self.instruments = instruments
+
+    def fetch(self, symbols: list[str]):
+        from .feed import Quote
+
+        out = {}
+        for sym in symbols:
+            tf = "5m" if self.store.load(sym, "5m") is not None else "daily"
+            frame = self.store.load(sym, tf)
+            if frame is not None and not frame.empty:
+                out[sym] = Quote(symbol=sym, ltp=float(frame["close"].iloc[-1]), volume=0.0)
+        return out
+
+    def history(self, symbol: str, interval_min: int, from_date: str, to_date: str):
+        frame = self.store.load(symbol, f"{interval_min}m")
+        return frame if frame is not None else self.store.load(symbol, "daily")
+
+    def daily_history(self, symbol: str, from_date: str, to_date: str):
+        return self.store.load(symbol, "daily")
+
+
+class DeploymentManager:
+    """Manages isolated (strategy, mode) configurations and background TradingLoop threads."""
+
+    def __init__(self, config_dir: Path | None = None, data_dir: Path | None = None) -> None:
+        settings = Settings.load()
+        self.data_dir = data_dir or settings.data_dir
+        self.config_dir = config_dir or (self.data_dir.parent / "config" if (self.data_dir.parent / "config").exists() else Path("config"))
+        self.deployments_dir = self.config_dir / "deployments"
+        self.deployments_dir.mkdir(parents=True, exist_ok=True)
+        self._workers: dict[tuple[str, str], _WorkerHandle] = {}
+        self._lock = threading.Lock()
+
+    def _base_config_path(self, strategy: str) -> Path:
+        path = self.config_dir / f"{strategy}.json"
+        if not path.exists():
+            raise FileNotFoundError(f"Unknown strategy config: {strategy}")
+        return path
+
+    def _override_path(self, strategy: str, mode: str) -> Path:
+        return self.deployments_dir / f"{strategy}.{mode}.json"
+
+    def load_config(self, strategy: str, mode: str) -> dict[str, Any]:
+        if mode not in VALID_MODES:
+            raise ValueError(f"mode must be one of {VALID_MODES}")
+        base = json.loads(self._base_config_path(strategy).read_text())
+        override_path = self._override_path(strategy, mode)
+        if override_path.exists():
+            override = json.loads(override_path.read_text())
+            for k, v in override.items():
+                if k == "params" and isinstance(v, dict) and isinstance(base.get("params"), dict):
+                    base["params"] = {**base["params"], **v}
+                else:
+                    base[k] = v
+        base["mode"] = mode
+        return base
+
+    def update_config(self, strategy: str, mode: str, patch: dict[str, Any]) -> dict[str, Any]:
+        if mode not in VALID_MODES:
+            raise ValueError(f"mode must be one of {VALID_MODES}")
+        self._base_config_path(strategy)
+        current = self.load_config(strategy, mode)
+        allowed_keys = {
+            "capital", "bar_interval_min", "poll_seconds", "square_off",
+            "entry_start", "entry_end", "slippage_bps", "allow_overnight",
+            "max_notional_per_trade", "max_loss_per_day_inr", "max_positions",
+            "max_order_qty", "params", "symbols",
+        }
+        for k, v in patch.items():
+            if k in allowed_keys:
+                if k == "params" and isinstance(v, dict):
+                    current["params"] = {**current.get("params", {}), **v}
+                else:
+                    current[k] = v
+        current["mode"] = mode
+        self._override_path(strategy, mode).write_text(json.dumps(current, indent=2))
+        TELEMETRY_BUS.emit("log", {"msg": f"Updated {strategy} ({mode}) config"}, worker=f"{strategy}:{mode}")
+        return current
+
+    def _read_heartbeat(self, strategy: str, mode: str) -> dict[str, Any] | None:
+        path = self.data_dir / "journal" / f"heartbeat-{strategy}-{mode}.json"
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def _read_state(self, strategy: str, mode: str) -> dict[str, Any] | None:
+        path = self.data_dir / "journal" / f"state-{strategy}-{mode}.json"
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def list_deployments(self) -> list[dict[str, Any]]:
+        strategies = sorted(p.stem for p in self.config_dir.glob("s*.json"))
+        out: list[dict[str, Any]] = []
+        with self._lock:
+            active_keys = {k: (h.thread.is_alive(), h.loop._paused) for k, h in self._workers.items()}
+
+        for strat in strategies:
+            for mode in VALID_MODES:
+                cfg = self.load_config(strat, mode)
+                hb = self._read_heartbeat(strat, mode)
+                st = self._read_state(strat, mode)
+                is_alive, is_paused = active_keys.get((strat, mode), (False, False))
+                status = "stopped"
+                if is_alive:
+                    status = "paused" if is_paused else (hb.get("status") if hb else "running")
+                elif hb and hb.get("kill_switch"):
+                    status = "halted"
+                out.append({
+                    "strategy": strat,
+                    "mode": mode,
+                    "timeframe": cfg.get("timeframe") or STRATEGY_TIMEFRAME.get(strat, "intraday"),
+                    "status": status,
+                    "is_running": is_alive,
+                    "is_paused": is_paused,
+                    "config": cfg,
+                    "heartbeat": hb,
+                    "strategy_state": (hb or {}).get("strategy_state") or (st or {}).get("strategy_state") or {},
+                })
+        return out
+
+    def telemetry(self, strategy: str, mode: str) -> dict[str, Any]:
+        cfg = self.load_config(strategy, mode)
+        hb = self._read_heartbeat(strategy, mode)
+        st = self._read_state(strategy, mode)
+        with self._lock:
+            handle = self._workers.get((strategy, mode))
+            is_alive = bool(handle and handle.thread.is_alive())
+            is_paused = bool(handle and handle.loop._paused) if is_alive else False
+        return {
+            "strategy": strategy,
+            "mode": mode,
+            "is_running": is_alive,
+            "is_paused": is_paused,
+            "config": cfg,
+            "heartbeat": hb,
+            "strategy_state": (hb or {}).get("strategy_state") or (st or {}).get("strategy_state") or {},
+            "position_tags": (st or {}).get("position_tags") or {},
+        }
+
+    def start(self, strategy: str, mode: str, confirm_live: bool = False) -> dict[str, Any]:
+        if mode not in VALID_MODES:
+            raise ValueError(f"mode must be one of {VALID_MODES}")
+        settings = Settings.load()
+        if mode == "live":
+            if not settings.live_trading_enabled and not confirm_live:
+                raise PermissionError(
+                    "Live trading requires LIVE_TRADING_ENABLED=true in .env or explicit confirmation"
+                )
+            if not settings.has_dhan_credentials:
+                raise ValueError("Dhan credentials required for live trading")
+
+        with self._lock:
+            existing = self._workers.get((strategy, mode))
+            if existing and existing.thread.is_alive():
+                return {"status": "already_running", "strategy": strategy, "mode": mode}
+
+        cfg_dict = self.load_config(strategy, mode)
+        tmp_cfg_path = self.deployments_dir / f".resolved-{strategy}.{mode}.json"
+        tmp_cfg_path.write_text(json.dumps(cfg_dict, indent=2))
+        scenario: RunScenario = load_scenario(tmp_cfg_path)
+
+        instruments = self._resolve_instruments(scenario, mode=mode)
+        strategy_obj = build_strategy(scenario)
+        costs = CostModel(slippage_pct=scenario.slippage_bps / 10_000)
+        default_prod = ProductType.CNC if scenario.timeframe == "daily" else ProductType.INTRADAY
+
+        if mode == "live":
+            broker = DhanBroker(
+                settings.dhan_client_id,
+                settings.dhan_access_token,
+                default_product=default_prod,
+                cost_model=costs,
+                instruments=instruments,
+            )
+            client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+            feed = DhanQuoteFeed(client, instruments)
+        else:
+            broker = PaperBroker(cost_model=costs, starting_cash=scenario.capital)
+            if settings.has_dhan_credentials:
+                client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+                feed = DhanQuoteFeed(client, instruments)
+            else:
+                feed = _BarStoreFallbackFeed(BarStore(self.data_dir), instruments)
+
+        limits = RiskLimits(
+            entry_start=scenario.entry_start,
+            entry_end=scenario.entry_end,
+            square_off=scenario.square_off,
+            allow_overnight=scenario.allow_overnight,
+            max_notional_per_trade=scenario.max_notional_per_trade or 250_000.0,
+            max_loss_per_day_inr=scenario.max_loss_per_day_inr or 15_000.0,
+            max_positions=scenario.max_positions or 5,
+            max_order_qty=scenario.max_order_qty or 10_000,
+        )
+        stop_event = threading.Event()
+        loop = TradingLoop(
+            strategy=strategy_obj,
+            broker=broker,
+            feed=feed,
+            instruments=instruments,
+            config=LoopConfig(
+                strategy_name=strategy,
+                mode=mode,
+                timeframe=scenario.timeframe,
+                poll_seconds=scenario.poll_seconds,
+                bar_interval_min=scenario.bar_interval_min,
+                square_off=scenario.square_off,
+                entry_start=scenario.entry_start,
+                entry_end=scenario.entry_end,
+            ),
+            cost_model=costs,
+            starting_capital=scenario.capital,
+            risk=RiskManager(limits),
+            journal=TradeJournal(self.data_dir / "journal"),
+            notifier=Notifier(),
+            stop_event=stop_event,
+            on_event=lambda et, p, w: TELEMETRY_BUS.emit(et, p, worker=w),
+        )
+
+        def _runner() -> None:
+            worker_id = f"{strategy}:{mode}"
+            TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} starting warmup"}, worker=worker_id)
+            try:
+                loop.warmup()
+                loop.run()
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Worker %s crashed", worker_id)
+                TELEMETRY_BUS.emit("alert", {"msg": f"Worker {worker_id} error: {exc}"}, worker=worker_id, level="error")
+            finally:
+                TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} stopped"}, worker=worker_id)
+
+        thread = threading.Thread(target=_runner, name=f"worker-{strategy}-{mode}", daemon=True)
+        with self._lock:
+            self._workers[(strategy, mode)] = _WorkerHandle(strategy, mode, loop, thread, stop_event)
+        thread.start()
+        return {"status": "started", "strategy": strategy, "mode": mode}
+
+    def stop(self, strategy: str, mode: str) -> dict[str, Any]:
+        with self._lock:
+            handle = self._workers.get((strategy, mode))
+        if not handle or not handle.thread.is_alive():
+            return {"status": "already_stopped", "strategy": strategy, "mode": mode}
+        handle.stop_event.set()
+        handle.thread.join(timeout=5.0)
+        return {"status": "stopped", "strategy": strategy, "mode": mode}
+
+    def pause(self, strategy: str, mode: str) -> dict[str, Any]:
+        with self._lock:
+            handle = self._workers.get((strategy, mode))
+        if not handle or not handle.thread.is_alive():
+            raise ValueError(f"Worker {strategy} ({mode}) is not running")
+        handle.loop.pause()
+        TELEMETRY_BUS.emit("log", {"msg": f"Paused {strategy} ({mode})"}, worker=f"{strategy}:{mode}")
+        return {"status": "paused", "strategy": strategy, "mode": mode}
+
+    def resume(self, strategy: str, mode: str) -> dict[str, Any]:
+        with self._lock:
+            handle = self._workers.get((strategy, mode))
+        if not handle or not handle.thread.is_alive():
+            raise ValueError(f"Worker {strategy} ({mode}) is not running")
+        handle.loop.resume()
+        TELEMETRY_BUS.emit("log", {"msg": f"Resumed {strategy} ({mode})"}, worker=f"{strategy}:{mode}")
+        return {"status": "running", "strategy": strategy, "mode": mode}
+
+    def square_off(self, strategy: str, mode: str) -> dict[str, Any]:
+        with self._lock:
+            handle = self._workers.get((strategy, mode))
+        if not handle or not handle.thread.is_alive():
+            raise ValueError(f"Worker {strategy} ({mode}) is not running")
+        handle.loop.square_off()
+        TELEMETRY_BUS.emit("alert", {"msg": f"Force square-off executed for {strategy} ({mode})"}, worker=f"{strategy}:{mode}", level="warning")
+        return {"status": "squared_off", "strategy": strategy, "mode": mode}
+
+    def reset_kill_switch(self, strategy: str, mode: str) -> dict[str, Any]:
+        with self._lock:
+            handle = self._workers.get((strategy, mode))
+        if handle and handle.thread.is_alive():
+            handle.loop.reset_kill_switch()
+        else:
+            hb_path = self.data_dir / "journal" / f"heartbeat-{strategy}-{mode}.json"
+            if hb_path.exists():
+                hb = json.loads(hb_path.read_text())
+                hb["kill_switch"] = False
+                if hb.get("status") == "halted":
+                    hb["status"] = "stopped"
+                hb_path.write_text(json.dumps(hb, indent=2))
+        TELEMETRY_BUS.emit("log", {"msg": f"Reset kill-switch for {strategy} ({mode})"}, worker=f"{strategy}:{mode}")
+        return {"status": "reset", "strategy": strategy, "mode": mode}
+
+    def kill_all(self) -> dict[str, Any]:
+        with self._lock:
+            handles = list(self._workers.values())
+        affected: list[str] = []
+        for h in handles:
+            if h.thread.is_alive():
+                try:
+                    h.loop.risk.engage_kill_switch()
+                    h.loop.square_off()
+                except Exception:  # noqa: BLE001
+                    pass
+                h.stop_event.set()
+                affected.append(f"{h.strategy}:{h.mode}")
+        for h in handles:
+            if h.thread.is_alive():
+                h.thread.join(timeout=3.0)
+        TELEMETRY_BUS.emit("alert", {"msg": f"EMERGENCY KILL ALL triggered ({len(affected)} workers)"}, worker="system", level="error")
+        return {"status": "killed_all", "affected": affected}
+
+    def _resolve_instruments(self, scenario: RunScenario, mode: str) -> dict[str, Any]:
+        master = InstrumentMaster(self.data_dir / "instruments")
+        instruments = scenario.instruments()
+        for spec in scenario.symbols:
+            if spec.security_id:
+                continue
+            if spec.segment == "NSE_FNO":
+                try:
+                    resolved = master.find(spec.symbol, "NSE_FNO", instrument_type=spec.instrument)
+                    if resolved is not None:
+                        instruments[spec.symbol] = resolved
+                        continue
+                except FileNotFoundError:
+                    pass
+                if mode == "paper" and spec.symbol.upper() in INDEX_SEEDS:
+                    instruments[spec.symbol] = INDEX_SEEDS[spec.symbol.upper()]
+        return instruments
