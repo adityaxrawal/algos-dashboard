@@ -10,13 +10,14 @@ Documented choices where the spec/audit left room (see docs/02-strategies.md):
   5-day trend"): fade-long fires on a down-gap in an up-trend. The spec table
   row said "gap < -0.45% AND trend down", contradicting its own hypothesis;
   the doc has been corrected to match.
-* After the target, half the position exits and the remainder trails with a
-  breakeven stop (spec: "Then trail half").
+* After the target, 50% (rounded to lot multiples when >= 2 lots) exits and
+  the remainder trails with a breakeven stop; 1-lot positions exit 100% at
+  target.
 * `gap_extreme` (fade stop reference) is the true post-gap swing extreme before
-  the confirm time — not just the opening print.
-* `hold_overnight=True` keeps the trade state across sessions and trades with
-  product MARGIN (NRML), since intraday (MIS) positions cannot be held
-  overnight. RiskManager still gates overnight entries on `allow_overnight`.
+  the confirm time — capped at `stop_cap_pct` (0.6%) of close.
+* `hold_overnight=True` carries ONLY profitable continuation trades (never fade
+  or losing trades) for at most `max_overnight_sessions` (2) sessions using
+  product MARGIN (NRML), with stop locked at breakeven.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import time
 
 from ..types import OrderIntent, OrderType, ProductType, Side
-from .base import Strategy, current_session, prev_session
+from .base import Strategy, current_session, prev_session, scale_out_qty
 
 
 @dataclass
@@ -42,6 +43,7 @@ class GapConfig:
     risk_per_trade_pct: float = 0.012
     lot_size: int = 35
     hold_overnight: bool = False
+    max_overnight_sessions: int = 2
     event_days: set = field(default_factory=set)  # dates to skip (budget, RBI, FOMC...)
 
 
@@ -72,8 +74,12 @@ class GapContinuationFade(Strategy):
             kept = {}
             pos = ctx.position(self.symbol)
             if pos.is_open and state.get("side"):
-                kept = {k: state[k] for k in ("side", "stop", "target", "entry", "half_done", "half_qty")
-                        if k in state}
+                kept = {
+                    k: state[k]
+                    for k in ("side", "stop", "target", "entry", "half_done", "is_continuation")
+                    if k in state
+                }
+                kept["sessions_held"] = state.get("sessions_held", 1) + 1
             plan = self._classify(frame, ts)
             state.clear()
             state.update(day=day, **plan)
@@ -133,7 +139,7 @@ class GapContinuationFade(Strategy):
                                            product=self._product, tag=f"s4-{day}-cont-long",
                                            reason="gap continuation long"))
                 state.update(armed=True, armed_at=ts, side="long", stop=stop, target=target,
-                             entry=close, half_done=False, fired=True)
+                             entry=close, half_done=False, fired=True, is_continuation=True, sessions_held=1)
 
         elif state["plan"] == "continuation-short" and close < state["or_low"] and not state.get("fired"):
             stop = min(state["or_high"], close + cfg.stop_cap_pct * close)
@@ -143,25 +149,28 @@ class GapContinuationFade(Strategy):
                                            product=self._product, tag=f"s4-{day}-cont-short",
                                            reason="gap continuation short"))
                 state.update(armed=True, armed_at=ts, side="short", stop=stop, target=target,
-                             entry=close, half_done=False, fired=True)
+                             entry=close, half_done=False, fired=True, is_continuation=True, sessions_held=1)
 
         elif state["plan"] == "fade-long" and ts.time() >= cfg.fade_confirm and close > state["mid"] and not state.get("fired"):
-            stop = state["swing_low"] - cfg.stop_cap_pct * close  # true post-gap extreme
+            # Stop just beyond the post-gap swing low, capped at stop_cap_pct below close.
+            stop = max(state["swing_low"] - 0.05, close * (1.0 - cfg.stop_cap_pct))
             if _risk_ok(stop):
                 intents.append(OrderIntent(self.symbol, Side.BUY, qty, OrderType.MARKET,
                                            product=self._product, tag=f"s4-{day}-fade-long",
                                            reason="gap fade long"))
                 state.update(armed=True, armed_at=ts, side="long", stop=stop,
-                             target=state["prev_close"], entry=close, half_done=False, fired=True)
+                             target=state["prev_close"], entry=close, half_done=False,
+                             fired=True, is_continuation=False, sessions_held=1)
 
         elif state["plan"] == "fade-short" and ts.time() >= cfg.fade_confirm and close < state["mid"] and not state.get("fired"):
-            stop = state["swing_high"] + cfg.stop_cap_pct * close
+            stop = min(state["swing_high"] + 0.05, close * (1.0 + cfg.stop_cap_pct))
             if _risk_ok(stop):
                 intents.append(OrderIntent(self.symbol, Side.SELL, qty, OrderType.MARKET,
                                            product=self._product, tag=f"s4-{day}-fade-short",
                                            reason="gap fade short"))
                 state.update(armed=True, armed_at=ts, side="short", stop=stop,
-                             target=state["prev_close"], entry=close, half_done=False, fired=True)
+                             target=state["prev_close"], entry=close, half_done=False,
+                             fired=True, is_continuation=False, sessions_held=1)
 
         return intents
 
@@ -171,41 +180,53 @@ class GapContinuationFade(Strategy):
         px = float(ctx.history_of(self.symbol)["close"].iloc[-1])
         pos = ctx.position(self.symbol)
         qty_total = abs(pos.quantity) or cfg.lot_size
+        lot = ctx.instrument(self.symbol).lot_size if self.symbol in ctx.instruments else cfg.lot_size
         is_long = state["side"] == "long"
+        exit_side = Side.SELL if is_long else Side.BUY
         tag = f"s4-{state['day']}-{state['side']}"
-        intents: list[OrderIntent] = []
 
         hit_stop = px <= state["stop"] if is_long else px >= state["stop"]
         hit_target = px >= state["target"] if is_long else px <= state["target"]
         end = ts.time() >= cfg.square_off
 
-        # spec: "Then trail half" — half exits at target, the rest trails to breakeven
-        if hit_target and not state.get("half_done"):
-            half = max(qty_total // 2, 1)
-            intents.append(OrderIntent(self.symbol, Side.SELL if is_long else Side.BUY, half,
-                                       OrderType.MARKET, product=self._product, tag=tag, reason="target"))
-            state["half_done"] = True
-            state["half_qty"] = half
-            # trail the remainder with a breakeven stop
-            state["stop"] = state.get("entry", state["stop"])
-            return intents
-
-        remaining = qty_total - state.get("half_qty", 0) if state.get("half_done") else qty_total
-        if remaining <= 0:
-            remaining = qty_total
-
-        if hit_stop or end:
-            if end and not hit_stop and not hit_target and cfg.hold_overnight:
-                # keep the trade across sessions; lock the stop at breakeven
-                if state.get("entry") is not None:
-                    state["stop"] = state["entry"] if not state.get("half_done") else state["stop"]
+        if end and not hit_stop:
+            entry_px = pos.avg_price if pos.is_open and pos.avg_price > 0 else state.get("entry")
+            pnl_positive = (
+                entry_px is not None and ((px > entry_px) if is_long else (px < entry_px))
+            )
+            can_hold = (
+                cfg.hold_overnight
+                and state.get("is_continuation", False)
+                and not hit_target
+                and pnl_positive
+                and state.get("sessions_held", 1) < cfg.max_overnight_sessions
+            )
+            if can_hold:
+                state["stop"] = (
+                    max(state["stop"], entry_px) if is_long else min(state["stop"], entry_px)
+                )
                 return []
-            side = Side.SELL if is_long else Side.BUY
-            reason = "stop" if hit_stop else "time exit"
-            state.update(armed=False, side=None)
-            intents.append(OrderIntent(self.symbol, side, remaining, OrderType.MARKET,
-                                       product=self._product, tag=tag, reason=reason))
-        return intents
+            state.update(armed=False, side=None, half_done=False)
+            return [OrderIntent(self.symbol, exit_side, qty_total, OrderType.MARKET,
+                                product=self._product, tag=tag, reason="time exit")]
+
+        # spec: "Then trail half" — half exits at target (when >= 2 lots), the rest trails to breakeven
+        if hit_target and not state.get("half_done"):
+            half = scale_out_qty(qty_total, lot)
+            if half >= qty_total:
+                state.update(armed=False, side=None, half_done=False)
+                return [OrderIntent(self.symbol, exit_side, qty_total, OrderType.MARKET,
+                                    product=self._product, tag=tag, reason="target")]
+            state["half_done"] = True
+            state["stop"] = state.get("entry", state["stop"])
+            return [OrderIntent(self.symbol, exit_side, half, OrderType.MARKET,
+                                product=self._product, tag=tag, reason="target")]
+
+        if hit_stop:
+            state.update(armed=False, side=None, half_done=False)
+            return [OrderIntent(self.symbol, exit_side, qty_total, OrderType.MARKET,
+                                product=self._product, tag=tag, reason="stop")]
+        return []
 
     def _classify(self, frame, ts) -> dict:
         cfg = self.cfg
@@ -225,6 +246,8 @@ class GapContinuationFade(Strategy):
         gap_pct = (open_px - prev_close) / prev_close
 
         trend_up = self._trend_up(prev, cfg)
+        if trend_up is None:
+            return base
         mid = (open_px + prev_close) / 2.0
 
         # fade direction follows the HYPOTHESIS: fade a gap against the trend
@@ -250,11 +273,11 @@ class GapContinuationFade(Strategy):
         }
 
     @staticmethod
-    def _trend_up(prev_frame, cfg: GapConfig) -> bool:
-        """EMA(5) > EMA(20) on daily closes of prior sessions only."""
+    def _trend_up(prev_frame, cfg: GapConfig) -> bool | None:
+        """EMA(5) > EMA(20) on daily closes of prior sessions only (None during warmup)."""
         daily = prev_frame["close"].resample("1D").last().dropna()
         if len(daily) < cfg.trend_slow + 1:
-            return False
+            return None
         ema_fast = daily.ewm(span=cfg.trend_fast, adjust=False).mean()
         ema_slow = daily.ewm(span=cfg.trend_slow, adjust=False).mean()
         return float(ema_fast.iloc[-1]) > float(ema_slow.iloc[-1])

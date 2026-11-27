@@ -73,3 +73,16 @@ def current_session(frame: pd.DataFrame, ts: pd.Timestamp) -> pd.DataFrame:
     """Bars of ts's session (zero-copy slice)."""
     lo, hi = _day_bounds(frame, ts)
     return frame.iloc[lo:hi]
+
+
+def scale_out_qty(qty_total: int, lot_size: int) -> int:
+    """Compute a valid half-exit quantity rounded to `lot_size` multiples.
+
+    If fewer than 2 lots are held (`qty_total < 2 * lot`), partial exit is not
+    possible without emitting odd-lot orders, so returns `qty_total` (full exit).
+    """
+    lot = max(int(lot_size or 1), 1)
+    if qty_total < 2 * lot:
+        return qty_total
+    lots = qty_total // lot
+    return (lots // 2) * lot

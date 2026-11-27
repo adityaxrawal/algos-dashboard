@@ -52,6 +52,9 @@ class OpeningRangeBreakout(Strategy):
         self.symbol = symbol
         self.cfg = config or ORBConfig()
         self._state: dict = {}
+        self._slot_vol: dict[time, tuple[float, int]] = {}
+        self._vol_cache_len: int = 0
+        self._vol_cache_last_ts = None
 
     def on_bar(self, ctx) -> list[OrderIntent]:
         cfg = self.cfg
@@ -77,21 +80,28 @@ class OpeningRangeBreakout(Strategy):
                          armed=False, armed_at=None, side=None, stop=None,
                          target=None, trail=None, target_hit=False)
 
-        session = current_session(frame, ts)
-        # --- mark the opening range ---
+        # --- mark the opening range (ignore pre-market bars before or_start) ---
+        if ts.time() < cfg.or_start:
+            return []
         if ts.time() < cfg.or_end:
-            if len(session):
-                state["or_high"] = float(session["high"].max())
-                state["or_low"] = float(session["low"].min())
+            session = current_session(frame, ts)
+            or_bars = session[(session.index.time >= cfg.or_start) & (session.index.time < cfg.or_end)]
+            if len(or_bars):
+                state["or_high"] = float(or_bars["high"].max())
+                state["or_low"] = float(or_bars["low"].min())
             return []
 
         if state.get("or_high") is None or state.get("or_low") is None:
             return []
 
         # CR-05: the engine's position is the truth — an armed entry that never
-        # filled must NOT route us into exit management (naked opposite risk).
+        # filled must NOT route us into exit management (naked opposite risk),
+        # and must NOT permanently lock out that direction for the rest of the day (HI-05).
         pos = ctx.position(self.symbol)
         if state.get("armed") and not pos.is_open and state.get("armed_at") is not None and ts > state["armed_at"]:
+            prev_side = state.get("side")
+            if prev_side in ("long", "short"):
+                state[f"{prev_side}_done"] = False
             state.update(armed=False, side=None, stop=None, target=None, trail=None, target_hit=False)
         if pos.is_open:
             if state.get("side") is None:
@@ -160,11 +170,39 @@ class OpeningRangeBreakout(Strategy):
 
     def _volume_ok(self, frame, ts, cfg: ORBConfig) -> bool:
         bar_vol = float(frame["volume"].iloc[-1])
-        # time-of-day neutral reference: same slot on prior sessions
+        if bar_vol <= 0:
+            return False
+        # Incremental O(1) same-slot volume cache (falls back to full scan if frame rebuilt)
+        n = len(frame)
+        if (
+            self._vol_cache_len > 0
+            and n > self._vol_cache_len
+            and frame.index[self._vol_cache_len - 1] == self._vol_cache_last_ts
+        ):
+            # Advance cache incrementally over all newly closed bars [prev_len-1 .. n-2]
+            start = self._vol_cache_len - 1
+            times = frame.index[start : n - 1].time
+            vols = frame["volume"].to_numpy(dtype=float)[start : n - 1]
+            for t_val, v_val in zip(times, vols):
+                s, cnt = self._slot_vol.get(t_val, (0.0, 0))
+                self._slot_vol[t_val] = (s + float(v_val), cnt + 1)
+            self._vol_cache_len = n
+            self._vol_cache_last_ts = frame.index[-1]
+        elif self._vol_cache_len != n or self._vol_cache_last_ts != frame.index[-1]:
+            self._slot_vol.clear()
+            if n > 1:
+                times = frame.index[:-1].time
+                vols = frame["volume"].to_numpy(dtype=float)[:-1]
+                for t_val, v_val in zip(times, vols):
+                    s, cnt = self._slot_vol.get(t_val, (0.0, 0))
+                    self._slot_vol[t_val] = (s + float(v_val), cnt + 1)
+            self._vol_cache_len = n
+            self._vol_cache_last_ts = frame.index[-1]
+
         slot = ts.time()
-        same_slot = frame[frame.index.time == slot]["volume"].iloc[:-1]
-        if len(same_slot) >= cfg.min_same_slot_samples:
-            avg_vol = float(same_slot.mean())
+        slot_sum, slot_cnt = self._slot_vol.get(slot, (0.0, 0))
+        if slot_cnt >= cfg.min_same_slot_samples:
+            avg_vol = slot_sum / slot_cnt
         else:
             prev_bars = frame.iloc[-1 - cfg.volume_lookback : -1]
             avg_vol = float(prev_bars["volume"].mean()) if len(prev_bars) else 0.0

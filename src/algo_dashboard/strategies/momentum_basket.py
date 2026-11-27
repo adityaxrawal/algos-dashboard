@@ -62,12 +62,26 @@ class MomentumBasket(Strategy):
         cfg = self.cfg
         ts = ctx.now
         intents: list[OrderIntent] = []
-        # CR-05: drop armed entries whose orders never filled
+        # CR-05: drop armed entries whose orders never filled (only once sym printed a bar)
         for sym in list(self._held):
             held = self._held[sym]
-            if not ctx.position(sym).is_open and held.get("entry_ts") is not None and ts > held["entry_ts"]:
+            frame_sym = ctx.history.get(sym)
+            has_bar = frame_sym is not None and not frame_sym.empty and frame_sym.index[-1] >= ts
+            if (
+                not ctx.position(sym).is_open
+                and held.get("entry_ts") is not None
+                and ts > held["entry_ts"]
+                and has_bar
+            ):
                 self._held.pop(sym, None)
-        intents += self._time_exits(ctx)
+            elif ctx.position(sym).is_open and not held.get("anchored"):
+                # Anchor stop to actual fill price (pos.avg_price) rather than signal close
+                avg_px = float(ctx.position(sym).avg_price)
+                if avg_px > 0 and "stop_pct" in held:
+                    held["entry_price"] = avg_px
+                    held["stop"] = avg_px * (1.0 - held["stop_pct"])
+                    held["anchored"] = True
+
         intents += self._stop_exits(ctx)
 
         # rebalance on the first bar of each new ISO week (holiday-proof)
@@ -76,15 +90,27 @@ class MomentumBasket(Strategy):
         if self._last_rebalance is not None:
             last_week = (self._last_rebalance.isocalendar()[0], self._last_rebalance.isocalendar()[1])
         if iso_week == last_week:
+            intents += self._time_exits(ctx)
             return intents
         self._last_rebalance = ts
 
         scores = self._score_universe(ctx)
         if not scores:
+            intents += self._time_exits(ctx)
             return intents
         self._last_scores = dict(scores)
 
         intents += self._rank_exits(ctx, scores)
+
+        # Filter min_price BEFORE truncating to top_n so low-priced names do not waste slots
+        eligible_top = [
+            s for s, _ in scores
+            if s in ctx.last_prices and ctx.last_price(s) >= cfg.min_price
+        ][: cfg.top_n]
+
+        # HI-01: keep holdings that remain in the target top-N basket (roll forward
+        # instead of selling and immediately re-buying at the same bar's open).
+        intents += self._time_exits(ctx, keep_symbols=set(eligible_top))
 
         benchmark_soft = False
         if cfg.benchmark and cfg.benchmark in ctx.history:
@@ -94,7 +120,7 @@ class MomentumBasket(Strategy):
                     bench["close"].rolling(cfg.risk_off_ma).mean().iloc[-1]
                 )
 
-        picks = [s for s, _ in scores[: cfg.top_n] if s not in self._held][: cfg.max_positions - len(self._held)]
+        picks = [s for s in eligible_top if s not in self._held][: max(0, cfg.max_positions - len(self._held))]
         if not picks:
             return intents
 
@@ -108,8 +134,6 @@ class MomentumBasket(Strategy):
 
         for sym in picks:
             px = ctx.last_price(sym)
-            if px < cfg.min_price:
-                continue
             notional = min(equity * size_frac, remaining_budget)
             qty = int(notional / px)
             if qty <= 0:
@@ -120,7 +144,14 @@ class MomentumBasket(Strategy):
             if not np.isfinite(atr_val) or atr_val <= 0:
                 continue  # NaN ATR would silently disable the stop
             stop_pct = min(cfg.stop_atr_mult * atr_val / px, cfg.stop_pct_cap)
-            self._held[sym] = {"entry_ts": ts, "entry_price": px, "stop": px * (1 - stop_pct), "bars": 0}
+            self._held[sym] = {
+                "entry_ts": ts,
+                "entry_price": px,
+                "stop_pct": stop_pct,
+                "stop": px * (1 - stop_pct),
+                "bars": 0,
+                "anchored": False,
+            }
             intents.append(
                 OrderIntent(sym, Side.BUY, qty, OrderType.MARKET, product=ProductType.CNC,
                             tag=f"s3-{sym}", reason="momentum entry")
@@ -129,11 +160,20 @@ class MomentumBasket(Strategy):
 
     # ---- exits ------------------------------------------------------------
 
-    def _time_exits(self, ctx) -> list[OrderIntent]:
+    def _time_exits(self, ctx, keep_symbols: set[str] | None = None) -> list[OrderIntent]:
         out: list[OrderIntent] = []
+        keep = keep_symbols or set()
         for sym, held in list(self._held.items()):
             held["bars"] = held.get("bars", 0) + 1
             if held["bars"] >= self.cfg.holding_days:
+                if sym in keep:
+                    held["bars"] = 0
+                    px = ctx.last_price(sym) if sym in ctx.last_prices else held.get("entry_price", 0.0)
+                    atr_val = self._atr(ctx, sym)
+                    if px > 0 and np.isfinite(atr_val) and atr_val > 0:
+                        stop_pct = min(self.cfg.stop_atr_mult * atr_val / px, self.cfg.stop_pct_cap)
+                        held["stop"] = max(held["stop"], px * (1 - stop_pct))
+                    continue
                 qty = abs(ctx.position(sym).quantity)
                 if qty > 0:
                     out.append(OrderIntent(sym, Side.SELL, qty, OrderType.MARKET,
@@ -213,11 +253,21 @@ class MomentumBasket(Strategy):
 
 
 def _rank_pct(values: dict[str, float]) -> dict[str, float]:
-    """Consistent percentile ranks in [0, 1] (1.0 for a single name)."""
+    """Consistent percentile ranks in [0, 1] using average rank for ties."""
     n = len(values)
     if n == 0:
         return {}
     if n == 1:
         return {k: 1.0 for k in values}
     ordered = sorted(values.items(), key=lambda kv: kv[1])
-    return {k: i / (n - 1) for i, (k, _) in enumerate(ordered)}
+    out: dict[str, float] = {}
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and ordered[j][1] == ordered[i][1]:
+            j += 1
+        avg_rank = (i + j - 1) / 2.0 / (n - 1)
+        for k in range(i, j):
+            out[ordered[k][0]] = avg_rank
+        i = j
+    return out
