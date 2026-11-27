@@ -1,0 +1,189 @@
+import { useEffect, useState } from "react";
+import { Download, RefreshCw, Save } from "lucide-react";
+import { api } from "../api/client";
+import { useTerminalStore } from "../store/terminalStore";
+import type { DataStoreRow } from "../types/terminal";
+
+export function DataPipelineView() {
+  const { showToast } = useTerminalStore();
+  const [inventory, setInventory] = useState<DataStoreRow[]>([]);
+  const [eventsRaw, setEventsRaw] = useState("");
+
+  const [kind, setKind] = useState<"daily" | "intraday">("daily");
+  const [symbol, setSymbol] = useState("NIFTY");
+  const [securityId, setSecurityId] = useState("13");
+  const [segment, setSegment] = useState("IDX_I");
+  const [instrument, setInstrument] = useState("INDEX");
+
+  const loadAll = async () => {
+    try {
+      const [inv, ev] = await Promise.all([api.dataStore(), api.events()]);
+      setInventory(inv);
+      setEventsRaw(ev.raw || "");
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const refreshMaster = async (seg: string) => {
+    try {
+      const job = await api.submitInstrumentsRefresh(seg);
+      showToast(`Instrument refresh (${seg}) queued: ${job.job_id}`, "info");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "err");
+    }
+  };
+
+  const fetchBars = async () => {
+    try {
+      const job = await api.submitDataFetch({
+        kind,
+        symbol,
+        security_id: securityId,
+        segment,
+        instrument,
+        interval: 5,
+      });
+      showToast(`Data fetch job ${job.job_id} queued`, "info");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "err");
+    }
+  };
+
+  const saveEvents = async () => {
+    try {
+      await api.saveEvents(eventsRaw);
+      showToast("Saved config/events.csv", "ok");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "err");
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* Ingestion & Instrument Master Controls */}
+      <div className="grid-2">
+        <div className="panel">
+          <div className="panel-head">
+            <span>DHAN HISTORICAL &amp; INTRADAY INGESTION</span>
+          </div>
+          <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+            <label className="mono" style={{ fontSize: 10 }}>
+              KIND
+              <select className="select" style={{ width: "100%" }} value={kind} onChange={(e) => setKind(e.target.value as "daily" | "intraday")}>
+                <option value="daily">DAILY HISTORY</option>
+                <option value="intraday">5-DAY INTRADAY (5m)</option>
+              </select>
+            </label>
+            <label className="mono" style={{ fontSize: 10 }}>
+              SYMBOL
+              <input className="input" style={{ width: "100%" }} value={symbol} onChange={(e) => setSymbol(e.target.value)} />
+            </label>
+            <label className="mono" style={{ fontSize: 10 }}>
+              SECURITY ID
+              <input className="input" style={{ width: "100%" }} value={securityId} onChange={(e) => setSecurityId(e.target.value)} />
+            </label>
+            <label className="mono" style={{ fontSize: 10 }}>
+              SEGMENT
+              <select className="select" style={{ width: "100%" }} value={segment} onChange={(e) => setSegment(e.target.value)}>
+                <option value="IDX_I">IDX_I</option>
+                <option value="NSE_EQ">NSE_EQ</option>
+                <option value="NSE_FNO">NSE_FNO</option>
+              </select>
+            </label>
+            <label className="mono" style={{ fontSize: 10 }}>
+              INSTRUMENT
+              <input className="input" style={{ width: "100%" }} value={instrument} onChange={(e) => setInstrument(e.target.value)} />
+            </label>
+            <div style={{ display: "flex", alignItems: "flex-end" }}>
+              <button className="btn btn-amber" style={{ width: "100%", justifyContent: "center" }} onClick={fetchBars}>
+                <Download size={11} /> FETCH BARS
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-head">
+            <span>INSTRUMENT MASTER (DHAN CSV CACHE)</span>
+          </div>
+          <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button className="btn btn-pos" onClick={() => refreshMaster("NSE_EQ")}>
+              <RefreshCw size={11} /> REFRESH NSE_EQ
+            </button>
+            <button className="btn btn-amber" onClick={() => refreshMaster("NSE_FNO")}>
+              <RefreshCw size={11} /> REFRESH NSE_FNO
+            </button>
+            <button className="btn" onClick={() => refreshMaster("IDX_I")}>
+              <RefreshCw size={11} /> REFRESH IDX_I
+            </button>
+            <button className="btn" onClick={loadAll}>
+              RELOAD STORE
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* BarStore Parquet Inventory + Events.csv */}
+      <div className="grid-asymmetric">
+        <div className="panel">
+          <div className="panel-head">
+            <span>BARSTORE PARQUET INVENTORY ({inventory.length} FILES)</span>
+          </div>
+          <div className="table-wrap" style={{ maxHeight: 380 }}>
+            <table className="term-table">
+              <thead>
+                <tr>
+                  <th>SYMBOL</th>
+                  <th>TF</th>
+                  <th className="r">BARS</th>
+                  <th>FIRST TS</th>
+                  <th>LAST TS</th>
+                  <th className="r">SIZE KB</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inventory.length === 0 ? (
+                  <tr><td colSpan={6} className="c muted">BARSTORE EMPTY</td></tr>
+                ) : (
+                  inventory.map((r) => (
+                    <tr key={`${r.symbol}-${r.timeframe}`}>
+                      <td className="amber">{r.symbol}</td>
+                      <td className="cyan">{r.timeframe}</td>
+                      <td className="r">{r.bars.toLocaleString("en-IN")}</td>
+                      <td className="muted">{r.first_ts || "—"}</td>
+                      <td className="muted">{r.last_ts || "—"}</td>
+                      <td className="r">{r.size_kb}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-head">
+            <span>CONFIG / EVENTS.CSV (MACRO &amp; EXPIRY EXCLUSIONS)</span>
+            <button className="btn btn-amber btn-xs" onClick={saveEvents}>
+              <Save size={11} /> SAVE EVENTS
+            </button>
+          </div>
+          <div className="panel-body">
+            <textarea
+              className="textarea"
+              rows={18}
+              style={{ width: "100%" }}
+              value={eventsRaw}
+              onChange={(e) => setEventsRaw(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
