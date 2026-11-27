@@ -32,7 +32,6 @@ class RiskLimits:
     max_positions: int = 3
     max_notional_per_trade: float = 250_000.0
     max_order_qty: int = 2_000
-    risk_per_trade_pct: float = 0.02
     entry_start: time = time(9, 20)
     entry_end: time = time(14, 45)               # no new intraday entries after this
     square_off: time = time(15, 0)
@@ -54,29 +53,45 @@ class RiskManager:
         equity: float,
         positions: dict,
         ref_price: float = 0.0,
+        lot_size: int = 1,
+        now: datetime | pd.Timestamp | None = None,
     ) -> str | None:
         """Return None to approve, or a reason string to reject.
 
         `ref_price` is the best known market price for the symbol; MARKET orders
         need it for the notional cap (limit/stop prices are used when present).
+        `now` overrides the wall clock (used by BacktestEngine with simulated bar time).
         """
-        self._roll_day()
+        self._roll_day(now)
 
         if intent.quantity <= 0:
             return "non-positive quantity"
 
-        # Risk-reducing orders (stops, targets, square-offs) must always pass:
-        # halting them traps open positions in the market.
-        if self._is_risk_reducing(intent, positions):
+        pos = positions.get(intent.symbol) if positions else None
+        held = int(getattr(pos, "quantity", 0) or 0) if pos is not None else 0
+        signed = intent.quantity * intent.side.sign
+        reduces = held != 0 and (held * signed < 0)
+
+        # Pure risk-reducing orders (stops, targets, square-offs where qty <= |held|)
+        # must always pass: halting them traps open positions in the market.
+        if reduces and intent.quantity <= abs(held):
+            if lot_size > 1 and intent.quantity % lot_size != 0 and intent.quantity != abs(held):
+                return f"quantity {intent.quantity} not a multiple of lot_size {lot_size}"
             return None
+
+        # For reversals (reduces and qty > |held|), entry gates govern the new
+        # opposite-side exposure `open_qty`; for fresh entries/scale-ins, all qty.
+        open_qty = (intent.quantity - abs(held)) if reduces else intent.quantity
 
         # --- entry / risk-increasing orders ---------------------------------
         if self.kill_switch:
             return "kill switch engaged"
         if self.daily_pnl <= -abs(self.limits.max_loss_per_day_inr):
             return f"daily loss limit hit ({self.daily_pnl:.0f})"
-        if intent.quantity > self.limits.max_order_qty:
-            return f"quantity {intent.quantity} > max {self.limits.max_order_qty}"
+        if lot_size > 1 and open_qty % lot_size != 0:
+            return f"quantity {open_qty} not a multiple of lot_size {lot_size}"
+        if open_qty > self.limits.max_order_qty:
+            return f"quantity {open_qty} > max {self.limits.max_order_qty}"
 
         open_count = sum(1 for p in positions.values() if getattr(p, "is_open", False))
         opening_new = intent.symbol not in positions or not getattr(positions.get(intent.symbol), "is_open", False)
@@ -88,11 +103,11 @@ class RiskManager:
         price = intent.limit_price or intent.stop_price or ref_price or 0.0
         if price <= 0:
             return "cannot verify notional: no reference price for order"
-        est_notional = intent.quantity * price
+        est_notional = open_qty * price
         if est_notional > self.limits.max_notional_per_trade:
             return f"notional {est_notional:.0f} > cap {self.limits.max_notional_per_trade:.0f}"
 
-        now_window_ok = self.limits.entry_start <= self._now() < self.limits.entry_end
+        now_window_ok = self.limits.entry_start <= self._now(now) < self.limits.entry_end
         if intent.product.value == "INTRADAY" and not now_window_ok:
             return "outside entry window"
 
@@ -103,43 +118,39 @@ class RiskManager:
 
     @staticmethod
     def _is_risk_reducing(intent: OrderIntent, positions: dict) -> bool:
-        """True when the order moves an existing position toward zero/flattens it.
-
-        Structural check (not `intent.reason` strings): BUY into a short, or SELL
-        into a long. With no open position the order is an entry.
-        """
+        """True only when the order strictly reduces or flattens an existing position."""
         pos = positions.get(intent.symbol) if positions else None
         held = int(getattr(pos, "quantity", 0) or 0) if pos is not None else 0
         if held == 0:
             return False
         signed = intent.quantity * intent.side.sign
-        return held * signed < 0
+        return held * signed < 0 and intent.quantity <= abs(held)
 
-    def record_fill_pnl(self, pnl_inr: float) -> None:
-        self._roll_day()
+    def record_fill_pnl(self, pnl_inr: float, now: datetime | pd.Timestamp | None = None) -> None:
+        self._roll_day(now)
         self.daily_pnl += pnl_inr
 
-    def square_off_due(self) -> bool:
-        return self._now() >= self.limits.square_off
+    def square_off_due(self, now: datetime | pd.Timestamp | None = None) -> bool:
+        return self._now(now) >= self.limits.square_off
 
     def engage_kill_switch(self) -> None:
         self.kill_switch = True
         logger.warning("KILL SWITCH ENGAGED — no further orders will pass")
 
-    def _roll_day(self) -> None:
-        today = self._now_date()
+    def _roll_day(self, now: datetime | pd.Timestamp | None = None) -> None:
+        today = self._now_date(now)
         if today != self.daily_pnl_date:
             self.daily_pnl = 0.0
             self.daily_pnl_date = today
 
-    def _now(self) -> time:
-        return self._wall().time()
+    def _now(self, now: datetime | pd.Timestamp | None = None) -> time:
+        return self._wall(now).time()
 
-    def _now_date(self) -> date:
-        return self._wall().date()
+    def _now_date(self, now: datetime | pd.Timestamp | None = None) -> date:
+        return self._wall(now).date()
 
-    def _wall(self) -> datetime:
-        now = self.clock() if self.clock else datetime.now()
-        if isinstance(now, pd.Timestamp):
-            return now.to_pydatetime()
-        return now
+    def _wall(self, now: datetime | pd.Timestamp | None = None) -> datetime:
+        ts = now if now is not None else (self.clock() if self.clock else datetime.now())
+        if isinstance(ts, pd.Timestamp):
+            return ts.to_pydatetime()
+        return ts
