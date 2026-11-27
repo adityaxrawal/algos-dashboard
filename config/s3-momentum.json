@@ -56,7 +56,7 @@
     "capital_fraction": 0.6,
     "per_name_fraction": 0.12,
     "stop_pct_cap": 0.06,
-    "exit_rank_floor": 5,
+    "exit_rank_floor": 40,
     "benchmark": "NIFTY"
   },
   "allow_overnight": true
