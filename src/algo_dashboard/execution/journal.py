@@ -92,9 +92,12 @@ class TradeJournal:
 
     def _read(self, filename: str, fields: list[str]) -> pd.DataFrame:
         path = self.root / filename
-        if not path.exists():
+        if not path.exists() or path.stat().st_size == 0:
             return pd.DataFrame(columns=fields)
-        return pd.read_csv(path)
+        try:
+            return pd.read_csv(path)
+        except pd.errors.EmptyDataError:
+            return pd.DataFrame(columns=fields)
 
 
 def _now() -> str:

@@ -44,6 +44,7 @@ class DhanBroker(Broker):
         cost_model: CostModel | None = None,
         fill_timeout_s: float = 5.0,
         fill_poll_s: float = 0.5,
+        instruments: dict[str, Instrument] | None = None,
         _client=None,
     ) -> None:
         if _client is not None:
@@ -58,13 +59,20 @@ class DhanBroker(Broker):
         self.costs = cost_model or CostModel()
         self.fill_timeout_s = fill_timeout_s
         self.fill_poll_s = fill_poll_s
+        self.instruments = instruments or {}
+        self._sec_to_sym = {str(inst.security_id): sym for sym, inst in self.instruments.items()}
 
     # ---- Broker interface -------------------------------------------------
 
     def place(self, intent: OrderIntent, instrument: Instrument, ref_price: float) -> OrderResult:
         segment = self._segment_for(instrument)
         order_type = _ORDER_TYPE.get(intent.order_type, "MARKET")
-        price = float(intent.limit_price or (0 if order_type == "MARKET" else ref_price))
+        # Dhan requires price=0 for MARKET and STOP_LOSS_MARKET (SL-M) orders.
+        price = (
+            0.0
+            if order_type in ("MARKET", "STOP_LOSS_MARKET")
+            else float(intent.limit_price or ref_price)
+        )
         trigger = float(intent.stop_price or 0)
 
         try:
@@ -112,16 +120,43 @@ class DhanBroker(Broker):
         return [o for o in data if str(o.get("orderStatus", "")).upper() in ("PENDING", "TRIGGER PENDING", "OPEN")]
 
     def positions(self) -> dict[str, int]:
+        return {d["symbol"]: d["quantity"] for d in self.position_details()}
+
+    def position_details(self) -> list[dict]:
+        """Return broker positions mapped to strategy symbols with productType and avg_price."""
         raw = self._dhan.get_positions() if hasattr(self._dhan, "get_positions") else {}
         data = raw.get("data") if isinstance(raw, dict) else None
-        out: dict[str, int] = {}
+        out: list[dict] = []
         if isinstance(data, list):
             for row in data:
-                sym = str(row.get("securityId") or row.get("tradingSymbol"))
+                sec_id = str(row.get("securityId") or "")
+                sym = self._sec_to_sym.get(sec_id) or str(row.get("tradingSymbol") or sec_id)
                 qty = int(float(row.get("netQty") or row.get("quantity") or 0))
-                if sym and qty:
-                    out[sym] = qty
+                if not sym or not qty:
+                    continue
+                prod_raw = str(row.get("productType") or self.default_product.value).upper()
+                try:
+                    product = ProductType(prod_raw)
+                except ValueError:
+                    product = self.default_product
+                avg = _first_float(row, ("costPrice", "buyAvg", "sellAvg", "netAvg")) or 0.0
+                out.append({"symbol": sym, "security_id": sec_id, "quantity": qty, "product": product, "avg_price": avg})
         return out
+
+    def check_order(self, order_id: str, intent: OrderIntent, instrument: Instrument) -> tuple[str, Fill | None, str]:
+        """Query current venue state for a pending order: ('filled'|'rejected'|'pending', fill, reason)."""
+        order = self._order_status(order_id)
+        if not order:
+            return "pending", None, ""
+        state = str(order.get("orderStatus", "")).upper()
+        if state in _FILLED_STATUSES:
+            fill = self._build_fill(order, intent, instrument)
+            if fill is None:
+                return "pending", None, "filled status missing tradedPrice"
+            return "filled", fill, ""
+        if state in _REJECTED_STATUSES:
+            return "rejected", None, str(order.get("rejectionReason", "") or state)
+        return "pending", None, ""
 
     def funds(self) -> dict:
         raw = self._dhan.get_fund_limits() if hasattr(self._dhan, "get_fund_limits") else {}
@@ -168,10 +203,11 @@ class DhanBroker(Broker):
         data = raw.get("data")
         return data if isinstance(data, dict) else {}
 
-    def _build_fill(self, order: dict, intent: OrderIntent, instrument: Instrument) -> Fill:
+    def _build_fill(self, order: dict, intent: OrderIntent, instrument: Instrument) -> Fill | None:
         price = _first_float(order, ("tradedPrice", "averageTradedPrice", "avgTradedPrice", "price"))
         if price is None or price <= 0:
-            price = 0.0
+            logger.error("Dhan order fill missing valid tradedPrice: %s", order)
+            return None
         qty = _first_float(order, ("tradedQuantity", "filledQuantity"))
         if qty is None or qty <= 0:
             remaining = _first_float(order, ("remainingQuantity",)) or 0.0

@@ -38,6 +38,10 @@ class QuoteFeed(Protocol):
         """Minute candles for warmup (best effort)."""
         ...
 
+    def daily_history(self, symbol: str, from_date: str, to_date: str) -> pd.DataFrame:
+        """Daily candles for warmup (best effort)."""
+        ...
+
 
 class DhanQuoteFeed:
     """Polls Dhan marketfeed snapshots and serves intraday candles for warmup."""
@@ -74,7 +78,11 @@ class DhanQuoteFeed:
                     sym = self._symbol_for(sec_id, seg)
                     if sym is None or not isinstance(payload, dict):
                         continue
-                    ltp = payload.get("last_price") or payload.get("ltp")
+                    ltp = None
+                    for key in ("last_price", "ltp", "LTP"):
+                        if key in payload and payload[key] is not None:
+                            ltp = payload[key]
+                            break
                     if ltp is None:
                         continue
                     quote = out.get(sym) or Quote(symbol=sym, ltp=float(ltp))
@@ -100,6 +108,20 @@ class DhanQuoteFeed:
             )
         except Exception:
             logger.warning("Dhan history fetch failed for %s", symbol, exc_info=True)
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+
+    def daily_history(self, symbol: str, from_date: str, to_date: str) -> pd.DataFrame:
+        inst = self.instruments.get(symbol)
+        try:
+            return self.client.historical_daily(
+                security_id=str(inst.security_id) if inst else symbol,
+                exchange_segment=self._segment(inst) if inst else "NSE_EQ",
+                instrument=inst.instrument_type if inst else "EQUITY",
+                from_date=from_date,
+                to_date=to_date,
+            )
+        except Exception:
+            logger.warning("Dhan daily history fetch failed for %s", symbol, exc_info=True)
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
 
     # ---- internals --------------------------------------------------------
@@ -153,4 +175,7 @@ class FakeQuoteFeed:
         }
 
     def history(self, symbol: str, interval_min: int, from_date: str, to_date: str) -> pd.DataFrame:
+        return self.history_frames.get(symbol, pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
+
+    def daily_history(self, symbol: str, from_date: str, to_date: str) -> pd.DataFrame:
         return self.history_frames.get(symbol, pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
