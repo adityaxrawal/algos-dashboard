@@ -43,6 +43,7 @@ export function StrategyTerminalView() {
     backtestSummaries,
     controlWorker,
     refreshCore,
+    setWorkspace,
     showToast,
   } = useTerminalStore();
 
@@ -254,7 +255,12 @@ export function StrategyTerminalView() {
               stratBacktests.map((name) => {
                 const s = backtestSummaries[name];
                 return (
-                  <tr key={name}>
+                  <tr
+                    key={name}
+                    style={{ cursor: "pointer" }}
+                    title="Open in F4 Backtest Lab"
+                    onClick={() => setWorkspace("F4_BACKTEST")}
+                  >
                     <td className="amber">{name}</td>
                     <td className={`r ${(s?.total_return_pct ?? 0) >= 0 ? "pos" : "neg"}`}>{fmtPct(s?.total_return_pct)}</td>
                     <td className="r">{fmtPct(s?.cagr_pct)}</td>

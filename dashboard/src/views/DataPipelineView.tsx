@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Download, RefreshCw, Save } from "lucide-react";
 import { api } from "../api/client";
+import { useTrackedJob } from "../hooks/useTrackedJob";
 import { useTerminalStore } from "../store/terminalStore";
 import type { DataStoreRow } from "../types/terminal";
 import { fmtAge } from "../utils/format";
 
 export function DataPipelineView() {
-  const { showToast } = useTerminalStore();
+  const showToast = useTerminalStore((s) => s.showToast);
   const [inventory, setInventory] = useState<DataStoreRow[]>([]);
   const [eventsRaw, setEventsRaw] = useState("");
 
@@ -15,14 +16,16 @@ export function DataPipelineView() {
   const [securityId, setSecurityId] = useState("13");
   const [segment, setSegment] = useState("IDX_I");
   const [instrument, setInstrument] = useState("INDEX");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const loadAll = async () => {
     try {
       const [inv, ev] = await Promise.all([api.dataStore(), api.events()]);
       setInventory(inv);
       setEventsRaw(ev.raw || "");
-    } catch {
-      // ignore
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "err");
     }
   };
 
@@ -30,30 +33,38 @@ export function DataPipelineView() {
     loadAll();
   }, []);
 
-  const refreshMaster = async (seg: string) => {
-    try {
-      const job = await api.submitInstrumentsRefresh(seg);
-      showToast(`Instrument refresh (${seg}) queued: ${job.job_id}`, "info");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "err");
+  const { submitJob } = useTrackedJob({
+    onCompleted: async (job) => {
+      await loadAll();
+      showToast(`Job ${job.kind} completed`, "ok");
+    },
+  });
+
+  const refreshMaster = (seg: string) =>
+    submitJob(() => api.submitInstrumentsRefresh(seg), `Instrument refresh (${seg}) queued: {id}`);
+
+  const fetchBars = () => {
+    if (fromDate && toDate && fromDate > toDate) {
+      showToast("FROM date must be on or before TO date", "err");
+      return;
     }
+    return submitJob(
+      () =>
+        api.submitDataFetch({
+          kind,
+          symbol,
+          security_id: securityId,
+          segment,
+          instrument,
+          interval: 5,
+          from_date: fromDate || null,
+          to_date: toDate || null,
+        }),
+      "Data fetch job {id} queued",
+    );
   };
 
-  const fetchBars = async () => {
-    try {
-      const job = await api.submitDataFetch({
-        kind,
-        symbol,
-        security_id: securityId,
-        segment,
-        instrument,
-        interval: 5,
-      });
-      showToast(`Data fetch job ${job.job_id} queued`, "info");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "err");
-    }
-  };
+  const populateDemo = () => submitJob(() => api.submitDemoPopulate(), "Demo bars job {id} queued");
 
   const saveEvents = async () => {
     try {
@@ -100,6 +111,14 @@ export function DataPipelineView() {
               INSTRUMENT
               <input className="input" style={{ width: "100%" }} value={instrument} onChange={(e) => setInstrument(e.target.value)} />
             </label>
+            <label className="mono" style={{ fontSize: 10 }}>
+              FROM (OPT)
+              <input className="input" type="date" style={{ width: "100%" }} value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            </label>
+            <label className="mono" style={{ fontSize: 10 }}>
+              TO (OPT)
+              <input className="input" type="date" style={{ width: "100%" }} value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            </label>
             <div style={{ display: "flex", alignItems: "flex-end" }}>
               <button className="btn btn-amber" style={{ width: "100%", justifyContent: "center" }} onClick={fetchBars}>
                 <Download size={11} /> FETCH BARS
@@ -121,6 +140,9 @@ export function DataPipelineView() {
             </button>
             <button className="btn" onClick={() => refreshMaster("IDX_I")}>
               <RefreshCw size={11} /> REFRESH IDX_I
+            </button>
+            <button className="btn" onClick={populateDemo}>
+              LOAD DEMO BARS
             </button>
             <button className="btn" onClick={loadAll}>
               RELOAD STORE
