@@ -18,6 +18,8 @@ export function DataPipelineView() {
   const [instrument, setInstrument] = useState("INDEX");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  // Bar interval in minutes — only meaningful for intraday fetches (API default 5).
+  const [intervalMin, setIntervalMin] = useState("5");
 
   const loadAll = async () => {
     try {
@@ -48,6 +50,7 @@ export function DataPipelineView() {
       showToast("FROM date must be on or before TO date", "err");
       return;
     }
+    const iv = Number(intervalMin);
     return submitJob(
       () =>
         api.submitDataFetch({
@@ -56,7 +59,8 @@ export function DataPipelineView() {
           security_id: securityId,
           segment,
           instrument,
-          interval: 5,
+          // `interval` (bar minutes) only applies to intraday; daily uses store.save.
+          ...(kind === "intraday" && Number.isFinite(iv) && iv > 0 ? { interval: iv } : {}),
           from_date: fromDate || null,
           to_date: toDate || null,
         }),
@@ -76,7 +80,7 @@ export function DataPipelineView() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="view-data">
       {/* Ingestion & Instrument Master Controls */}
       <div className="grid-2">
         <div className="panel">
@@ -84,22 +88,22 @@ export function DataPipelineView() {
             <span>DHAN HISTORICAL &amp; INTRADAY INGESTION</span>
           </div>
           <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-            <label className="mono" style={{ fontSize: 10 }}>
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               KIND
               <select className="select" style={{ width: "100%" }} value={kind} onChange={(e) => setKind(e.target.value as "daily" | "intraday")}>
                 <option value="daily">DAILY HISTORY</option>
                 <option value="intraday">5-DAY INTRADAY (5m)</option>
               </select>
             </label>
-            <label className="mono" style={{ fontSize: 10 }}>
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               SYMBOL
               <input className="input" style={{ width: "100%" }} value={symbol} onChange={(e) => setSymbol(e.target.value)} />
             </label>
-            <label className="mono" style={{ fontSize: 10 }}>
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               SECURITY ID
               <input className="input" style={{ width: "100%" }} value={securityId} onChange={(e) => setSecurityId(e.target.value)} />
             </label>
-            <label className="mono" style={{ fontSize: 10 }}>
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               SEGMENT
               <select className="select" style={{ width: "100%" }} value={segment} onChange={(e) => setSegment(e.target.value)}>
                 <option value="IDX_I">IDX_I</option>
@@ -107,15 +111,28 @@ export function DataPipelineView() {
                 <option value="NSE_FNO">NSE_FNO</option>
               </select>
             </label>
-            <label className="mono" style={{ fontSize: 10 }}>
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               INSTRUMENT
               <input className="input" style={{ width: "100%" }} value={instrument} onChange={(e) => setInstrument(e.target.value)} />
             </label>
-            <label className="mono" style={{ fontSize: 10 }}>
+            {kind === "intraday" && (
+              <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+                INTERVAL (MIN)
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  style={{ width: "100%" }}
+                  value={intervalMin}
+                  onChange={(e) => setIntervalMin(e.target.value)}
+                />
+              </label>
+            )}
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               FROM (OPT)
               <input className="input" type="date" style={{ width: "100%" }} value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
             </label>
-            <label className="mono" style={{ fontSize: 10 }}>
+            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               TO (OPT)
               <input className="input" type="date" style={{ width: "100%" }} value={toDate} onChange={(e) => setToDate(e.target.value)} />
             </label>
@@ -157,7 +174,7 @@ export function DataPipelineView() {
           <div className="panel-head">
             <span>BARSTORE PARQUET INVENTORY ({inventory.length} FILES)</span>
           </div>
-          <div className="table-wrap" style={{ maxHeight: 380 }}>
+          <div className="table-wrap">
             <table className="term-table">
               <thead>
                 <tr>
@@ -178,7 +195,7 @@ export function DataPipelineView() {
                       <td className="amber">
                         {r.symbol}
                         {(r.is_demo || r.symbol.startsWith("DEMO-")) && (
-                          <span className="pill" style={{ marginLeft: 6 }}>DEMO</span>
+                          <span className="badge badge-cyan" style={{ marginLeft: 6 }}>DEMO</span>
                         )}
                       </td>
                       <td className="cyan">{r.timeframe}</td>
@@ -203,11 +220,10 @@ export function DataPipelineView() {
               <Save size={11} /> SAVE EVENTS
             </button>
           </div>
-          <div className="panel-body">
+          <div className="panel-body" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
             <textarea
               className="textarea"
-              rows={18}
-              style={{ width: "100%" }}
+              style={{ width: "100%", flex: 1, minHeight: 160, resize: "none" }}
               value={eventsRaw}
               onChange={(e) => setEventsRaw(e.target.value)}
             />

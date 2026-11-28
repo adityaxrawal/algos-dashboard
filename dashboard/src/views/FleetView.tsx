@@ -1,21 +1,15 @@
 import { Play, Pause, Square, Zap, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
+import { ConfirmLiveModal } from "../components/terminal/ConfirmLiveModal";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { TradesTable } from "../components/terminal/TradesTable";
 import { useTerminalStore } from "../store/terminalStore";
 import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
 
-const STRATEGY_META: Record<string, { label: string; vehicle: string }> = {
-  "s1-orb": { label: "Opening Range Breakout", vehicle: "NIFTY FUTIDX" },
-  "s2-vwap": { label: "VWAP Mean Reversion", vehicle: "BANKNIFTY FUTIDX" },
-  "s3-momentum": { label: "Momentum Basket", vehicle: "NSE_EQ Basket (CNC)" },
-  "s4-gap": { label: "Gap Continuation / Fade", vehicle: "BANKNIFTY FUTIDX" },
-  "s5-squeeze": { label: "TTM Squeeze Breakout", vehicle: "NSE_EQ Basket (CNC)" },
-};
-
 export function FleetView() {
   const {
     deployments,
+    strategySpecs,
     paperJournal,
     liveJournal,
     positions,
@@ -28,7 +22,6 @@ export function FleetView() {
   } = useTerminalStore();
 
   const [liveConfirmTarget, setLiveConfirmTarget] = useState<string | null>(null);
-  const [liveConfirmText, setLiveConfirmText] = useState("");
 
   const strategies = Array.from(new Set(deployments.map((d) => d.strategy)));
   const paperCapital = deployments
@@ -52,7 +45,7 @@ export function FleetView() {
     validations.find((v) => v.name.includes(strat));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="view-fleet">
       {/* Top KPI Strip */}
       <div className="kpi-strip">
         <div className="kpi-box">
@@ -104,7 +97,7 @@ export function FleetView() {
       <div className="panel">
         <div className="panel-head">
           <span>FLEET COMMAND MATRIX — BACKTEST vs PAPER vs LIVE</span>
-          <span className="muted">ISOLATED WORKERS PER (STRATEGY, MODE)</span>
+          <span className="muted hide-sm">ISOLATED WORKERS PER (STRATEGY, MODE)</span>
         </div>
         <div className="table-wrap">
           <table className="term-table">
@@ -115,10 +108,10 @@ export function FleetView() {
                 <th>LATEST BACKTEST</th>
                 <th>VALID</th>
                 <th>PAPER DEPLOYMENT</th>
-                <th>PAPER P&amp;L / POS</th>
+                <th className="r">PAPER P&amp;L / POS</th>
                 <th>PAPER CTRL</th>
                 <th>LIVE DEPLOYMENT</th>
-                <th>LIVE P&amp;L / POS</th>
+                <th className="r">LIVE P&amp;L / POS</th>
                 <th>LIVE CTRL</th>
               </tr>
             </thead>
@@ -126,7 +119,17 @@ export function FleetView() {
               {strategies.map((strat) => {
                 const paper = deployments.find((d) => d.strategy === strat && d.mode === "paper");
                 const live = deployments.find((d) => d.strategy === strat && d.mode === "live");
-                const meta = STRATEGY_META[strat] || { label: strat, vehicle: "—" };
+                const spec = strategySpecs[strat];
+                // Vehicle is real data: the configured tradingsymbols, else the spec's supported instrument types.
+                const cfgSymbols = (paper ?? live)?.config.symbols || [];
+                const meta = {
+                  label: spec?.name ?? strat,
+                  vehicle: cfgSymbols.length
+                    ? cfgSymbols.map((s) => `${s.symbol} ${s.instrument ?? ""}`.trim()).join(", ")
+                    : spec
+                      ? spec.supported_instruments.join("/")
+                      : "—",
+                };
                 const bt = findLatestBacktest(strat);
                 const val = findValidation(strat);
 
@@ -162,11 +165,11 @@ export function FleetView() {
                       >
                         {strat} <ArrowUpRight size={11} />
                       </button>
-                      <div className="muted" style={{ fontSize: 10 }}>{meta.label}</div>
+                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{meta.label}</div>
                     </td>
                     <td>
                       <span className="cyan">{paper?.timeframe || "—"}</span>
-                      <div className="muted" style={{ fontSize: 10 }}>{meta.vehicle}</div>
+                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{meta.vehicle}</div>
                     </td>
                     <td>
                       {bt?.summary ? (
@@ -175,7 +178,7 @@ export function FleetView() {
                             {fmtPct(bt.summary.total_return_pct)}
                           </span>{" "}
                           <span className="muted">SR {fmtNum(bt.summary.sharpe, 2)}</span>
-                          <div className="muted" style={{ fontSize: 10 }}>
+                          <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>
                             DD {fmtNum(bt.summary.max_drawdown_pct, 1)}% · {bt.summary.n_trades ?? 0}T
                           </div>
                         </div>
@@ -192,15 +195,15 @@ export function FleetView() {
                       <span className={`badge ${statusBadge(paper?.status)}`}>
                         {(paper?.status || "stopped").toUpperCase()}
                       </span>
-                      <div className="muted" style={{ fontSize: 10 }}>
+                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>
                         HB {fmtAge(paper?.heartbeat?.ts)}
                       </div>
                     </td>
-                    <td>
+                    <td className="r">
                       <span className={paper?.heartbeat?.daily_pnl == null ? "muted" : paper.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}>
                         {fmtINR(paper?.heartbeat?.daily_pnl)}
                       </span>
-                      <div className="muted" style={{ fontSize: 10 }}>{pPosCount} POS</div>
+                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{pPosCount} POS</div>
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 3 }}>
@@ -245,15 +248,15 @@ export function FleetView() {
                       <span className={`badge ${statusBadge(live?.status)}`}>
                         {(live?.status || "stopped").toUpperCase()}
                       </span>
-                      <div className="muted" style={{ fontSize: 10 }}>
+                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>
                         HB {fmtAge(live?.heartbeat?.ts)}
                       </div>
                     </td>
-                    <td>
+                    <td className="r">
                       <span className={live?.heartbeat?.daily_pnl == null ? "muted" : live.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}>
                         {fmtINR(live?.heartbeat?.daily_pnl)}
                       </span>
-                      <div className="muted" style={{ fontSize: 10 }}>{lPosCount} POS</div>
+                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{lPosCount} POS</div>
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 3 }}>
@@ -305,7 +308,6 @@ export function FleetView() {
         <TablePanel
           title="ACTIVE OPEN POSITIONS (PAPER &amp; LIVE)"
           headerRight={<span className="muted">{openPositions.length} OPEN</span>}
-          maxHeight={220}
           columns={[
             "STRAT",
             "MODE",
@@ -348,7 +350,6 @@ export function FleetView() {
         <TablePanel
           title="RECENT JOURNAL TRADES (PAPER + LIVE)"
           headerRight={<span className="muted">LATEST 10</span>}
-          maxHeight={220}
         >
           <TradesTable
             trades={[...(paperJournal?.trades || []), ...(liveJournal?.trades || [])].slice(-10).reverse()}
@@ -359,46 +360,15 @@ export function FleetView() {
 
       {/* Live Deploy Confirmation Modal */}
       {liveConfirmTarget && (
-        <div className="modal-backdrop" onClick={() => { setLiveConfirmTarget(null); setLiveConfirmText(""); }}>
-          <div className="modal-box" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="panel-head">
-              <span>CONFIRM LIVE DEPLOYMENT</span>
-            </div>
-            <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div className="mono">
-                Deploy <span className="amber">{liveConfirmTarget}</span> in{" "}
-                <span className="neg">LIVE REAL-MONEY MODE</span> via DhanBroker?
-              </div>
-              <div className="muted mono" style={{ fontSize: 11 }}>
-                Ensure NSE_FNO contracts, static IP, &amp; Dhan credentials are valid. Type <b>LIVE</b> below to unlock.
-              </div>
-              <input
-                className="term-input"
-                placeholder="Type LIVE to confirm"
-                value={liveConfirmText}
-                onChange={(e) => setLiveConfirmText(e.target.value)}
-              />
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button className="btn" onClick={() => { setLiveConfirmTarget(null); setLiveConfirmText(""); }}>
-                  CANCEL
-                </button>
-                <button
-                  className="btn btn-neg"
-                  disabled={liveConfirmText.trim().toUpperCase() !== "LIVE"}
-                  onClick={async () => {
-                    const target = liveConfirmTarget;
-                    const txt = liveConfirmText.trim().toUpperCase();
-                    setLiveConfirmTarget(null);
-                    setLiveConfirmText("");
-                    await controlWorker(target, "live", "start", true, txt);
-                  }}
-                >
-                  CONFIRM DEPLOY LIVE
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ConfirmLiveModal
+          strategy={liveConfirmTarget}
+          onCancel={() => setLiveConfirmTarget(null)}
+          onConfirm={async (txt) => {
+            const target = liveConfirmTarget;
+            setLiveConfirmTarget(null);
+            await controlWorker(target, "live", "start", true, txt);
+          }}
+        />
       )}
     </div>
   );

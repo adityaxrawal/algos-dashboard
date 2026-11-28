@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { Play, Pause, Square, Zap, RotateCcw, Save } from "lucide-react";
 import { api } from "../api/client";
 import { CandlestickChart } from "../components/charts/CandlestickChart";
+import { ConfirmLiveModal } from "../components/terminal/ConfirmLiveModal";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { TradesTable } from "../components/terminal/TradesTable";
 import { useTerminalStore } from "../store/terminalStore";
-import type { BarPoint, StrategyBarsResponse, StrategyMode, StrategyTabMode } from "../types/terminal";
+import type { BarPoint, PromotionResultDTO, StrategyBarsResponse, StrategyMode, StrategyTabMode } from "../types/terminal";
 import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
 
 const EMPTY_BARS: BarPoint[] = [];
@@ -33,6 +34,7 @@ function buildConfigSummary(strategy: string, dep: ReturnType<typeof useTerminal
 export function StrategyTerminalView() {
   const {
     deployments,
+    strategySpecs,
     selectedStrategy,
     selectedModeTab,
     setSelectedStrategy,
@@ -49,6 +51,8 @@ export function StrategyTerminalView() {
 
   const [barsResp, setBarsResp] = useState<StrategyBarsResponse | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState<string>("");
+  const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
+  const [promotion, setPromotion] = useState<PromotionResultDTO | null>(null);
   const [configDraft, setConfigDraft] = useState<{
     capital: string;
     entry_start: string;
@@ -59,15 +63,54 @@ export function StrategyTerminalView() {
     slippage_bps: string;
     paramsJson: string;
   } | null>(null);
+  const [paramsError, setParamsError] = useState<string | null>(null);
+
+  // Validate the params textarea as JSON; returns the parsed object or null.
+  const parseParams = (raw: string): Record<string, unknown> | null => {
+    try {
+      const parsed = JSON.parse(raw || "{}");
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        setParamsError("Params must be a JSON object");
+        return null;
+      }
+      setParamsError(null);
+      return parsed as Record<string, unknown>;
+    } catch (err) {
+      setParamsError(err instanceof Error ? err.message : "Invalid JSON");
+      return null;
+    }
+  };
+
+  // Numeric config fields must parse as finite numbers before save.
+  const numericFieldError = (() => {
+    if (!configDraft) return null;
+    for (const key of [
+      "capital",
+      "max_notional_per_trade",
+      "max_loss_per_day_inr",
+      "slippage_bps",
+    ] as const) {
+      const v = Number(configDraft[key]);
+      if (!Number.isFinite(v)) return `${key.replace(/_/g, " ")} must be a number`;
+    }
+    if (!configDraft.entry_start.trim()) return "entry start is required";
+    if (!configDraft.entry_end.trim()) return "entry end is required";
+    if (!configDraft.square_off.trim()) return "square off is required";
+    return null;
+  })();
+
+  const saveBlocked = !configDraft || paramsError !== null || numericFieldError !== null;
 
   const strategies = Array.from(new Set(deployments.map((d) => d.strategy)));
   const activeExecMode: StrategyMode = selectedModeTab === "live" ? "live" : "paper";
   const dep = deployments.find(
     (d) => d.strategy === selectedStrategy && d.mode === activeExecMode
   );
+  const spec = strategySpecs[selectedStrategy];
 
   useEffect(() => {
     setSelectedSymbol("");
+    setPromotion(null);
     api
       .strategyBars(selectedStrategy, undefined, undefined, 300)
       .then((res) => {
@@ -78,6 +121,11 @@ export function StrategyTerminalView() {
         setBarsResp(null);
         showToast(err instanceof Error ? err.message : String(err), "err");
       });
+    // Paper→live promotion readiness (GET /api/ops/promotion/{strategy}) — read-only.
+    api
+      .opsPromotion(selectedStrategy)
+      .then(setPromotion)
+      .catch(() => setPromotion(null));
   }, [selectedStrategy]);
 
   useEffect(() => {
@@ -112,9 +160,10 @@ export function StrategyTerminalView() {
   const stratBacktests = backtestNames.filter((n) => n.startsWith(selectedStrategy)).slice(-5).reverse();
 
   const saveConfig = async () => {
-    if (!configDraft) return;
+    if (!configDraft || saveBlocked) return;
+    const parsedParams = parseParams(configDraft.paramsJson);
+    if (!parsedParams) return;
     try {
-      const parsedParams = JSON.parse(configDraft.paramsJson);
       await api.updateDeploymentConfig(selectedStrategy, activeExecMode, {
         capital: Number(configDraft.capital),
         entry_start: configDraft.entry_start,
@@ -133,11 +182,11 @@ export function StrategyTerminalView() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="view-strategy">
       {/* Strategy & Mode Header */}
       <div className="panel">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 8px", borderBottom: "1px solid var(--border)" }}>
-          <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, padding: "4px 8px", borderBottom: "1px solid var(--border)" }}>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
             {strategies.map((s) => (
               <button
                 key={s}
@@ -148,7 +197,7 @@ export function StrategyTerminalView() {
               </button>
             ))}
           </div>
-          <div className="mono muted" style={{ fontSize: 11 }}>{rules.timeframe}</div>
+          <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>{rules.timeframe}</div>
         </div>
 
         <div className="tab-bar">
@@ -164,50 +213,49 @@ export function StrategyTerminalView() {
         </div>
       </div>
 
-      {/* Main Split: Chart + Strategy Working Inspector */}
-      <div className="grid-asymmetric">
-        <div className="panel">
-          <div className="panel-head">
-            <span>PRICE &amp; INDICATOR OVERLAYS ({barsResp?.symbol || "—"} · {barsResp?.timeframe || "—"})</span>
-            {barsResp?.symbols && barsResp.symbols.length > 1 && (
-              <select
-                className="select"
-                value={selectedSymbol}
-                onChange={(e) => setSelectedSymbol(e.target.value)}
-              >
-                {barsResp.symbols.map((sym) => (
-                  <option key={sym} value={sym}>{sym}</option>
-                ))}
-              </select>
-            )}
+      {/* Chart (left) + live telemetry (right, full height) */}
+      <div className="view-strategy-body">
+          <div className="panel ss-chart">
+            <div className="panel-head">
+              <span>PRICE &amp; INDICATOR OVERLAYS ({barsResp?.symbol || "—"} · {barsResp?.timeframe || "—"})</span>
+              {barsResp?.symbols && barsResp.symbols.length > 1 && (
+                <select
+                  className="select"
+                  value={selectedSymbol}
+                  onChange={(e) => setSelectedSymbol(e.target.value)}
+                >
+                  {barsResp.symbols.map((sym) => (
+                    <option key={sym} value={sym}>{sym}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="panel-body chart-fill" style={{ padding: 0 }}>
+              <CandlestickChart
+                bars={barsResp?.bars ?? EMPTY_BARS}
+                overlays={barsResp?.overlays ?? EMPTY_OVERLAYS}
+              />
+            </div>
           </div>
-          <div className="panel-body" style={{ padding: 0 }}>
-            <CandlestickChart
-              bars={barsResp?.bars ?? EMPTY_BARS}
-              overlays={barsResp?.overlays ?? EMPTY_OVERLAYS}
-              height={330}
-            />
-          </div>
-        </div>
 
-        {/* How It Works & Live Signal State Machine */}
-        <div className="panel">
+        {/* How It Works & Live Signal State Machine (right column, full height) */}
+        <div className="panel ss-tele">
           <div className="panel-head">
             <span>HOW IT WORKS &amp; LIVE SIGNAL STATE</span>
             <span className={`badge ${activeExecMode === "live" ? "badge-live" : "badge-paper"}`}>
               {selectedModeTab.toUpperCase()}
             </span>
           </div>
-          <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="panel-body tile-col" style={{ display: "flex", flexDirection: "column", gap: 8, overflow: "auto" }}>
             <div className="mono amber" style={{ fontWeight: 700 }}>{rules.title}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
               {rules.rules.map((r, i) => (
-                <div key={i} className="mono" style={{ fontSize: 11, color: "var(--text-primary)" }}>{r}</div>
+                <div key={i} className="mono" style={{ fontSize: "var(--fs-chrome)", color: "var(--text-primary)" }}>{r}</div>
               ))}
             </div>
 
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
-              <div className="mono muted" style={{ fontSize: 10, marginBottom: 4 }}>
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", flex: "1 0 90px", minHeight: 90 }}>
+              <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>
                 LIVE TELEMETRY ({activeExecMode.toUpperCase()} · HB {fmtAge(dep?.heartbeat?.ts)} · BARS {fmtAge(barsResp?.last_ts)})
               </div>
               <pre
@@ -215,10 +263,11 @@ export function StrategyTerminalView() {
                 style={{
                   margin: 0,
                   padding: 6,
-                  background: "#000",
+                  background: "var(--bg-canvas)",
                   border: "1px solid var(--border)",
-                  fontSize: 10,
-                  maxHeight: 150,
+                  fontSize: "var(--fs-micro)",
+                  flex: 1,
+                  minHeight: 0,
                   overflow: "auto",
                   color: "var(--cyan)",
                 }}
@@ -228,12 +277,49 @@ export function StrategyTerminalView() {
                   : "—"}
               </pre>
             </div>
+
+            {/* Strategy spec (GET /api/strategies/specs) — hypothesis + parameter ranges */}
+            {spec && (
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>
+                  STRATEGY SPEC · {spec.timeframe.toUpperCase()} · WARMUP {spec.warmup_bars} BARS ·{" "}
+                  {spec.allows_overnight ? "OVERNIGHT OK" : "NO OVERNIGHT"}
+                </div>
+                <div className="mono" style={{ fontSize: "var(--fs-micro)", color: "var(--text-muted)", marginBottom: 6 }}>
+                  {spec.hypothesis}
+                </div>
+                <div className="table-wrap" style={{ flex: "0 0 auto" }}>
+                  <table className="term-table">
+                    <thead>
+                      <tr>
+                        <th>PARAM</th>
+                        <th className="r">DEFAULT</th>
+                        <th className="r">MIN</th>
+                        <th className="r">MAX</th>
+                        <th style={{ minWidth: 180 }}>DESCRIPTION</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {spec.params.map((p) => (
+                        <tr key={p.name}>
+                          <td className="amber">{p.name}</td>
+                          <td className="r">{String(p.default)}</td>
+                          <td className="r muted">{String(p.min_val)}</td>
+                          <td className="r muted">{String(p.max_val)}</td>
+                          <td className="muted wrap-cell" style={{ minWidth: 180 }}>{p.description}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      </div>
 
-      {/* Mode-Specific Workspace */}
+      {/* Mode-Specific Workspace (left column, under the chart) */}
       {selectedModeTab === "backtest" ? (
+        <div className="ss-bottom">
         <TablePanel
           title={`RECENT BACKTESTS FOR ${selectedStrategy}`}
           columns={[
@@ -274,10 +360,11 @@ export function StrategyTerminalView() {
             )}
           </tbody>
         </TablePanel>
+        </div>
       ) : (
         <>
-          {/* Paper / Live Lifecycle & Isolated Config */}
-          <div className="grid-2">
+          {/* Paper / Live Lifecycle & Isolated Config (mid band) */}
+          <div className="ss-mid">
             <div className="panel">
               <div className="panel-head">
                 <span>{activeExecMode.toUpperCase()} WORKER LIFECYCLE</span>
@@ -290,7 +377,14 @@ export function StrategyTerminalView() {
                   {!dep?.is_running ? (
                     <button
                       className={`btn ${activeExecMode === "live" ? "btn-amber" : "btn-pos"}`}
-                      onClick={() => controlWorker(selectedStrategy, activeExecMode, "start", activeExecMode === "live")}
+                      onClick={() => {
+                        if (activeExecMode === "live") {
+                          // Same typed-"LIVE" gate as the Fleet matrix.
+                          setLiveConfirmOpen(true);
+                        } else {
+                          void controlWorker(selectedStrategy, activeExecMode, "start");
+                        }
+                      }}
                     >
                       <Play size={12} /> START {activeExecMode.toUpperCase()}
                     </button>
@@ -342,62 +436,106 @@ export function StrategyTerminalView() {
                     </div>
                   </div>
                 </div>
+
+                {/* Paper→live promotion gate (GET /api/ops/promotion/{strategy}) */}
+                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                  <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>
+                    PAPER → LIVE PROMOTION GATE
+                  </div>
+                  {!promotion ? (
+                    <div className="mono muted">—</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <span className={`badge ${promotion.passed ? "badge-pos" : "badge-neg"}`}>
+                          {promotion.passed ? "PASSED" : "NOT READY"}
+                        </span>
+                        <span className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+                          SESSIONS {promotion.sessions} · TRADES {promotion.n_trades} · PAPER EXP{" "}
+                          {fmtINR(promotion.paper_expectancy_inr)} · BT EXP{" "}
+                          {fmtINR(promotion.backtest_expectancy_inr)} · DIVERGENCE{" "}
+                          {promotion.divergence_pct == null ? "—" : `${promotion.divergence_pct.toFixed(1)}%`}
+                        </span>
+                      </div>
+                      {promotion.reasons.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                          {promotion.reasons.map((r, i) => (
+                            <div key={i} className="mono" style={{ fontSize: "var(--fs-micro)", color: "var(--text-muted)" }}>
+                              · {r}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
             <div className="panel">
               <div className="panel-head">
                 <span>ISOLATED {activeExecMode.toUpperCase()} CONFIG</span>
-                <button className="btn btn-amber btn-xs" onClick={saveConfig}>
+                <button className="btn btn-amber btn-xs" disabled={saveBlocked} onClick={saveConfig}>
                   <Save size={11} /> SAVE CONFIG
                 </button>
               </div>
               {configDraft && (
-                <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-                  <label className="mono" style={{ fontSize: 10 }}>
+                <div className="panel-body config-form-grid">
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     CAPITAL
-                    <input className="input" style={{ width: "100%" }} value={configDraft.capital} onChange={(e) => setConfigDraft({ ...configDraft, capital: e.target.value })} />
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.capital} onChange={(e) => setConfigDraft({ ...configDraft, capital: e.target.value })} />
                   </label>
-                  <label className="mono" style={{ fontSize: 10 }}>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     ENTRY START
-                    <input className="input" style={{ width: "100%" }} value={configDraft.entry_start} onChange={(e) => setConfigDraft({ ...configDraft, entry_start: e.target.value })} />
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.entry_start} onChange={(e) => setConfigDraft({ ...configDraft, entry_start: e.target.value })} />
                   </label>
-                  <label className="mono" style={{ fontSize: 10 }}>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    ENTRY END
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.entry_end} onChange={(e) => setConfigDraft({ ...configDraft, entry_end: e.target.value })} />
+                  </label>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     SQUARE OFF
-                    <input className="input" style={{ width: "100%" }} value={configDraft.square_off} onChange={(e) => setConfigDraft({ ...configDraft, square_off: e.target.value })} />
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.square_off} onChange={(e) => setConfigDraft({ ...configDraft, square_off: e.target.value })} />
                   </label>
-                  <label className="mono" style={{ fontSize: 10 }}>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     MAX NOTIONAL
-                    <input className="input" style={{ width: "100%" }} value={configDraft.max_notional_per_trade} onChange={(e) => setConfigDraft({ ...configDraft, max_notional_per_trade: e.target.value })} />
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.max_notional_per_trade} onChange={(e) => setConfigDraft({ ...configDraft, max_notional_per_trade: e.target.value })} />
                   </label>
-                  <label className="mono" style={{ fontSize: 10 }}>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     MAX DAILY LOSS
-                    <input className="input" style={{ width: "100%" }} value={configDraft.max_loss_per_day_inr} onChange={(e) => setConfigDraft({ ...configDraft, max_loss_per_day_inr: e.target.value })} />
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.max_loss_per_day_inr} onChange={(e) => setConfigDraft({ ...configDraft, max_loss_per_day_inr: e.target.value })} />
                   </label>
-                  <label className="mono" style={{ fontSize: 10 }}>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     SLIPPAGE (BPS)
-                    <input className="input" style={{ width: "100%" }} value={configDraft.slippage_bps} onChange={(e) => setConfigDraft({ ...configDraft, slippage_bps: e.target.value })} />
+                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.slippage_bps} onChange={(e) => setConfigDraft({ ...configDraft, slippage_bps: e.target.value })} />
                   </label>
-                  <label className="mono" style={{ fontSize: 10, gridColumn: "1 / -1" }}>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", gridColumn: "1 / -1" }}>
                     STRATEGY PARAMS (JSON)
                     <textarea
                       className="textarea"
-                      rows={3}
-                      style={{ width: "100%" }}
+                      rows={2}
+                      style={{ display: "block", width: "100%", minHeight: 52 }}
                       value={configDraft.paramsJson}
-                      onChange={(e) => setConfigDraft({ ...configDraft, paramsJson: e.target.value })}
+                      onChange={(e) => {
+                        setConfigDraft({ ...configDraft, paramsJson: e.target.value });
+                        parseParams(e.target.value);
+                      }}
                     />
                   </label>
+                  {(paramsError || numericFieldError) && (
+                    <div className="mono neg" style={{ gridColumn: "1 / -1", fontSize: "var(--fs-micro)" }}>
+                      {paramsError ?? numericFieldError}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Isolated Orders & Trades */}
-          <div className="grid-2">
+          {/* Isolated Orders & Trades (fill remaining height) */}
+          <div className="ss-bottom">
             <TablePanel
               title={`${selectedStrategy} [${activeExecMode.toUpperCase()}] ORDERS`}
-              maxHeight={200}
               columns={["TS", "SYMBOL", "SIDE", { label: "QTY", align: "r" }, "STATUS", "REASON"]}
             >
               <tbody>
@@ -418,11 +556,23 @@ export function StrategyTerminalView() {
               </tbody>
             </TablePanel>
 
-            <TablePanel title={`${selectedStrategy} [${activeExecMode.toUpperCase()}] TRADES`} maxHeight={200}>
-              <TradesTable trades={stratTrades} emptyText="NO CLOSED TRADES" />
+            <TablePanel title={`${selectedStrategy} [${activeExecMode.toUpperCase()}] TRADES`}>
+              <TradesTable trades={stratTrades} showTs showReason emptyText="NO CLOSED TRADES" />
             </TablePanel>
           </div>
         </>
+      )}
+      </div>
+
+      {liveConfirmOpen && (
+        <ConfirmLiveModal
+          strategy={selectedStrategy}
+          onCancel={() => setLiveConfirmOpen(false)}
+          onConfirm={async (txt) => {
+            setLiveConfirmOpen(false);
+            await controlWorker(selectedStrategy, "live", "start", true, txt);
+          }}
+        />
       )}
     </div>
   );

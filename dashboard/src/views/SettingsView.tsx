@@ -5,23 +5,42 @@ import { useTerminalStore } from "../store/terminalStore";
 import type {
   AuditLogRowDTO,
   OutboxAlertDTO,
+  PreflightReportDTO,
   ReconcileResultDTO,
   SanitizedSettingsDTO,
   StrategySpecDTO,
 } from "../types/terminal";
-import { fmtINR } from "../utils/format";
+import { fmtINR, fmtNum } from "../utils/format";
 
 export function SettingsView() {
-  const { showToast } = useTerminalStore();
+  const { showToast, backtestNames } = useTerminalStore();
   const [settings, setSettings] = useState<SanitizedSettingsDTO | null>(null);
   const [alerts, setAlerts] = useState<OutboxAlertDTO[]>([]);
   const [audit, setAudit] = useState<AuditLogRowDTO[]>([]);
   const [specs, setSpecs] = useState<Record<string, StrategySpecDTO>>({});
   const [testRecipient, setTestRecipient] = useState("");
-  const [actualTotal, setActualTotal] = useState("");
-  const [actualStt, setActualStt] = useState("");
   const [reconcileRes, setReconcileRes] = useState<ReconcileResultDTO | null>(null);
-  const [preflight, setPreflight] = useState<Record<string, unknown> | null>(null);
+  const [preflight, setPreflight] = useState<PreflightReportDTO | null>(null);
+  const [requireStaticIp, setRequireStaticIp] = useState(true);
+
+  // Reconciliation: source (journal|backtest) + arbitrary actual charge rows.
+  const CHARGE_KEYS = [
+    "brokerage",
+    "stt",
+    "transaction",
+    "sebi",
+    "ipft",
+    "dp_charge",
+    "gst",
+    "stamp",
+    "total",
+  ] as const;
+  const [reconSource, setReconSource] = useState<"journal" | "backtest">("journal");
+  const [reconRunId, setReconRunId] = useState("");
+  const [charges, setCharges] = useState<{ key: string; value: string }[]>([
+    { key: "stt", value: "" },
+    { key: "total", value: "" },
+  ]);
 
   const loadAll = async () => {
     const [s, al, au, sp, pf] = await Promise.allSettled([
@@ -29,7 +48,7 @@ export function SettingsView() {
       api.alerts(undefined, 50),
       api.auditLog(50),
       api.strategySpecs(),
-      api.opsPreflight(false),
+      api.opsPreflight(requireStaticIp),
     ]);
     if (s.status === "fulfilled") setSettings(s.value);
     if (al.status === "fulfilled") setAlerts(al.value);
@@ -40,7 +59,8 @@ export function SettingsView() {
 
   useEffect(() => {
     loadAll();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requireStaticIp]);
 
   const handleTestEmail = async () => {
     try {
@@ -56,18 +76,24 @@ export function SettingsView() {
   const handleReconcile = async () => {
     try {
       const actual: Record<string, number> = {};
-      if (actualTotal) actual.total = Number(actualTotal);
-      if (actualStt) actual.stt = Number(actualStt);
-      const res = await api.reconcileContractNote("journal", actual);
+      for (const c of charges) {
+        const v = Number(c.value);
+        if (c.key.trim() && Number.isFinite(v)) actual[c.key.trim()] = v;
+      }
+      const res = await api.reconcileContractNote(
+        reconSource,
+        actual,
+        reconSource === "backtest" && reconRunId ? reconRunId : undefined,
+      );
       setReconcileRes(res);
-      showToast(`Reconciled journal charges (diff ${fmtINR(res.total_diff_inr)})`, "info");
+      showToast(`Reconciled ${reconSource} charges (diff ${fmtINR(res.total_diff_inr)})`, "info");
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), "err");
     }
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="view-settings">
       <div className="grid-2">
         {/* Security, Credentials Status & Gmail SMTP Test */}
         <div className="panel">
@@ -105,7 +131,7 @@ export function SettingsView() {
 
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               <input
-                className="term-input"
+                className="input"
                 placeholder={settings?.smtp_recipients?.[0] || "Optional override recipient email"}
                 value={testRecipient}
                 onChange={(e) => setTestRecipient(e.target.value)}
@@ -131,12 +157,55 @@ export function SettingsView() {
               </button>
             </div>
             {preflight && (
-              <div className="mono" style={{ fontSize: 11 }}>
-                Live Preflight:{" "}
-                <span className={preflight.passed ? "pos" : "neg"}>
-                  {preflight.passed ? "READY" : `BLOCKED (${((preflight.blockers as string[]) || []).length})`}
-                </span>{" "}
-                · Token: {String(preflight.token_validity || "—")}
+              <div className="mono preflight-block" style={{ fontSize: "var(--fs-chrome)", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span>
+                    Live Preflight:{" "}
+                    <span className={preflight.passed ? "pos" : "neg"}>
+                      {preflight.passed ? "READY" : "BLOCKED"}
+                    </span>
+                  </span>
+                  <span className="muted">· Token: {preflight.token_validity ?? "—"}</span>
+                  <span className="muted">
+                    · IP: {preflight.public_ip ?? "—"}
+                    {preflight.registered_ips?.length ? ` (registered: ${preflight.registered_ips.join(", ")})` : ""}
+                  </span>
+                  <label className="mono" style={{ fontSize: "var(--fs-micro)", display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={requireStaticIp}
+                      onChange={(e) => setRequireStaticIp(e.target.checked)}
+                    />
+                    REQUIRE STATIC IP
+                  </label>
+                </div>
+
+                {/* Every blocker/warning string is rendered verbatim from the API response. */}
+                {preflight.blockers?.length > 0 && (
+                  <div>
+                    <div className="neg" style={{ fontSize: "var(--fs-micro)", marginBottom: 2 }}>BLOCKERS ({preflight.blockers.length})</div>
+                    {preflight.blockers.map((b, i) => (
+                      <div key={i} className="neg">· {b}</div>
+                    ))}
+                  </div>
+                )}
+                {preflight.warnings?.length > 0 && (
+                  <div>
+                    <div className="amber" style={{ fontSize: "var(--fs-micro)", marginBottom: 2 }}>WARNINGS ({preflight.warnings.length})</div>
+                    {preflight.warnings.map((w, i) => (
+                      <div key={i} className="amber">· {w}</div>
+                    ))}
+                  </div>
+                )}
+                {Object.keys(preflight.checks || {}).length > 0 && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {Object.entries(preflight.checks).map(([k, ok]) => (
+                      <span key={k} className={`badge ${ok ? "badge-pos" : "badge-neg"}`} title={k}>
+                        {k.replace(/_/g, " ")}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -145,37 +214,127 @@ export function SettingsView() {
         {/* Contract-Note Cost Reconciliation */}
         <div className="panel">
           <div className="panel-head">
-            <span>CONTRACT-NOTE RECONCILIATION (JOURNAL vs ACTUAL)</span>
+            <span>CONTRACT-NOTE RECONCILIATION</span>
             <button className="btn btn-xs btn-amber" onClick={handleReconcile}>
               <ShieldCheck size={10} /> RECONCILE
             </button>
           </div>
           <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input
-                className="term-input"
-                type="number"
-                placeholder="Actual STT (INR)"
-                value={actualStt}
-                onChange={(e) => setActualStt(e.target.value)}
-                style={{ flex: 1 }}
-              />
-              <input
-                className="term-input"
-                type="number"
-                placeholder="Actual Total Charges (INR)"
-                value={actualTotal}
-                onChange={(e) => setActualTotal(e.target.value)}
-                style={{ flex: 1 }}
-              />
+            {/* Source: journal CSV or a backtest run's trades CSV (POST /api/reports/reconcile) */}
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+                SOURCE
+                <select
+                  className="select"
+                  value={reconSource}
+                  onChange={(e) => setReconSource(e.target.value as "journal" | "backtest")}
+                  style={{ display: "block" }}
+                >
+                  <option value="journal">journal (fills.csv)</option>
+                  <option value="backtest">backtest run</option>
+                </select>
+              </label>
+              {reconSource === "backtest" && (
+                <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+                  RUN
+                  <select
+                    className="select"
+                    value={reconRunId}
+                    onChange={(e) => setReconRunId(e.target.value)}
+                    style={{ display: "block" }}
+                  >
+                    <option value="">SELECT RUN…</option>
+                    {backtestNames.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
+
+            {/* Arbitrary actual charge rows → `actual_charges` map */}
+            <div>
+              <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 3 }}>ACTUAL CHARGES (INR)</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {charges.map((c, i) => (
+                  <div key={i} style={{ display: "flex", gap: 4 }}>
+                    <select
+                      className="select"
+                      value={c.key}
+                      onChange={(e) => {
+                        const next = [...charges];
+                        next[i] = { ...next[i], key: e.target.value };
+                        setCharges(next);
+                      }}
+                      style={{ width: 150 }}
+                    >
+                      {[...new Set([c.key, ...CHARGE_KEYS])].map((k) => (
+                        <option key={k} value={k}>{k}</option>
+                      ))}
+                    </select>
+                    <input
+                      className="input"
+                      type="number"
+                      placeholder="0"
+                      value={c.value}
+                      onChange={(e) => {
+                        const next = [...charges];
+                        next[i] = { ...next[i], value: e.target.value };
+                        setCharges(next);
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      className="btn btn-xs"
+                      onClick={() => setCharges(charges.filter((_, j) => j !== i))}
+                      title="Remove row"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <button
+                  className="btn btn-xs"
+                  onClick={() => setCharges([...charges, { key: "brokerage", value: "" }])}
+                >
+                  + ADD CHARGE
+                </button>
+              </div>
+            </div>
+
             {reconcileRes && (
-              <div className="mono" style={{ fontSize: 11 }}>
-                Modelled: <b>{fmtINR(reconcileRes.modelled_total_inr)}</b> · Actual:{" "}
-                <b>{fmtINR(reconcileRes.actual_total_inr)}</b> · Diff:{" "}
-                <span className={Math.abs(reconcileRes.total_diff_inr) > 5 ? "neg" : "pos"}>
-                  {fmtINR(reconcileRes.total_diff_inr)}
-                </span>
+              <div className="mono" style={{ fontSize: "var(--fs-chrome)", display: "flex", flexDirection: "column", gap: 4 }}>
+                <div>
+                  Modelled: <b>{fmtINR(reconcileRes.modelled_total_inr)}</b> · Actual:{" "}
+                  <b>{fmtINR(reconcileRes.actual_total_inr)}</b> · Diff:{" "}
+                  <span className={Math.abs(reconcileRes.total_diff_inr) > 5 ? "neg" : "pos"}>
+                    {fmtINR(reconcileRes.total_diff_inr)}
+                  </span>
+                </div>
+                {reconcileRes.line_items?.length > 0 && (
+                  <table className="term-table">
+                    <thead>
+                      <tr>
+                        <th>ITEM</th>
+                        <th className="r">MODELLED</th>
+                        <th className="r">ACTUAL</th>
+                        <th className="r">DIFF</th>
+                        <th className="r">DIFF %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reconcileRes.line_items.map((li, i) => (
+                        <tr key={i}>
+                          <td className="amber">{li.item}</td>
+                          <td className="r">{fmtINR(li.modelled_inr)}</td>
+                          <td className="r">{fmtINR(li.actual_inr)}</td>
+                          <td className={`r ${li.diff_inr >= 0 ? "pos" : "neg"}`}>{fmtINR(li.diff_inr)}</td>
+                          <td className="r">{fmtNum(li.diff_pct)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
             )}
           </div>
@@ -187,7 +346,7 @@ export function SettingsView() {
         <div className="panel-head">
           <span>DECLARATIVE STRATEGY SPECIFICATIONS (S1–S5)</span>
         </div>
-        <div className="table-wrap" style={{ maxHeight: 190 }}>
+        <div className="table-wrap">
           <table className="term-table">
             <thead>
               <tr>
@@ -205,7 +364,7 @@ export function SettingsView() {
                   <td>{sp.timeframe}</td>
                   <td>{sp.allows_overnight ? "YES (<=5d/7d)" : "NO (MIS)"}</td>
                   <td className="cyan">{sp.supported_instruments.join(", ")}</td>
-                  <td className="muted">{sp.hypothesis}</td>
+                  <td className="muted wrap-cell">{sp.hypothesis}</td>
                 </tr>
               ))}
             </tbody>
@@ -219,14 +378,14 @@ export function SettingsView() {
           <div className="panel-head">
             <span>EMAIL ALERTS OUTBOX ({alerts.length})</span>
           </div>
-          <div className="table-wrap" style={{ maxHeight: 220 }}>
+          <div className="table-wrap">
             <table className="term-table">
               <thead>
                 <tr>
                   <th>CREATED</th>
                   <th>SEV</th>
                   <th>STATUS</th>
-                  <th>ATTEMPTS</th>
+                  <th className="r">ATTEMPTS</th>
                   <th>SUBJECT</th>
                 </tr>
               </thead>
@@ -243,7 +402,7 @@ export function SettingsView() {
                           {a.status}
                         </span>
                       </td>
-                      <td>{a.attempts}</td>
+                      <td className="r">{a.attempts}</td>
                       <td title={a.last_error || a.body}>{a.subject}</td>
                     </tr>
                   ))
@@ -258,7 +417,7 @@ export function SettingsView() {
           <div className="panel-head">
             <span>SECURITY &amp; KILL-SWITCH AUDIT LOG ({audit.length})</span>
           </div>
-          <div className="table-wrap" style={{ maxHeight: 220 }}>
+          <div className="table-wrap">
             <table className="term-table">
               <thead>
                 <tr>

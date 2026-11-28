@@ -2,8 +2,15 @@ import { useState } from "react";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { useTerminalStore } from "../store/terminalStore";
 
+const SEVERITY_BADGE: Record<string, string> = {
+  critical: "badge-neg",
+  error: "badge-neg",
+  warning: "badge-live",
+  info: "badge-muted",
+};
+
 export function LogsView() {
-  const { logs, jobs } = useTerminalStore();
+  const { logs, jobs, durableEvents } = useTerminalStore();
   const [workerFilter, setWorkerFilter] = useState("all");
 
   const workers = Array.from(new Set(logs.map((l) => l.worker)));
@@ -12,11 +19,13 @@ export function LogsView() {
     .slice()
     .reverse();
 
+  // GET /api/events — persisted event log (kill-switch activations today), newest first.
+  const events = durableEvents.slice().reverse();
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="view-logs">
       <TablePanel
         title={`BACKGROUND JOBS (${jobs.length})`}
-        maxHeight={180}
         columns={["ID", "KIND", "STATUS", { label: "PROGRESS", align: "r" }, "CREATED", "DETAIL"]}
       >
         <tbody>
@@ -34,7 +43,42 @@ export function LogsView() {
                 </td>
                 <td className="r">{j.progress}%</td>
                 <td className="muted">{j.created_at}</td>
-                <td className="muted">{j.error || j.logs[j.logs.length - 1] || "—"}</td>
+                <td className="muted">
+                  {j.error ? (j.error_code ? `[${j.error_code}] ${j.error}` : j.error) : j.logs[j.logs.length - 1] || "—"}
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </TablePanel>
+
+      {/* GET /api/events — persisted durable event timeline */}
+      <TablePanel
+        title={`DURABLE EVENT LOG (${events.length})`}
+        headerRight={<span className="muted hide-sm">events table · kill-switch &amp; system events</span>}
+        columns={[
+          { label: "ID", align: "r" },
+          "TS (UTC)",
+          "TYPE",
+          "SEVERITY",
+          "RUN",
+          "PAYLOAD",
+        ]}
+      >
+        <tbody>
+          {events.length === 0 ? (
+            <tr><td colSpan={6} className="c muted">NO PERSISTED EVENTS</td></tr>
+          ) : (
+            events.map((ev) => (
+              <tr key={ev.event_id}>
+                <td className="r muted">{ev.event_id}</td>
+                <td className="muted">{ev.ts_utc}</td>
+                <td className="cyan">{ev.event_type}</td>
+                <td>
+                  <span className={`badge ${SEVERITY_BADGE[ev.severity] ?? "badge-muted"}`}>{ev.severity}</span>
+                </td>
+                <td className="muted">{ev.run_id ?? "—"}</td>
+                <td className="mono">{JSON.stringify(ev.payload)}</td>
               </tr>
             ))
           )}
@@ -51,7 +95,7 @@ export function LogsView() {
             ))}
           </select>
         </div>
-        <div className="table-wrap" style={{ maxHeight: 420 }}>
+        <div className="table-wrap">
           <table className="term-table">
             <thead>
               <tr>
