@@ -119,6 +119,12 @@ class JobRunner:
     def run_data_fetch(self, params: dict[str, Any]) -> dict[str, Any]:
         return self.submit("data_fetch", self._do_data_fetch, params)
 
+    def run_strategy_fetch(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.submit("strategy_fetch", self._do_strategy_fetch, params)
+
+    def run_demo_populate(self) -> dict[str, Any]:
+        return self.submit("demo_populate", self._do_demo_populate)
+
     def run_instruments_refresh(self, params: dict[str, Any]) -> dict[str, Any]:
         return self.submit("instruments", self._do_instruments_refresh, params)
 
@@ -132,22 +138,41 @@ class JobRunner:
         scenario = load_scenario(cfg_dir / f"{strategy_key}.json")
         if params.get("params"):
             scenario.params = {**scenario.params, **params["params"]}
-        symbols = params.get("symbols") or scenario.names()
+        use_demo = bool(params.get("use_demo", False))
+        symbols = params.get("symbols") or (
+            [f"DEMO-{s}" if not s.startswith("DEMO-") else s for s in scenario.names()]
+            if use_demo
+            else scenario.names()
+        )
         tf = params.get("timeframe") or ("daily" if scenario.timeframe == "daily" else f"{scenario.bar_interval_min}m")
         capital = float(params.get("capital") or scenario.capital)
         slippage_bps = float(params.get("slippage_bps") or scenario.slippage_bps)
         from_d = params.get("from_date") or None
         to_d = params.get("to_date") or None
+        if from_d and to_d and str(from_d) > str(to_d):
+            raise ValueError(f"from_date ({from_d}) must be <= to_date ({to_d})")
 
         log(f"Loading {tf} bars for {symbols}", 20)
         store = BarStore(settings.data_dir)
         data = store.load_many(symbols, tf, from_d, to_d)
         if not data:
-            raise ValueError(f"No {tf} bars found in BarStore for {symbols}")
+            raise ValueError(
+                f"No {tf} bars found in BarStore for {symbols}. "
+                "Fetch bars in F4/F6 or click LOAD DEMO BARS for offline testing."
+            )
 
-        instruments = {s: scenario.instruments()[s] for s in data if s in scenario.instruments()}
+        base_instruments = scenario.instruments()
+        instruments = {}
+        for s in data:
+            base_key = s.removeprefix("DEMO-")
+            if s in base_instruments:
+                instruments[s] = base_instruments[s]
+            elif base_key in base_instruments:
+                instruments[s] = base_instruments[base_key]
         strat = build_strategy(scenario)
         bench_sym = params.get("benchmark") or scenario.params.get("benchmark") or "NIFTY"
+        if use_demo and not str(bench_sym).startswith("DEMO-"):
+            bench_sym = f"DEMO-{bench_sym}"
         bench = data.get(bench_sym)
         if bench is None:
             bench = store.load(bench_sym, tf)
@@ -156,23 +181,7 @@ class JobRunner:
         if bench is not None and (from_d or to_d):
             bench = bench.loc[from_d:to_d]
 
-        from .execution.risk import RiskLimits, RiskManager
-
-        defaults = RiskLimits()
-        min_margin = min((i.margin_pct for i in instruments.values()), default=1.0)
-        default_notional = max(defaults.max_notional_per_trade, capital / max(min_margin, 1e-6))
-        risk = RiskManager(
-            RiskLimits(
-                entry_start=scenario.entry_start,
-                entry_end=scenario.entry_end,
-                square_off=scenario.square_off,
-                allow_overnight=scenario.allow_overnight,
-                max_notional_per_trade=scenario.max_notional_per_trade or default_notional,
-                max_loss_per_day_inr=scenario.max_loss_per_day_inr or defaults.max_loss_per_day_inr,
-                max_positions=scenario.max_positions or max(defaults.max_positions, len(instruments)),
-                max_order_qty=scenario.max_order_qty or defaults.max_order_qty,
-            )
-        )
+        risk = _risk_from_scenario(scenario, instruments, capital)
 
         log("Running BacktestEngine...", 50)
         engine = BacktestEngine(
@@ -184,7 +193,7 @@ class JobRunner:
         result = engine.run(strat, data, benchmark=bench, benchmark_symbol=str(bench_sym))
         summary = result.summary()
 
-        run_name = params.get("name") or f"{strategy_key}-{date.today().isoformat()}"
+        run_name = params.get("name") or f"{strategy_key}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
         from .config import ensure_within, validate_safe_name
 
         validate_safe_name(run_name, "backtest name")
@@ -201,19 +210,33 @@ class JobRunner:
     def _do_compare(log, params: dict[str, Any]) -> dict[str, Any]:
         settings = Settings.load()
         tf = params.get("timeframe", "daily")
-        capital = float(params.get("capital", 300_000.0))
+        capital = float(params.get("capital") or 300_000.0)
+        slippage_bps = float(params.get("slippage_bps") or 5.0)
+        from_d = params.get("from_date") or None
+        to_d = params.get("to_date") or None
+        if from_d and to_d and str(from_d) > str(to_d):
+            raise ValueError(f"from_date ({from_d}) must be <= to_date ({to_d})")
         store = BarStore(settings.data_dir)
         symbols = params.get("symbols") or [s for s in store.symbols(tf) if not s.startswith("DEMO-")]
         if not symbols:
             raise ValueError(f"No symbols in BarStore for timeframe={tf}")
-        data = store.load_many(symbols, tf)
+        data = store.load_many(symbols, tf, from_d, to_d)
+        if not data:
+            raise ValueError(f"No {tf} bars found in BarStore for {symbols}")
         log(f"Comparing strategies on {len(data)} symbols ({tf})", 40)
         strat_keys = [k for k, v in STRATEGY_TIMEFRAME.items() if (v == "daily") == (tf == "daily")]
-        from .cli import _default_instruments  # lazy reuse
+        from .cli import _backtest_risk_factory, _default_instruments  # lazy reuse
 
         instruments = _default_instruments(list(data))
         factories = {k: (lambda d=data, key=k: _build_default(key, list(d))) for k in strat_keys}
-        table = compare_strategies(factories, data, instruments, capital=capital)
+        table = compare_strategies(
+            factories,
+            data,
+            instruments,
+            cost_model=CostModel(slippage_pct=slippage_bps / 10_000),
+            capital=capital,
+            risk_factory=_backtest_risk_factory(instruments, capital, allow_overnight=(tf == "daily")),
+        )
         out = settings.data_dir / "backtests" / f"comparison-{date.today().isoformat()}.csv"
         out.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(out, index=False)
@@ -229,9 +252,16 @@ class JobRunner:
         cfg_dir = settings.data_dir.parent / "config" if (settings.data_dir.parent / "config").exists() else Path("config")
         cfg_path = ensure_within(cfg_dir / f"{strategy_key}.json", cfg_dir)
         scenario = load_scenario(cfg_path)
-        tf = "daily" if scenario.timeframe == "daily" else f"{scenario.bar_interval_min}m"
+        tf = params.get("timeframe") or ("daily" if scenario.timeframe == "daily" else f"{scenario.bar_interval_min}m")
+        capital = float(params.get("capital") or scenario.capital)
+        slippage_bps = float(params.get("slippage_bps") or scenario.slippage_bps)
+        from_d = params.get("from_date") or None
+        to_d = params.get("to_date") or None
+        if from_d and to_d and str(from_d) > str(to_d):
+            raise ValueError(f"from_date ({from_d}) must be <= to_date ({to_d})")
+
         store = BarStore(settings.data_dir)
-        data = store.load_many(scenario.names(), tf)
+        data = store.load_many(scenario.names(), tf, from_d, to_d)
         if not data:
             raise ValueError(f"No {tf} bars found for {strategy_key}")
         log(f"Running walk-forward & stress validation for {strategy_key}", 40)
@@ -241,6 +271,8 @@ class JobRunner:
             bench = store.load(bench_sym, tf)
         if bench is None and tf != "daily":
             bench = store.load(bench_sym, "daily")
+        if bench is not None and (from_d or to_d):
+            bench = bench.loc[from_d:to_d]
         if bench is None or bench.empty:
             bench = next(iter(data.values()))
 
@@ -249,14 +281,17 @@ class JobRunner:
         train_slice = (all_dates[0].isoformat(), all_dates[min(split_idx - 1, len(all_dates) - 1)].isoformat())
         test_slice = (all_dates[min(split_idx, len(all_dates) - 1)].isoformat(), all_dates[-1].isoformat())
 
+        instruments = {s: scenario.instruments()[s] for s in data if s in scenario.instruments()}
         report = validate_strategy(
             strategy_factory=lambda: build_strategy(scenario),
             data=data,
-            instruments=scenario.instruments(),
+            instruments=instruments,
             benchmark=bench,
             train_slice=train_slice,
             test_slice=test_slice,
-            capital=scenario.capital,
+            cost_model=CostModel(slippage_pct=slippage_bps / 10_000),
+            capital=capital,
+            risk_factory=lambda: _risk_from_scenario(scenario, instruments, capital),
             benchmark_symbol=bench_sym,
         )
         out = settings.data_dir / "backtests" / f"validation-{strategy_key}-{date.today().isoformat()}.json"
@@ -291,6 +326,113 @@ class JobRunner:
         return {"symbol": symbol, "timeframe": "daily", "bars": len(frame)}
 
     @staticmethod
+    def _do_strategy_fetch(log, params: dict[str, Any]) -> dict[str, Any]:
+        from .config import ensure_within, validate_safe_name
+
+        settings = Settings.load()
+        if not settings.has_dhan_credentials:
+            raise ValueError("Dhan credentials not configured in .env")
+        strategy_key = validate_safe_name(params["strategy"], "strategy")
+        cfg_dir = settings.data_dir.parent / "config" if (settings.data_dir.parent / "config").exists() else Path("config")
+        cfg_path = ensure_within(cfg_dir / f"{strategy_key}.json", cfg_dir)
+        scenario = load_scenario(cfg_path)
+        tf = params.get("timeframe") or ("daily" if scenario.timeframe == "daily" else f"{scenario.bar_interval_min}m")
+        is_daily = tf == "daily"
+        interval = 1 if tf == "1m" else 5
+        to_d = params.get("to_date") or date.today().isoformat()
+        from_d = params.get("from_date") or (date.today() - timedelta(days=365 if is_daily else 7)).isoformat()
+
+        client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+        store = BarStore(settings.data_dir)
+        master = InstrumentMaster(settings.data_dir / "instruments")
+
+        from .data.instruments import INDEX_SEEDS
+
+        specs = list(scenario.symbols)
+        bench_sym = str(scenario.params.get("benchmark") or "NIFTY")
+        if all(s.symbol != bench_sym for s in specs):
+            from .scenario import SymbolSpec
+
+            specs.append(SymbolSpec(symbol=bench_sym, segment="IDX_I", instrument="INDEX", security_id="13"))
+
+        strat_obj = build_strategy(scenario)
+        need_daily_too = (not is_daily) and bool(getattr(strat_obj, "needs_daily_history", False))
+
+        fetched: dict[str, int] = {}
+        total = max(1, len(specs))
+        for idx_s, spec in enumerate(specs):
+            sec_id = str(spec.security_id or "")
+            seg = spec.segment
+            inst_type = spec.instrument
+            if not sec_id or (seg == "IDX_I" and inst_type != "INDEX"):
+                target_seg = "NSE_FNO" if seg == "IDX_I" else seg
+                try:
+                    found = master.find(spec.symbol, target_seg, instrument_type=inst_type)
+                except FileNotFoundError:
+                    log(f"Refreshing {target_seg} instrument master...", int(10 + 70 * idx_s / total))
+                    try:
+                        master.refresh(target_seg, settings.dhan_access_token, settings.dhan_client_id)
+                        found = master.find(spec.symbol, target_seg, instrument_type=inst_type)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("InstrumentMaster refresh failed for %s: %s", target_seg, exc)
+                        found = None
+                if found is not None:
+                    sec_id = str(found.security_id)
+                    seg = found.segment.value
+                    inst_type = found.instrument_type
+                elif spec.symbol.upper() in INDEX_SEEDS:
+                    seed = INDEX_SEEDS[spec.symbol.upper()]
+                    sec_id = seed.security_id
+                    seg = seed.segment.value
+                    inst_type = seed.instrument_type
+            if not sec_id:
+                log(f"Skipping {spec.symbol}: missing securityId", int(15 + 75 * idx_s / total))
+                continue
+            log(f"Fetching {tf} bars for {spec.symbol} ({seg}:{sec_id})", int(15 + 75 * idx_s / total))
+            if is_daily:
+                frame = client.historical_daily(sec_id, seg, inst_type, from_d, to_d)
+                if frame.empty:
+                    log(f"Dhan returned 0 daily bars for {spec.symbol} ({from_d}..{to_d})", int(20 + 70 * idx_s / total))
+                    continue
+                store.save(spec.symbol, frame, "daily")
+                fetched[spec.symbol] = len(frame)
+            else:
+                frame = client.intraday_minute(sec_id, seg, inst_type, from_d, to_d, interval=interval)
+                if frame.empty and spec.symbol.upper() in INDEX_SEEDS and seg != "IDX_I":
+                    seed = INDEX_SEEDS[spec.symbol.upper()]
+                    frame = client.intraday_minute(
+                        seed.security_id, seed.segment.value, seed.instrument_type, from_d, to_d, interval=interval
+                    )
+                if frame.empty:
+                    log(f"Dhan returned 0 {tf} bars for {spec.symbol} ({from_d}..{to_d})", int(20 + 70 * idx_s / total))
+                    continue
+                merged = store.append(spec.symbol, frame, tf)
+                fetched[spec.symbol] = len(merged)
+                if need_daily_too:
+                    daily_from = (date.today() - timedelta(days=120)).isoformat()
+                    d_frame = client.historical_daily(sec_id, seg, inst_type, daily_from, to_d)
+                    if not d_frame.empty:
+                        store.save(spec.symbol, d_frame, "daily")
+
+        if not fetched:
+            raise ValueError(
+                f"Dhan returned 0 {tf} bars for {strategy_key} ({from_d}..{to_d}). "
+                "Check date range / Dhan credentials or use LOAD DEMO BARS for offline testing."
+            )
+        log(f"Fetched {tf} bars for {len(fetched)} symbols", 95)
+        return {"strategy": strategy_key, "timeframe": tf, "fetched": fetched}
+
+    @staticmethod
+    def _do_demo_populate(log) -> dict[str, Any]:
+        from .demo import populate
+
+        settings = Settings.load()
+        log("Generating synthetic DEMO-* daily & 5m bars...", 30)
+        summary = populate(settings.data_dir)
+        log("Populated synthetic DEMO-* bars in BarStore", 95)
+        return {"populated": summary}
+
+    @staticmethod
     def _do_instruments_refresh(log, params: dict[str, Any]) -> dict[str, Any]:
         settings = Settings.load()
         if not settings.has_dhan_credentials:
@@ -301,6 +443,26 @@ class JobRunner:
         frame = master.refresh(segment, settings.dhan_access_token, settings.dhan_client_id)
         log(f"Cached {len(frame)} rows for {segment}", 95)
         return {"segment": segment, "rows": len(frame)}
+
+
+def _risk_from_scenario(scenario, instruments: dict, capital: float):
+    from .execution.risk import RiskLimits, RiskManager
+
+    defaults = RiskLimits()
+    min_margin = min((i.margin_pct for i in instruments.values()), default=1.0)
+    default_notional = max(defaults.max_notional_per_trade, capital / max(min_margin, 1e-6))
+    return RiskManager(
+        RiskLimits(
+            entry_start=scenario.entry_start,
+            entry_end=scenario.entry_end,
+            square_off=scenario.square_off,
+            allow_overnight=scenario.allow_overnight,
+            max_notional_per_trade=scenario.max_notional_per_trade or default_notional,
+            max_loss_per_day_inr=scenario.max_loss_per_day_inr or defaults.max_loss_per_day_inr,
+            max_positions=scenario.max_positions or max(defaults.max_positions, len(instruments)),
+            max_order_qty=scenario.max_order_qty or defaults.max_order_qty,
+        )
+    )
 
 
 def _build_default(strategy_key: str, symbols: list[str]):

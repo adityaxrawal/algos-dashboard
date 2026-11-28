@@ -125,6 +125,74 @@ def list_backtests() -> list[str]:
     return sorted(names)
 
 
+@app.get("/api/backtests/context")
+def backtest_context(strategy: str, timeframe: str | None = None) -> dict:
+    from .config import ensure_within, validate_safe_name
+    from .data.store import BarStore
+    from .scenario import load_scenario
+
+    try:
+        strategy_key = validate_safe_name(strategy, "strategy")
+        if timeframe:
+            validate_safe_name(timeframe, "timeframe")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    cfg_dir = _data_dir().parent / "config"
+    if not cfg_dir.exists():
+        cfg_dir = Path("config")
+    try:
+        cfg_path = ensure_within(cfg_dir / f"{strategy_key}.json", cfg_dir)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not cfg_path.exists():
+        raise HTTPException(404, f"unknown strategy {strategy}")
+
+    sc = load_scenario(cfg_path)
+    tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
+    symbols = sc.names()
+    store = BarStore(_data_dir())
+
+    available: list[str] = []
+    missing: list[str] = []
+    min_dates: list[str] = []
+    max_dates: list[str] = []
+    total_bars = 0
+
+    for sym in symbols:
+        path = store._path(sym, tf)
+        if not path.exists():
+            missing.append(sym)
+            continue
+        idx_df = pd.read_parquet(path, columns=["close"])
+        if idx_df.empty:
+            missing.append(sym)
+            continue
+        available.append(sym)
+        total_bars += len(idx_df)
+        ts_idx = pd.to_datetime(idx_df.index)
+        min_dates.append(ts_idx.min().strftime("%Y-%m-%d"))
+        max_dates.append(ts_idx.max().strftime("%Y-%m-%d"))
+
+    demo_available_syms = [
+        sym for sym in symbols if store._path(f"DEMO-{sym}" if not sym.startswith("DEMO-") else sym, tf).exists()
+    ]
+    settings = Settings.load()
+    return _json_safe({
+        "strategy": strategy_key,
+        "timeframe": tf,
+        "symbols": symbols,
+        "available_symbols": available,
+        "missing_symbols": missing,
+        "has_data": len(available) > 0,
+        "demo_available": len(demo_available_syms) > 0,
+        "min_date": min(min_dates) if min_dates else None,
+        "max_date": max(max_dates) if max_dates else None,
+        "total_bars": total_bars,
+        "has_dhan_credentials": settings.has_dhan_credentials,
+    })
+
+
 def _safe_name(name: str) -> str:
     from .config import validate_safe_name
 
@@ -533,6 +601,16 @@ def submit_data_fetch(body: dict = _BODY_REQ) -> dict:
     return _json_safe(_jobs().run_data_fetch(body))
 
 
+@app.post("/api/jobs/data/fetch-strategy")
+def submit_strategy_fetch(body: dict = _BODY_REQ) -> dict:
+    return _json_safe(_jobs().run_strategy_fetch(body))
+
+
+@app.post("/api/jobs/data/demo")
+def submit_demo_populate() -> dict:
+    return _json_safe(_jobs().run_demo_populate())
+
+
 @app.post("/api/jobs/data/instruments")
 def submit_instruments_refresh(body: dict = _BODY_EMPTY) -> dict:
     return _json_safe(_jobs().run_instruments_refresh(body))
@@ -572,7 +650,7 @@ def data_store_inventory() -> list[dict]:
                 pf = pq.ParquetFile(path)
                 n_bars = int(pf.metadata.num_rows)
                 if n_bars > 0:
-                    idx_df = pd.read_parquet(path, columns=[])
+                    idx_df = pd.read_parquet(path, columns=["close"])
                     if len(idx_df.index) > 0:
                         first_ts = str(idx_df.index[0])
                         last_ts = str(idx_df.index[-1])
