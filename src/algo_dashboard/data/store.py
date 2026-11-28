@@ -1,19 +1,58 @@
-"""Local parquet-backed OHLCV store.
+"""Local parquet-backed OHLCV store with file locking, atomic writes, and UTC storage.
 
 Everything the backtester reads comes from here: either fetched from Dhan and
-persisted, or imported from a vendor CSV. The store is the single source of
-truth so results are reproducible.
+persisted, or imported from a vendor CSV. Timestamps are persisted as UTC in
+Parquet alongside provenance columns (`source`, `fetched_at`, `adjusted`), and
+returned in tz-aware Asia/Kolkata for market/strategy logic.
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import hashlib
+import os
+from collections.abc import Iterator
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 
 from ..config import ensure_within, validate_safe_name
+from .quality import (
+    QualityReport,
+    analyze_frame_quality,
+    ensure_ist_index,
+    ensure_utc_index,
+    validate_ohlcv,
+)
 
 COLUMNS = ["open", "high", "low", "close", "volume", "oi"]
+META_COLUMNS = ["source", "fetched_at", "adjusted"]
+
+
+@contextlib.contextmanager
+def _file_lock(lock_path: Path) -> Iterator[None]:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _atomic_write_parquet(frame: pd.DataFrame, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    try:
+        frame.to_parquet(tmp_path)
+        with tmp_path.open("rb") as fh:
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 class BarStore:
@@ -27,37 +66,82 @@ class BarStore:
         path = self.root / timeframe / f"{symbol}.parquet"
         return ensure_within(path, self.root)
 
-    def save(self, symbol: str, frame: pd.DataFrame, timeframe: str = "daily") -> Path:
-        frame = frame.copy()
-        frame.index.name = "timestamp"
+    def save(
+        self,
+        symbol: str,
+        frame: pd.DataFrame,
+        timeframe: str = "daily",
+        *,
+        source: str = "dhan",
+        adjusted: bool = False,
+    ) -> Path:
         path = self._path(symbol, timeframe)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        frame.to_parquet(path)
+        lock_path = path.with_suffix(".parquet.lock")
+        cleaned = validate_ohlcv(frame)
+        utc_frame = ensure_utc_index(cleaned)
+        utc_frame.index.name = "timestamp"
+        if "source" not in utc_frame.columns:
+            utc_frame["source"] = source
+        if "fetched_at" not in utc_frame.columns:
+            utc_frame["fetched_at"] = datetime.now(timezone.utc).isoformat()
+        if "adjusted" not in utc_frame.columns:
+            utc_frame["adjusted"] = bool(adjusted)
+        with _file_lock(lock_path):
+            _atomic_write_parquet(utc_frame, path)
         return path
 
-    def load(self, symbol: str, timeframe: str = "daily") -> pd.DataFrame | None:
+    def load_raw(self, symbol: str, timeframe: str = "daily") -> pd.DataFrame | None:
         path = self._path(symbol, timeframe)
         if not path.exists():
             return None
-        frame = pd.read_parquet(path)
+        lock_path = path.with_suffix(".parquet.lock")
+        with _file_lock(lock_path):
+            frame = pd.read_parquet(path)
         frame.index = pd.to_datetime(frame.index)
-        from .quality import ensure_ist_index, validate_ohlcv
-
         return ensure_ist_index(validate_ohlcv(frame))
 
-    def append(self, symbol: str, new_bars: pd.DataFrame, timeframe: str = "1m") -> pd.DataFrame:
-        """Merge new bars into existing history (idempotent on timestamp)."""
-        existing = self.load(symbol, timeframe)
-        if existing is None or existing.empty:
-            merged = new_bars
-        else:
-            merged = (
-                pd.concat([existing, new_bars])
-                .sort_index()
-                .loc[lambda f: ~f.index.duplicated(keep="last")]
-            )
-        self.save(symbol, merged, timeframe)
-        return merged
+    def load(self, symbol: str, timeframe: str = "daily") -> pd.DataFrame | None:
+        frame = self.load_raw(symbol, timeframe)
+        if frame is None:
+            return None
+        keep = [c for c in COLUMNS if c in frame.columns]
+        return frame[keep] if keep else frame
+
+    def append(
+        self,
+        symbol: str,
+        new_bars: pd.DataFrame,
+        timeframe: str = "1m",
+        *,
+        source: str = "dhan",
+        adjusted: bool = False,
+    ) -> pd.DataFrame:
+        """Merge new bars into existing history (locked, atomic, idempotent on timestamp)."""
+        path = self._path(symbol, timeframe)
+        lock_path = path.with_suffix(".parquet.lock")
+        cleaned_new = ensure_utc_index(validate_ohlcv(new_bars))
+        if "source" not in cleaned_new.columns:
+            cleaned_new["source"] = source
+        if "fetched_at" not in cleaned_new.columns:
+            cleaned_new["fetched_at"] = datetime.now(timezone.utc).isoformat()
+        if "adjusted" not in cleaned_new.columns:
+            cleaned_new["adjusted"] = bool(adjusted)
+
+        with _file_lock(lock_path):
+            if path.exists():
+                existing = ensure_utc_index(validate_ohlcv(pd.read_parquet(path)))
+                merged = (
+                    pd.concat([existing, cleaned_new])
+                    .sort_index()
+                    .loc[lambda f: ~f.index.duplicated(keep="last")]
+                )
+            else:
+                merged = cleaned_new
+            merged.index.name = "timestamp"
+            _atomic_write_parquet(merged, path)
+
+        keep = [c for c in COLUMNS if c in merged.columns]
+        return ensure_ist_index(merged[keep] if keep else merged)
 
     def symbols(self, timeframe: str = "daily") -> list[str]:
         folder = self.root / timeframe
@@ -81,7 +165,15 @@ class BarStore:
                 out[sym] = frame
         return out
 
-    def import_csv(self, symbol: str, csv_path: str | Path, timeframe: str = "daily") -> pd.DataFrame:
+    def import_csv(
+        self,
+        symbol: str,
+        csv_path: str | Path,
+        timeframe: str = "daily",
+        *,
+        source: str = "vendor_csv",
+        adjusted: bool = False,
+    ) -> pd.DataFrame:
         """Import a vendor CSV. Expects timestamp/date, open, high, low, close, volume columns."""
         frame = pd.read_csv(csv_path)
         lower = {c.lower(): c for c in frame.columns}
@@ -97,8 +189,40 @@ class BarStore:
                     rename[candidate] = col
                     break
         frame = frame.rename(columns=rename)[[c for c in COLUMNS if c in rename.values() or c in frame.columns]]
-        from .quality import ensure_ist_index, validate_ohlcv
-
         frame = ensure_ist_index(validate_ohlcv(frame))
-        self.save(symbol, frame, timeframe)
+        self.save(symbol, frame, timeframe, source=source, adjusted=adjusted)
         return frame
+
+    def data_version_hash(self, symbols: list[str], timeframe: str) -> str:
+        """Compute deterministic content hash across stored parquet files for reproducibility."""
+        h = hashlib.sha256()
+        for sym in sorted(symbols):
+            p = self._path(sym, timeframe)
+            h.update(sym.encode("utf-8"))
+            if not p.exists():
+                h.update(b"MISSING")
+                continue
+            df = self.load(sym, timeframe)
+            if df is None or df.empty:
+                h.update(b"EMPTY")
+                continue
+            h.update(f"{len(df)}:{df.index[0].isoformat()}:{df.index[-1].isoformat()}:{float(df['close'].sum()):.6f}".encode())
+        return h.hexdigest()[:16]
+
+    def quality_report(
+        self,
+        symbols: list[str] | None = None,
+        timeframe: str = "daily",
+        *,
+        as_of_date: date | None = None,
+    ) -> list[QualityReport]:
+        targets = symbols if symbols is not None else self.symbols(timeframe)
+        return [
+            analyze_frame_quality(
+                self.load(sym, timeframe),
+                symbol=sym,
+                timeframe=timeframe,
+                as_of_date=as_of_date,
+            )
+            for sym in targets
+        ]

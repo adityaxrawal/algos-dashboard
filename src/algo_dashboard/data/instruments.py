@@ -1,4 +1,4 @@
-"""Instrument master: security IDs, lot sizes, freeze quantities.
+"""Instrument master: security IDs, lot sizes, freeze quantities, tick normalization.
 
 Source of truth: Dhan's instrument list (CSV per exchange segment) —
 `GET /instrument/{exchange_segment}`. Cached locally after first download.
@@ -8,6 +8,7 @@ Never hardcode security IDs for F&O contracts (they change every expiry).
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -19,11 +20,47 @@ from ..types import Instrument, Segment
 INSTRUMENT_URL = "https://api.dhan.co/v2/instrument/{segment}"
 
 # Well-known spot index security IDs published by Dhan (IDX_I segment, data-only).
-# Spot indices are NOT tradable; live orders require an NSE_FNO contract ID.
+# Lot sizes updated per NSE Circular NSE/FAOP/70616 (NIFTY=65, BANKNIFTY=30, FINNIFTY=60, MIDCPNIFTY=120).
 INDEX_SEEDS = {
-    "NIFTY": Instrument("13", "NIFTY", Segment.IDX_I, "INDEX", lot_size=75, margin_pct=0.12),
-    "BANKNIFTY": Instrument("25", "BANKNIFTY", Segment.IDX_I, "INDEX", lot_size=35, margin_pct=0.12),
+    "NIFTY": Instrument("13", "NIFTY", Segment.IDX_I, "INDEX", lot_size=65, margin_pct=0.12),
+    "BANKNIFTY": Instrument("25", "BANKNIFTY", Segment.IDX_I, "INDEX", lot_size=30, margin_pct=0.12),
+    "FINNIFTY": Instrument("27", "FINNIFTY", Segment.IDX_I, "INDEX", lot_size=60, margin_pct=0.12),
+    "MIDCPNIFTY": Instrument("442", "MIDCPNIFTY", Segment.IDX_I, "INDEX", lot_size=120, margin_pct=0.12),
 }
+
+
+class InstrumentResolutionError(LookupError):
+    """Raised when a symbol cannot be resolved unambiguously."""
+
+
+@dataclass(frozen=True)
+class InstrumentDetails:
+    instrument: Instrument
+    underlying_symbol: str = ""
+    expiry_date: date | None = None
+    strike_price: float | None = None
+    option_type: str = ""
+    freeze_qty: int = 0
+    asm_gsm_flag: str = "N"
+
+
+def normalize_tick_size(raw_tick: float, instrument_type: str) -> float:
+    """Convert Dhan CSV F&O paise ticks (e.g. 5.0 -> ₹0.05) to rupees."""
+    if raw_tick <= 0:
+        return 0.05
+    if instrument_type.upper() in ("FUTIDX", "FUTSTK", "OPTIDX", "OPTSTK") and raw_tick >= 1.0:
+        return round(raw_tick / 100.0, 4)
+    return round(raw_tick, 4)
+
+
+def _normalize_freeze_qty(raw_freeze: float | None) -> int:
+    if raw_freeze is None or pd.isna(raw_freeze):
+        return 0
+    val = int(float(raw_freeze))
+    if val <= 0:
+        return 0
+    # Dhan CSV sm_freeze_qty stores (max_order_qty + 1) e.g. 1756, 901, 1801, 2761.
+    return val - 1 if val % 5 == 1 and val > 100 else val
 
 
 class InstrumentMaster:
@@ -32,12 +69,19 @@ class InstrumentMaster:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._frames: dict[str, pd.DataFrame] = {}
 
-    def refresh(self, segment: str, access_token: str, client_id: str) -> pd.DataFrame:
+    def refresh(
+        self,
+        segment: str,
+        access_token: str,
+        client_id: str,
+        *,
+        base_url: str = "https://api.dhan.co/v2",
+    ) -> pd.DataFrame:
         """Download the instrument CSV for a segment and cache it locally."""
-        url = INSTRUMENT_URL.format(segment=segment)
+        url = f"{base_url.rstrip('/')}/instrument/{segment}"
         resp = requests.get(url, headers={"access-token": access_token, "client-id": client_id}, timeout=60)
         resp.raise_for_status()
-        frame = pd.read_csv(io.StringIO(resp.text))
+        frame = pd.read_csv(io.StringIO(resp.text), low_memory=False)
         frame.columns = [c.strip().lower().replace(" ", "_") for c in frame.columns]
         frame.to_csv(self.cache_dir / f"{segment}.csv", index=False)
         self._frames[segment] = frame
@@ -52,7 +96,8 @@ class InstrumentMaster:
                 f"No cached instrument list for {segment}. Run: "
                 f"InstrumentMaster().refresh('{segment}', token, client_id)"
             )
-        frame = pd.read_csv(path)
+        frame = pd.read_csv(path, low_memory=False)
+        frame.columns = [c.strip().lower().replace(" ", "_") for c in frame.columns]
         self._frames[segment] = frame
         return frame
 
@@ -63,20 +108,54 @@ class InstrumentMaster:
         instrument_type: str | None = None,
         as_of: date | None = None,
     ) -> Instrument | None:
-        """Resolve an instrument from the cached CSV.
+        details = self.find_details(
+            trading_symbol,
+            segment=segment,
+            instrument_type=instrument_type,
+            as_of=as_of,
+        )
+        return details.instrument if details is not None else None
 
-        Supports exact `trading_symbol` matches and, for F&O contracts when
-        an underlying symbol (e.g. ``NIFTY`` with ``instrument_type="FUTIDX"``)
-        is supplied, selects the nearest non-expired contract on or after `as_of`.
-        """
+    def resolve_strict(
+        self,
+        trading_symbol: str,
+        segment: str = "NSE_FNO",
+        instrument_type: str | None = None,
+        as_of: date | None = None,
+    ) -> InstrumentDetails:
+        details = self.find_details(
+            trading_symbol,
+            segment=segment,
+            instrument_type=instrument_type,
+            as_of=as_of,
+            fail_on_ambiguous=True,
+        )
+        if details is None:
+            raise InstrumentResolutionError(
+                f"Instrument not found: symbol={trading_symbol!r}, segment={segment}, type={instrument_type}"
+            )
+        return details
+
+    def find_details(
+        self,
+        trading_symbol: str,
+        segment: str = "NSE_FNO",
+        instrument_type: str | None = None,
+        as_of: date | None = None,
+        *,
+        fail_on_ambiguous: bool = False,
+    ) -> InstrumentDetails | None:
         frame = self._load(segment)
-        sym_col = _first_col(frame, ("trading_symbol", "tradingsymbol", "sem_trading_symbol", "sem_custom_symbol"))
+        sym_col = _first_col(
+            frame,
+            ("trading_symbol", "tradingsymbol", "symbol_name", "sem_trading_symbol", "sem_custom_symbol"),
+        )
         if sym_col is None:
             return None
 
-        target = trading_symbol.upper()
+        target = trading_symbol.strip().upper()
         inst_col = _first_col(frame, ("instrument", "sem_instrument_name", "instrument_type"))
-        exp_col = _first_col(frame, ("expiry_date", "sem_expiry_date", "expiry"))
+        exp_col = _first_col(frame, ("sm_expiry_date", "expiry_date", "sem_expiry_date", "expiry"))
 
         rows = frame[frame[sym_col].astype(str).str.upper() == target]
         if rows.empty and segment == "NSE_FNO":
@@ -84,11 +163,14 @@ class InstrumentMaster:
             if und_col is not None:
                 mask = frame[und_col].astype(str).str.upper() == target
             else:
-                # Fallback: match leading symbol token (e.g. "NIFTY-..." or "NIFTY ...")
                 mask = frame[sym_col].astype(str).str.upper().str.match(rf"^{target}(?:[-_\s]|$)")
             if instrument_type and inst_col is not None:
                 mask = mask & (frame[inst_col].astype(str).str.upper() == instrument_type.upper())
             rows = frame[mask]
+        elif fail_on_ambiguous and len(rows) > 1 and not instrument_type:
+            raise InstrumentResolutionError(
+                f"Ambiguous symbol {trading_symbol!r} in {segment}: matched {len(rows)} rows"
+            )
 
         if rows.empty:
             return None
@@ -97,13 +179,34 @@ class InstrumentMaster:
         sec_col = _first_col(frame, ("security_id", "securityid", "sem_smst_security_id"))
         lot_col = _first_col(frame, ("lot_size", "sem_lot_units"))
         tick_col = _first_col(frame, ("tick_size", "sem_tick_size"))
+        freeze_col = _first_col(frame, ("sm_freeze_qty", "freeze_qty"))
+        strike_col = _first_col(frame, ("strike_price", "sem_strike_price"))
+        opt_col = _first_col(frame, ("option_type", "sem_option_type"))
+        asm_col = _first_col(frame, ("asm_gsm_flag",))
+        und_col = _first_col(frame, ("underlying_symbol", "sem_underlying_symbol"))
+
         sec_val = str(row[sec_col]) if sec_col else ""
         inst_val = str(row[inst_col]).upper() if inst_col else (instrument_type or "EQUITY").upper()
         lot_val = int(float(row[lot_col])) if lot_col and pd.notna(row[lot_col]) and float(row[lot_col]) > 0 else 1
-        tick_val = (
-            float(row[tick_col]) if tick_col and pd.notna(row[tick_col]) and float(row[tick_col]) > 0 else 0.05
-        )
-        return Instrument(
+        raw_tick = float(row[tick_col]) if tick_col and pd.notna(row[tick_col]) and float(row[tick_col]) > 0 else 0.05
+        tick_val = normalize_tick_size(raw_tick, inst_val)
+
+        exp_val: date | None = None
+        if exp_col and pd.notna(row[exp_col]) and str(row[exp_col]).strip():
+            parsed = pd.to_datetime(row[exp_col], errors="coerce")
+            if pd.notna(parsed):
+                exp_val = parsed.date()
+
+        strike_val: float | None = None
+        if strike_col and pd.notna(row[strike_col]):
+            try:
+                sv = float(row[strike_col])
+                if sv > 0:
+                    strike_val = sv
+            except (TypeError, ValueError):
+                pass
+
+        inst = Instrument(
             security_id=sec_val,
             symbol=str(row[sym_col]),
             segment=Segment(segment),
@@ -111,6 +214,15 @@ class InstrumentMaster:
             lot_size=lot_val,
             margin_pct=0.12 if "FNO" in segment else 1.0,
             tick_size=tick_val,
+        )
+        return InstrumentDetails(
+            instrument=inst,
+            underlying_symbol=str(row[und_col]).upper() if und_col and pd.notna(row[und_col]) else "",
+            expiry_date=exp_val,
+            strike_price=strike_val,
+            option_type=str(row[opt_col]).upper() if opt_col and pd.notna(row[opt_col]) else "",
+            freeze_qty=_normalize_freeze_qty(row[freeze_col]) if freeze_col else 0,
+            asm_gsm_flag=str(row[asm_col]).upper() if asm_col and pd.notna(row[asm_col]) else "N",
         )
 
     def index(self, name: str) -> Instrument:

@@ -16,7 +16,7 @@
       "segment": "NSE_FNO",
       "instrument": "FUTIDX",
       "security_id": "",
-      "lot_size": 35,
+      "lot_size": 30,
       "margin_pct": 0.12
     }
   ],
