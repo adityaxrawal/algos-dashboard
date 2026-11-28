@@ -5,6 +5,7 @@ import {
   FileText,
   FlaskConical,
   Layers,
+  Settings as SettingsIcon,
 } from "lucide-react";
 import { useTerminalStore } from "../../store/terminalStore";
 import type { WorkspaceId } from "../../types/terminal";
@@ -16,6 +17,7 @@ const NAV_ITEMS: { id: WorkspaceId; fkey: string; label: string; icon: typeof La
   { id: "F5_BLOTTER", fkey: "F5", label: "BLOTTER & RISK", icon: BarChart3 },
   { id: "F6_DATA", fkey: "F6", label: "DATA PIPELINE", icon: Database },
   { id: "F7_LOGS", fkey: "F7", label: "LOGS & ALERTS", icon: FileText },
+  { id: "F8_SETTINGS", fkey: "F8", label: "SETTINGS", icon: SettingsIcon },
 ];
 
 export function SideRail() {

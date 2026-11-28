@@ -28,6 +28,7 @@ export function FleetView() {
   } = useTerminalStore();
 
   const [liveConfirmTarget, setLiveConfirmTarget] = useState<string | null>(null);
+  const [liveConfirmText, setLiveConfirmText] = useState("");
 
   const strategies = Array.from(new Set(deployments.map((d) => d.strategy)));
   const paperCapital = deployments
@@ -358,8 +359,8 @@ export function FleetView() {
 
       {/* Live Deploy Confirmation Modal */}
       {liveConfirmTarget && (
-        <div className="modal-backdrop" onClick={() => setLiveConfirmTarget(null)}>
-          <div className="modal-box" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop" onClick={() => { setLiveConfirmTarget(null); setLiveConfirmText(""); }}>
+          <div className="modal-box" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="panel-head">
               <span>CONFIRM LIVE DEPLOYMENT</span>
             </div>
@@ -369,18 +370,27 @@ export function FleetView() {
                 <span className="neg">LIVE REAL-MONEY MODE</span> via DhanBroker?
               </div>
               <div className="muted mono" style={{ fontSize: 11 }}>
-                Ensure NSE_FNO contracts &amp; Dhan credentials are valid. Orders will route to live exchange.
+                Ensure NSE_FNO contracts, static IP, &amp; Dhan credentials are valid. Type <b>LIVE</b> below to unlock.
               </div>
+              <input
+                className="term-input"
+                placeholder="Type LIVE to confirm"
+                value={liveConfirmText}
+                onChange={(e) => setLiveConfirmText(e.target.value)}
+              />
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button className="btn" onClick={() => setLiveConfirmTarget(null)}>
+                <button className="btn" onClick={() => { setLiveConfirmTarget(null); setLiveConfirmText(""); }}>
                   CANCEL
                 </button>
                 <button
                   className="btn btn-neg"
+                  disabled={liveConfirmText.trim().toUpperCase() !== "LIVE"}
                   onClick={async () => {
                     const target = liveConfirmTarget;
+                    const txt = liveConfirmText.trim().toUpperCase();
                     setLiveConfirmTarget(null);
-                    await controlWorker(target, "live", "start", true);
+                    setLiveConfirmText("");
+                    await controlWorker(target, "live", "start", true, txt);
                   }}
                 >
                   CONFIRM DEPLOY LIVE

@@ -4,6 +4,7 @@ export function connectTerminalWS(
   path: string,
   onMessage: MessageHandler,
   onStatus?: (connected: boolean) => void,
+  onOpen?: () => void,
 ): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
@@ -17,6 +18,7 @@ export function connectTerminalWS(
 
     ws.onopen = () => {
       onStatus?.(true);
+      onOpen?.();
     };
 
     ws.onmessage = (ev) => {

@@ -1,15 +1,22 @@
 import type {
+  AuditLogRowDTO,
   BacktestContext,
   BacktestSummary,
+  CapabilityCheckDTO,
   DataStoreRow,
   Deployment,
   DhanAccountSnapshot,
   DhanStatus,
+  DurableEventDTO,
   JobRecord,
   JournalState,
+  OutboxAlertDTO,
   PositionsResponse,
+  ReconcileResultDTO,
+  SanitizedSettingsDTO,
   StrategyBarsResponse,
   StrategyMode,
+  StrategySpecDTO,
   TelemetryEvent,
   ValidationReport,
 } from "../types/terminal";
@@ -40,10 +47,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(patch),
     }),
-  startDeployment: (strategy: string, mode: StrategyMode, confirmLive = false) =>
+  startDeployment: (strategy: string, mode: StrategyMode, confirmLive = false, confirmText?: string) =>
     req(`/api/deployments/${strategy}/${mode}/start`, {
       method: "POST",
-      body: JSON.stringify({ confirm_live: confirmLive }),
+      body: JSON.stringify({ confirm_live: confirmLive, ...(confirmText ? { confirm_text: confirmText } : {}) }),
     }),
   stopDeployment: (strategy: string, mode: StrategyMode) =>
     req(`/api/deployments/${strategy}/${mode}/stop`, { method: "POST" }),
@@ -56,6 +63,43 @@ export const api = {
   resetKillDeployment: (strategy: string, mode: StrategyMode) =>
     req(`/api/deployments/${strategy}/${mode}/reset-kill`, { method: "POST" }),
   killAll: () => req<{ status: string; affected: string[] }>("/api/deployments/kill-all", { method: "POST" }),
+  triggerKillLayer2: () => req<Record<string, unknown>>("/api/kill-switch/layer2", { method: "POST" }),
+  triggerKillLayer3: (confirmText: string) =>
+    req<Record<string, unknown>>("/api/kill-switch/layer3", {
+      method: "POST",
+      body: JSON.stringify({ confirm_text: confirmText }),
+    }),
+
+  strategySpecs: () => req<Record<string, StrategySpecDTO>>("/api/strategies/specs"),
+  checkCapability: (body: { strategy: string; instruments: Record<string, unknown>[]; timeframe?: string }) =>
+    req<CapabilityCheckDTO>("/api/strategies/capability", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  backtestRuns: (strategy?: string, limit = 50) =>
+    req<Record<string, unknown>[]>(
+      `/api/backtests/runs?limit=${limit}${strategy ? `&strategy=${encodeURIComponent(strategy)}` : ""}`
+    ),
+  reconcileContractNote: (source: "journal" | "backtest", actualCharges: Record<string, number>, runId?: string) =>
+    req<ReconcileResultDTO>("/api/reports/reconcile", {
+      method: "POST",
+      body: JSON.stringify({ source, actual_charges: actualCharges, ...(runId ? { run_id: runId } : {}) }),
+    }),
+  eventsSince: (afterId = 0, limit = 200) =>
+    req<DurableEventDTO[]>(`/api/events?after_id=${afterId}&limit=${limit}`),
+  alerts: (status?: string, limit = 50) =>
+    req<OutboxAlertDTO[]>(`/api/alerts?limit=${limit}${status ? `&status=${encodeURIComponent(status)}` : ""}`),
+  sendTestEmail: (recipient?: string) =>
+    req<Record<string, unknown>>("/api/alerts/test-email", {
+      method: "POST",
+      body: JSON.stringify(recipient ? { recipient } : {}),
+    }),
+  settings: () => req<SanitizedSettingsDTO>("/api/settings"),
+  auditLog: (limit = 100) => req<AuditLogRowDTO[]>(`/api/audit?limit=${limit}`),
+  opsPreflight: (requireStaticIp = true) =>
+    req<Record<string, unknown>>(`/api/ops/preflight?require_static_ip=${requireStaticIp}`),
+  opsBackup: () =>
+    req<Record<string, unknown>>("/api/ops/backup", { method: "POST", body: JSON.stringify({ verify: true }) }),
 
   strategyBars: (strategy: string, symbol?: string, timeframe?: string, limit = 300) => {
     const p = new URLSearchParams({ limit: String(limit) });

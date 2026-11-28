@@ -4,7 +4,8 @@ export type WorkspaceId =
   | "F4_BACKTEST"
   | "F5_BLOTTER"
   | "F6_DATA"
-  | "F7_LOGS";
+  | "F7_LOGS"
+  | "F8_SETTINGS";
 
 export type StrategyMode = "paper" | "live";
 export type StrategyTabMode = "backtest" | "paper" | "live";
@@ -220,4 +221,86 @@ export interface StrategyBarsResponse {
   last_ts?: string | null;
   bars: BarPoint[];
   overlays: Record<string, { time: string; value: number }[]>;
+}
+
+export interface StrategyParamSpecDTO {
+  name: string;
+  type_name: string;
+  default: unknown;
+  min_val: number | null;
+  max_val: number | null;
+  description: string;
+}
+
+export interface StrategySpecDTO {
+  strategy_id: string;
+  name: string;
+  hypothesis: string;
+  timeframe: string;
+  supported_instruments: string[];
+  warmup_bars: number;
+  allows_overnight: boolean;
+  params: StrategyParamSpecDTO[];
+}
+
+export interface CapabilityCheckDTO {
+  strategy_id: string;
+  timeframe: string;
+  eligible: boolean;
+  reasons: string[];
+  per_symbol: Record<string, { instrument_type: string; supported: boolean; bars: number | null; eligible: boolean; reasons: string[] }>;
+}
+
+export interface OutboxAlertDTO {
+  alert_id: string;
+  dedupe_key: string | null;
+  severity: string;
+  subject: string;
+  body: string;
+  status: "PENDING" | "SENT" | "FAILED";
+  attempts: number;
+  next_retry_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface SanitizedSettingsDTO {
+  dhan_credentials_configured: boolean;
+  dhan_client_id_masked: string;
+  live_trading_enabled: boolean;
+  paper_capital: number;
+  data_dir: string;
+  smtp_configured: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_recipients: string[];
+  api_token_required: boolean;
+  default_risk_limits: Record<string, unknown>;
+}
+
+export interface AuditLogRowDTO {
+  id: number;
+  actor: string;
+  action: string;
+  target: string;
+  details: Record<string, unknown>;
+  ts_utc: string;
+}
+
+export interface ReconcileResultDTO {
+  modelled_total_inr: number;
+  actual_total_inr: number;
+  total_diff_inr: number;
+  line_items: { item: string; modelled_inr: number; actual_inr: number; diff_inr: number; diff_pct: number }[];
+}
+
+export interface DurableEventDTO {
+  event_id: number;
+  run_id: string | null;
+  event_type: string;
+  severity: string;
+  payload: Record<string, unknown>;
+  ts_utc: string;
 }

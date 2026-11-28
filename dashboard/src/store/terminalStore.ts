@@ -4,6 +4,7 @@ import type {
   BacktestSummary,
   Deployment,
   DhanStatus,
+  DurableEventDTO,
   JobRecord,
   JournalState,
   PositionsResponse,
@@ -32,6 +33,8 @@ interface TerminalStore {
   comparison: Record<string, unknown>[];
   jobs: JobRecord[];
   logs: TelemetryEvent[];
+  durableEvents: DurableEventDTO[];
+  lastEventId: number;
   toast: { text: string; level: "info" | "ok" | "err" } | null;
   apiError: string | null;
   wsConnected: boolean;
@@ -46,15 +49,19 @@ interface TerminalStore {
 
   refreshCore: () => Promise<void>;
   refreshBacktests: () => Promise<void>;
+  syncEventsSince: () => Promise<void>;
   pushTelemetryEvent: (ev: TelemetryEvent) => void;
 
   controlWorker: (
     strategy: string,
     mode: StrategyMode,
     action: "start" | "stop" | "pause" | "resume" | "square-off" | "reset-kill",
-    confirmLive?: boolean
+    confirmLive?: boolean,
+    confirmText?: string
   ) => Promise<void>;
   killAll: () => Promise<void>;
+  killLayer2: () => Promise<void>;
+  killLayer3: (confirmText: string) => Promise<void>;
 }
 
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
@@ -75,6 +82,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   comparison: [],
   jobs: [],
   logs: [],
+  durableEvents: [],
+  lastEventId: 0,
   toast: null,
   apiError: null,
   wsConnected: false,
@@ -153,6 +162,22 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
     });
   },
 
+  syncEventsSince: async () => {
+    try {
+      const afterId = get().lastEventId;
+      const incoming = await api.eventsSince(afterId, 200);
+      if (incoming.length > 0) {
+        const maxId = incoming.reduce((acc, e) => Math.max(acc, e.event_id), afterId);
+        set((st) => ({
+          durableEvents: [...st.durableEvents, ...incoming].slice(-300),
+          lastEventId: maxId,
+        }));
+      }
+    } catch {
+      // ignore if DB not yet initialized
+    }
+  },
+
   pushTelemetryEvent: (ev) =>
     set((st) => {
       const nextLogs =
@@ -166,9 +191,9 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       return { logs: nextLogs, jobs: nextJobs };
     }),
 
-  controlWorker: async (strategy, mode, action, confirmLive = false) => {
+  controlWorker: async (strategy, mode, action, confirmLive = false, confirmText) => {
     try {
-      if (action === "start") await api.startDeployment(strategy, mode, confirmLive);
+      if (action === "start") await api.startDeployment(strategy, mode, confirmLive, confirmText);
       else if (action === "stop") await api.stopDeployment(strategy, mode);
       else if (action === "pause") await api.pauseDeployment(strategy, mode);
       else if (action === "resume") await api.resumeDeployment(strategy, mode);
@@ -184,7 +209,29 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   killAll: async () => {
     try {
       const res = await api.killAll();
-      get().showToast(`KILL ALL executed (${res.affected.length} workers halted)`, "err");
+      get().showToast(`KILL ALL Layer 1 executed (${res.affected.length} workers halted)`, "err");
+      set({ killModalOpen: false });
+      await get().refreshCore();
+    } catch (err) {
+      get().showToast(err instanceof Error ? err.message : String(err), "err");
+    }
+  },
+
+  killLayer2: async () => {
+    try {
+      await api.triggerKillLayer2();
+      get().showToast("Layer 2 Direct Broker Order Cancel & Position Exit executed", "err");
+      set({ killModalOpen: false });
+      await get().refreshCore();
+    } catch (err) {
+      get().showToast(err instanceof Error ? err.message : String(err), "err");
+    }
+  },
+
+  killLayer3: async (confirmText: string) => {
+    try {
+      await api.triggerKillLayer3(confirmText);
+      get().showToast("Layer 3 Dhan Account Kill Switch ACTIVATED", "err");
       set({ killModalOpen: false });
       await get().refreshCore();
     } catch (err) {

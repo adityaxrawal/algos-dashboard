@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { connectTerminalWS } from "./api/ws";
 import { CommandPalette } from "./components/terminal/CommandPalette";
 import { SideRail } from "./components/terminal/SideRail";
@@ -10,6 +10,7 @@ import { BlotterRiskView } from "./views/BlotterRiskView";
 import { DataPipelineView } from "./views/DataPipelineView";
 import { FleetView } from "./views/FleetView";
 import { LogsView } from "./views/LogsView";
+import { SettingsView } from "./views/SettingsView";
 import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
 const FKEY_MAP: Record<string, WorkspaceId> = {
@@ -19,6 +20,7 @@ const FKEY_MAP: Record<string, WorkspaceId> = {
   F5: "F5_BLOTTER",
   F6: "F6_DATA",
   F7: "F7_LOGS",
+  F8: "F8_SETTINGS",
 };
 
 function App() {
@@ -28,15 +30,20 @@ function App() {
   const killModalOpen = useTerminalStore((s) => s.killModalOpen);
   const setKillModalOpen = useTerminalStore((s) => s.setKillModalOpen);
   const killAll = useTerminalStore((s) => s.killAll);
+  const killLayer2 = useTerminalStore((s) => s.killLayer2);
+  const killLayer3 = useTerminalStore((s) => s.killLayer3);
   const refreshCore = useTerminalStore((s) => s.refreshCore);
   const refreshBacktests = useTerminalStore((s) => s.refreshBacktests);
+  const syncEventsSince = useTerminalStore((s) => s.syncEventsSince);
   const pushTelemetryEvent = useTerminalStore((s) => s.pushTelemetryEvent);
   const setWsConnected = useTerminalStore((s) => s.setWsConnected);
   const toast = useTerminalStore((s) => s.toast);
+  const [layer3ConfirmText, setLayer3ConfirmText] = useState("");
 
   useEffect(() => {
     refreshCore();
     refreshBacktests();
+    syncEventsSince();
     const id = window.setInterval(refreshCore, 5000);
 
     const closeTelem = connectTerminalWS(
@@ -47,6 +54,10 @@ function App() {
         }
       },
       setWsConnected,
+      () => {
+        syncEventsSince();
+        refreshCore();
+      },
     );
 
     return () => {
@@ -87,10 +98,11 @@ function App() {
         {workspace === "F5_BLOTTER" && <BlotterRiskView />}
         {workspace === "F6_DATA" && <DataPipelineView />}
         {workspace === "F7_LOGS" && <LogsView />}
+        {workspace === "F8_SETTINGS" && <SettingsView />}
       </main>
 
       <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · ⌘K:COMMAND</span>
+        <span>F1:FLEET · F2:STRATEGY · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · ⌘K:COMMAND</span>
         <span className={toast?.level === "err" ? "neg" : toast?.level === "ok" ? "pos" : "amber"}>
           {toast ? toast.text : "READY"}
         </span>
@@ -99,18 +111,44 @@ function App() {
       <CommandPalette />
 
       {killModalOpen && (
-        <div className="modal-backdrop" onClick={() => setKillModalOpen(false)}>
-          <div className="modal-box" style={{ maxWidth: 440, borderColor: "var(--neg)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop" onClick={() => { setKillModalOpen(false); setLayer3ConfirmText(""); }}>
+          <div className="modal-box" style={{ maxWidth: 480, borderColor: "var(--neg)" }} onClick={(e) => e.stopPropagation()}>
             <div className="panel-head" style={{ color: "var(--neg)" }}>
-              <span>EMERGENCY KILL-SWITCH / FLATTEN ALL</span>
+              <span>EMERGENCY 3-LAYER KILL SWITCH</span>
             </div>
             <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div className="mono">
-                This will immediately engage all risk kill-switches, square off all open INTRADAY positions, and halt every running Paper &amp; Live worker.
+                <b>Layer 1 (Engine):</b> Engage risk kill switches, square off INTRADAY positions, halt all workers.
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn" onClick={() => setKillModalOpen(false)}>CANCEL</button>
-                <button className="btn btn-neg" onClick={killAll}>CONFIRM KILL ALL</button>
+                <button className="btn btn-amber" onClick={killLayer2}>LAYER 2 (DIRECT API FLATTEN)</button>
+                <button className="btn btn-neg" onClick={killAll}>LAYER 1 KILL ALL</button>
+              </div>
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="mono muted" style={{ fontSize: 11 }}>
+                  <b>Layer 3 (Dhan Account Kill Switch):</b> Disables Dhan trading for the entire day. Type <b>KILL</b> to unlock.
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input
+                    className="term-input"
+                    placeholder="Type KILL for Layer 3"
+                    value={layer3ConfirmText}
+                    onChange={(e) => setLayer3ConfirmText(e.target.value)}
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    className="btn btn-neg"
+                    disabled={layer3ConfirmText.trim().toUpperCase() !== "KILL"}
+                    onClick={async () => {
+                      const txt = layer3ConfirmText.trim().toUpperCase();
+                      setLayer3ConfirmText("");
+                      await killLayer3(txt);
+                    }}
+                  >
+                    ACTIVATE L3
+                  </button>
+                </div>
               </div>
             </div>
           </div>

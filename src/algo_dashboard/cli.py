@@ -79,27 +79,50 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     store = BarStore(settings.data_dir)
     to = args.to or date.today().isoformat()
     from_ = args.from_
+    tf = getattr(args, "timeframe", "daily") or "daily"
+    oi = bool(getattr(args, "oi", False))
     for symbol, security_id in _symbol_specs(args):
-        frame = client.historical_daily(
-            security_id=security_id,
-            exchange_segment=args.segment,
-            instrument=args.instrument,
-            from_date=from_,
-            to_date=to,
-        )
-        if frame.empty:
-            logger.warning("no daily bars for %s", symbol)
-            continue
-        store.save(symbol, frame, "daily")
-        logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
+        if tf == "daily":
+            frame = client.historical_daily(
+                security_id=security_id,
+                exchange_segment=args.segment,
+                instrument=args.instrument,
+                from_date=from_,
+                to_date=to,
+                oi=oi,
+            )
+            if frame.empty:
+                logger.warning("no daily bars for %s", symbol)
+                continue
+            store.save(symbol, frame, "daily", source="dhan")
+            logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
+        else:
+            if not (tf.endswith("m") and tf[:-1].isdigit()):
+                sys.exit(f"invalid timeframe {tf!r}; expected 'daily' or '1m'|'5m'|'15m'|'25m'|'60m'")
+            interval = int(tf[:-1])
+            frame = client.intraday_minute(
+                security_id=security_id,
+                exchange_segment=args.segment,
+                instrument=args.instrument,
+                from_date=from_,
+                to_date=to,
+                interval=interval,
+                oi=oi,
+            )
+            if frame.empty:
+                logger.warning("no %s bars for %s", tf, symbol)
+                continue
+            merged = store.append(symbol, frame, tf, source="dhan")
+            logger.info("saved %s (%s): fetched %d bars, store total %d bars", symbol, tf, len(frame), len(merged))
 
 
 def cmd_collect_bars(args, settings: Settings) -> None:
-    """Persist the rolling 5-day minute window from Dhan every day."""
+    """Persist recent minute bars from Dhan (chunked automatically if > 90 days)."""
     client = _client(settings)
     store = BarStore(settings.data_dir)
+    days = int(getattr(args, "days", INTRADAY_WINDOW_DAYS) or INTRADAY_WINDOW_DAYS)
     to = date.today().isoformat()
-    from_ = (date.today() - timedelta(days=INTRADAY_WINDOW_DAYS)).isoformat()
+    from_ = (date.today() - timedelta(days=days)).isoformat()
     for symbol, security_id in _symbol_specs(args):
         frame = client.intraday_minute(
             security_id=security_id,
@@ -112,7 +135,7 @@ def cmd_collect_bars(args, settings: Settings) -> None:
         if frame.empty:
             logger.warning("no minute bars for %s", symbol)
             continue
-        merged = store.append(symbol, frame, f"{args.interval}m")
+        merged = store.append(symbol, frame, f"{args.interval}m", source="dhan")
         logger.info("appended %s: window %d bars, store now %d bars", symbol, len(frame), len(merged))
 
 
@@ -237,19 +260,48 @@ def cmd_backtest(args, settings: Settings) -> None:
         cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
         starting_capital=resolved["capital"],
         risk=risk,
+        enforce_max_hold=True,
+        force_intraday_squareoff=True,
     )
     result = engine.run(strategy, data, benchmark=bench, benchmark_symbol=bench_sym)
 
-    print(f"\n=== {strategy_key} backtest ===")
+    is_syn = any(s.startswith("DEMO-") for s in symbols)
+    print(f"\n=== {strategy_key} backtest ({'SYNTHETIC' if is_syn else 'REAL'}) ===")
     print(json.dumps(result.summary(), indent=2))
+    if any(result.skipped_trades.values()) or result.rejected_count:
+        print(f"diagnostics: skipped={result.skipped_trades} rejected={result.rejected_count}")
     if not result.trades.empty:
+        from .backtest.repro import save_backtest_run
+        from .db import Database
+
         out = settings.data_dir / "backtests" / f"{strategy_key}-{date.today().isoformat()}"
         out.parent.mkdir(parents=True, exist_ok=True)
         result.trades.to_csv(f"{out}-trades.csv", index=False)
         result.equity.to_frame().to_csv(f"{out}-equity.csv")
-        # CR-14: metrics persist alongside the CSVs so the dashboard can serve them
         Path(f"{out}-summary.json").write_text(json.dumps(result.summary(), indent=2))
-        print(f"\ntrades -> {out}-trades.csv")
+
+        db = Database(settings.data_dir / "algo.db")
+        manifest = save_backtest_run(
+            strategy=strategy_key,
+            result=result,
+            config={
+                "strategy": strategy_key,
+                "symbols": symbols,
+                "timeframe": tf,
+                "capital": resolved["capital"],
+                "slippage_bps": resolved["slippage_bps"],
+                "params": scenario.params if scenario is not None else {},
+            },
+            data=data,
+            timeframe=tf,
+            data_dir=settings.data_dir,
+            db=db,
+            config_id=str(args.config) if getattr(args, "config", None) else None,
+            is_synthetic=is_syn,
+        )
+        run_id = manifest["run_id"]
+        print(f"\nrun_id -> {run_id}")
+        print(f"trades -> {out}-trades.csv")
 
 
 def _build_strategy(strategy_key: str, symbols: list[str], scenario=None, events: set | None = None):
@@ -584,10 +636,10 @@ def _backtest_risk_factory(instruments: dict[str, Instrument], capital: float, a
 
 
 def cmd_validate(args, settings: Settings) -> None:
-    """Out-of-sample validation: regimes + walk-forward on real data in the store."""
+    """Out-of-sample validation: regimes + walk-forward + deployment gate on real data in the store."""
     from datetime import date as _date
 
-    from .backtest.validate import validation_report
+    from .backtest.validate import full_validation_report
 
     resolved = _load_cli_scenario(args, settings)
     strategy_key = resolved["strategy"]
@@ -639,7 +691,7 @@ def cmd_validate(args, settings: Settings) -> None:
         if scenario is not None
         else (STRATEGY_TIMEFRAME.get(strategy_key) == "daily")
     )
-    report = validation_report(
+    report = full_validation_report(
         lambda: _build_strategy(strategy_key, list(data), scenario=scenario, events=resolved["events"]),
         data, instruments, bench, train, test,
         cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
@@ -695,8 +747,86 @@ def cmd_instruments(args, settings: Settings) -> None:
     master = InstrumentMaster(settings.data_dir / "instruments")
     if not settings.has_dhan_credentials:
         sys.exit("need Dhan credentials to refresh the instrument master")
-    frame = master.refresh(args.segment, settings.dhan_access_token, settings.dhan_client_id)
+    frame = master.refresh(args.segment, settings.dhan_access_token, settings.dhan_client_id, base_url=settings.api_base)
     print(f"cached {len(frame)} instruments for {args.segment} -> {settings.data_dir}/instruments/{args.segment}.csv")
+
+
+def cmd_data_report(args, settings: Settings) -> None:
+    store = BarStore(settings.data_dir)
+    symbols = args.symbols if args.symbols else None
+    reports = store.quality_report(symbols=symbols, timeframe=args.timeframe, as_of_date=date.today())
+    payload = [r.as_dict() for r in reports]
+    print(json.dumps(payload, indent=2))
+
+
+def cmd_db_init(args, settings: Settings) -> None:
+    from .db import Database, current_schema_version
+
+    db = Database(settings.data_dir / "algo.db")
+    with db.connection() as conn:
+        ver = current_schema_version(conn)
+    print(json.dumps({"db": str(settings.data_dir / "algo.db"), "schema_version": ver, "journal_mode": "WAL"}, indent=2))
+
+
+def cmd_preflight(args, settings: Settings) -> None:
+    from .ops import run_live_preflight
+
+    rep = run_live_preflight(settings, require_static_ip=not args.skip_ip_check)
+    print(json.dumps(rep.as_dict(), indent=2))
+    if not rep.passed:
+        sys.exit(1)
+
+
+def cmd_promotion_check(args, settings: Settings) -> None:
+    from .execution.journal import TradeJournal
+    from .ops import evaluate_paper_promotion
+
+    rep = evaluate_paper_promotion(
+        TradeJournal(settings.data_dir / "journal"),
+        args.strategy,
+        backtest_expectancy_inr=args.bt_expectancy,
+    )
+    print(json.dumps(rep, indent=2))
+    if not rep["passed"]:
+        sys.exit(1)
+
+
+def cmd_backup(args, settings: Settings) -> None:
+    from pathlib import Path as _Path
+
+    from .ops import create_backup, verify_backup_restore
+
+    snap = create_backup(
+        settings.data_dir,
+        _Path("config"),
+        backup_root=_Path(args.target) if args.target else None,
+        retention=args.retention,
+    )
+    out = {"backup": snap}
+    if args.restore_check:
+        out["restore_check"] = verify_backup_restore(_Path(snap["snapshot_dir"]))
+    print(json.dumps(out, indent=2))
+    if args.restore_check and not out["restore_check"]["passed"]:
+        sys.exit(1)
+
+
+def cmd_eod_report(args, settings: Settings) -> None:
+    from .ops import run_daily_maintenance
+
+    rep = run_daily_maintenance(settings, flush_alerts=args.flush_alerts)
+    print(json.dumps(rep, indent=2))
+
+
+def cmd_generate_launchd(args, settings: Settings) -> None:
+    from pathlib import Path as _Path
+
+    from .ops import install_launchd_plists
+
+    written = install_launchd_plists(
+        repo_dir=_Path.cwd(),
+        target_dir=_Path(args.out_dir) if args.out_dir else None,
+    )
+    print(json.dumps({"written": [str(p) for p in written]}, indent=2))
 
 
 def _add_instrument_flags(p: argparse.ArgumentParser) -> None:
@@ -720,17 +850,20 @@ def build_parser() -> argparse.ArgumentParser:
         "instrument": {"default": "EQUITY", "help": "EQUITY | FUTIDX | OPTIDX | FUTSTK | OPTSTK"},
     }
 
-    p = sub.add_parser("fetch-history", help="fetch daily bars into the parquet store")
+    p = sub.add_parser("fetch-history", help="fetch daily or intraday bars into the parquet store")
     for name, kw in common.items():
         p.add_argument(f"--{name}", **kw)
     p.add_argument("--from", dest="from_", default="2022-01-01")
     p.add_argument("--to", default=None)
+    p.add_argument("--timeframe", default="daily", help="daily | 1m | 5m | 15m | 25m | 60m")
+    p.add_argument("--oi", action="store_true", help="include open interest")
     p.set_defaults(func=cmd_fetch_history)
 
-    p = sub.add_parser("collect-bars", help="append the rolling minute-bar window (run daily)")
+    p = sub.add_parser("collect-bars", help="append recent minute bars (chunked automatically)")
     for name, kw in common.items():
         p.add_argument(f"--{name}", **kw)
     p.add_argument("--interval", type=int, default=5, choices=[1, 5, 15, 25, 60])
+    p.add_argument("--days", type=int, default=7, help="lookback calendar days (up to 5 years)")
     p.set_defaults(func=cmd_collect_bars)
 
     p = sub.add_parser("backtest", help="run a backtest from stored bars")
@@ -805,6 +938,37 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("instruments", help="refresh the instrument master")
     p.add_argument("--segment", default="NSE_FNO")
     p.set_defaults(func=cmd_instruments)
+
+    p = sub.add_parser("data-report", help="coverage and data quality report for stored bars")
+    p.add_argument("--timeframe", default="daily")
+    p.add_argument("--symbols", nargs="+", default=None)
+    p.set_defaults(func=cmd_data_report)
+
+    p = sub.add_parser("db-init", help="initialize/migrate SQLite WAL database")
+    p.set_defaults(func=cmd_db_init)
+
+    p = sub.add_parser("preflight", help="verify Dhan token, static IP, kill-switch, and live readiness")
+    p.add_argument("--skip-ip-check", action="store_true", help="skip egress IP vs registered IP comparison")
+    p.set_defaults(func=cmd_preflight)
+
+    p = sub.add_parser("promotion-check", help="evaluate Q5 20-session paper-to-live promotion gate")
+    p.add_argument("--strategy", required=True)
+    p.add_argument("--bt-expectancy", type=float, default=None, help="replayed backtest expectancy (INR/trade)")
+    p.set_defaults(func=cmd_promotion_check)
+
+    p = sub.add_parser("backup", help="run online SQLite + config/journal backup and optional restore drill")
+    p.add_argument("--target", default=None, help="backup root directory (default ~/Backups/algo-dashboard)")
+    p.add_argument("--retention", type=int, default=30)
+    p.add_argument("--restore-check", action="store_true", help="verify SHA256 checksums and SQLite integrity")
+    p.set_defaults(func=cmd_backup)
+
+    p = sub.add_parser("eod-report", help="run EOD summary report, backup, log rotation, and optional outbox flush")
+    p.add_argument("--flush-alerts", action="store_true", help="deliver pending SMTP alerts in SQLite outbox")
+    p.set_defaults(func=cmd_eod_report)
+
+    p = sub.add_parser("generate-launchd", help="generate macOS LaunchAgents + caffeinate plists")
+    p.add_argument("--out-dir", default=None, help="target directory (default ~/Library/LaunchAgents)")
+    p.set_defaults(func=cmd_generate_launchd)
 
     return parser
 
