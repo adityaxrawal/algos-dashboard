@@ -22,19 +22,22 @@ export function TableHead({ columns }: { columns: TableColumn[] }) {
 interface TablePanelProps {
   title: ReactNode;
   headerRight?: ReactNode;
-  maxHeight?: number;
   columns?: TableColumn[];
   children: ReactNode;
 }
 
-export function TablePanel({ title, headerRight, maxHeight = 240, columns, children }: TablePanelProps) {
+/**
+ * A panel whose table fills the panel body (flex:1 + internal scroll + sticky
+ * header). It stretches to its grid cell — never a fixed pixel height.
+ */
+export function TablePanel({ title, headerRight, columns, children }: TablePanelProps) {
   return (
     <div className="panel">
       <div className="panel-head">
         <span>{title}</span>
         {headerRight}
       </div>
-      <div className="table-wrap" style={{ maxHeight }}>
+      <div className="table-wrap">
         <table className="term-table">
           {columns && <TableHead columns={columns} />}
           {children}

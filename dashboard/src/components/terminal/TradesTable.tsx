@@ -4,6 +4,7 @@ import { TableHead, type TableColumn } from "./TablePanel";
 interface TradesTableProps {
   trades: Record<string, unknown>[];
   showStrategyMode?: boolean;
+  showTs?: boolean;
   showReason?: boolean;
   emptyText?: string;
 }
@@ -11,10 +12,12 @@ interface TradesTableProps {
 export function TradesTable({
   trades,
   showStrategyMode = false,
+  showTs = false,
   showReason = false,
   emptyText = "NO TRADES",
 }: TradesTableProps) {
   const columns: TableColumn[] = [
+    ...(showTs ? ["TS"] : []),
     ...(showStrategyMode ? ["STRAT", "MODE"] : []),
     "SYMBOL",
     "SIDE",
@@ -36,8 +39,11 @@ export function TradesTable({
         ) : (
           trades.map((t, i) => {
             const net = t.net_pnl != null ? Number(t.net_pnl) : null;
+            const rawTs = String(t.exit_ts || t.ts || t.entry_ts || "");
+            const shortTs = rawTs.length >= 19 ? rawTs.slice(0, 19).replace("T", " ") : rawTs || "—";
             return (
               <tr key={i}>
+                {showTs && <td className="muted">{shortTs}</td>}
                 {showStrategyMode && (
                   <>
                     <td className="amber">{String(t.strategy || "")}</td>

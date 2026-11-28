@@ -1,26 +1,43 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTerminalStore } from "../../store/terminalStore";
 
-const MNEMONICS = [
+const WORKSPACE_MNEMONICS = [
   { cmd: "FLEET", desc: "F1: Multi-Strategy Fleet Command Matrix" },
-  { cmd: "S1 PAPER", desc: "F2: s1-orb Paper Trading Workspace" },
-  { cmd: "S1 LIVE", desc: "F2: s1-orb Live Trading Workspace" },
-  { cmd: "S2 PAPER", desc: "F2: s2-vwap Paper Trading Workspace" },
-  { cmd: "S3 PAPER", desc: "F2: s3-momentum Paper Trading Workspace" },
-  { cmd: "S4 PAPER", desc: "F2: s4-gap Paper Trading Workspace" },
-  { cmd: "S5 PAPER", desc: "F2: s5-squeeze Paper Trading Workspace" },
   { cmd: "BT", desc: "F4: Interactive Backtest & Validation Lab" },
   { cmd: "BLOTTER", desc: "F5: Execution Blotter, Risk & Dhan Account" },
   { cmd: "DATA", desc: "F6: BarStore Parquet & Ingestion Pipeline" },
   { cmd: "LOGS", desc: "F7: Live Worker Logs & Alerts" },
+  { cmd: "SETTINGS", desc: "F8: System Settings, Alerts, Audit & Specs" },
   { cmd: "KILL ALL", desc: "EMERGENCY: Flatten & Halt All Active Workers" },
 ];
 
 export function CommandPalette() {
-  const { commandOpen, setCommandOpen, setWorkspace, setSelectedStrategy, setKillModalOpen } =
-    useTerminalStore();
+  const {
+    commandOpen,
+    setCommandOpen,
+    setWorkspace,
+    setSelectedStrategy,
+    setKillModalOpen,
+    strategySpecs,
+    deployments,
+  } = useTerminalStore();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Ordered strategy ids from the API spec registry (falls back to deployment order).
+  const strategyIds = useMemo(() => {
+    const fromSpecs = Object.keys(strategySpecs).sort();
+    if (fromSpecs.length) return fromSpecs;
+    return Array.from(new Set(deployments.map((d) => d.strategy))).sort();
+  }, [strategySpecs, deployments]);
+
+  const mnemonics = useMemo(() => {
+    const stratCmds = strategyIds.flatMap((id) => [
+      { cmd: `S${strategyIds.indexOf(id) + 1} PAPER`, desc: `F2: ${id} Paper Trading Workspace`, strat: id, mode: "paper" as const },
+      { cmd: `S${strategyIds.indexOf(id) + 1} LIVE`, desc: `F2: ${id} Live Trading Workspace`, strat: id, mode: "live" as const },
+    ]);
+    return [...WORKSPACE_MNEMONICS, ...stratCmds];
+  }, [strategyIds]);
 
   useEffect(() => {
     if (commandOpen) {
@@ -31,7 +48,7 @@ export function CommandPalette() {
 
   if (!commandOpen) return null;
 
-  const filtered = MNEMONICS.filter(
+  const filtered = mnemonics.filter(
     (m) =>
       m.cmd.toLowerCase().includes(query.toLowerCase()) ||
       m.desc.toLowerCase().includes(query.toLowerCase())
@@ -50,19 +67,23 @@ export function CommandPalette() {
     if (clean === "BLOTTER" || clean === "F5") return setWorkspace("F5_BLOTTER");
     if (clean === "DATA" || clean === "F6") return setWorkspace("F6_DATA");
     if (clean === "LOGS" || clean === "F7") return setWorkspace("F7_LOGS");
+    if (clean === "SETTINGS" || clean === "F8") return setWorkspace("F8_SETTINGS");
 
-    const stratMap: Record<string, string> = {
-      S1: "s1-orb",
-      S2: "s2-vwap",
-      S3: "s3-momentum",
-      S4: "s4-gap",
-      S5: "s5-squeeze",
-    };
+    // "S2 LIVE" / "S2 PAPER" / "S2 BT" — index into the ordered spec registry.
     const parts = clean.split(/\s+/);
-    const strat = stratMap[parts[0]] || (parts[0].startsWith("S") ? parts[0].toLowerCase() : null);
-    if (strat) {
+    const slot = /^S(\d+)$/.exec(parts[0]);
+    if (slot) {
+      const idx = Number(slot[1]) - 1;
+      const strat = strategyIds[idx] ?? parts[0].toLowerCase();
       const mode = parts[1] === "LIVE" ? "live" : parts[1] === "BT" ? "backtest" : "paper";
       setSelectedStrategy(strat, mode);
+      setWorkspace("F2_STRATEGY");
+      return;
+    }
+    // Also accept a literal strategy id (e.g. "s1-orb").
+    if (strategyIds.includes(parts[0].toLowerCase())) {
+      const mode = parts[1] === "LIVE" ? "live" : parts[1] === "BT" ? "backtest" : "paper";
+      setSelectedStrategy(parts[0].toLowerCase(), mode);
       setWorkspace("F2_STRATEGY");
     }
   };
@@ -78,7 +99,7 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             className="input"
-            style={{ width: "100%", fontSize: 13, padding: "6px 8px" }}
+            style={{ width: "100%", fontSize: "var(--fs-table)", padding: "6px 8px" }}
             placeholder="Type mnemonic e.g. S1 LIVE <GO>, BT, BLOTTER, KILL ALL..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -88,7 +109,7 @@ export function CommandPalette() {
             }}
           />
         </div>
-        <div style={{ overflowY: "auto", maxHeight: 340 }}>
+        <div style={{ overflowY: "auto", maxHeight: "40vh" }}>
           {filtered.map((m) => (
             <button
               key={m.cmd}
@@ -103,7 +124,7 @@ export function CommandPalette() {
                 borderBottom: "1px solid var(--border)",
                 color: "var(--text-primary)",
                 fontFamily: "var(--font-mono)",
-                fontSize: 11,
+                fontSize: "var(--fs-chrome)",
                 cursor: "pointer",
                 textAlign: "left",
               }}

@@ -1,26 +1,53 @@
 import { useEffect, useRef } from "react";
 import { AreaSeries, type Time } from "lightweight-charts";
-import { mountTerminalChart, toChartTime } from "./chartUtils";
+import { CHART_COLORS, mountTerminalChart, toChartTime } from "./chartUtils";
 
 interface Props {
   series: { timestamp: string; equity: number }[];
+  /** Optional fixed height. When omitted the chart fills its container. */
   height?: number;
 }
 
-export function EquityDrawdownChart({ series, height = 240 }: Props) {
+/**
+ * Equity area series + a drawdown pane.
+ * Drawdown is computed client-side from the returned equity points:
+ *   dd[i] = (equity[i] - runningPeak[i]) / runningPeak[i] * 100   (<= 0)
+ */
+export function EquityDrawdownChart({ series, height }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = ref.current;
     if (!el || !series.length) return;
 
-    const { chart, cleanup } = mountTerminalChart(el, height, false);
+    const h = height ?? (el.clientHeight || 240);
+    const { chart, cleanup } = mountTerminalChart(el, h, false);
+    chart.applyOptions({
+      leftPriceScale: {
+        visible: true,
+        borderColor: CHART_COLORS.border,
+        scaleMargins: { top: 0.72, bottom: 0 },
+      },
+    });
 
-    const area = chart.addSeries(AreaSeries, {
-      lineColor: "#FF9500",
+    const equitySeries = chart.addSeries(AreaSeries, {
+      lineColor: CHART_COLORS.accent,
       topColor: "rgba(255, 149, 0, 0.25)",
       bottomColor: "rgba(255, 149, 0, 0.01)",
       lineWidth: 2,
+    });
+
+    // Drawdown series pinned to the left price scale (<= 0%) so its label never collides with equity.
+    const ddSeries = chart.addSeries(AreaSeries, {
+      lineColor: CHART_COLORS.down,
+      topColor: "rgba(255, 61, 87, 0.35)",
+      bottomColor: "rgba(255, 61, 87, 0.02)",
+      lineWidth: 1,
+      priceScaleId: "left",
+      priceFormat: {
+        type: "custom",
+        formatter: (v: number) => `${v.toFixed(2)}%`,
+      },
     });
 
     const pts = series
@@ -40,7 +67,17 @@ export function EquityDrawdownChart({ series, height = 240 }: Props) {
         deduped.push(p);
       }
     }
-    area.setData(deduped);
+    equitySeries.setData(deduped);
+
+    // Running-peak drawdown in percent (<= 0).
+    let peak = Number.NEGATIVE_INFINITY;
+    const dd = deduped.map((p) => {
+      peak = Math.max(peak, p.value);
+      const pct = peak > 0 ? ((p.value - peak) / peak) * 100 : 0;
+      return { time: p.time, value: pct };
+    });
+    ddSeries.setData(dd);
+
     chart.timeScale().fitContent();
     return cleanup;
   }, [series, height]);
@@ -49,12 +86,18 @@ export function EquityDrawdownChart({ series, height = 240 }: Props) {
     return (
       <div
         className="mono muted"
-        style={{ height, display: "flex", alignItems: "center", justifyContent: "center", background: "#000" }}
+        style={{
+          height: height ?? "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--bg-canvas)",
+        }}
       >
         NO EQUITY CURVE DATA
       </div>
     );
   }
 
-  return <div ref={ref} style={{ width: "100%", height }} />;
+  return <div ref={ref} className="chart-fill" style={height ? { height } : undefined} />;
 }

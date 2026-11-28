@@ -28,7 +28,7 @@ export function SideRail() {
 
   return (
     <aside className="term-rail">
-      <div className="muted mono" style={{ padding: "4px 10px", fontSize: 10, letterSpacing: "0.08em" }}>
+      <div className="muted mono rail-label" style={{ padding: "4px 10px", fontSize: "var(--fs-micro)", letterSpacing: "0.08em" }}>
         WORKSPACES
       </div>
       {NAV_ITEMS.map((item) => {
@@ -38,20 +38,22 @@ export function SideRail() {
             key={item.id}
             className={`rail-btn ${workspace === item.id ? "active" : ""}`}
             onClick={() => setWorkspace(item.id)}
+            title={item.label}
           >
             <span className="rail-fkey">{item.fkey}</span>
             <Icon size={13} />
-            <span>{item.label}</span>
+            <span className="rail-label">{item.label}</span>
           </button>
         );
       })}
 
       <div
-        className="muted mono"
-        style={{ padding: "12px 10px 4px", fontSize: 10, letterSpacing: "0.08em", borderTop: "1px solid var(--border)", marginTop: 8 }}
+        className="muted mono rail-label"
+        style={{ padding: "12px 10px 4px", fontSize: "var(--fs-micro)", letterSpacing: "0.08em", borderTop: "1px solid var(--border)", marginTop: 8 }}
       >
         STRATEGIES
       </div>
+      <div className="strat-list">
       {strategies.map((s) => {
         const paper = deployments.find((d) => d.strategy === s && d.mode === "paper");
         const live = deployments.find((d) => d.strategy === s && d.mode === "live");
@@ -59,14 +61,14 @@ export function SideRail() {
         return (
           <button
             key={s}
-            className={`rail-btn ${active ? "active" : ""}`}
+            className={`rail-btn rail-strat-btn ${active ? "active" : ""}`}
             onClick={() => {
               setSelectedStrategy(s);
               setWorkspace("F2_STRATEGY");
             }}
-            style={{ justifyContent: "space-between" }}
+            title={s}
           >
-            <span>{s}</span>
+            <span className="rail-label">{s}</span>
             <span style={{ display: "flex", gap: 3 }}>
               <span
                 title="Paper status"
@@ -90,6 +92,7 @@ export function SideRail() {
           </button>
         );
       })}
+      </div>
     </aside>
   );
 }

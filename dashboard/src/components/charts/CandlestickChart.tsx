@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
-import { CandlestickSeries, LineSeries } from "lightweight-charts";
+import { CandlestickSeries, HistogramSeries, LineSeries } from "lightweight-charts";
 import type { BarPoint } from "../../types/terminal";
-import { mountTerminalChart, toChartTime } from "./chartUtils";
+import { CHART_COLORS, mountTerminalChart, toChartTime } from "./chartUtils";
 
 interface Props {
   bars: BarPoint[];
   overlays?: Record<string, { time: string; value: number }[]>;
+  /** Optional fixed height. When omitted the chart fills its container. */
   height?: number;
 }
 
@@ -21,22 +22,24 @@ const OVERLAY_COLORS: Record<string, string> = {
   ema_50: "#FF9500",
 };
 
-export function CandlestickChart({ bars, overlays = {}, height = 340 }: Props) {
+export function CandlestickChart({ bars, overlays = {}, height }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const { chart, cleanup } = mountTerminalChart(el, height, false);
+    // Fill the container when no explicit height is given.
+    const h = height ?? (el.clientHeight || 320);
+    const { chart, cleanup } = mountTerminalChart(el, h, false);
 
     const candles = chart.addSeries(CandlestickSeries, {
-      upColor: "#00C853",
-      downColor: "#FF3D57",
-      borderUpColor: "#00C853",
-      borderDownColor: "#FF3D57",
-      wickUpColor: "#00C853",
-      wickDownColor: "#FF3D57",
+      upColor: CHART_COLORS.up,
+      downColor: CHART_COLORS.down,
+      borderUpColor: CHART_COLORS.up,
+      borderDownColor: CHART_COLORS.down,
+      wickUpColor: CHART_COLORS.up,
+      wickDownColor: CHART_COLORS.down,
     });
 
     const mapped = bars
@@ -46,14 +49,34 @@ export function CandlestickChart({ bars, overlays = {}, height = 340 }: Props) {
         high: b.high,
         low: b.low,
         close: b.close,
+        volume: Number(b.volume) || 0,
       }))
       .sort((a, b) => Number(a.time) - Number(b.time));
     candles.setData(mapped);
 
+    // Volume histogram pinned to the bottom ~20% on its own price scale,
+    // colored by the bar's direction (same semantics as the candles).
+    const volSeries = chart.addSeries(HistogramSeries, {
+      priceScaleId: "vol",
+      priceFormat: { type: "volume" },
+      lastValueVisible: false,
+      priceLineVisible: false,
+    });
+    chart.priceScale("vol").applyOptions({
+      scaleMargins: { top: 0.8, bottom: 0 },
+    });
+    volSeries.setData(
+      mapped.map((b) => ({
+        time: b.time,
+        value: b.volume,
+        color: b.close >= b.open ? "rgba(0, 200, 83, 0.45)" : "rgba(255, 61, 87, 0.45)",
+      }))
+    );
+
     Object.entries(overlays).forEach(([key, pts]) => {
       if (!pts?.length) return;
       const line = chart.addSeries(LineSeries, {
-        color: OVERLAY_COLORS[key] || "#00E5FF",
+        color: OVERLAY_COLORS[key] || CHART_COLORS.cyan,
         lineWidth: 1,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -73,12 +96,18 @@ export function CandlestickChart({ bars, overlays = {}, height = 340 }: Props) {
     return (
       <div
         className="mono muted"
-        style={{ height, display: "flex", alignItems: "center", justifyContent: "center", background: "#000" }}
+        style={{
+          height: height ?? "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--bg-canvas)",
+        }}
       >
         NO BARS IN STORE FOR THIS SYMBOL/TIMEFRAME
       </div>
     );
   }
 
-  return <div ref={containerRef} style={{ width: "100%", height }} />;
+  return <div ref={containerRef} className="chart-fill" style={height ? { height } : undefined} />;
 }
