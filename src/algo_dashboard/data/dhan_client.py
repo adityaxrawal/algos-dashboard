@@ -115,6 +115,8 @@ class DhanClient:
         """Minute candles. NOTE: Dhan serves only the last 5 trading days."""
         if interval not in (1, 5, 15, 25, 60):
             raise ValueError("interval must be one of 1, 5, 15, 25, 60")
+        from_dt = f"{from_date} 09:15:00" if len(from_date.strip()) == 10 else from_date
+        to_dt = f"{to_date} 15:30:00" if len(to_date.strip()) == 10 else to_date
         body = self._request(
             "POST",
             "/charts/intraday",
@@ -124,8 +126,8 @@ class DhanClient:
                 "instrument": instrument,
                 "interval": interval,
                 "oi": oi,
-                "fromDate": from_date,
-                "toDate": to_date,
+                "fromDate": from_dt,
+                "toDate": to_dt,
             },
         )
         return _candles_to_frame(body)
@@ -227,11 +229,10 @@ def _candles_to_frame(body: dict[str, Any]) -> pd.DataFrame:
     """
     from .quality import ist_index_from_epoch, validate_ohlcv
 
-    data = body.get("data") or {}
-    if not data:
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    ts = (data.get("timestamp") or data.get("start_Time") or []) if isinstance(data, dict) else []
+    if not ts:
         return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
-
-    ts = data.get("timestamp") or data.get("start_Time") or []
     frame = pd.DataFrame(
         {
             "open": pd.to_numeric(pd.Series(data.get("open", [])), errors="coerce"),
