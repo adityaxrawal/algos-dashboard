@@ -1,0 +1,256 @@
+"""Versioned SQLite schema migrations."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+
+MIGRATIONS: list[tuple[int, str, str]] = [
+    (
+        1,
+        "initial_core_schema",
+        """
+        CREATE TABLE IF NOT EXISTS configs (
+            config_id TEXT PRIMARY KEY,
+            strategy TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            schema_version INTEGER NOT NULL DEFAULT 1,
+            config_json TEXT NOT NULL,
+            config_hash TEXT NOT NULL,
+            parent_id TEXT,
+            created_at TEXT NOT NULL,
+            archived_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_configs_strategy_ver ON configs(strategy, version);
+
+        CREATE TABLE IF NOT EXISTS backtest_runs (
+            run_id TEXT PRIMARY KEY,
+            strategy TEXT NOT NULL,
+            config_id TEXT,
+            config_hash TEXT NOT NULL,
+            code_git_hash TEXT NOT NULL,
+            data_version_hash TEXT NOT NULL,
+            is_synthetic INTEGER NOT NULL DEFAULT 0,
+            date_from TEXT NOT NULL,
+            date_to TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            status TEXT NOT NULL,
+            metrics_json TEXT,
+            gate_passed INTEGER,
+            gate_reasons_json TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_backtest_runs_strategy ON backtest_runs(strategy, created_at);
+
+        CREATE TABLE IF NOT EXISTS runs (
+            run_id TEXT PRIMARY KEY,
+            mode TEXT NOT NULL CHECK(mode IN ('paper', 'live')),
+            strategy TEXT NOT NULL,
+            config_id TEXT,
+            config_hash TEXT NOT NULL,
+            status TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            processed_bar_watermark TEXT,
+            strategy_state_json TEXT,
+            pid INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS run_locks (
+            lock_key TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            pid INTEGER NOT NULL,
+            acquired_at TEXT NOT NULL,
+            heartbeat_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS commands (
+            command_id TEXT PRIMARY KEY,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            run_id TEXT,
+            action TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('PENDING', 'PROCESSING', 'DONE', 'FAILED')),
+            result_json TEXT,
+            created_at TEXT NOT NULL,
+            processed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_commands_status ON commands(status, created_at);
+
+        CREATE TABLE IF NOT EXISTS orders (
+            order_uid TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            correlation_id TEXT NOT NULL UNIQUE,
+            broker_order_id TEXT,
+            parent_order_uid TEXT,
+            symbol TEXT NOT NULL,
+            security_id TEXT NOT NULL,
+            segment TEXT NOT NULL,
+            side TEXT NOT NULL,
+            order_type TEXT NOT NULL,
+            product TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            filled_qty INTEGER NOT NULL DEFAULT 0,
+            remaining_qty INTEGER NOT NULL,
+            price REAL NOT NULL DEFAULT 0.0,
+            trigger_price REAL NOT NULL DEFAULT 0.0,
+            state TEXT NOT NULL,
+            reject_reason TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_orders_run ON orders(run_id, state);
+        CREATE INDEX IF NOT EXISTS idx_orders_broker_id ON orders(broker_order_id);
+
+        CREATE TABLE IF NOT EXISTS order_transitions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_uid TEXT NOT NULL,
+            from_state TEXT,
+            to_state TEXT NOT NULL,
+            reason TEXT,
+            ts_utc TEXT NOT NULL,
+            FOREIGN KEY(order_uid) REFERENCES orders(order_uid)
+        );
+
+        CREATE TABLE IF NOT EXISTS fills (
+            fill_id TEXT PRIMARY KEY,
+            order_uid TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            price REAL NOT NULL,
+            costs_json TEXT NOT NULL,
+            broker_trade_id TEXT,
+            ts_utc TEXT NOT NULL,
+            FOREIGN KEY(order_uid) REFERENCES orders(order_uid)
+        );
+        CREATE INDEX IF NOT EXISTS idx_fills_run ON fills(run_id, ts_utc);
+
+        CREATE TABLE IF NOT EXISTS positions (
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            security_id TEXT NOT NULL,
+            product TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            avg_price REAL NOT NULL,
+            realized_pnl REAL NOT NULL DEFAULT 0.0,
+            opened_at TEXT,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (run_id, symbol)
+        );
+
+        CREATE TABLE IF NOT EXISTS trades (
+            trade_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            entry_price REAL NOT NULL,
+            exit_price REAL NOT NULL,
+            entry_ts TEXT NOT NULL,
+            exit_ts TEXT NOT NULL,
+            gross_pnl REAL NOT NULL,
+            costs REAL NOT NULL,
+            net_pnl REAL NOT NULL,
+            branch TEXT,
+            tag TEXT,
+            reason TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_trades_run ON trades(run_id, exit_ts);
+
+        CREATE TABLE IF NOT EXISTS events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT,
+            event_type TEXT NOT NULL,
+            severity TEXT NOT NULL DEFAULT 'info',
+            payload_json TEXT NOT NULL,
+            ts_utc TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id, event_id);
+
+        CREATE TABLE IF NOT EXISTS alerts_outbox (
+            alert_id TEXT PRIMARY KEY,
+            dedupe_key TEXT,
+            severity TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            body TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('PENDING', 'SENT', 'FAILED')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_retry_at TEXT,
+            last_error TEXT,
+            created_at TEXT NOT NULL,
+            sent_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts_outbox(status, next_retry_at);
+
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT NOT NULL,
+            details_json TEXT NOT NULL,
+            ts_utc TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS jobs (
+            job_id TEXT PRIMARY KEY,
+            job_type TEXT NOT NULL,
+            status TEXT NOT NULL,
+            progress_pct REAL NOT NULL DEFAULT 0.0,
+            params_json TEXT NOT NULL,
+            result_json TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """,
+    ),
+]
+
+
+def _ensure_migrations_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def current_schema_version(conn: sqlite3.Connection) -> int:
+    _ensure_migrations_table(conn)
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").fetchone()
+    return int(row["v"]) if row else 0
+
+
+def apply_migrations(conn: sqlite3.Connection) -> list[int]:
+    """Apply all pending migrations idempotently and return newly applied versions."""
+    _ensure_migrations_table(conn)
+    applied_rows = conn.execute("SELECT version FROM schema_migrations").fetchall()
+    applied = {int(r["version"]) for r in applied_rows}
+    newly_applied: list[int] = []
+
+    for version, name, sql in MIGRATIONS:
+        if version in applied:
+            continue
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for stmt in sql.split(";"):
+                cleaned = stmt.strip()
+                if cleaned:
+                    conn.execute(cleaned)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                (version, name, datetime.now(timezone.utc).isoformat()),
+            )
+            conn.execute("COMMIT")
+            newly_applied.append(version)
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    return newly_applied
