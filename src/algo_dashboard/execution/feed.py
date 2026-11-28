@@ -16,7 +16,7 @@ from typing import Protocol
 
 import pandas as pd
 
-from ..data.dhan_client import DhanClient
+from ..data.dhan_client import DhanAuthError, DhanClient
 from ..types import Instrument
 
 logger = logging.getLogger(__name__)
@@ -67,6 +67,8 @@ class DhanQuoteFeed:
                 break
             try:
                 body = getattr(self.client, endpoint)(request)
+            except DhanAuthError:
+                raise
             except Exception:
                 logger.warning("Dhan %s fetch failed", endpoint, exc_info=True)
                 continue
@@ -106,6 +108,8 @@ class DhanQuoteFeed:
                 to_date=to_date,
                 interval=interval_min,
             )
+        except DhanAuthError:
+            raise
         except Exception:
             logger.warning("Dhan history fetch failed for %s", symbol, exc_info=True)
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
@@ -124,6 +128,8 @@ class DhanQuoteFeed:
                 from_date=from_date,
                 to_date=to_date,
             )
+        except DhanAuthError:
+            raise
         except Exception:
             logger.warning("Dhan daily history fetch failed for %s", symbol, exc_info=True)
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])

@@ -4,16 +4,31 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Any
 
 from ..config import Settings
 from ..db import Database
 
 logger = logging.getLogger(__name__)
+
+_OUTBOX_LOCKS_GUARD = threading.Lock()
+_OUTBOX_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _outbox_lock(db_path: Path) -> threading.Lock:
+    resolved = db_path.resolve()
+    with _OUTBOX_LOCKS_GUARD:
+        lock = _OUTBOX_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.Lock()
+            _OUTBOX_LOCKS[resolved] = lock
+        return lock
 
 SmtpTransport = Callable[[Settings, EmailMessage], None]
 
@@ -78,62 +93,76 @@ class AlertOutbox:
         *,
         transport: SmtpTransport | None = None,
         now: datetime | None = None,
+        settings_override: Settings | None = None,
     ) -> dict[str, int]:
-        """Deliver due PENDING alerts via Gmail SMTP STARTTLS."""
-        if not self.settings.has_smtp_credentials and transport is None:
+        """Deliver due PENDING alerts via Gmail SMTP STARTTLS (serialized & lease-claimed)."""
+        cfg = settings_override or self.settings
+        if not cfg.has_smtp_credentials and transport is None:
             return {"sent": 0, "retried": 0, "failed": 0, "skipped_no_smtp": 1}
 
         now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
         iso = now_utc.isoformat()
+        lease_until = (now_utc + timedelta(seconds=60)).isoformat()
         send_fn = transport or _default_smtp_transport
         sent = retried = failed = 0
 
-        with self.db.connection() as conn:
-            due = conn.execute(
-                """
-                SELECT * FROM alerts_outbox
-                WHERE status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at <= ?)
-                ORDER BY created_at ASC LIMIT 25
-                """,
-                (iso,),
-            ).fetchall()
-
-        for row in due:
-            msg = EmailMessage()
-            msg["Subject"] = f"[ALGOD:{str(row['severity']).upper()}] {row['subject']}"
-            msg["From"] = self.settings.smtp_user or "algo-dashboard@localhost"
-            msg["To"] = ", ".join(self.settings.smtp_recipients)
-            msg.set_content(str(row["body"]))
-
-            try:
-                send_fn(self.settings, msg)
-                with self.db.transaction() as conn:
-                    conn.execute(
-                        "UPDATE alerts_outbox SET status = 'SENT', sent_at = ?, last_error = NULL WHERE alert_id = ?",
-                        (iso, row["alert_id"]),
-                    )
-                sent += 1
-            except Exception as exc:  # noqa: BLE001
-                attempts = int(row["attempts"]) + 1
-                if attempts >= self.max_attempts:
-                    status = "FAILED"
-                    next_retry = None
-                    failed += 1
-                else:
-                    status = "PENDING"
-                    delay = self.base_backoff_s * (2 ** (attempts - 1))
-                    next_retry = (now_utc + timedelta(seconds=delay)).isoformat()
-                    retried += 1
-                with self.db.transaction() as conn:
-                    conn.execute(
+        with _outbox_lock(self.db.path):
+            with self.db.transaction() as conn:
+                due = [
+                    dict(r)
+                    for r in conn.execute(
                         """
-                        UPDATE alerts_outbox
-                        SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?
-                        WHERE alert_id = ?
+                        SELECT * FROM alerts_outbox
+                        WHERE status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at <= ?)
+                        ORDER BY created_at ASC LIMIT 25
                         """,
-                        (status, attempts, next_retry, str(exc)[:300], row["alert_id"]),
+                        (iso,),
+                    ).fetchall()
+                ]
+                if due:
+                    ids = [r["alert_id"] for r in due]
+                    placeholders = ",".join("?" for _ in ids)
+                    conn.execute(
+                        f"UPDATE alerts_outbox SET next_retry_at = ? WHERE alert_id IN ({placeholders}) AND status = 'PENDING'",
+                        [lease_until, *ids],
                     )
-                logger.warning("Alert %s delivery failed (attempt %d): %s", row["alert_id"], attempts, exc)
+
+            for row in due:
+                msg = EmailMessage()
+                msg["Subject"] = f"[ALGOD:{str(row['severity']).upper()}] {row['subject']}"
+                msg["From"] = cfg.smtp_user or "algo-dashboard@localhost"
+                msg["To"] = ", ".join(cfg.smtp_recipients)
+                msg.set_content(str(row["body"]))
+
+                try:
+                    send_fn(cfg, msg)
+                    with self.db.transaction() as conn:
+                        conn.execute(
+                            "UPDATE alerts_outbox SET status = 'SENT', sent_at = ?, next_retry_at = NULL, last_error = NULL WHERE alert_id = ?",
+                            (iso, row["alert_id"]),
+                        )
+                    sent += 1
+                except Exception as exc:  # noqa: BLE001
+                    attempts = int(row["attempts"]) + 1
+                    if attempts >= self.max_attempts:
+                        status = "FAILED"
+                        next_retry = None
+                        failed += 1
+                    else:
+                        status = "PENDING"
+                        delay = self.base_backoff_s * (2 ** (attempts - 1))
+                        next_retry = (now_utc + timedelta(seconds=delay)).isoformat()
+                        retried += 1
+                    with self.db.transaction() as conn:
+                        conn.execute(
+                            """
+                            UPDATE alerts_outbox
+                            SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?
+                            WHERE alert_id = ?
+                            """,
+                            (status, attempts, next_retry, str(exc)[:300], row["alert_id"]),
+                        )
+                    logger.warning("Alert %s delivery failed (attempt %d): %s", row["alert_id"], attempts, exc)
 
         return {"sent": sent, "retried": retried, "failed": failed}
 
@@ -183,17 +212,12 @@ class AlertOutbox:
                 "ok": False,
                 "message": "SMTP credentials incomplete; configure SMTP_USER, SMTP_PASSWORD, SMTP_TO in .env",
             }
-        prev = self.settings
-        self.settings = settings
-        try:
-            aid = self.enqueue(
-                severity="info",
-                subject="SMTP Alert Verification",
-                body="algo-dashboard test alert email via Gmail STARTTLS.",
-                dedupe_key=None,
-            )
-            stats = self.flush(transport=transport)
-            ok = stats.get("sent", 0) >= 1
-            return {"ok": ok, "alert_id": aid, "recipients": settings.smtp_recipients, **stats}
-        finally:
-            self.settings = prev
+        aid = self.enqueue(
+            severity="info",
+            subject="SMTP Alert Verification",
+            body="algo-dashboard test alert email via Gmail STARTTLS.",
+            dedupe_key=None,
+        )
+        stats = self.flush(transport=transport, settings_override=settings)
+        ok = stats.get("sent", 0) >= 1
+        return {"ok": ok, "alert_id": aid, "recipients": settings.smtp_recipients, **stats}

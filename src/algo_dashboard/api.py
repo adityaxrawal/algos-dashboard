@@ -10,6 +10,8 @@ import asyncio
 import json
 import logging
 import math
+import threading
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,12 +27,22 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from .config import Settings
 from .data.ws_feed import TELEMETRY_BUS
 from .db import Database, StateRepository
+from .errors import (
+    AppError,
+    atomic_write_text,
+    classify_exception,
+    report_critical_error,
+    sanitize_details,
+    sanitize_text,
+)
+from .logging_setup import log_context
 
 logger = logging.getLogger(__name__)
 
@@ -56,40 +68,141 @@ app.add_middleware(
 _ALLOWED_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8000", "http://127.0.0.1:8000"}
 
 
+def _request_id(request: Request) -> str:
+    rid = getattr(request.state, "request_id", None)
+    if not rid:
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+        request.state.request_id = rid
+    return str(rid)
+
+
+def _unexpected_error_response(request: Request, exc: BaseException) -> JSONResponse:
+    rid = _request_id(request)
+    app_err = classify_exception(exc)
+    logger.exception("Unhandled API error on %s %s [%s] (req=%s)", request.method, request.url.path, app_err.error_code, rid)
+    try:
+        data_dir = _data_dir()
+    except Exception:  # noqa: BLE001
+        data_dir = None
+    report_critical_error(
+        source=f"api:{request.method}:{request.url.path}",
+        exc=app_err,
+        data_dir=data_dir,
+        worker="api",
+        dedupe_key=f"api-{request.method}-{request.url.path}-{app_err.error_code}",
+        details={"method": request.method, "path": request.url.path, "request_id": rid},
+    )
+    if app_err.http_status >= 500:
+        public_msg = f"Internal server error: {sanitize_text(str(exc), 180)}"
+    else:
+        public_msg = app_err.message
+    resp = JSONResponse(
+        status_code=app_err.http_status,
+        content=app_err.to_payload(request_id=rid, public_message=public_msg),
+    )
+    resp.headers["X-Request-ID"] = rid
+    return resp
+
+
 @app.middleware("http")
 async def _security_middleware(request: Request, call_next):
-    origin = request.headers.get("origin")
-    if origin and origin not in _ALLOWED_ORIGINS and not origin.startswith("http://127.0.0.1:") and not origin.startswith("http://localhost:"):
-        return JSONResponse(
-            status_code=403,
-            content={"error_code": "FORBIDDEN_ORIGIN", "message": "Origin not allowed", "detail": "Origin not allowed", "details": {"origin": origin}},
-        )
-    if request.method in ("POST", "PUT", "DELETE"):
-        settings = Settings.load()
-        if settings.api_token:
-            auth = request.headers.get("authorization", "")
-            tok_hdr = request.headers.get("x-algo-token", "")
-            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-            if bearer != settings.api_token and tok_hdr != settings.api_token:
-                return JSONResponse(
-                    status_code=401,
-                    content={"error_code": "UNAUTHORIZED", "message": "Invalid or missing API token", "detail": "Invalid or missing API token", "details": {}},
-                )
-    return await call_next(request)
+    rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    request.state.request_id = rid
+    with log_context(correlation_id=rid):
+        origin = request.headers.get("origin")
+        if origin and origin not in _ALLOWED_ORIGINS and not origin.startswith("http://127.0.0.1:") and not origin.startswith("http://localhost:"):
+            resp = JSONResponse(
+                status_code=403,
+                content={
+                    "error_code": "FORBIDDEN_ORIGIN",
+                    "message": "Origin not allowed",
+                    "detail": "Origin not allowed",
+                    "details": {"origin": origin},
+                    "request_id": rid,
+                },
+            )
+            resp.headers["X-Request-ID"] = rid
+            return resp
+        if request.method in ("POST", "PUT", "DELETE"):
+            settings = Settings.load()
+            if settings.api_token:
+                auth = request.headers.get("authorization", "")
+                tok_hdr = request.headers.get("x-algo-token", "")
+                bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+                if bearer != settings.api_token and tok_hdr != settings.api_token:
+                    resp = JSONResponse(
+                        status_code=401,
+                        content={
+                            "error_code": "UNAUTHORIZED",
+                            "message": "Invalid or missing API token",
+                            "detail": "Invalid or missing API token",
+                            "details": {},
+                            "request_id": rid,
+                        },
+                    )
+                    resp.headers["X-Request-ID"] = rid
+                    return resp
+        try:
+            resp = await call_next(request)
+        except Exception as exc:  # noqa: BLE001
+            return _unexpected_error_response(request, exc)
+        resp.headers["X-Request-ID"] = rid
+        return resp
+
+
+@app.exception_handler(AppError)
+async def _app_error_handler(request: Request, exc: AppError):
+    rid = _request_id(request)
+    if exc.http_status >= 500:
+        return _unexpected_error_response(request, exc)
+    resp = JSONResponse(status_code=exc.http_status, content=exc.to_payload(request_id=rid))
+    resp.headers["X-Request-ID"] = rid
+    return resp
 
 
 @app.exception_handler(HTTPException)
-async def _http_exception_handler(_request: Request, exc: HTTPException):
-    return JSONResponse(
+async def _http_exception_handler(request: Request, exc: HTTPException):
+    rid = _request_id(request)
+    msg = sanitize_text(str(exc.detail))
+    resp = JSONResponse(
         status_code=exc.status_code,
         content={
             "error_code": f"HTTP_{exc.status_code}",
-            "message": str(exc.detail),
+            "message": msg,
             "detail": exc.detail,
             "details": {},
+            "request_id": rid,
         },
     )
+    resp.headers["X-Request-ID"] = rid
+    return resp
 
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exception_handler(request: Request, exc: RequestValidationError):
+    rid = _request_id(request)
+    errors = sanitize_details(exc.errors())
+    resp = JSONResponse(
+        status_code=422,
+        content={
+            "error_code": "VALIDATION_ERROR",
+            "message": "Request validation failed",
+            "detail": "Request validation failed",
+            "details": {"errors": errors},
+            "request_id": rid,
+        },
+    )
+    resp.headers["X-Request-ID"] = rid
+    return resp
+
+
+@app.exception_handler(Exception)
+async def _global_exception_handler(request: Request, exc: Exception):
+    return _unexpected_error_response(request, exc)
+
+
+_SINGLETON_LOCK = threading.Lock()
+_CACHE_LOCK = threading.Lock()
 _MANAGER = None
 _JOBS = None
 _MARKET = None
@@ -98,27 +211,33 @@ _MARKET = None
 def _manager():
     global _MANAGER
     if _MANAGER is None:
-        from .execution.manager import DeploymentManager
+        with _SINGLETON_LOCK:
+            if _MANAGER is None:
+                from .execution.manager import DeploymentManager
 
-        _MANAGER = DeploymentManager(data_dir=_data_dir())
+                _MANAGER = DeploymentManager(data_dir=_data_dir())
     return _MANAGER
 
 
 def _jobs():
     global _JOBS
     if _JOBS is None:
-        from .jobs import JobRunner
+        with _SINGLETON_LOCK:
+            if _JOBS is None:
+                from .jobs import JobRunner
 
-        _JOBS = JobRunner()
+                _JOBS = JobRunner()
     return _JOBS
 
 
 def _market():
     global _MARKET
     if _MARKET is None:
-        from .data.dhan_market import DhanMarketService
+        with _SINGLETON_LOCK:
+            if _MARKET is None:
+                from .data.dhan_market import DhanMarketService
 
-        _MARKET = DhanMarketService()
+                _MARKET = DhanMarketService()
     return _MARKET
 
 
@@ -368,11 +487,13 @@ def _cached_journal_table(journal_dir: Path, filename: str, loader) -> pd.DataFr
         return loader()
     mtime_ns = path.stat().st_mtime_ns
     key = (str(journal_dir), filename)
-    cached = _JOURNAL_CACHE.get(key)
-    if cached is not None and cached[0] == mtime_ns:
-        return cached[1].copy()
+    with _CACHE_LOCK:
+        cached = _JOURNAL_CACHE.get(key)
+        if cached is not None and cached[0] == mtime_ns:
+            return cached[1].copy()
     df = loader()
-    _JOURNAL_CACHE[key] = (mtime_ns, df)
+    with _CACHE_LOCK:
+        _JOURNAL_CACHE[key] = (mtime_ns, df)
     return df.copy()
 
 
@@ -672,7 +793,8 @@ def reconcile_reports(body: dict = _BODY_REQ) -> dict[str, Any]:
     source = str(body.get("source") or "journal")
     actual = body.get("actual_charges") or {}
     if source == "backtest" and body.get("run_id"):
-        fills_df = _read_csv_safe(_backtest_file(str(body["run_id"]), "trades.csv"))
+        # Artifacts are written as `{name}-trades.csv` (jobs.py:_do_backtest) — keep the hyphen.
+        fills_df = _read_csv_safe(_backtest_file(str(body["run_id"]), "-trades.csv"))
     else:
         fills_df = _read_csv_safe(_data_dir() / "journal" / "fills.csv")
     return _json_safe(reconcile_contract_note(fills_df, actual))
@@ -770,11 +892,15 @@ async def stream_events_sse(request: Request, after_id: int = 0, run_id: str | N
         while True:
             if await request.is_disconnected():
                 break
-            rows = repo.list_events(after_id=cursor, run_id=run_id, limit=100)
-            for row in rows:
-                cursor = int(row["event_id"])
-                yield f"id: {cursor}\nevent: {row['event_type']}\ndata: {json.dumps(_json_safe(row))}\n\n"
-            yield ": keepalive\n\n"
+            try:
+                rows = repo.list_events(after_id=cursor, run_id=run_id, limit=100)
+                for row in rows:
+                    cursor = int(row["event_id"])
+                    yield f"id: {cursor}\nevent: {row['event_type']}\ndata: {json.dumps(_json_safe(row))}\n\n"
+                yield ": keepalive\n\n"
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("SSE stream error: %s", exc)
+                yield f"event: stream_error\ndata: {json.dumps({'message': sanitize_text(str(exc))})}\n\n"
             await asyncio.sleep(1.0)
 
     return StreamingResponse(_gen(), media_type="text/event-stream")
@@ -981,7 +1107,7 @@ def put_events(body: dict = _BODY_REQ) -> dict:
             pd.Timestamp(d_str)
         except Exception as exc:
             raise HTTPException(400, f"invalid date {d_str!r} on row {idx}") from exc
-    path.write_text(raw)
+    atomic_write_text(path, raw)
     return {"status": "saved", "bytes": len(raw)}
 
 

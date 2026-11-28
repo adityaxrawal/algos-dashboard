@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from ..errors import ExecutionError
+
 
 class OrderState(str, Enum):
     INTENT = "INTENT"
@@ -80,8 +82,11 @@ ALLOWED_TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
 }
 
 
-class InvalidOrderTransition(ValueError):
+class InvalidOrderTransition(ExecutionError, ValueError):
     """Raised on any illegal state transition in `OrderStateMachine`."""
+
+    default_code = "INVALID_ORDER_TRANSITION"
+    default_retryable = False
 
 
 def map_dhan_status(raw_status: str) -> OrderState:

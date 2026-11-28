@@ -18,13 +18,21 @@ import threading
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from datetime import time as dtime
-from pathlib import Path
 
 import pandas as pd
 
 from ..accounting import apply_fill_accounting, mark_to_market_equity
 from ..backtest.costs import CostModel
 from ..backtest.engine import Context
+from ..errors import (
+    atomic_write_json as _atomic_write_json,
+)
+from ..errors import (
+    classify_exception,
+    is_retryable_error,
+    report_critical_error,
+)
+from ..logging_setup import log_context
 from ..types import Instrument, OrderIntent, OrderType, Position, ProductType, Side
 from .broker import Broker
 from .feed import QuoteFeed
@@ -53,6 +61,7 @@ class LoopConfig:
     daily_warmup_days: int = 90         # daily history lookback for S3/S5
     max_iterations: int | None = None  # tests use bounded loops
     feed_failure_limit: int = 5         # consecutive empty fetches before safe-mode halt
+    max_consecutive_errors: int = 3     # consecutive retryable tick errors before halt (Option C)
     order_wait_s: float = 0.5           # bounded synchronous wait before async reconciliation
     reconcile_interval_s: float = 15.0  # continuous periodic broker position/order sync
     enable_protective_stops: bool = False  # exchange-side SL / SL-L placement after fills
@@ -235,6 +244,9 @@ class TradingLoop:
         self._stop_event = stop_event or threading.Event()
         self._on_event = on_event
         self._feed_failures = 0
+        self._consecutive_errors = 0
+        self._last_error: str | None = None
+        self._state_lock = threading.RLock()
         self.fsm = fsm
         self.stop_manager = stop_manager
         self.calendar = calendar
@@ -243,26 +255,32 @@ class TradingLoop:
         self._heartbeat_path = self.journal.root / f"heartbeat-{self.cfg.strategy_name}-{self.cfg.mode}.json"
 
     def acknowledge_unknown_positions(self) -> None:
-        self._unknown_broker_positions.clear()
-        if hasattr(self.risk, "kill_switch"):
-            self.risk.kill_switch = False
-        self._write_heartbeat("paused" if self._paused else "running")
+        with self._state_lock:
+            self._unknown_broker_positions.clear()
+            if hasattr(self.risk, "kill_switch"):
+                self.risk.kill_switch = False
+            self._write_heartbeat("paused" if self._paused else "running")
 
     def pause(self) -> None:
-        self._paused = True
-        self._write_heartbeat("paused")
+        with self._state_lock:
+            self._paused = True
+            self._write_heartbeat("paused")
 
     def resume(self) -> None:
-        self._paused = False
-        self._write_heartbeat("running")
+        with self._state_lock:
+            self._paused = False
+            self._write_heartbeat("running")
 
     def request_stop(self) -> None:
         self._stop_event.set()
 
     def reset_kill_switch(self) -> None:
-        if hasattr(self.risk, "kill_switch"):
-            self.risk.kill_switch = False
-        self._write_heartbeat("paused" if self._paused else "running")
+        with self._state_lock:
+            if hasattr(self.risk, "kill_switch"):
+                self.risk.kill_switch = False
+            self._last_error = None
+            self._consecutive_errors = 0
+            self._write_heartbeat("paused" if self._paused else "running")
 
     # ---- lifecycle --------------------------------------------------------
 
@@ -392,25 +410,116 @@ class TradingLoop:
             self.notifier.send(msg, level=level)
 
     def run(self) -> None:
-        if not self._started:
-            self.warmup()
-        iterations = 0
-        while not self._stop_event.is_set() and (self.cfg.max_iterations is None or iterations < self.cfg.max_iterations):
-            iterations += 1
-            now_ts = pd.Timestamp(self._clock())
-            now_time = now_ts.tz_convert("Asia/Kolkata").time() if now_ts.tzinfo else now_ts.time()
+        worker_id = f"{self.cfg.strategy_name}:{self.cfg.mode}"
+        with log_context(worker=worker_id):
+            iterations = 0
+            try:
+                if not self._started:
+                    try:
+                        self.warmup()
+                    except Exception as exc:  # noqa: BLE001
+                        self._handle_tick_error(exc, worker_id)
+                        return
+                while not self._stop_event.is_set() and (
+                    self.cfg.max_iterations is None or iterations < self.cfg.max_iterations
+                ):
+                    iterations += 1
+                    now_ts = pd.Timestamp(self._clock())
+                    now_time = now_ts.tz_convert("Asia/Kolkata").time() if now_ts.tzinfo else now_ts.time()
 
-            if not self._square_off_done and now_time >= self.cfg.square_off:
-                self.square_off()
-            if now_time >= MARKET_CLOSE:
-                break
-            self.run_once(now_ts)
-            if self._stop_event.wait(self.cfg.poll_seconds):
-                break
+                    try:
+                        if not self._square_off_done and now_time >= self.cfg.square_off:
+                            self.square_off()
+                        if now_time >= MARKET_CLOSE:
+                            break
+                        self.run_once(now_ts)
+                        self._consecutive_errors = 0
+                        self._last_error = None
+                    except Exception as exc:  # noqa: BLE001 - Option C split policy
+                        if self._handle_tick_error(exc, worker_id):
+                            break
+                        if self.cfg.max_iterations is not None and iterations >= self.cfg.max_iterations:
+                            break
+                        backoff_s = min(max(self.cfg.poll_seconds, 0.25), 1.0 * self._consecutive_errors)
+                        if self._stop_event.wait(backoff_s):
+                            break
+                        continue
 
-        self.shutdown()
+                    if self._stop_event.wait(self.cfg.poll_seconds):
+                        break
+            finally:
+                self._safe_shutdown()
+
+    def _handle_tick_error(self, exc: Exception, worker_id: str) -> bool:
+        """Option C split policy: fail fast on non-retryable/auth/logic errors, retry bounded transient errors.
+
+        Returns True when the loop must halt immediately.
+        """
+        app_err = classify_exception(exc)
+        self._last_error = f"[{app_err.error_code}] {app_err.message}"
+        retryable = is_retryable_error(exc)
+        data_dir = self.journal.root.parent if self.journal is not None else None
+
+        if not retryable:
+            logger.exception("Fatal non-retryable error in %s [%s]; halting immediately", worker_id, app_err.error_code)
+            if hasattr(self.risk, "engage_kill_switch"):
+                self.risk.engage_kill_switch()
+            self.notifier.kill_switch(self.cfg.strategy_name, f"{app_err.error_code}: {app_err.message}")
+            report_critical_error(
+                source=f"trading_loop:{worker_id}",
+                exc=app_err,
+                data_dir=data_dir,
+                worker=worker_id,
+                dedupe_key=f"loop-fatal-{worker_id}-{app_err.error_code}",
+            )
+            self._write_heartbeat("halted")
+            self._stop_event.set()
+            return True
+
+        self._consecutive_errors += 1
+        logger.warning(
+            "Transient error in %s (%d/%d) [%s]: %s",
+            worker_id,
+            self._consecutive_errors,
+            self.cfg.max_consecutive_errors,
+            app_err.error_code,
+            app_err.message,
+        )
+        if self._consecutive_errors >= self.cfg.max_consecutive_errors:
+            if hasattr(self.risk, "engage_kill_switch"):
+                self.risk.engage_kill_switch()
+            self.notifier.kill_switch(
+                self.cfg.strategy_name,
+                f"halted after {self._consecutive_errors} consecutive errors ({app_err.error_code})",
+            )
+            report_critical_error(
+                source=f"trading_loop:{worker_id}",
+                exc=app_err,
+                data_dir=data_dir,
+                worker=worker_id,
+                dedupe_key=f"loop-circuit-{worker_id}-{app_err.error_code}",
+            )
+            self._write_heartbeat("halted")
+            self._stop_event.set()
+            return True
+
+        if self._on_event is not None:
+            try:
+                self._on_event(
+                    "alert",
+                    {"msg": f"Transient error ({self._consecutive_errors}/{self.cfg.max_consecutive_errors}): {app_err.message}", "error_code": app_err.error_code},
+                    worker_id,
+                )
+            except Exception as cb_exc:  # noqa: BLE001
+                logger.debug("event callback failed: %s", cb_exc)
+        self._write_heartbeat("degraded")
+        return False
 
     def run_once(self, now_ts: pd.Timestamp) -> None:
+        with self._state_lock:
+            self._run_once_locked(now_ts)
+
+    def _run_once_locked(self, now_ts: pd.Timestamp) -> None:
         settled = self._reconcile_pending(now_ts)
         if not settled:
             self._reconcile_periodic(now_ts)
@@ -554,32 +663,54 @@ class TradingLoop:
         must survive the session close; the strategy's own stops/time exits
         manage them.
         """
-        logger.info("square-off triggered")
-        for sym, pos in list(self.portfolio.positions.items()):
-            if not pos.is_open or pos.product != ProductType.INTRADAY:
-                continue
-            intent = OrderIntent(
-                symbol=sym,
-                side=Side.SELL if pos.quantity > 0 else Side.BUY,
-                quantity=abs(pos.quantity),
-                order_type=OrderType.MARKET,
-                product=pos.product,
-                tag=pos.tag or "square-off",
-                reason="time exit",
-            )
-            self._execute(intent, pd.Timestamp(self._clock()))
-        for sym, bar in self.bars.flush_open_bars():
-            self._append_bar(sym, bar)
-        self._square_off_done = True
-        self.notifier.send(f"[{self.cfg.strategy_name}] squared off intraday positions")
+        with self._state_lock:
+            logger.info("square-off triggered")
+            for sym, pos in list(self.portfolio.positions.items()):
+                if not pos.is_open or pos.product != ProductType.INTRADAY:
+                    continue
+                intent = OrderIntent(
+                    symbol=sym,
+                    side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                    quantity=abs(pos.quantity),
+                    order_type=OrderType.MARKET,
+                    product=pos.product,
+                    tag=pos.tag or "square-off",
+                    reason="time exit",
+                )
+                self._execute(intent, pd.Timestamp(self._clock()))
+            for sym, bar in self.bars.flush_open_bars():
+                self._append_bar(sym, bar)
+            self._square_off_done = True
+            self.notifier.send(f"[{self.cfg.strategy_name}] squared off intraday positions")
+
+    def _safe_shutdown(self) -> None:
+        """Ensure state persistence & heartbeat even if square_off/on_end fail during a crash."""
+        with self._state_lock:
+            try:
+                if not self._square_off_done:
+                    self.square_off()
+            except Exception:
+                logger.exception("square_off during shutdown failed")
+            try:
+                self.strategy.on_end(self._context())
+            except Exception:
+                logger.exception("strategy.on_end during shutdown failed")
+            try:
+                self._save_state()
+            except Exception:
+                logger.exception("save_state during shutdown failed")
+            try:
+                final_status = "halted" if getattr(self.risk, "kill_switch", False) else "stopped"
+                self._write_heartbeat(final_status)
+            except Exception:
+                logger.exception("write_heartbeat during shutdown failed")
+            try:
+                logger.info("loop finished | cash=%.0f | positions=%s", self.portfolio.cash, self.broker.positions())
+            except Exception:  # noqa: BLE001
+                logger.info("loop finished | cash=%.0f", self.portfolio.cash)
 
     def shutdown(self) -> None:
-        if not self._square_off_done:
-            self.square_off()
-        self.strategy.on_end(self._context())
-        self._save_state()
-        self._write_heartbeat("stopped")
-        logger.info("loop finished | cash=%.0f | positions=%s", self.portfolio.cash, self.broker.positions())
+        self._safe_shutdown()
 
     # ---- internals --------------------------------------------------------
 
@@ -737,11 +868,22 @@ class TradingLoop:
         if isinstance(self.risk, RiskManager):
             self.risk.record_order_submitted(now=now_ts)
         try:
-            result = self.broker.place(
-                intent, self.instruments[intent.symbol], ref_price, timeout_s=self.cfg.order_wait_s
-            )
-        except TypeError:
-            result = self.broker.place(intent, self.instruments[intent.symbol], ref_price)
+            try:
+                result = self.broker.place(
+                    intent, self.instruments[intent.symbol], ref_price, timeout_s=self.cfg.order_wait_s
+                )
+            except TypeError:
+                result = self.broker.place(intent, self.instruments[intent.symbol], ref_price)
+        except Exception as exc:
+            if isinstance(self.risk, RiskManager):
+                self.risk.record_order_result(False)
+            self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
+                "order_type": intent.order_type.value, "status": "error",
+                "order_id": "", "reason": str(exc)[:200],
+            })
+            self.notifier.rejection(self.cfg.strategy_name, intent.symbol, str(exc))
+            raise
         if isinstance(self.risk, RiskManager):
             self.risk.record_order_result(result.ok)
         if not result.ok:
@@ -887,6 +1029,8 @@ class TradingLoop:
             "daily_pnl": float(getattr(self.risk, "daily_pnl", 0.0)),
             "kill_switch": bool(getattr(self.risk, "kill_switch", False)),
             "pending_orders": len(self._pending_orders),
+            "consecutive_errors": self._consecutive_errors,
+            "last_error": self._last_error,
             "positions": positions_out,
             "strategy_state": strat_state,
         }
@@ -912,10 +1056,3 @@ class TradingLoop:
             daily_history=self.daily_history,
             benchmark_history=self.benchmark_history,
         )
-
-
-def _atomic_write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, default=str))
-    os.replace(tmp, path)

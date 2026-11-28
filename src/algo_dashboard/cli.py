@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import signal
 import sys
 from datetime import date, timedelta
 
@@ -31,9 +32,10 @@ from .config import Settings
 from .data.dhan_client import DhanClient
 from .data.instruments import InstrumentMaster
 from .data.store import BarStore
+from .errors import AppError, sanitize_text
+from .logging_setup import configure_logging
 from .types import Instrument, Segment
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("algod")
 
 
@@ -560,8 +562,20 @@ def cmd_run(args, settings: Settings) -> None:
         journal=journal,
         notifier=notifier,
     )
-    logger.info("starting %s loop in %s mode | symbols=%s", scenario.strategy, mode, scenario.names())
-    loop.run()
+    def _handle_signal(signum, _frame) -> None:
+        logger.warning("Received signal %s; requesting graceful loop stop", signum)
+        loop.request_stop()
+
+    prev_sigint = signal.getsignal(signal.SIGINT)
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    try:
+        signal.signal(signal.SIGINT, _handle_signal)
+        signal.signal(signal.SIGTERM, _handle_signal)
+        logger.info("starting %s loop in %s mode | symbols=%s", scenario.strategy, mode, scenario.names())
+        loop.run()
+    finally:
+        signal.signal(signal.SIGINT, prev_sigint)
+        signal.signal(signal.SIGTERM, prev_sigterm)
     logger.info("done. journal -> %s/journal/", settings.data_dir)
 
 
@@ -974,9 +988,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    configure_logging()
     args = build_parser().parse_args(argv)
-    settings = Settings.load()
-    args.func(args, settings)
+    try:
+        settings = Settings.load()
+        args.func(args, settings)
+    except KeyboardInterrupt:
+        print("Interrupted", file=sys.stderr)
+        sys.exit(130)
+    except AppError as exc:
+        logger.error("[%s] %s", exc.error_code, exc.message)
+        print(f"Error [{exc.error_code}]: {exc.message}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        logger.exception("Command %s failed", getattr(args, "command", "algod"))
+        print(f"Error ({type(exc).__name__}): {sanitize_text(str(exc))}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

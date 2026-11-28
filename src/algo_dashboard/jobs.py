@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -16,10 +17,12 @@ from .backtest.costs import CostModel
 from .backtest.engine import BacktestEngine
 from .backtest.validate import validation_report as validate_strategy
 from .config import Settings
-from .data.dhan_client import DhanClient
+from .data.dhan_client import DhanAuthError, DhanClient
 from .data.instruments import InstrumentMaster
 from .data.store import BarStore
 from .data.ws_feed import TELEMETRY_BUS
+from .errors import atomic_write_text, classify_exception, report_critical_error
+from .logging_setup import log_context
 from .scenario import build_strategy, load_scenario
 from .strategies import STRATEGIES, STRATEGY_TIMEFRAME
 
@@ -37,6 +40,7 @@ class JobRecord:
     logs: list[str] = field(default_factory=list)
     result: dict[str, Any] | None = None
     error: str | None = None
+    error_code: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -46,9 +50,10 @@ class JobRecord:
             "progress": self.progress,
             "created_at": self.created_at,
             "finished_at": self.finished_at,
-            "logs": self.logs[-100:],
+            "logs": list(self.logs[-100:]),
             "result": self.result,
             "error": self.error,
+            "error_code": self.error_code,
         }
 
 
@@ -58,52 +63,77 @@ class JobRunner:
     def __init__(self, max_workers: int = 2) -> None:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="algod-job")
         self._jobs: dict[str, JobRecord] = {}
+        self._lock = threading.Lock()
 
     def get(self, job_id: str) -> dict[str, Any] | None:
-        rec = self._jobs.get(job_id)
-        return rec.to_dict() if rec else None
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            return rec.to_dict() if rec else None
 
     def list_jobs(self, limit: int = 30) -> list[dict[str, Any]]:
-        items = sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
-        return [j.to_dict() for j in items[:limit]]
+        with self._lock:
+            items = sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
+            return [j.to_dict() for j in items[:limit]]
 
     def submit(self, kind: str, fn, *args, **kwargs) -> dict[str, Any]:
         job_id = uuid.uuid4().hex[:10]
         rec = JobRecord(job_id=job_id, kind=kind)
-        if len(self._jobs) >= 100:
-            finished = sorted(
-                (j for j in self._jobs.values() if j.status in ("completed", "failed")),
-                key=lambda j: j.created_at,
-            )
-            for old in finished[: len(self._jobs) - 99]:
-                self._jobs.pop(old.job_id, None)
-        self._jobs[job_id] = rec
+        with self._lock:
+            if len(self._jobs) >= 100:
+                finished = sorted(
+                    (j for j in self._jobs.values() if j.status in ("completed", "failed")),
+                    key=lambda j: j.created_at,
+                )
+                for old in finished[: len(self._jobs) - 99]:
+                    self._jobs.pop(old.job_id, None)
+            self._jobs[job_id] = rec
+            snapshot = rec.to_dict()
 
         def _log(msg: str, progress: int | None = None) -> None:
-            rec.logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
-            if progress is not None:
-                rec.progress = progress
-            TELEMETRY_BUS.emit("job", rec.to_dict(), worker=f"job:{kind}")
+            with self._lock:
+                rec.logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+                if progress is not None:
+                    rec.progress = progress
+                payload = rec.to_dict()
+            TELEMETRY_BUS.emit("job", payload, worker=f"job:{kind}")
 
         def _run() -> None:
-            rec.status = "running"
-            _log(f"Started {kind}", 5)
-            try:
-                res = fn(_log, *args, **kwargs)
-                rec.result = res
-                rec.progress = 100
-                rec.status = "completed"
-                rec.finished_at = datetime.now().isoformat(timespec="seconds")
-                _log(f"Completed {kind}", 100)
-            except Exception as exc:
-                logger.exception("Job %s (%s) failed", job_id, kind)
-                rec.status = "failed"
-                rec.error = str(exc)
-                rec.finished_at = datetime.now().isoformat(timespec="seconds")
-                _log(f"Failed: {exc}")
+            with log_context(correlation_id=job_id, worker=f"job:{kind}"):
+                with self._lock:
+                    rec.status = "running"
+                _log(f"Started {kind}", 5)
+                try:
+                    res = fn(_log, *args, **kwargs)
+                    with self._lock:
+                        rec.result = res
+                        rec.progress = 100
+                        rec.status = "completed"
+                        rec.finished_at = datetime.now().isoformat(timespec="seconds")
+                    _log(f"Completed {kind}", 100)
+                except Exception as exc:
+                    app_err = classify_exception(exc)
+                    logger.exception("Job %s (%s) failed [%s]", job_id, kind, app_err.error_code)
+                    with self._lock:
+                        rec.status = "failed"
+                        rec.error = app_err.message
+                        rec.error_code = app_err.error_code
+                        rec.finished_at = datetime.now().isoformat(timespec="seconds")
+                    _log(f"Failed [{app_err.error_code}]: {app_err.message}")
+                    if isinstance(exc, DhanAuthError) or app_err.http_status >= 500:
+                        try:
+                            data_dir = Settings.load().data_dir
+                        except Exception:  # noqa: BLE001
+                            data_dir = None
+                        report_critical_error(
+                            source=f"job:{kind}:{job_id}",
+                            exc=app_err,
+                            data_dir=data_dir,
+                            worker=f"job:{kind}",
+                            dedupe_key=f"job-{kind}-{app_err.error_code}",
+                        )
 
         self._pool.submit(_run)
-        return rec.to_dict()
+        return snapshot
 
     # ---- job implementations ----------------------------------------------
 
@@ -202,7 +232,8 @@ class JobRunner:
         out.parent.mkdir(parents=True, exist_ok=True)
         result.trades.to_csv(f"{out}-trades.csv", index=False)
         result.equity.to_frame().to_csv(f"{out}-equity.csv")
-        Path(f"{out}-summary.json").write_text(json.dumps(summary, indent=2, default=str))
+        Path(f"{out}-summary.json").parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(Path(f"{out}-summary.json"), json.dumps(summary, indent=2, default=str))
         log(f"Saved backtest artifacts as {run_name}", 95)
         return {"name": run_name, "summary": summary}
 
@@ -295,8 +326,7 @@ class JobRunner:
             benchmark_symbol=bench_sym,
         )
         out = settings.data_dir / "backtests" / f"validation-{strategy_key}-{date.today().isoformat()}.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, indent=2, default=str))
+        atomic_write_text(out, json.dumps(report, indent=2, default=str))
         log(f"Saved validation report {out.name}", 95)
         return {"name": out.stem, "report": report}
 

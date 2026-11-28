@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,9 @@ from ..data.dhan_client import DhanClient
 from ..data.instruments import INDEX_SEEDS, InstrumentMaster
 from ..data.store import BarStore
 from ..data.ws_feed import TELEMETRY_BUS
+from ..db import Database, StateRepository
+from ..errors import ConflictError, atomic_write_json, report_critical_error
+from ..logging_setup import log_context
 from ..scenario import RunScenario, build_strategy, load_scenario
 from ..strategies import STRATEGY_TIMEFRAME
 from ..types import ProductType
@@ -77,6 +81,7 @@ class DeploymentManager:
         self.deployments_dir = self.config_dir / "deployments"
         self.deployments_dir.mkdir(parents=True, exist_ok=True)
         self._workers: dict[tuple[str, str], _WorkerHandle] = {}
+        self._starting: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
 
     def _validate_strategy_mode(self, strategy: str, mode: str | None = None) -> None:
@@ -120,21 +125,22 @@ class DeploymentManager:
         if mode not in VALID_MODES:
             raise ValueError(f"mode must be one of {VALID_MODES}")
         self._base_config_path(strategy)
-        current = self.load_config(strategy, mode)
         allowed_keys = {
             "capital", "bar_interval_min", "poll_seconds", "square_off",
             "entry_start", "entry_end", "slippage_bps", "allow_overnight",
             "max_notional_per_trade", "max_loss_per_day_inr", "max_positions",
             "max_order_qty", "params", "symbols",
         }
-        for k, v in patch.items():
-            if k in allowed_keys:
-                if k == "params" and isinstance(v, dict):
-                    current["params"] = {**current.get("params", {}), **v}
-                else:
-                    current[k] = v
-        current["mode"] = mode
-        self._override_path(strategy, mode).write_text(json.dumps(current, indent=2))
+        with self._lock:
+            current = self.load_config(strategy, mode)
+            for k, v in patch.items():
+                if k in allowed_keys:
+                    if k == "params" and isinstance(v, dict):
+                        current["params"] = {**current.get("params", {}), **v}
+                    else:
+                        current[k] = v
+            current["mode"] = mode
+            atomic_write_json(self._override_path(strategy, mode), current)
         TELEMETRY_BUS.emit("log", {"msg": f"Updated {strategy} ({mode}) config"}, worker=f"{strategy}:{mode}")
         return current
 
@@ -221,91 +227,137 @@ class DeploymentManager:
             if not settings.has_dhan_credentials:
                 raise ValueError("Dhan credentials required for live trading")
 
+        key = (strategy, mode)
         with self._lock:
-            existing = self._workers.get((strategy, mode))
+            existing = self._workers.get(key)
             if existing and existing.thread.is_alive():
                 return {"status": "already_running", "strategy": strategy, "mode": mode}
+            if key in self._starting:
+                raise ConflictError(f"Worker {strategy} ({mode}) is already starting", error_code="WORKER_STARTING")
+            self._starting.add(key)
 
-        cfg_dict = self.load_config(strategy, mode)
-        tmp_cfg_path = self.deployments_dir / f".resolved-{strategy}.{mode}.json"
-        tmp_cfg_path.write_text(json.dumps(cfg_dict, indent=2))
-        scenario: RunScenario = load_scenario(tmp_cfg_path)
+        run_id = f"{strategy}-{mode}-{uuid.uuid4().hex[:8]}"
+        lock_key = f"worker:{strategy}:{mode}"
+        repo = StateRepository(Database(self.data_dir / "algo.db"))
+        lock_acquired = False
+        try:
+            lock_acquired = repo.acquire_lock(lock_key, run_id, lease_ttl_s=60)
+            if not lock_acquired:
+                raise ConflictError(
+                    f"Another worker instance already holds lock for {strategy} ({mode})",
+                    error_code="WORKER_LOCK_HELD",
+                )
 
-        instruments = self._resolve_instruments(scenario, mode=mode)
-        strategy_obj = build_strategy(scenario)
-        costs = CostModel(slippage_pct=scenario.slippage_bps / 10_000)
-        default_prod = ProductType.CNC if scenario.timeframe == "daily" else ProductType.INTRADAY
+            cfg_dict = self.load_config(strategy, mode)
+            tmp_cfg_path = self.deployments_dir / f".resolved-{strategy}.{mode}.json"
+            atomic_write_json(tmp_cfg_path, cfg_dict)
+            scenario: RunScenario = load_scenario(tmp_cfg_path)
 
-        if mode == "live":
-            broker = DhanBroker(
-                settings.dhan_client_id,
-                settings.dhan_access_token,
-                default_product=default_prod,
-                cost_model=costs,
-                instruments=instruments,
-            )
-            client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
-            feed = DhanQuoteFeed(client, instruments)
-        else:
-            broker = PaperBroker(cost_model=costs, starting_capital=scenario.capital)
-            if settings.has_dhan_credentials:
+            instruments = self._resolve_instruments(scenario, mode=mode)
+            strategy_obj = build_strategy(scenario)
+            costs = CostModel(slippage_pct=scenario.slippage_bps / 10_000)
+            default_prod = ProductType.CNC if scenario.timeframe == "daily" else ProductType.INTRADAY
+
+            if mode == "live":
+                broker = DhanBroker(
+                    settings.dhan_client_id,
+                    settings.dhan_access_token,
+                    default_product=default_prod,
+                    cost_model=costs,
+                    instruments=instruments,
+                )
                 client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
                 feed = DhanQuoteFeed(client, instruments)
             else:
-                feed = _BarStoreFallbackFeed(BarStore(self.data_dir), instruments)
+                broker = PaperBroker(cost_model=costs, starting_capital=scenario.capital)
+                if settings.has_dhan_credentials:
+                    client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+                    feed = DhanQuoteFeed(client, instruments)
+                else:
+                    feed = _BarStoreFallbackFeed(BarStore(self.data_dir), instruments)
 
-        limits = RiskLimits(
-            entry_start=scenario.entry_start,
-            entry_end=scenario.entry_end,
-            square_off=scenario.square_off,
-            allow_overnight=scenario.allow_overnight,
-            max_notional_per_trade=scenario.max_notional_per_trade or 250_000.0,
-            max_loss_per_day_inr=scenario.max_loss_per_day_inr or 15_000.0,
-            max_positions=scenario.max_positions or 5,
-            max_order_qty=scenario.max_order_qty or 10_000,
-        )
-        stop_event = threading.Event()
-        loop = TradingLoop(
-            strategy=strategy_obj,
-            broker=broker,
-            feed=feed,
-            instruments=instruments,
-            config=LoopConfig(
-                strategy_name=strategy,
-                mode=mode,
-                timeframe=scenario.timeframe,
-                poll_seconds=scenario.poll_seconds,
-                bar_interval_min=scenario.bar_interval_min,
-                square_off=scenario.square_off,
+            limits = RiskLimits(
                 entry_start=scenario.entry_start,
                 entry_end=scenario.entry_end,
-            ),
-            cost_model=costs,
-            starting_capital=scenario.capital,
-            risk=RiskManager(limits),
-            journal=TradeJournal(self.data_dir / "journal"),
-            notifier=Notifier(),
-            stop_event=stop_event,
-            on_event=lambda et, p, w: TELEMETRY_BUS.emit(et, p, worker=w),
-        )
+                square_off=scenario.square_off,
+                allow_overnight=scenario.allow_overnight,
+                max_notional_per_trade=scenario.max_notional_per_trade or 250_000.0,
+                max_loss_per_day_inr=scenario.max_loss_per_day_inr or 15_000.0,
+                max_positions=scenario.max_positions or 5,
+                max_order_qty=scenario.max_order_qty or 10_000,
+            )
+            stop_event = threading.Event()
+            loop = TradingLoop(
+                strategy=strategy_obj,
+                broker=broker,
+                feed=feed,
+                instruments=instruments,
+                config=LoopConfig(
+                    strategy_name=strategy,
+                    mode=mode,
+                    timeframe=scenario.timeframe,
+                    poll_seconds=scenario.poll_seconds,
+                    bar_interval_min=scenario.bar_interval_min,
+                    square_off=scenario.square_off,
+                    entry_start=scenario.entry_start,
+                    entry_end=scenario.entry_end,
+                ),
+                cost_model=costs,
+                starting_capital=scenario.capital,
+                risk=RiskManager(limits),
+                journal=TradeJournal(self.data_dir / "journal"),
+                notifier=Notifier(),
+                stop_event=stop_event,
+                on_event=lambda et, p, w: TELEMETRY_BUS.emit(et, p, worker=w),
+                db_repo=repo,
+            )
 
-        def _runner() -> None:
-            worker_id = f"{strategy}:{mode}"
-            TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} starting warmup"}, worker=worker_id)
-            try:
-                loop.warmup()
-                loop.run()
-            except Exception as exc:
-                logger.exception("Worker %s crashed", worker_id)
-                TELEMETRY_BUS.emit("alert", {"msg": f"Worker {worker_id} error: {exc}"}, worker=worker_id, level="error")
-            finally:
-                TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} stopped"}, worker=worker_id)
+            handle_holder: list[_WorkerHandle] = []
 
-        thread = threading.Thread(target=_runner, name=f"worker-{strategy}-{mode}", daemon=True)
-        with self._lock:
-            self._workers[(strategy, mode)] = _WorkerHandle(strategy, mode, loop, thread, stop_event)
-        thread.start()
-        return {"status": "started", "strategy": strategy, "mode": mode}
+            def _runner() -> None:
+                worker_id = f"{strategy}:{mode}"
+                with log_context(run_id=run_id, worker=worker_id):
+                    TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} starting warmup"}, worker=worker_id)
+                    try:
+                        loop.warmup()
+                        loop.run()
+                    except Exception as exc:
+                        logger.exception("Worker %s crashed", worker_id)
+                        report_critical_error(
+                            source=f"worker:{worker_id}",
+                            exc=exc,
+                            data_dir=self.data_dir,
+                            run_id=run_id,
+                            worker=worker_id,
+                            dedupe_key=f"worker-crash-{worker_id}",
+                        )
+                    finally:
+                        try:
+                            repo.release_lock(lock_key, run_id)
+                        except Exception:
+                            logger.debug("Failed to release lock %s", lock_key, exc_info=True)
+                        with self._lock:
+                            if handle_holder and self._workers.get(key) is handle_holder[0]:
+                                self._workers.pop(key, None)
+                        TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} stopped"}, worker=worker_id)
+
+            thread = threading.Thread(target=_runner, name=f"worker-{strategy}-{mode}", daemon=True)
+            handle = _WorkerHandle(strategy, mode, loop, thread, stop_event)
+            handle_holder.append(handle)
+            with self._lock:
+                self._workers[key] = handle
+            thread.start()
+            return {"status": "started", "strategy": strategy, "mode": mode, "run_id": run_id}
+        except Exception:
+            if lock_acquired:
+                try:
+                    repo.release_lock(lock_key, run_id)
+                except Exception as rel_exc:  # noqa: BLE001
+                    logger.debug("Failed to release lock %s during error cleanup: %s", lock_key, rel_exc)
+            raise
+        finally:
+            with self._lock:
+                self._starting.discard(key)
 
     def stop(self, strategy: str, mode: str) -> dict[str, Any]:
         self._validate_strategy_mode(strategy, mode)
@@ -315,7 +367,13 @@ class DeploymentManager:
             return {"status": "already_stopped", "strategy": strategy, "mode": mode}
         handle.stop_event.set()
         handle.thread.join(timeout=5.0)
-        return {"status": "stopped", "strategy": strategy, "mode": mode}
+        still_alive = handle.thread.is_alive()
+        return {
+            "status": "stopping" if still_alive else "stopped",
+            "strategy": strategy,
+            "mode": mode,
+            "still_alive": still_alive,
+        }
 
     def pause(self, strategy: str, mode: str) -> dict[str, Any]:
         self._validate_strategy_mode(strategy, mode)
