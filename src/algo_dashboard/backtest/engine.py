@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import time
 from typing import Protocol
 
 import numpy as np
@@ -70,6 +71,10 @@ class Context:
     pending_symbols: frozenset[str] = field(default_factory=frozenset)
     daily_history: dict[str, pd.DataFrame] = field(default_factory=dict)
     benchmark_history: dict[str, pd.DataFrame] = field(default_factory=dict)
+    diagnostics: dict[str, int] = field(default_factory=dict)
+
+    def record_skip(self, reason: str, count: int = 1) -> None:
+        self.diagnostics[reason] = self.diagnostics.get(reason, 0) + count
 
     def history_of(self, symbol: str, n: int | None = None) -> pd.DataFrame:
         frame = self.history[symbol]
@@ -97,6 +102,8 @@ class BacktestResult:
     metrics: Metrics
     final_cash: float
     final_positions: dict[str, Position] = field(default_factory=dict)
+    skipped_trades: dict[str, int] = field(default_factory=dict)
+    rejected_count: int = 0
 
     def summary(self) -> dict:
         return self.metrics.as_dict()
@@ -111,6 +118,15 @@ class BacktestEngine:
         risk: RiskGate | None = None,
         order_ttl_bars: int = 1,
         universe=None,
+        *,
+        enforce_max_hold: bool = False,
+        max_hold_trading_days: int = 5,
+        max_hold_calendar_days: int = 7,
+        reject_zero_volume_fills: bool = False,
+        force_intraday_squareoff: bool = False,
+        equity_squareoff_time: time = time(15, 0),
+        fno_squareoff_time: time = time(15, 10),
+        calendar=None,
     ) -> None:
         self.instruments = instruments
         self.costs = cost_model or CostModel()
@@ -118,6 +134,14 @@ class BacktestEngine:
         self.risk = risk
         self.order_ttl_bars = order_ttl_bars
         self.universe = universe
+        self.enforce_max_hold = enforce_max_hold
+        self.max_hold_trading_days = max_hold_trading_days
+        self.max_hold_calendar_days = max_hold_calendar_days
+        self.reject_zero_volume_fills = reject_zero_volume_fills
+        self.force_intraday_squareoff = force_intraday_squareoff
+        self.equity_squareoff_time = equity_squareoff_time
+        self.fno_squareoff_time = fno_squareoff_time
+        self.calendar = calendar
 
         self.cash = starting_capital
         self.positions: dict[str, Position] = {}
@@ -129,6 +153,16 @@ class BacktestEngine:
         self._open_trades: dict[tuple[str, str], dict] = {}
         self._last_prices: dict[str, float] = {}
         self._dp_charged: set[tuple[object, str]] = set()
+        self._hold_bars: dict[str, int] = {}
+        self._diagnostics: dict[str, int] = {
+            "skipped_size": 0,
+            "skipped_data": 0,
+            "skipped_holiday": 0,
+            "skipped_option_short": 0,
+            "rejected_margin": 0,
+            "circuit_locked": 0,
+        }
+        self._rejected_count: int = 0
 
     # ---- public API -------------------------------------------------------
 
@@ -264,6 +298,10 @@ class BacktestEngine:
                 self.pending = [o for o in self.pending if o.intent.symbol in allowed]
 
             self._resolve_pending(ts, data, present_bars)
+            if self.force_intraday_squareoff and is_intraday:
+                self._enforce_intraday_squareoff(ts, data, present_bars, last_prices)
+            if self.enforce_max_hold:
+                self._enforce_max_hold(ts, data, present_bars, last_prices)
 
             visible_prices = (
                 {s: p for s, p in last_prices.items() if s in allowed}
@@ -298,16 +336,24 @@ class BacktestEngine:
         invested = pd.Series(dict(invested_curve), name="invested")
         bench_series = pd.Series(dict(bench_curve), name="benchmark") if bench_curve else None
         trades_df = pd.DataFrame(self.trades)
+        fills_df = pd.DataFrame(self.fill_log)
         return BacktestResult(
             equity=equity,
             trades=trades_df,
             orders=pd.DataFrame(self.order_log),
-            fills=pd.DataFrame(self.fill_log),
+            fills=fills_df,
             metrics=compute_metrics(
-                equity, trades_df, self.starting_capital, invested=invested, benchmark_equity=bench_series
+                equity,
+                trades_df,
+                self.starting_capital,
+                invested=invested,
+                benchmark_equity=bench_series,
+                fills=fills_df,
             ),
             final_cash=self.cash,
             final_positions=dict(self.positions),
+            skipped_trades=dict(self._diagnostics),
+            rejected_count=int(self._rejected_count),
         )
 
     def _invested_capital(self) -> float:
@@ -370,6 +416,95 @@ class BacktestEngine:
                 if not (o.intent.symbol == sym and o.intent.product == ProductType.INTRADAY)
             ]
 
+    def _enforce_max_hold(
+        self,
+        ts: pd.Timestamp,
+        data: dict[str, pd.DataFrame],
+        present_bars: dict[str, int],
+        last_prices: dict[str, float],
+    ) -> None:
+        """Hard cap: no single trade may remain open past max_hold_trading_days or max_hold_calendar_days."""
+        cur_naive = ts.tz_localize(None) if ts.tzinfo is not None else ts
+        for sym, pos in list(self.positions.items()):
+            if not pos.is_open:
+                self._hold_bars.pop(sym, None)
+                continue
+            if sym in present_bars:
+                self._hold_bars[sym] = self._hold_bars.get(sym, 0) + 1
+            opened = pos.opened_at or ts
+            opened_naive = opened.tz_localize(None) if opened.tzinfo is not None else opened
+            cal_days = (cur_naive.normalize() - opened_naive.normalize()).days
+            bars_held = self._hold_bars.get(sym, 0)
+            if bars_held >= self.max_hold_trading_days or cal_days >= self.max_hold_calendar_days:
+                if sym in present_bars:
+                    price = float(data[sym]["open"].iloc[present_bars[sym]])
+                elif sym in last_prices:
+                    price = last_prices[sym]
+                else:
+                    continue
+                intent = OrderIntent(
+                    symbol=sym,
+                    side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                    quantity=abs(pos.quantity),
+                    order_type=OrderType.MARKET,
+                    product=pos.product,
+                    tag=pos.tag or "max-hold",
+                    reason="max hold cap",
+                )
+                order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
+                fill_price = self._try_fill(
+                    order, pd.Series({"open": price, "high": price, "low": price, "close": price})
+                )
+                self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+                self.pending = [o for o in self.pending if o.intent.symbol != sym]
+                self._hold_bars.pop(sym, None)
+
+    def _enforce_intraday_squareoff(
+        self,
+        ts: pd.Timestamp,
+        data: dict[str, pd.DataFrame],
+        present_bars: dict[str, int],
+        last_prices: dict[str, float],
+    ) -> None:
+        """Close INTRADAY (MIS) positions past segment cutoff (Equity 15:00, F&O 15:10 IST)."""
+        t_cur = ts.time()
+        for sym, pos in list(self.positions.items()):
+            if not pos.is_open or pos.product != ProductType.INTRADAY:
+                continue
+            inst = self.instruments[sym]
+            cutoff = self.fno_squareoff_time if inst.is_deriv else self.equity_squareoff_time
+            if t_cur < cutoff:
+                continue
+            has_reducing_pending = any(
+                o.intent.symbol == sym and (pos.quantity * o.intent.side.sign < 0)
+                for o in self.pending
+            )
+            # Give a just-emitted strategy square-off at 15:00 one bar unless already past 15:05 / 15:15.
+            hard_limit = time(15, 15) if inst.is_deriv else time(15, 5)
+            if has_reducing_pending and t_cur < hard_limit:
+                continue
+            if sym in present_bars:
+                price = float(data[sym]["open"].iloc[present_bars[sym]])
+            elif sym in last_prices:
+                price = last_prices[sym]
+            else:
+                continue
+            intent = OrderIntent(
+                symbol=sym,
+                side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                quantity=abs(pos.quantity),
+                order_type=OrderType.MARKET,
+                product=pos.product,
+                tag=pos.tag or "intraday-squareoff",
+                reason="intraday square-off",
+            )
+            order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
+            fill_price = self._try_fill(
+                order, pd.Series({"open": price, "high": price, "low": price, "close": price})
+            )
+            self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+            self.pending = [o for o in self.pending if o.intent.symbol != sym]
+
     # ---- internals -------------------------------------------------------
 
     def _context(self, ts, seen, last_prices, benchmark_history=None, daily_history=None) -> Context:
@@ -384,6 +519,7 @@ class BacktestEngine:
             pending_symbols=frozenset(o.intent.symbol for o in self.pending),
             benchmark_history=benchmark_history or {},
             daily_history=daily_history or {},
+            diagnostics=self._diagnostics,
         )
 
     def _equity(self, last_prices: dict[str, float]) -> float:
@@ -394,8 +530,20 @@ class BacktestEngine:
         if intent.quantity <= 0:
             return
         inst = self.instruments[intent.symbol]
+        pos = self.positions.get(intent.symbol)
+        is_reducing = pos is not None and pos.is_open and (pos.quantity * intent.side.sign < 0)
+        if not is_reducing and inst.instrument_type.upper().startswith("OPT") and intent.side == Side.SELL:
+            self._diagnostics["skipped_option_short"] = self._diagnostics.get("skipped_option_short", 0) + 1
+            self._rejected_count += 1
+            self.order_log.append(_order_row(ts, intent, "rejected", "short options disallowed"))
+            return
+        if not is_reducing and self.calendar is not None and not self.calendar.is_trading_day(ts.date()):
+            self._diagnostics["skipped_holiday"] = self._diagnostics.get("skipped_holiday", 0) + 1
+            self.order_log.append(_order_row(ts, intent, "rejected", "nse holiday"))
+            return
         reason = self._risk_approve(intent, ts, ref_price, inst.lot_size)
         if reason:
+            self._rejected_count += 1
             self.order_log.append(_order_row(ts, intent, "rejected", reason))
             return
         self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst))
@@ -470,6 +618,12 @@ class BacktestEngine:
         intent = order.intent
         side = intent.side
         tick = order.instrument.tick_size
+        if bool(bar.get("circuit_locked", False)) or bool(bar.get("halted", False)):
+            self._diagnostics["circuit_locked"] = self._diagnostics.get("circuit_locked", 0) + 1
+            return None
+        if self.reject_zero_volume_fills and float(bar.get("volume", 1.0)) <= 0:
+            self._diagnostics["skipped_data"] = self._diagnostics.get("skipped_data", 0) + 1
+            return None
         o, high, low = float(bar["open"]), float(bar["high"]), float(bar["low"])
 
         if intent.order_type == OrderType.MARKET:
@@ -531,10 +685,13 @@ class BacktestEngine:
 
         if acc.opened_or_scaled:
             if -acc.cash_delta > self.cash:
+                self._diagnostics["rejected_margin"] = self._diagnostics.get("rejected_margin", 0) + 1
+                self._rejected_count += 1
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
             self.cash += acc.cash_delta
             if prev_qty == 0:
+                self._hold_bars[sym] = 0
                 pos.avg_price = acc.new_avg_price
                 pos.opened_at = ts
                 pos.product = intent.product
@@ -625,6 +782,7 @@ class BacktestEngine:
                 }
             elif acc.new_qty == 0:
                 self._open_trades.pop(key, None)
+                self._hold_bars.pop(sym, None)
                 self.positions[sym] = Position(symbol=sym)
             else:
                 pos.quantity = acc.new_qty

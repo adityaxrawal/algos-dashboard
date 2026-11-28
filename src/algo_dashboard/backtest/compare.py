@@ -66,9 +66,17 @@ def run_one(
     trade_start: pd.Timestamp | str | None = None,
     benchmark: pd.DataFrame | None = None,
     benchmark_symbol: str = "NIFTY",
+    enforce_max_hold: bool = True,
+    force_intraday_squareoff: bool = True,
 ) -> BacktestResult:
     engine = BacktestEngine(
-        instruments, cost_model=cost_model, starting_capital=capital, risk=risk, universe=universe
+        instruments,
+        cost_model=cost_model,
+        starting_capital=capital,
+        risk=risk,
+        universe=universe,
+        enforce_max_hold=enforce_max_hold,
+        force_intraday_squareoff=force_intraday_squareoff,
     )
     return engine.run(
         strategy, data, trade_start=trade_start, benchmark=benchmark, benchmark_symbol=benchmark_symbol
@@ -85,6 +93,7 @@ def compare(
     universe=None,
     benchmark: pd.DataFrame | None = None,
     benchmark_symbol: str = "NIFTY",
+    enforce_max_hold: bool = True,
 ) -> pd.DataFrame:
     """Run every strategy factory over the same data; return a ranked DataFrame."""
     rows: list[dict] = []
@@ -93,6 +102,7 @@ def compare(
         result = run_one(
             name, factory(), data, instruments, cost_model, capital,
             risk=risk, universe=universe, benchmark=benchmark, benchmark_symbol=benchmark_symbol,
+            enforce_max_hold=enforce_max_hold,
         )
         years = _years_of(result.equity)
         row = ComparisonRow(strategy=name, metrics=result.metrics, years=years,
@@ -173,4 +183,70 @@ def walk_forward(
             if selection_score(train.metrics, train_years, capital) > 0 else 0.0,
             2,
         ),
+    }
+
+
+def rolling_walk_forward(
+    strategy_factory: Callable[[], object],
+    data: dict[str, pd.DataFrame],
+    instruments: dict[str, Instrument],
+    *,
+    train_months: int = 12,
+    test_months: int = 3,
+    step_months: int = 3,
+    warmup_days: int = 90,
+    cost_model: CostModel | None = None,
+    capital: float = 300_000.0,
+    risk_factory: Callable[[], RiskGate] | None = None,
+    universe=None,
+    benchmark: pd.DataFrame | None = None,
+    benchmark_symbol: str = "NIFTY",
+) -> dict:
+    """Rolling walk-forward evaluation (e.g. 12m train / 3m OOS test windows)."""
+    non_empty = [df.index for df in data.values() if not df.empty]
+    if not non_empty:
+        return {"windows": [], "n_windows": 0, "mean_stability": 0.0, "oos_total_trades": 0}
+    start_ts = min(idx[0] for idx in non_empty)
+    end_ts = max(idx[-1] for idx in non_empty)
+
+    windows: list[dict] = []
+    cur = pd.Timestamp(start_ts)
+    end_bound = pd.Timestamp(end_ts)
+    while True:
+        train_end = cur + pd.DateOffset(months=train_months) - pd.Timedelta(days=1)
+        test_start = train_end + pd.Timedelta(days=1)
+        test_end = test_start + pd.DateOffset(months=test_months) - pd.Timedelta(days=1)
+        if test_start >= end_bound:
+            break
+        actual_test_end = min(test_end, end_bound)
+        wf = walk_forward(
+            strategy_factory,
+            data,
+            instruments,
+            (cur.strftime("%Y-%m-%d"), train_end.strftime("%Y-%m-%d")),
+            (test_start.strftime("%Y-%m-%d"), actual_test_end.strftime("%Y-%m-%d")),
+            cost_model=cost_model,
+            capital=capital,
+            risk_factory=risk_factory,
+            universe=universe,
+            warmup_days=warmup_days,
+            benchmark=benchmark,
+            benchmark_symbol=benchmark_symbol,
+        )
+        windows.append({
+            "train_slice": [cur.strftime("%Y-%m-%d"), train_end.strftime("%Y-%m-%d")],
+            "test_slice": [test_start.strftime("%Y-%m-%d"), actual_test_end.strftime("%Y-%m-%d")],
+            **wf,
+        })
+        cur = cur + pd.DateOffset(months=step_months)
+        if actual_test_end >= end_bound:
+            break
+
+    stabilities = [float(w["stability"]) for w in windows]
+    oos_trades = sum(int(w["test"].get("n_trades", 0)) for w in windows)
+    return {
+        "windows": windows,
+        "n_windows": len(windows),
+        "mean_stability": round(sum(stabilities) / len(stabilities), 2) if stabilities else 0.0,
+        "oos_total_trades": oos_trades,
     }
