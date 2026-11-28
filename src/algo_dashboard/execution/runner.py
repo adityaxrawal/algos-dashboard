@@ -54,6 +54,8 @@ class LoopConfig:
     max_iterations: int | None = None  # tests use bounded loops
     feed_failure_limit: int = 5         # consecutive empty fetches before safe-mode halt
     order_wait_s: float = 0.5           # bounded synchronous wait before async reconciliation
+    reconcile_interval_s: float = 15.0  # continuous periodic broker position/order sync
+    enable_protective_stops: bool = False  # exchange-side SL / SL-L placement after fills
 
 
 class LiveBarBuilder:
@@ -195,6 +197,11 @@ class TradingLoop:
         clock=None,
         stop_event: threading.Event | None = None,
         on_event=None,
+        *,
+        fsm=None,
+        stop_manager=None,
+        calendar=None,
+        db_repo=None,
     ) -> None:
         self.strategy = strategy
         self.broker = broker
@@ -219,14 +226,27 @@ class TradingLoop:
         self._daily_date: date | None = None
         self._daily_eval_done: date | None = None
         self._pending_orders: dict[str, dict] = {}
+        self._bar_watermarks: dict[str, str] = {}
+        self._unknown_broker_positions: dict[str, dict] = {}
+        self._last_reconcile_ts: pd.Timestamp | None = None
         self._square_off_done = False
         self._started = False
         self._paused = False
         self._stop_event = stop_event or threading.Event()
         self._on_event = on_event
         self._feed_failures = 0
+        self.fsm = fsm
+        self.stop_manager = stop_manager
+        self.calendar = calendar
+        self.db_repo = db_repo
         self._state_path = self.journal.root / f"state-{self.cfg.strategy_name}-{self.cfg.mode}.json"
         self._heartbeat_path = self.journal.root / f"heartbeat-{self.cfg.strategy_name}-{self.cfg.mode}.json"
+
+    def acknowledge_unknown_positions(self) -> None:
+        self._unknown_broker_positions.clear()
+        if hasattr(self.risk, "kill_switch"):
+            self.risk.kill_switch = False
+        self._write_heartbeat("paused" if self._paused else "running")
 
     def pause(self) -> None:
         self._paused = True
@@ -342,6 +362,24 @@ class TradingLoop:
                     product = ProductType.CNC if self.cfg.timeframe == "daily" else ProductType.INTRADAY
             saved_meta = saved_positions.get(sym, {})
             restored_tag = saved_meta.get("tag") or "recovered"
+            if self.cfg.mode == "live" and not saved_meta.get("tag"):
+                # Broker holds an unknown pre-existing position not tracked by our saved state:
+                # halt new entries until owner explicitly acknowledges.
+                self._unknown_broker_positions[sym] = {
+                    "symbol": sym,
+                    "quantity": qty,
+                    "avg_price": price,
+                    "product": product.value,
+                }
+                if hasattr(self.risk, "engage_kill_switch"):
+                    self.risk.engage_kill_switch()
+                crit = (
+                    f"CRITICAL [{self.cfg.strategy_name}] unknown broker position {sym} x{qty} "
+                    f"({product.value}); new entries halted pending acknowledgement"
+                )
+                logger.critical(crit)
+                self.notifier.send(crit, level="error")
+                continue
             opened_at = pd.Timestamp(saved_meta["opened_at"]) if saved_meta.get("opened_at") else None
             entry_costs = float(saved_meta.get("entry_costs") or 0.0)
             self.portfolio.positions[sym] = Position(
@@ -373,7 +411,10 @@ class TradingLoop:
         self.shutdown()
 
     def run_once(self, now_ts: pd.Timestamp) -> None:
-        self._reconcile_pending(now_ts)
+        settled = self._reconcile_pending(now_ts)
+        if not settled:
+            self._reconcile_periodic(now_ts)
+        self._enforce_physical_settlement(now_ts)
         raw_quotes = self.feed.fetch(list(self.instruments))
         max_age_s = 86_400.0 if self.cfg.timeframe == "daily" else max(self.cfg.poll_seconds * 12.0, 120.0)
         quotes: dict = {}
@@ -424,9 +465,24 @@ class TradingLoop:
         for sym, bar in drained:
             self._append_bar(sym, bar)
 
+        # Skip duplicate evaluation on already-processed bars across restarts
+        fresh_drained = [
+            (sym, bar)
+            for sym, bar in drained
+            if self._bar_watermarks.get(sym, "") < str(bar.name)
+        ]
+        if not fresh_drained:
+            self._write_heartbeat("paused" if self._paused else "running")
+            return
+        for sym, bar in fresh_drained:
+            self._bar_watermarks[sym] = str(bar.name)
+
         # Pass the completed bar's open timestamp as ctx.now so strategy time
         # gates (e.g. 09:25 < 09:30 for S1 OR) match BacktestEngine bar-for-bar.
-        bar_ts = max(bar.name for _, bar in drained)
+        bar_ts = max(bar.name for _, bar in fresh_drained)
+        if self.calendar is not None and not self.calendar.is_trading_day(bar_ts.date()):
+            self._write_heartbeat("holiday")
+            return
         ctx = self._context(bar_ts)
         intents = self.strategy.on_bar(ctx) or []
         for intent in intents:
@@ -548,25 +604,98 @@ class TradingLoop:
         max_rows = max(self.cfg.warmup_days * 100, self.cfg.daily_warmup_days, 2000)
         self.history[sym] = pd.concat([frame, row]).iloc[-max_rows:]
 
-    def _reconcile_pending(self, now_ts: pd.Timestamp) -> None:
+    def _reconcile_periodic(self, now_ts: pd.Timestamp) -> None:
+        """Periodic live broker-vs-local position check; halt new entries on drift."""
+        if self.cfg.mode != "live" or self.cfg.reconcile_interval_s <= 0:
+            return
+        if (
+            self._last_reconcile_ts is not None
+            and (now_ts - self._last_reconcile_ts).total_seconds() < self.cfg.reconcile_interval_s
+        ):
+            return
+        self._last_reconcile_ts = now_ts
+        if self._pending_orders:
+            return
+        dhan_sdk = getattr(self.broker, "_dhan", None)
+        if dhan_sdk is not None and not hasattr(dhan_sdk, "get_positions"):
+            return
+        try:
+            broker_pos = {s: int(q) for s, q in self.broker.positions().items() if q != 0}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("periodic reconciliation fetch failed: %s", exc)
+            return
+        local_pos = {s: int(p.quantity) for s, p in self.portfolio.positions.items() if p.is_open}
+        if broker_pos != local_pos:
+            msg = f"CRITICAL [{self.cfg.strategy_name}] position mismatch local={local_pos} broker={broker_pos}"
+            logger.critical(msg)
+            self.notifier.send(msg, level="error")
+            if hasattr(self.risk, "engage_kill_switch"):
+                self.risk.engage_kill_switch()
+            # Adopt broker truth so risk-reducing exits work with accurate quantities
+            for sym in set(local_pos) | set(broker_pos):
+                bqty = broker_pos.get(sym, 0)
+                if bqty == 0:
+                    self.portfolio.positions.pop(sym, None)
+                elif sym not in self.portfolio.positions or self.portfolio.positions[sym].quantity != bqty:
+                    cur = self.portfolio.positions.get(sym)
+                    self.portfolio.positions[sym] = Position(
+                        symbol=sym,
+                        quantity=bqty,
+                        avg_price=(cur.avg_price if cur else self.prices.get(sym, 0.0)),
+                        product=(cur.product if cur else ProductType.INTRADAY),
+                        tag=(cur.tag if cur else "reconciled"),
+                    )
+
+    def _enforce_physical_settlement(self, now_ts: pd.Timestamp) -> None:
+        """Close stock F&O (FUTSTK/OPTSTK) positions by E-1 15:00 IST."""
+        if not isinstance(self.risk, RiskManager):
+            return
+        due = self.risk.physical_settlement_exits_due(
+            self.portfolio.positions, self.instruments, now=now_ts, calendar=self.calendar
+        )
+        for sym in due:
+            pos = self.portfolio.positions.get(sym)
+            if pos is None or not pos.is_open or self._has_pending(sym):
+                continue
+            self._execute(
+                OrderIntent(
+                    symbol=sym,
+                    side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                    quantity=abs(pos.quantity),
+                    order_type=OrderType.MARKET,
+                    product=pos.product,
+                    tag=pos.tag or "phys-settle",
+                    reason="physical settlement cutoff",
+                ),
+                now_ts,
+            )
+
+    def _reconcile_pending(self, now_ts: pd.Timestamp) -> bool:
         """Poll broker for previously timed-out pending orders before making new decisions."""
         if not self._pending_orders or not hasattr(self.broker, "check_order"):
-            return
+            return False
+        settled = False
         for order_id, meta in list(self._pending_orders.items()):
             intent: OrderIntent = meta["intent"]
             inst = self.instruments[intent.symbol]
             status, fill, reason = self.broker.check_order(order_id, intent, inst)
-            if status == "filled" and fill is not None:
-                self._pending_orders.pop(order_id, None)
+            if status in ("filled", "part_traded") and fill is not None:
+                if status == "filled":
+                    self._pending_orders.pop(order_id, None)
                 self._record_fill(intent, order_id, fill, inst.margin_pct, now_ts)
+                settled = True
             elif status == "rejected":
                 self._pending_orders.pop(order_id, None)
+                settled = True
+                if isinstance(self.risk, RiskManager):
+                    self.risk.record_order_result(False)
                 self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
                     "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
                     "order_type": intent.order_type.value, "status": "rejected",
                     "order_id": order_id, "reason": reason or intent.reason,
                 })
                 self.notifier.rejection(self.cfg.strategy_name, intent.symbol, reason)
+        return settled
 
     def _has_pending(self, symbol: str) -> bool:
         return any(m["intent"].symbol == symbol for m in self._pending_orders.values())
@@ -582,7 +711,7 @@ class TradingLoop:
         if isinstance(self.risk, RiskManager):
             rejection = self.risk.approve(
                 intent, self.portfolio.cash, equity, self.portfolio.positions, ref_price,
-                lot_size=inst.lot_size, now=now_ts,
+                lot_size=inst.lot_size, now=now_ts, instrument=inst, calendar=self.calendar,
             )
         else:
             rejection = self.risk.approve(
@@ -596,12 +725,25 @@ class TradingLoop:
             self.notifier.rejection(self.cfg.strategy_name, intent.symbol, rejection)
             return
 
+        pos_before = self.portfolio.positions.get(intent.symbol)
+        is_reducing = (
+            pos_before is not None
+            and pos_before.is_open
+            and (pos_before.quantity * intent.side.sign < 0)
+        )
+        if is_reducing and self.stop_manager is not None:
+            self.stop_manager.cancel_for_exit(self.broker, intent.symbol)
+
+        if isinstance(self.risk, RiskManager):
+            self.risk.record_order_submitted(now=now_ts)
         try:
             result = self.broker.place(
                 intent, self.instruments[intent.symbol], ref_price, timeout_s=self.cfg.order_wait_s
             )
         except TypeError:
             result = self.broker.place(intent, self.instruments[intent.symbol], ref_price)
+        if isinstance(self.risk, RiskManager):
+            self.risk.record_order_result(result.ok)
         if not result.ok:
             self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
                 "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
@@ -667,6 +809,7 @@ class TradingLoop:
             "mode": self.cfg.mode,
             "strategy_state": self.strategy.dump_state(),
             "position_tags": pos_meta,
+            "bar_watermarks": dict(self._bar_watermarks),
         }
         _atomic_write_json(self._state_path, payload)
 
@@ -680,6 +823,8 @@ class TradingLoop:
             return {}
         if hasattr(self.strategy, "load_state") and isinstance(payload.get("strategy_state"), dict):
             self.strategy.load_state(payload["strategy_state"])
+        if isinstance(payload.get("bar_watermarks"), dict):
+            self._bar_watermarks = {str(k): str(v) for k, v in payload["bar_watermarks"].items()}
         pos_tags = payload.get("position_tags")
         return pos_tags if isinstance(pos_tags, dict) else {}
 

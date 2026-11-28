@@ -1,25 +1,22 @@
 """Risk gates that run before any order reaches a broker.
 
-The RiskManager is the last line of defence: max loss per day, max concurrent
-positions, max notional, entry window, and a kill switch that must be flipped
-manually. Keep it dumb and strict — strategies should never talk their way past it.
-
-Order classification is structural, not textual: an order is *risk-reducing*
-when its side moves an existing position toward zero (or flips it). Risk-reducing
-orders always pass — daily loss halts, the kill switch, entry windows, and
-notional caps must never trap an open position.
+The RiskManager is the last line of defence: daily & weekly loss limits, max concurrent
+positions, max notional, Phase-1 live caps, OPS rate caps, consecutive-reject breaker,
+F&O ban list, physical-settlement guard, entry windows, and a kill switch that must be
+flipped manually. Keep it dumb and strict — risk-reducing exits always pass.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
 import pandas as pd
 
-from ..types import OrderIntent
+from ..types import Instrument, OrderIntent, ProductType
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +26,25 @@ Clock = Callable[[], object]
 @dataclass
 class RiskLimits:
     max_loss_per_day_inr: float = 6_000.0        # hard stop for the day
+    max_loss_per_week_inr: float = 15_000.0      # hard stop for ISO week
+    max_loss_per_trade_inr: float = 3_000.0      # per-trade risk check when stop known
     max_positions: int = 3
     max_notional_per_trade: float = 250_000.0
     max_order_qty: int = 2_000
     entry_start: time = time(9, 20)
     entry_end: time = time(14, 45)               # no new intraday entries after this
     square_off: time = time(15, 0)
+    equity_square_off: time = time(15, 0)
+    fno_square_off: time = time(15, 10)
     allow_overnight: bool = False                # CNC/MARGIN only when True
+    max_orders_per_min: int = 8                  # strictly under SEBI 10 OPS threshold
+    max_orders_per_day: int = 100
+    max_consecutive_rejects: int = 3
+    stock_fno_entry_cutoff_days: int = 4         # Q4 physical-settlement entry guard
+    stock_fno_exit_before_days: int = 1          # force close by E-1 15:00 IST
+    stock_fno_exit_time: time = time(15, 0)
+    phase1_live_max_lots: int | None = None      # e.g. 1 lot for Phase-1 live
+    phase1_live_max_eq_notional: float | None = None  # e.g. 50_000 for Phase-1 live
 
 
 @dataclass
@@ -43,8 +52,15 @@ class RiskManager:
     limits: RiskLimits = field(default_factory=RiskLimits)
     daily_pnl: float = 0.0
     daily_pnl_date: date = field(default_factory=date.today)
+    weekly_pnl: float = 0.0
+    weekly_iso: tuple[int, int] = field(default_factory=lambda: date.today().isocalendar()[:2])
     kill_switch: bool = False
     clock: Clock | None = None  # injectable for tests; defaults to wall clock
+    ban_symbols: set[str] = field(default_factory=set)
+    circuit_breaker_tripped: bool = False
+    _consecutive_rejects: int = 0
+    _order_timestamps: deque[datetime] = field(default_factory=deque)
+    _daily_orders: int = 0
 
     def approve(
         self,
@@ -55,14 +71,13 @@ class RiskManager:
         ref_price: float = 0.0,
         lot_size: int = 1,
         now: datetime | pd.Timestamp | None = None,
+        *,
+        instrument: Instrument | None = None,
+        calendar=None,
     ) -> str | None:
-        """Return None to approve, or a reason string to reject.
-
-        `ref_price` is the best known market price for the symbol; MARKET orders
-        need it for the notional cap (limit/stop prices are used when present).
-        `now` overrides the wall clock (used by BacktestEngine with simulated bar time).
-        """
+        """Return None to approve, or a reason string to reject."""
         self._roll_day(now)
+        wall_dt = self._wall(now)
 
         if intent.quantity <= 0:
             return "non-positive quantity"
@@ -72,46 +87,91 @@ class RiskManager:
         signed = intent.quantity * intent.side.sign
         reduces = held != 0 and (held * signed < 0)
 
-        # Pure risk-reducing orders (stops, targets, square-offs where qty <= |held|)
-        # must always pass: halting them traps open positions in the market.
+        # Pure risk-reducing orders must always pass: never trap open positions.
         if reduces and intent.quantity <= abs(held):
             if lot_size > 1 and intent.quantity % lot_size != 0 and intent.quantity != abs(held):
                 return f"quantity {intent.quantity} not a multiple of lot_size {lot_size}"
             return None
 
-        # For reversals (reduces and qty > |held|), entry gates govern the new
-        # opposite-side exposure `open_qty`; for fresh entries/scale-ins, all qty.
         open_qty = (intent.quantity - abs(held)) if reduces else intent.quantity
 
         # --- entry / risk-increasing orders ---------------------------------
         if self.kill_switch:
             return "kill switch engaged"
+        if self.circuit_breaker_tripped:
+            return f"circuit breaker tripped after {self._consecutive_rejects} consecutive rejects"
         if self.daily_pnl <= -abs(self.limits.max_loss_per_day_inr):
             return f"daily loss limit hit ({self.daily_pnl:.0f})"
+        if self.weekly_pnl <= -abs(self.limits.max_loss_per_week_inr):
+            return f"weekly loss limit hit ({self.weekly_pnl:.0f})"
+
+        if instrument is not None:
+            itype = instrument.instrument_type.upper()
+            if itype == "INDEX":
+                return f"spot INDEX {instrument.symbol} is non-tradable"
+            if itype.startswith("OPT") and intent.side.value == "SELL":
+                return f"short option {intent.symbol} disallowed (long CE/PE only)"
+            underlying = getattr(instrument, "underlying", "") or ""
+            if instrument.is_deriv and (
+                intent.symbol.upper() in self.ban_symbols
+                or (underlying and underlying.upper() in self.ban_symbols)
+            ):
+                return f"{intent.symbol} is in NSE F&O ban list"
+            expiry = getattr(instrument, "expiry", None)
+            if itype in ("FUTSTK", "OPTSTK") and expiry is not None:
+                days_to_exp = _trading_days_between(wall_dt.date(), expiry, calendar=calendar)
+                if days_to_exp <= self.limits.stock_fno_entry_cutoff_days:
+                    return (
+                        f"physical settlement guard: {intent.symbol} expires in {days_to_exp} trading days "
+                        f"(<= {self.limits.stock_fno_entry_cutoff_days})"
+                    )
+            if self.limits.phase1_live_max_lots and instrument.is_deriv:
+                step = max(instrument.lot_size, lot_size, 1)
+                if open_qty > self.limits.phase1_live_max_lots * step:
+                    return f"Phase-1 live cap: max {self.limits.phase1_live_max_lots} lot(s) allowed"
+
         if lot_size > 1 and open_qty % lot_size != 0:
             return f"quantity {open_qty} not a multiple of lot_size {lot_size}"
         if open_qty > self.limits.max_order_qty:
             return f"quantity {open_qty} > max {self.limits.max_order_qty}"
+
+        if self._daily_orders >= self.limits.max_orders_per_day:
+            return f"daily order cap {self.limits.max_orders_per_day} reached"
+        recent = self._recent_orders_1m(wall_dt)
+        if recent >= self.limits.max_orders_per_min:
+            return f"rate limit {self.limits.max_orders_per_min}/min reached"
 
         open_count = sum(1 for p in positions.values() if getattr(p, "is_open", False))
         opening_new = intent.symbol not in positions or not getattr(positions.get(intent.symbol), "is_open", False)
         if opening_new and open_count >= self.limits.max_positions:
             return f"max positions {self.limits.max_positions} reached"
 
-        # MARKET orders carry no price: use ref_price, reject if unknown so the
-        # notional cap can never be silently bypassed.
         price = intent.limit_price or intent.stop_price or ref_price or 0.0
         if price <= 0:
             return "cannot verify notional: no reference price for order"
         est_notional = open_qty * price
         if est_notional > self.limits.max_notional_per_trade:
             return f"notional {est_notional:.0f} > cap {self.limits.max_notional_per_trade:.0f}"
+        if (
+            self.limits.phase1_live_max_eq_notional
+            and (instrument is None or not instrument.is_deriv)
+            and est_notional > self.limits.phase1_live_max_eq_notional
+        ):
+            return (
+                f"Phase-1 live equity cap: notional {est_notional:.0f} > "
+                f"{self.limits.phase1_live_max_eq_notional:.0f}"
+            )
 
-        now_window_ok = self.limits.entry_start <= self._now(now) < self.limits.entry_end
-        if intent.product.value == "INTRADAY" and not now_window_ok:
+        if intent.stop_price and ref_price > 0 and self.limits.max_loss_per_trade_inr > 0:
+            est_risk = abs(ref_price - intent.stop_price) * open_qty
+            if est_risk > self.limits.max_loss_per_trade_inr:
+                return f"per-trade risk {est_risk:.0f} > cap {self.limits.max_loss_per_trade_inr:.0f}"
+
+        now_window_ok = self.limits.entry_start <= wall_dt.time() < self.limits.entry_end
+        if intent.product == ProductType.INTRADAY and not now_window_ok:
             return "outside entry window"
 
-        if intent.product.value != "INTRADAY" and not self.limits.allow_overnight:
+        if intent.product != ProductType.INTRADAY and not self.limits.allow_overnight:
             return "overnight positions disabled"
 
         return None
@@ -126,22 +186,84 @@ class RiskManager:
         signed = intent.quantity * intent.side.sign
         return held * signed < 0 and intent.quantity <= abs(held)
 
+    def record_order_submitted(self, now: datetime | pd.Timestamp | None = None) -> None:
+        self._roll_day(now)
+        wall_dt = self._wall(now)
+        self._daily_orders += 1
+        self._order_timestamps.append(wall_dt)
+        self._prune_order_window(wall_dt)
+
+    def record_order_result(self, ok: bool) -> None:
+        if ok:
+            self._consecutive_rejects = 0
+        else:
+            self._consecutive_rejects += 1
+            if self._consecutive_rejects >= self.limits.max_consecutive_rejects:
+                self.circuit_breaker_tripped = True
+                logger.error("CIRCUIT BREAKER TRIPPED after %d consecutive rejects", self._consecutive_rejects)
+
+    def reset_circuit_breaker(self) -> None:
+        self.circuit_breaker_tripped = False
+        self._consecutive_rejects = 0
+
+    def update_ban_list(self, symbols: set[str]) -> None:
+        self.ban_symbols = {s.upper() for s in symbols}
+
     def record_fill_pnl(self, pnl_inr: float, now: datetime | pd.Timestamp | None = None) -> None:
         self._roll_day(now)
         self.daily_pnl += pnl_inr
+        self.weekly_pnl += pnl_inr
 
-    def square_off_due(self, now: datetime | pd.Timestamp | None = None) -> bool:
-        return self._now(now) >= self.limits.square_off
+    def square_off_due(self, now: datetime | pd.Timestamp | None = None, instrument: Instrument | None = None) -> bool:
+        t = self._now(now)
+        if instrument is None:
+            return t >= self.limits.square_off
+        cutoff = self.limits.fno_square_off if instrument.is_deriv else self.limits.equity_square_off
+        return t >= cutoff
+
+    def physical_settlement_exits_due(
+        self,
+        positions: dict,
+        instruments: dict[str, Instrument],
+        now: datetime | pd.Timestamp | None = None,
+        calendar=None,
+    ) -> list[str]:
+        """Return stock F&O symbols that must close by E-1 `stock_fno_exit_time` IST."""
+        wall_dt = self._wall(now)
+        due: list[str] = []
+        for sym, pos in positions.items():
+            if not getattr(pos, "is_open", False):
+                continue
+            inst = instruments.get(sym)
+            if inst is None or inst.instrument_type.upper() not in ("FUTSTK", "OPTSTK") or inst.expiry is None:
+                continue
+            days_left = _trading_days_between(wall_dt.date(), inst.expiry, calendar=calendar)
+            if days_left <= 0 or (days_left <= self.limits.stock_fno_exit_before_days and wall_dt.time() >= self.limits.stock_fno_exit_time):
+                due.append(sym)
+        return due
 
     def engage_kill_switch(self) -> None:
         self.kill_switch = True
         logger.warning("KILL SWITCH ENGAGED — no further orders will pass")
 
+    def _prune_order_window(self, wall_dt: datetime) -> None:
+        while self._order_timestamps and (wall_dt - self._order_timestamps[0]).total_seconds() >= 60.0:
+            self._order_timestamps.popleft()
+
+    def _recent_orders_1m(self, wall_dt: datetime) -> int:
+        self._prune_order_window(wall_dt)
+        return len(self._order_timestamps)
+
     def _roll_day(self, now: datetime | pd.Timestamp | None = None) -> None:
         today = self._now_date(now)
         if today != self.daily_pnl_date:
             self.daily_pnl = 0.0
+            self._daily_orders = 0
             self.daily_pnl_date = today
+        iso = today.isocalendar()[:2]
+        if iso != self.weekly_iso:
+            self.weekly_pnl = 0.0
+            self.weekly_iso = iso
 
     def _now(self, now: datetime | pd.Timestamp | None = None) -> time:
         return self._wall(now).time()
@@ -154,3 +276,17 @@ class RiskManager:
         if isinstance(ts, pd.Timestamp):
             return ts.to_pydatetime()
         return ts
+
+
+def _trading_days_between(start_d: date, end_d: date, calendar=None) -> int:
+    if end_d <= start_d:
+        return 0
+    if calendar is not None:
+        return len(calendar.trading_days(start_d, end_d)) - (1 if calendar.is_trading_day(start_d) else 0)
+    count = 0
+    cur = start_d
+    while cur < end_d:
+        cur = date.fromordinal(cur.toordinal() + 1)
+        if cur.weekday() < 5:
+            count += 1
+    return count

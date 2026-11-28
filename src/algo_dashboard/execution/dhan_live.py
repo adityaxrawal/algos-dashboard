@@ -33,7 +33,109 @@ _ORDER_TYPE = {
 }
 
 _FILLED_STATUSES = {"TRADED", "EXECUTED", "COMPLETED", "FILLED"}
+_PARTIAL_STATUSES = {"PART_TRADED"}
+_OPEN_STATUSES = {"PENDING", "TRANSIT", "TRIGGER_PENDING", "TRIGGER PENDING", "OPEN", "PART_TRADED"}
 _REJECTED_STATUSES = {"REJECTED", "CANCELLED", "EXPIRED", "FAILED"}
+
+
+def slice_by_freeze_qty(quantity: int, freeze_qty: int, lot_size: int = 1) -> list[int]:
+    """Split an order exceeding NSE `freeze_qty` into freeze-compliant lot multiples."""
+    qty = int(quantity)
+    step = max(int(lot_size or 1), 1)
+    if freeze_qty <= 0 or qty <= freeze_qty:
+        return [qty] if qty > 0 else []
+    max_slice = max((freeze_qty // step) * step, step)
+    slices: list[int] = []
+    rem = qty
+    while rem > 0:
+        chunk = min(rem, max_slice)
+        slices.append(chunk)
+        rem -= chunk
+    return slices
+
+
+class DhanHttpAdapter:
+    """Adapts `DhanClient` REST methods to the `DhanBroker` SDK surface."""
+
+    def __init__(self, client) -> None:
+        self.client = client
+
+    def place_order(
+        self,
+        *,
+        security_id: str,
+        exchange_segment: str,
+        transaction_type: str,
+        quantity: int,
+        order_type: str,
+        product_type: str,
+        price: float,
+        trigger_price: float,
+        validity: str = "DAY",
+        tag: str | None = None,
+    ) -> dict:
+        payload = {
+            "transactionType": transaction_type,
+            "exchangeSegment": exchange_segment,
+            "productType": product_type,
+            "orderType": order_type,
+            "validity": validity,
+            "securityId": str(security_id),
+            "quantity": int(quantity),
+            "price": float(price),
+            "triggerPrice": float(trigger_price),
+        }
+        if tag:
+            payload["correlationId"] = str(tag)[:30]
+        raw = self.client.place_order(payload)
+        return {"status": "success", "data": raw} if "orderId" in raw else raw
+
+    def modify_order(
+        self,
+        *,
+        order_id: str,
+        order_type: str,
+        leg_name: str,
+        quantity: int,
+        price: float,
+        trigger_price: float,
+        disclosed_quantity: int = 0,
+        validity: str = "DAY",
+    ) -> dict:
+        raw = self.client.modify_order(
+            order_id,
+            {
+                "orderType": order_type,
+                "legName": leg_name,
+                "quantity": int(quantity),
+                "price": float(price),
+                "triggerPrice": float(trigger_price),
+                "disclosedQuantity": int(disclosed_quantity),
+                "validity": validity,
+            },
+        )
+        return {"status": "success", "data": raw} if "orderId" in raw else raw
+
+    def cancel_order(self, order_id: str) -> dict:
+        raw = self.client.cancel_order(order_id)
+        return {"status": "success", "data": raw} if "status" not in raw else raw
+
+    def get_order_by_id(self, order_id: str) -> dict:
+        raw = self.client.get_order_by_id(order_id)
+        return {"status": "success", "data": raw} if "orderStatus" in raw else raw
+
+    def get_order_by_correlationID(self, correlation_id: str) -> dict:
+        raw = self.client.get_order_by_correlation_id(correlation_id)
+        return {"status": "success", "data": raw} if "orderId" in raw or "orderStatus" in raw else raw
+
+    def get_order_list(self) -> dict:
+        return {"status": "success", "data": self.client.order_list()}
+
+    def get_positions(self) -> dict:
+        return {"status": "success", "data": self.client.positions()}
+
+    def get_fund_limits(self) -> dict:
+        return {"status": "success", "data": self.client.fund_limits()}
 
 
 class DhanBroker(Broker):
@@ -47,6 +149,7 @@ class DhanBroker(Broker):
         fill_poll_s: float = 0.5,
         instruments: dict[str, Instrument] | None = None,
         _client=None,
+        fsm=None,
     ) -> None:
         if _client is not None:
             self._dhan = _client
@@ -63,6 +166,31 @@ class DhanBroker(Broker):
         self.instruments = instruments or {}
         self._sec_to_sym = {str(inst.security_id): sym for sym, inst in self.instruments.items()}
         self._dp_charged: set[tuple[object, str]] = set()
+        self.fsm = fsm
+
+    @classmethod
+    def from_dhan_client(
+        cls,
+        client,
+        *,
+        default_product: ProductType = ProductType.INTRADAY,
+        cost_model: CostModel | None = None,
+        fill_timeout_s: float = 5.0,
+        fill_poll_s: float = 0.5,
+        instruments: dict[str, Instrument] | None = None,
+        fsm=None,
+    ) -> DhanBroker:
+        return cls(
+            client_id=client.client_id,
+            access_token="",
+            default_product=default_product,
+            cost_model=cost_model,
+            fill_timeout_s=fill_timeout_s,
+            fill_poll_s=fill_poll_s,
+            instruments=instruments,
+            _client=DhanHttpAdapter(client),
+            fsm=fsm,
+        )
 
     # ---- Broker interface -------------------------------------------------
 
@@ -93,6 +221,13 @@ class DhanBroker(Broker):
                 f"resolve an active contract via InstrumentMaster",
             )
         segment = self._segment_for(instrument)
+        if instrument.instrument_type.upper().startswith("OPT") and intent.order_type == OrderType.STOP_MARKET:
+            return OrderResult(
+                False,
+                "",
+                "SL-M (STOP_LOSS_MARKET) is disallowed on NSE options; use STOP_LOSS (STOP_LIMIT) with limit band",
+            )
+        corr_id = (intent.tag or "")[:30] or None
         order_type = _ORDER_TYPE.get(intent.order_type, "MARKET")
         # Dhan requires price=0 for MARKET and STOP_LOSS_MARKET (SL-M) orders.
         price = (
@@ -113,9 +248,21 @@ class DhanBroker(Broker):
                 price=price,
                 trigger_price=trigger,
                 validity="DAY",
-                tag=intent.tag or None,
+                tag=corr_id,
             )
-        except Exception as exc:  # SDK raises on transport errors
+        except Exception as exc:  # SDK raises on transport errors; check correlationId before retry
+            if corr_id and hasattr(self._dhan, "get_order_by_correlationID"):
+                try:
+                    existing = self.reconcile(corr_id)
+                    if existing and existing.get("orderId"):
+                        oid = str(existing["orderId"])
+                        logger.warning("Recovered timed-out submit via correlationId=%s -> orderId=%s", corr_id, oid)
+                        fill = self._await_fill(oid, intent, instrument, timeout_s=timeout_s)
+                        if fill is not None:
+                            return OrderResult(True, oid, "filled (reconciled)", fill=fill)
+                        return OrderResult(True, oid, "submitted (reconciled), fill pending")
+                except Exception as rec_exc:  # noqa: BLE001
+                    logger.debug("reconcile after place error failed for %s: %s", corr_id, rec_exc)
             logger.exception("Dhan order failed")
             return OrderResult(False, "", f"transport error: {exc}")
 
@@ -139,12 +286,37 @@ class DhanBroker(Broker):
         raw = self._dhan.cancel_order(order_id)
         return isinstance(raw, dict) and raw.get("status") == "success"
 
+    def modify(
+        self,
+        order_id: str,
+        *,
+        order_type: OrderType,
+        quantity: int,
+        price: float = 0.0,
+        trigger_price: float = 0.0,
+        validity: str = "DAY",
+    ) -> bool:
+        dhan_ot = _ORDER_TYPE.get(order_type, "MARKET")
+        if hasattr(self._dhan, "modify_order"):
+            raw = self._dhan.modify_order(
+                order_id=str(order_id),
+                order_type=dhan_ot,
+                leg_name="ENTRY_LEG",
+                quantity=int(quantity),
+                price=float(price),
+                trigger_price=float(trigger_price),
+                disclosed_quantity=0,
+                validity=validity,
+            )
+            return isinstance(raw, dict) and raw.get("status") == "success"
+        return False
+
     def open_orders(self) -> list[dict]:
         raw = self._dhan.get_order_list()
         data = raw.get("data") if isinstance(raw, dict) else None
         if not isinstance(data, list):
             return []
-        return [o for o in data if str(o.get("orderStatus", "")).upper() in ("PENDING", "TRIGGER PENDING", "OPEN")]
+        return [o for o in data if str(o.get("orderStatus", "")).upper() in _OPEN_STATUSES]
 
     def positions(self) -> dict[str, int]:
         return {d["symbol"]: d["quantity"] for d in self.position_details()}
@@ -171,7 +343,7 @@ class DhanBroker(Broker):
         return out
 
     def check_order(self, order_id: str, intent: OrderIntent, instrument: Instrument) -> tuple[str, Fill | None, str]:
-        """Query current venue state for a pending order: ('filled'|'rejected'|'pending', fill, reason)."""
+        """Query current venue state for a pending order: ('filled'|'part_traded'|'rejected'|'pending', fill, reason)."""
         order = self._order_status(order_id)
         if not order:
             return "pending", None, ""
@@ -181,6 +353,11 @@ class DhanBroker(Broker):
             if fill is None:
                 return "pending", None, "filled status missing valid tradedPrice or quantity"
             return "filled", fill, ""
+        if state in _PARTIAL_STATUSES:
+            fill = self._build_fill(order, intent, instrument)
+            if fill is not None:
+                return "part_traded", fill, ""
+            return "pending", None, "part_traded missing tradedPrice or quantity"
         if state in _REJECTED_STATUSES:
             return "rejected", None, str(order.get("rejectionReason", "") or state)
         return "pending", None, ""

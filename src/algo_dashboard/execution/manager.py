@@ -387,6 +387,34 @@ class DeploymentManager:
         TELEMETRY_BUS.emit("alert", {"msg": f"EMERGENCY KILL ALL triggered ({len(affected)} workers)"}, worker="system", level="error")
         return {"status": "killed_all", "affected": affected}
 
+    def kill_all_layered(
+        self,
+        *,
+        dhan_client=None,
+        confirm_dhan_killswitch: bool = False,
+        ack_timeout_s: float = 3.0,
+    ) -> dict[str, Any]:
+        """Execute 3-layer kill switch: Layer 1 engine -> Layer 2 direct API -> optional Layer 3."""
+        from .killswitch import KillSwitchCoordinator
+
+        with self._lock:
+            handles = list(self._workers.values())
+        live_loops = [h.loop for h in handles if h.thread.is_alive()]
+        coord = KillSwitchCoordinator()
+        l1 = coord.trigger_layer1(live_loops)
+        for h in handles:
+            if h.thread.is_alive():
+                h.thread.join(timeout=ack_timeout_s)
+        unacked = [h for h in handles if h.thread.is_alive()]
+        l2 = None
+        if unacked or dhan_client is not None:
+            l2 = coord.trigger_layer2(dhan_client=dhan_client, ack_timeout_s=0.0 if not unacked else ack_timeout_s)
+        l3 = None
+        if confirm_dhan_killswitch and dhan_client is not None:
+            l3 = coord.trigger_layer3(dhan_client, confirmed=True)
+        TELEMETRY_BUS.emit("alert", {"msg": "Layered kill switch executed", "l1": l1, "l2": l2, "l3": l3}, worker="system", level="error")
+        return {"status": "killed_layered", "layer1": l1, "layer2": l2, "layer3": l3}
+
     def _resolve_instruments(self, scenario: RunScenario, mode: str) -> dict[str, Any]:
         master = InstrumentMaster(self.data_dir / "instruments")
         instruments = scenario.instruments()
