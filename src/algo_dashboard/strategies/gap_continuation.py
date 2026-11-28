@@ -35,6 +35,7 @@ from .base import (
     scale_out_qty,
     serialize_state_value,
 )
+from .specs import STRATEGY_SPECS
 
 
 @dataclass
@@ -54,10 +55,12 @@ class GapConfig:
     hold_overnight: bool = False
     max_overnight_sessions: int = 2
     event_days: set = field(default_factory=set)  # dates to skip (budget, RBI, FOMC...)
+    ban_symbols: set[str] = field(default_factory=set)
 
 
 class GapContinuationFade(Strategy):
     name = "s4-gap"
+    spec = STRATEGY_SPECS["s4-gap"]
     needs_daily_history = True
 
     def __init__(self, symbol: str, config: GapConfig | None = None) -> None:
@@ -137,7 +140,7 @@ class GapContinuationFade(Strategy):
         if state.get("armed") or pending:
             return []  # entry order still in flight — never arm a second one
 
-        if day in cfg.event_days or state["plan"] is None:
+        if day in cfg.event_days or self.symbol in cfg.ban_symbols or state["plan"] is None:
             return []
         if ts.time() < cfg.or_end:
             session = current_session(frame, ts)
@@ -164,7 +167,15 @@ class GapContinuationFade(Strategy):
 
         def _risk_ok(stop: float) -> bool:
             risk_inr = abs(close - stop) * qty
-            return risk_inr <= cfg.risk_per_trade_pct * ctx.equity
+            ok = risk_inr <= cfg.risk_per_trade_pct * ctx.equity
+            if not ok and hasattr(ctx, "record_skip"):
+                ctx.record_skip("skipped_size")
+            return ok
+
+        is_option = (
+            self.symbol in ctx.instruments
+            and ctx.instrument(self.symbol).instrument_type.upper().startswith("OPT")
+        )
 
         if state["plan"] == "continuation-long" and close > state["or_high"] and not state.get("fired"):
             stop = max(state["or_low"], close - cfg.stop_cap_pct * close)
@@ -177,6 +188,10 @@ class GapContinuationFade(Strategy):
                              entry=close, entry_day=day, half_done=False, fired=True, is_continuation=True, sessions_held=1)
 
         elif state["plan"] == "continuation-short" and close < state["or_low"] and not state.get("fired"):
+            if is_option:
+                if hasattr(ctx, "record_skip"):
+                    ctx.record_skip("skipped_option_short")
+                return intents
             stop = min(state["or_high"], close + cfg.stop_cap_pct * close)
             if _risk_ok(stop):
                 target = close - cfg.target_gap_mult * state["gap_size"]
@@ -198,6 +213,10 @@ class GapContinuationFade(Strategy):
                              fired=True, is_continuation=False, sessions_held=1)
 
         elif state["plan"] == "fade-short" and ts.time() >= cfg.fade_confirm and close < state["mid"] and not state.get("fired"):
+            if is_option:
+                if hasattr(ctx, "record_skip"):
+                    ctx.record_skip("skipped_option_short")
+                return intents
             stop = min(state["swing_high"] + 0.05, close * (1.0 + cfg.stop_cap_pct))
             if _risk_ok(stop):
                 intents.append(OrderIntent(self.symbol, Side.SELL, qty, OrderType.MARKET,

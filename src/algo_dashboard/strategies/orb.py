@@ -20,7 +20,7 @@ Documented choices where the spec left room (see docs/02-strategies.md):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time
 
 from ..types import OrderIntent, OrderType, ProductType, Side
@@ -32,6 +32,7 @@ from .base import (
     prev_session,
     serialize_state_value,
 )
+from .specs import STRATEGY_SPECS
 
 
 @dataclass
@@ -51,10 +52,13 @@ class ORBConfig:
     risk_per_trade_pct: float = 0.012
     lots: int = 1
     lot_size: int | None = None  # optional explicit qty override; None derives from ctx.instrument
+    event_days: set = field(default_factory=set)
+    ban_symbols: set[str] = field(default_factory=set)
 
 
 class OpeningRangeBreakout(Strategy):
     name = "s1-orb"
+    spec = STRATEGY_SPECS["s1-orb"]
 
     def __init__(self, symbol: str, config: ORBConfig | None = None) -> None:
         self.symbol = symbol
@@ -146,6 +150,8 @@ class OpeningRangeBreakout(Strategy):
         width_pct = (or_width / or_mid) if or_mid > 0 else 0.0
 
         # --- filters ---
+        if day in cfg.event_days or self.symbol in cfg.ban_symbols:
+            return []
         if not (cfg.min_or_width_pct <= width_pct <= cfg.max_or_width_pct):
             return []
         if state.get("gap") is not None and abs(state["gap"]) > cfg.max_gap_pct:
@@ -159,12 +165,19 @@ class OpeningRangeBreakout(Strategy):
 
         close = float(bar["close"])
         qty = self._order_qty(ctx)
+        is_option = (
+            self.symbol in ctx.instruments
+            and ctx.instrument(self.symbol).instrument_type.upper().startswith("OPT")
+        )
 
         def _risk_ok(stop: float) -> bool:
             # spec: skip the trade if the stop distance implies more than
             # risk_per_trade_pct of capital
             risk_inr = abs(close - stop) * qty
-            return risk_inr <= cfg.risk_per_trade_pct * ctx.equity
+            ok = risk_inr <= cfg.risk_per_trade_pct * ctx.equity
+            if not ok and hasattr(ctx, "record_skip"):
+                ctx.record_skip("skipped_size")
+            return ok
 
         intents: list[OrderIntent] = []
         if close > or_high and not state.get("long_done"):
@@ -180,6 +193,10 @@ class OpeningRangeBreakout(Strategy):
                              trail=stop, trail_dist=cfg.trail_r * or_width,
                              entry_ref=close, target_hit=False, long_done=True)
         elif close < or_low and not state.get("short_done"):
+            if is_option:
+                if hasattr(ctx, "record_skip"):
+                    ctx.record_skip("skipped_option_short")
+                return intents
             stop = min(or_high, close + cfg.stop_cap_pct * ref)
             if _risk_ok(stop):
                 target = close - cfg.target_r * or_width

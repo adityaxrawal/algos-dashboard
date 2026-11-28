@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from enum import Enum
 
 import pandas as pd
@@ -49,6 +50,9 @@ class Instrument:
     lot_size: int = 1
     margin_pct: float = 1.0  # fraction of notional required as capital (1.0 = cash)
     tick_size: float = 0.05
+    underlying: str = ""
+    expiry: date | None = None
+    freeze_qty: int = 0
 
     @property
     def is_deriv(self) -> bool:

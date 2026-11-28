@@ -21,7 +21,7 @@ Documented choices where the spec/audit left room (see docs/02-strategies.md):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time
 
 import numpy as np
@@ -40,6 +40,7 @@ from .base import (
     scale_out_qty,
     serialize_state_value,
 )
+from .specs import STRATEGY_SPECS
 
 
 @dataclass
@@ -64,10 +65,13 @@ class VWAPReversionConfig:
     risk_per_trade_pct: float = 0.015   # cap single-trade stop risk to 1.5% of equity (0 disables)
     lots: int = 1
     lot_size: int | None = None  # optional explicit qty override; None derives from ctx.instrument
+    event_days: set = field(default_factory=set)
+    ban_symbols: set[str] = field(default_factory=set)
 
 
 class VWAPReversion(Strategy):
     name = "s2-vwap"
+    spec = STRATEGY_SPECS["s2-vwap"]
 
     def __init__(self, symbol: str, config: VWAPReversionConfig | None = None) -> None:
         self.symbol = symbol
@@ -146,6 +150,8 @@ class VWAPReversion(Strategy):
                     state["eligible"] = False
         if not state["eligible"] or state["trades"] >= cfg.max_trades_per_day:
             return []
+        if day in cfg.event_days or self.symbol in cfg.ban_symbols:
+            return []
         if ts.time() >= cfg.square_off:
             return []
 
@@ -184,8 +190,15 @@ class VWAPReversion(Strategy):
         def _risk_ok(stop_px: float) -> bool:
             if cfg.risk_per_trade_pct <= 0:
                 return True
-            return abs(bar_close - stop_px) * qty <= cfg.risk_per_trade_pct * ctx.equity
+            ok = abs(bar_close - stop_px) * qty <= cfg.risk_per_trade_pct * ctx.equity
+            if not ok and hasattr(ctx, "record_skip"):
+                ctx.record_skip("skipped_size")
+            return ok
 
+        is_option = (
+            self.symbol in ctx.instruments
+            and ctx.instrument(self.symbol).instrument_type.upper().startswith("OPT")
+        )
         short_sig = bar_close < upper and bar_high >= upper and rsi_val is not None and rsi_val > cfg.rsi_short_min
         long_sig = bar_close > lower and bar_low <= lower and rsi_val is not None and rsi_val < cfg.rsi_long_max
         if short_sig and long_sig:
@@ -193,6 +206,10 @@ class VWAPReversion(Strategy):
 
         # fade extensions: bar tagged ±2σ and closed back inside
         if short_sig:
+            if is_option:
+                if hasattr(ctx, "record_skip"):
+                    ctx.record_skip("skipped_option_short")
+                return []
             stop = upper + cfg.stop_buffer_sigmas * sigma
             if _risk_ok(stop):
                 self._arm(state, ts, "short", stop, qty)

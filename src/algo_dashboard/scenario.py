@@ -92,19 +92,19 @@ class RunScenario:
 # single-symbol strategies take the first symbol; basket strategies take all
 _FACTORIES: dict[str, Callable[..., object]] = {
     "s1-orb": lambda symbols, params, events: OpeningRangeBreakout(
-        symbols[0], ORBConfig(**_filter(ORBConfig, params))
+        symbols[0], ORBConfig(**_filter(ORBConfig, {**params, "event_days": events}))
     ),
     "s2-vwap": lambda symbols, params, events: VWAPReversion(
-        symbols[0], VWAPReversionConfig(**_filter(VWAPReversionConfig, params))
+        symbols[0], VWAPReversionConfig(**_filter(VWAPReversionConfig, {**params, "event_days": events}))
     ),
     "s3-momentum": lambda symbols, params, events: MomentumBasket(
-        symbols, MomentumConfig(**_filter(MomentumConfig, params))
+        symbols, MomentumConfig(**_filter(MomentumConfig, {**params, "event_days": events}))
     ),
     "s4-gap": lambda symbols, params, events: GapContinuationFade(
         symbols[0], GapConfig(**{**_filter(GapConfig, params), "event_days": events})
     ),
     "s5-squeeze": lambda symbols, params, events: SqueezeBreakout(
-        symbols, SqueezeConfig(**_filter(SqueezeConfig, params))
+        symbols, SqueezeConfig(**_filter(SqueezeConfig, {**params, "event_days": events}))
     ),
 }
 

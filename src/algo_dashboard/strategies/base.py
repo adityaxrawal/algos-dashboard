@@ -1,18 +1,142 @@
-"""Strategy base class and session helpers."""
+"""Strategy base class, declarative specs, capability matrix, and session helpers."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import asdict, dataclass, field
 from datetime import date, time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 
-from ..types import OrderIntent
+from ..types import Instrument, OrderIntent
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..backtest.engine import Context
+
+
+@dataclass(frozen=True)
+class ParamSpec:
+    name: str
+    type_name: str  # "int" | "float" | "bool" | "str"
+    default: Any
+    min_val: float | None = None
+    max_val: float | None = None
+    description: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class StrategySpec:
+    strategy_id: str
+    name: str
+    hypothesis: str
+    timeframe: str  # "intraday" | "daily"
+    supported_instruments: tuple[str, ...]  # e.g. ("FUTIDX", "OPTIDX", "EQUITY", "FUTSTK")
+    warmup_bars: int
+    allows_overnight: bool
+    params: tuple[ParamSpec, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "strategy_id": self.strategy_id,
+            "name": self.name,
+            "hypothesis": self.hypothesis,
+            "timeframe": self.timeframe,
+            "supported_instruments": list(self.supported_instruments),
+            "warmup_bars": self.warmup_bars,
+            "allows_overnight": self.allows_overnight,
+            "params": [p.as_dict() for p in self.params],
+        }
+
+
+@dataclass(frozen=True)
+class CapabilityCheck:
+    strategy_id: str
+    timeframe: str
+    eligible: bool
+    reasons: list[str] = field(default_factory=list)
+    per_symbol: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "strategy_id": self.strategy_id,
+            "timeframe": self.timeframe,
+            "eligible": self.eligible,
+            "reasons": list(self.reasons),
+            "per_symbol": self.per_symbol,
+        }
+
+
+def check_capability(
+    spec: StrategySpec,
+    instruments: dict[str, Instrument],
+    timeframe: str,
+    *,
+    bar_store=None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> CapabilityCheck:
+    """Validate `(strategy, instruments, timeframe, date_range)` against spec and stored data."""
+    reasons: list[str] = []
+    per_symbol: dict[str, dict[str, Any]] = {}
+
+    is_daily_tf = timeframe == "daily"
+    if (spec.timeframe == "daily") != is_daily_tf:
+        reasons.append(f"{spec.strategy_id} requires {spec.timeframe} bars, got timeframe={timeframe}")
+
+    if not instruments:
+        reasons.append("no instruments supplied")
+
+    for sym, inst in instruments.items():
+        itype = inst.instrument_type.upper()
+        sym_reasons: list[str] = []
+        if itype == "INDEX":
+            sym_reasons.append(f"{sym} is spot INDEX (non-tradable; use FUTIDX/OPTIDX)")
+        elif itype not in spec.supported_instruments:
+            sym_reasons.append(
+                f"{sym} ({itype}) unsupported by {spec.strategy_id} (supports {list(spec.supported_instruments)})"
+            )
+
+        bars_count = None
+        if bar_store is not None:
+            df = bar_store.load(sym, timeframe)
+            if df is None or df.empty:
+                sym_reasons.append(f"no_data: missing {timeframe} bars for {sym}")
+                bars_count = 0
+            else:
+                sliced = df
+                if date_from:
+                    sliced = sliced.loc[date_from:]
+                if date_to:
+                    sliced = sliced.loc[:date_to]
+                bars_count = len(sliced)
+                if bars_count == 0:
+                    sym_reasons.append(f"no_data: 0 bars for {sym} in [{date_from}..{date_to}]")
+                elif bars_count < spec.warmup_bars:
+                    sym_reasons.append(
+                        f"insufficient_data: {bars_count} bars < {spec.warmup_bars} warmup bars for {sym}"
+                    )
+
+        per_symbol[sym] = {
+            "instrument_type": itype,
+            "supported": itype in spec.supported_instruments,
+            "bars": bars_count,
+            "eligible": len(sym_reasons) == 0,
+            "reasons": sym_reasons,
+        }
+        reasons.extend(sym_reasons)
+
+    return CapabilityCheck(
+        strategy_id=spec.strategy_id,
+        timeframe=timeframe,
+        eligible=len(reasons) == 0,
+        reasons=reasons,
+        per_symbol=per_symbol,
+    )
 
 
 class Strategy(ABC):
@@ -141,9 +265,19 @@ def prev_session(frame: pd.DataFrame, ts: pd.Timestamp) -> pd.DataFrame:
 
 
 def current_session(frame: pd.DataFrame, ts: pd.Timestamp) -> pd.DataFrame:
-    """Bars of ts's session (zero-copy slice)."""
+    """Bars inside ts's session up to and including ts."""
     lo, hi = _day_bounds(frame, ts)
+    if lo >= hi:
+        return frame.iloc[0:0]
     return frame.iloc[lo:hi]
+
+
+def session_bars_in(frame: pd.DataFrame, ts: pd.Timestamp, start: time, end: time) -> pd.DataFrame:
+    day = current_session(frame, ts)
+    if day.empty:
+        return day
+    t = day.index.time
+    return day[(t >= start) & (t < end)]
 
 
 def scale_out_qty(qty_total: int, lot_size: int) -> int:
