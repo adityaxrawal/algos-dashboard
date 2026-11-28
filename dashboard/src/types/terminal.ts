@@ -128,6 +128,20 @@ export interface DhanAccountSnapshot {
   orders: Record<string, unknown>[];
 }
 
+export interface BacktestContext {
+  strategy: string;
+  timeframe: string;
+  symbols: string[];
+  available_symbols: string[];
+  missing_symbols: string[];
+  has_data: boolean;
+  demo_available?: boolean;
+  min_date: string | null;
+  max_date: string | null;
+  total_bars: number;
+  has_dhan_credentials: boolean;
+}
+
 export interface BacktestSummary {
   total_return_pct?: number;
   cagr_pct?: number;

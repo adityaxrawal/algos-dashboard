@@ -348,6 +348,11 @@ body,
   padding: 4px 7px;
   font-family: var(--font-mono);
   font-size: 11px;
+  color-scheme: dark;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+  cursor: pointer;
 }
 .input:focus,
 .select:focus,

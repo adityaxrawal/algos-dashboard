@@ -1,4 +1,5 @@
 import type {
+  BacktestContext,
   BacktestSummary,
   DataStoreRow,
   Deployment,
@@ -69,6 +70,11 @@ export const api = {
     req<PositionsResponse>(`/api/positions?mode=${mode}`),
 
   backtests: () => req<string[]>("/api/backtests"),
+  backtestContext: (strategy: string, timeframe?: string) => {
+    const p = new URLSearchParams({ strategy });
+    if (timeframe) p.set("timeframe", timeframe);
+    return req<BacktestContext>(`/api/backtests/context?${p.toString()}`);
+  },
   backtestSummary: (name: string) => req<BacktestSummary>(`/api/backtests/${encodeURIComponent(name)}/summary`),
   backtestEquity: (name: string) =>
     req<{ timestamp: string; equity: number }[]>(`/api/backtests/${encodeURIComponent(name)}/equity`),
@@ -86,6 +92,9 @@ export const api = {
     req<JobRecord>("/api/jobs/validate", { method: "POST", body: JSON.stringify(body) }),
   submitDataFetch: (body: Record<string, unknown>) =>
     req<JobRecord>("/api/jobs/data/fetch", { method: "POST", body: JSON.stringify(body) }),
+  submitStrategyDataFetch: (body: Record<string, unknown>) =>
+    req<JobRecord>("/api/jobs/data/fetch-strategy", { method: "POST", body: JSON.stringify(body) }),
+  submitDemoPopulate: () => req<JobRecord>("/api/jobs/data/demo", { method: "POST" }),
   submitInstrumentsRefresh: (segment: string) =>
     req<JobRecord>("/api/jobs/data/instruments", { method: "POST", body: JSON.stringify({ segment }) }),
 
