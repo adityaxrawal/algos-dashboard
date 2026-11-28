@@ -8,6 +8,8 @@ Never hardcode security IDs for F&O contracts (they change every expiry).
 from __future__ import annotations
 
 import io
+import threading
+import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -15,7 +17,9 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from ..errors import atomic_write_text
 from ..types import Instrument, Segment
+from .dhan_client import DhanAPIError, DhanAuthError
 
 INSTRUMENT_URL = "https://api.dhan.co/v2/instrument/{segment}"
 
@@ -68,6 +72,7 @@ class InstrumentMaster:
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._frames: dict[str, pd.DataFrame] = {}
+        self._lock = threading.RLock()
 
     def refresh(
         self,
@@ -76,30 +81,69 @@ class InstrumentMaster:
         client_id: str,
         *,
         base_url: str = "https://api.dhan.co/v2",
+        max_retries: int = 3,
     ) -> pd.DataFrame:
-        """Download the instrument CSV for a segment and cache it locally."""
+        """Download the instrument CSV for a segment and cache it atomically."""
         url = f"{base_url.rstrip('/')}/instrument/{segment}"
-        resp = requests.get(url, headers={"access-token": access_token, "client-id": client_id}, timeout=60)
-        resp.raise_for_status()
+        last_err: Exception | None = None
+        resp: requests.Response | None = None
+        for attempt in range(max_retries):
+            try:
+                resp = requests.get(url, headers={"access-token": access_token, "client-id": client_id}, timeout=60)
+                if resp.status_code in (401, 403):
+                    raise DhanAuthError(
+                        f"Auth error HTTP {resp.status_code} on /instrument/{segment}: {resp.text[:200]}",
+                        http_status=resp.status_code,
+                    )
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    raise DhanAPIError(
+                        f"HTTP {resp.status_code} on /instrument/{segment}: {resp.text[:200]}",
+                        http_status=resp.status_code,
+                        retryable=True,
+                    )
+                if resp.status_code >= 400:
+                    raise DhanAPIError(
+                        f"HTTP {resp.status_code} on /instrument/{segment}: {resp.text[:200]}",
+                        http_status=resp.status_code,
+                        retryable=False,
+                    )
+                break
+            except DhanAPIError as exc:
+                if not exc.retryable or attempt >= max_retries - 1:
+                    raise
+                last_err = exc
+            except requests.RequestException as exc:
+                last_err = exc
+                if attempt >= max_retries - 1:
+                    raise DhanAPIError(
+                        f"Instrument master download failed for {segment}: {exc}",
+                        retryable=True,
+                        cause=exc,
+                    ) from exc
+            time.sleep(1.0 * (attempt + 1))
+        if resp is None:
+            raise DhanAPIError(f"Instrument master download failed for {segment}: {last_err}", cause=last_err)
         frame = pd.read_csv(io.StringIO(resp.text), low_memory=False)
         frame.columns = [c.strip().lower().replace(" ", "_") for c in frame.columns]
-        frame.to_csv(self.cache_dir / f"{segment}.csv", index=False)
-        self._frames[segment] = frame
+        with self._lock:
+            atomic_write_text(self.cache_dir / f"{segment}.csv", frame.to_csv(index=False))
+            self._frames[segment] = frame
         return frame
 
     def _load(self, segment: str) -> pd.DataFrame:
-        if segment in self._frames:
-            return self._frames[segment]
-        path = self.cache_dir / f"{segment}.csv"
-        if not path.exists():
-            raise FileNotFoundError(
-                f"No cached instrument list for {segment}. Run: "
-                f"InstrumentMaster().refresh('{segment}', token, client_id)"
-            )
-        frame = pd.read_csv(path, low_memory=False)
-        frame.columns = [c.strip().lower().replace(" ", "_") for c in frame.columns]
-        self._frames[segment] = frame
-        return frame
+        with self._lock:
+            if segment in self._frames:
+                return self._frames[segment]
+            path = self.cache_dir / f"{segment}.csv"
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"No cached instrument list for {segment}. Run: "
+                    f"InstrumentMaster().refresh('{segment}', token, client_id)"
+                )
+            frame = pd.read_csv(path, low_memory=False)
+            frame.columns = [c.strip().lower().replace(" ", "_") for c in frame.columns]
+            self._frames[segment] = frame
+            return frame
 
     def find(
         self,

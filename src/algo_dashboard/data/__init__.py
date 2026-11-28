@@ -11,6 +11,7 @@ from .dhan_client import (
     INTRADAY_HISTORY_LIMIT_DAYS,
     INTRADAY_MAX_HISTORY_YEARS,
     DhanAPIError,
+    DhanAuthError,
     DhanClient,
     DhanSchemaError,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "BarStore",
     "ContinuousFuturesResult",
     "DhanAPIError",
+    "DhanAuthError",
     "DhanClient",
     "DhanRateLimiter",
     "DhanSchemaError",

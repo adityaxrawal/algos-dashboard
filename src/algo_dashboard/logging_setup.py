@@ -15,6 +15,7 @@ from typing import Any
 run_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("run_id", default="")
 order_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("order_id", default="")
 correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("correlation_id", default="")
+worker_var: contextvars.ContextVar[str] = contextvars.ContextVar("worker", default="")
 
 
 @contextlib.contextmanager
@@ -23,8 +24,9 @@ def log_context(
     run_id: str | None = None,
     order_id: str | None = None,
     correlation_id: str | None = None,
+    worker: str | None = None,
 ) -> Iterator[None]:
-    """Temporarily bind run_id, order_id, and/or correlation_id to logs in this context."""
+    """Temporarily bind run_id, order_id, correlation_id, and/or worker to logs in this context."""
     tokens = []
     if run_id is not None:
         tokens.append((run_id_var, run_id_var.set(run_id)))
@@ -32,6 +34,8 @@ def log_context(
         tokens.append((order_id_var, order_id_var.set(order_id)))
     if correlation_id is not None:
         tokens.append((correlation_id_var, correlation_id_var.set(correlation_id)))
+    if worker is not None:
+        tokens.append((worker_var, worker_var.set(worker)))
     try:
         yield
     finally:
@@ -51,7 +55,11 @@ class JsonLogFormatter(logging.Formatter):
             "run_id": getattr(record, "run_id", None) or run_id_var.get() or None,
             "order_id": getattr(record, "order_id", None) or order_id_var.get() or None,
             "correlation_id": getattr(record, "correlation_id", None) or correlation_id_var.get() or None,
+            "worker": getattr(record, "worker", None) or worker_var.get() or None,
         }
+        error_code = getattr(record, "error_code", None)
+        if error_code:
+            payload["error_code"] = error_code
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str)

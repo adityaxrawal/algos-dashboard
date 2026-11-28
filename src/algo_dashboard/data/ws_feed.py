@@ -20,6 +20,7 @@ class TelemetryBus:
 
     def __init__(self, max_logs: int = 500) -> None:
         self._clients: set[WebSocket] = set()
+        self._clients_lock = threading.Lock()
         self._logs: deque[dict[str, Any]] = deque(maxlen=max_logs)
         self._log_lock = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -29,10 +30,12 @@ class TelemetryBus:
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
-        self._clients.add(ws)
+        with self._clients_lock:
+            self._clients.add(ws)
 
     def disconnect(self, ws: WebSocket) -> None:
-        self._clients.discard(ws)
+        with self._clients_lock:
+            self._clients.discard(ws)
 
     def emit(self, event_type: str, payload: dict[str, Any], worker: str = "system", level: str = "info") -> None:
         msg = {
@@ -45,23 +48,33 @@ class TelemetryBus:
         if event_type in ("log", "alert", "order", "fill", "rejection", "job"):
             with self._log_lock:
                 self._logs.append(msg)
-        if not self._clients:
+        with self._clients_lock:
+            has_clients = bool(self._clients)
+        if not has_clients:
             return
-        if self._loop is not None and self._loop.is_running():
-            asyncio.run_coroutine_threadsafe(self._broadcast(msg), self._loop)
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            try:
+                fut = asyncio.run_coroutine_threadsafe(self._broadcast(msg), loop)
+                fut.add_done_callback(_log_broadcast_error)
+            except RuntimeError:
+                pass
 
     async def _broadcast(self, msg: dict[str, Any]) -> None:
         text = json.dumps(msg, default=str)
-        clients = list(self._clients)
+        with self._clients_lock:
+            clients = list(self._clients)
         if not clients:
             return
         results = await asyncio.gather(
             *(asyncio.wait_for(ws.send_text(text), timeout=2.0) for ws in clients),
             return_exceptions=True,
         )
-        for ws, res in zip(clients, results):
-            if isinstance(res, Exception):
-                self._clients.discard(ws)
+        dead = [ws for ws, res in zip(clients, results) if isinstance(res, Exception)]
+        if dead:
+            with self._clients_lock:
+                for ws in dead:
+                    self._clients.discard(ws)
 
     def recent_logs(self, worker: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         with self._log_lock:
@@ -69,6 +82,15 @@ class TelemetryBus:
         if worker and worker != "all":
             items = [m for m in items if m.get("worker") == worker]
         return items[-limit:]
+
+
+def _log_broadcast_error(fut) -> None:
+    try:
+        exc = fut.exception()
+    except Exception:  # noqa: BLE001
+        return
+    if exc is not None:
+        logger.debug("TelemetryBus broadcast failed: %s", exc)
 
 
 TELEMETRY_BUS = TelemetryBus()

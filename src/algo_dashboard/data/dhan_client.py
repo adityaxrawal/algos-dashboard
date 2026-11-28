@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -18,6 +19,7 @@ import requests
 from pydantic import ValidationError
 
 from ..clock import Clock, RealClock
+from ..errors import AuthError, ExternalAPIError
 from .dhan_models import (
     CandlePayload,
     FundLimitResponse,
@@ -41,12 +43,42 @@ INTRADAY_MAX_HISTORY_YEARS = 5
 INTRADAY_HISTORY_LIMIT_DAYS = INTRADAY_CHUNK_DAYS
 
 
-class DhanAPIError(RuntimeError):
-    pass
+class DhanAPIError(ExternalAPIError):
+    default_code = "DHAN_API_ERROR"
+    default_status = 502
+    default_category = "external_api"
+
+
+class DhanAuthError(DhanAPIError, AuthError):
+    """Raised when Dhan rejects credentials or token is invalid/expired (HTTP 401/403)."""
+
+    default_code = "DHAN_AUTH_ERROR"
+    default_status = 401
+    default_category = "auth"
+    default_retryable = False
 
 
 class DhanSchemaError(DhanAPIError):
     """Raised when Dhan returns an unexpected or malformed payload schema."""
+
+    default_code = "DHAN_SCHEMA_ERROR"
+    default_status = 502
+    default_category = "external_api"
+    default_retryable = False
+
+
+_LIMITER_LOCK = threading.Lock()
+_SHARED_LIMITERS: dict[str, DhanRateLimiter] = {}
+
+
+def _shared_rate_limiter(base_url: str, client_id: str) -> DhanRateLimiter:
+    key = f"{base_url.rstrip('/')}:{client_id}"
+    with _LIMITER_LOCK:
+        limiter = _SHARED_LIMITERS.get(key)
+        if limiter is None:
+            limiter = DhanRateLimiter()
+            _SHARED_LIMITERS[key] = limiter
+        return limiter
 
 
 class DhanClient:
@@ -70,7 +102,12 @@ class DhanClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self.clock = clock or RealClock()
-        self.rate_limiter = rate_limiter or DhanRateLimiter(clock=self.clock)
+        if rate_limiter is not None:
+            self.rate_limiter = rate_limiter
+        elif clock is not None:
+            self.rate_limiter = DhanRateLimiter(clock=self.clock)
+        else:
+            self.rate_limiter = _shared_rate_limiter(self.base_url, self.client_id)
 
     # ---- low level -------------------------------------------------------
 
@@ -82,6 +119,7 @@ class DhanClient:
         *,
         category: str = "data",
         allow_empty_202: bool = False,
+        allow_dh1111_empty: bool = False,
     ) -> Any:
         url = f"{self.base_url}{path}"
         last_err: Exception | None = None
@@ -90,18 +128,59 @@ class DhanClient:
             try:
                 resp = self.session.request(method, url, json=payload, timeout=self.timeout)
                 if resp.status_code in (401, 403):
-                    raise DhanAPIError(f"Auth error HTTP {resp.status_code} on {path}: {resp.text[:200]}")
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    raise DhanAPIError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                    raise DhanAuthError(
+                        f"Auth error HTTP {resp.status_code} on {path}: {resp.text[:200]}",
+                        http_status=resp.status_code,
+                        details={"path": path, "status_code": resp.status_code},
+                    )
+                if allow_dh1111_empty and resp.status_code == 500:
+                    try:
+                        err_body = resp.json()
+                        if isinstance(err_body, dict) and err_body.get("errorCode") == "DH-1111":
+                            return []
+                    except ValueError as exc:
+                        logger.debug("Non-JSON 500 response from %s: %s", path, exc)
+                if resp.status_code == 429:
+                    raise DhanAPIError(
+                        f"HTTP 429: {resp.text[:200]}",
+                        error_code="DHAN_RATE_LIMIT",
+                        http_status=429,
+                        retryable=True,
+                        details={"path": path, "status_code": 429},
+                    )
+                if resp.status_code >= 500:
+                    raise DhanAPIError(
+                        f"HTTP {resp.status_code}: {resp.text[:200]}",
+                        error_code="DHAN_UPSTREAM_5XX",
+                        http_status=resp.status_code,
+                        retryable=True,
+                        details={"path": path, "status_code": resp.status_code},
+                    )
+                if resp.status_code >= 400:
+                    raise DhanAPIError(
+                        f"HTTP {resp.status_code} on {path}: {resp.text[:200]}",
+                        error_code="DHAN_BAD_REQUEST",
+                        http_status=resp.status_code,
+                        retryable=False,
+                        details={"path": path, "status_code": resp.status_code},
+                    )
                 if allow_empty_202 and resp.status_code in (200, 202) and not resp.text.strip():
                     return {"status": "accepted"}
-                resp.raise_for_status()
-                body = resp.json()
+                try:
+                    body = resp.json()
+                except ValueError as exc:
+                    raise DhanSchemaError(f"Non-JSON response on {path}: {exc}", cause=exc) from exc
                 if isinstance(body, dict) and body.get("status") == "failure":
-                    raise DhanAPIError(f"{path} failed: {body.get('remarks', body)}")
+                    raise DhanAPIError(
+                        f"{path} failed: {body.get('remarks', body)}",
+                        error_code="DHAN_REQUEST_FAILED",
+                        http_status=400,
+                        retryable=False,
+                        details={"path": path},
+                    )
                 return body
             except DhanAPIError as exc:
-                if "Auth error HTTP 401" in str(exc) or "Auth error HTTP 403" in str(exc):
+                if not exc.retryable:
                     raise
                 last_err = exc
                 if attempt < self.max_retries - 1:
@@ -116,7 +195,13 @@ class DhanClient:
                     self.clock.sleep(1.5 * (attempt + 1) + jitter)
                     continue
                 break
-        raise DhanAPIError(f"request to {path} failed after retries: {last_err}")
+        raise DhanAPIError(
+            f"request to {path} failed after retries: {last_err}",
+            error_code="DHAN_UNAVAILABLE",
+            http_status=502,
+            retryable=True,
+            cause=last_err,
+        )
 
     # ---- historical ------------------------------------------------------
 
@@ -397,20 +482,7 @@ class DhanClient:
 
     def holdings(self) -> list[dict[str, Any]]:
         """Fetch Dhan demat holdings (`GET /holdings`). Treats Dhan DH-1111 (no holdings) as []."""
-        url = f"{self.base_url}/holdings"
-        self.rate_limiter.acquire("non_trading")
-        resp = self.session.get(url, timeout=self.timeout)
-        if resp.status_code == 500:
-            try:
-                err_body = resp.json()
-                if isinstance(err_body, dict) and err_body.get("errorCode") == "DH-1111":
-                    return []
-            except ValueError as exc:
-                logger.debug("Non-JSON 500 response from /holdings: %s", exc)
-        if resp.status_code in (401, 403):
-            raise DhanAPIError(f"Auth error HTTP {resp.status_code} on /holdings: {resp.text[:200]}")
-        resp.raise_for_status()
-        body = resp.json()
+        body = self._request("GET", "/holdings", category="non_trading", allow_dh1111_empty=True)
         if isinstance(body, list):
             return body
         data = body.get("data", []) if isinstance(body, dict) else []

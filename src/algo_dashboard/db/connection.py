@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import random
 import sqlite3
 import threading
 import time
@@ -10,6 +11,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from .migrations import apply_migrations
+
+
+def _is_transient_sqlite_error(exc: sqlite3.OperationalError) -> bool:
+    low = str(exc).lower()
+    return "locked" in low or "busy" in low
 
 
 class Database:
@@ -48,26 +54,36 @@ class Database:
 
     @contextlib.contextmanager
     def transaction(self, max_retries: int = 5) -> Iterator[sqlite3.Connection]:
-        """Execute an IMMEDIATE write transaction with transient lock retry."""
+        """Execute an IMMEDIATE write transaction with transient lock/busy retry."""
         conn = self.connect()
         try:
-            attempt = 0
-            while True:
+            for attempt in range(max_retries):
                 try:
                     conn.execute("BEGIN IMMEDIATE")
                     break
                 except sqlite3.OperationalError as exc:
-                    if "locked" in str(exc).lower() and attempt < max_retries - 1:
-                        attempt += 1
-                        time.sleep(0.05 * attempt)
+                    if _is_transient_sqlite_error(exc) and attempt < max_retries - 1:
+                        time.sleep(0.05 * (attempt + 1) + random.uniform(0.005, 0.03))
                         continue
                     raise
             try:
                 yield conn
             except Exception:
-                conn.execute("ROLLBACK")
+                try:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
                 raise
             else:
-                conn.execute("COMMIT")
+                for attempt in range(max_retries):
+                    try:
+                        conn.execute("COMMIT")
+                        break
+                    except sqlite3.OperationalError as exc:
+                        if _is_transient_sqlite_error(exc) and attempt < max_retries - 1:
+                            time.sleep(0.05 * (attempt + 1) + random.uniform(0.005, 0.03))
+                            continue
+                        raise
         finally:
             conn.close()

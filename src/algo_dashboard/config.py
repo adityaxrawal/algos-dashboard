@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_DOTENV_LOCK = threading.Lock()
+# resolved Path -> (mtime_ns, {key: value_applied_by_dotenv})
+_DOTENV_STATE: dict[Path, tuple[int, dict[str, str]]] = {}
 
 
 def validate_safe_name(value: str, label: str = "name") -> str:
@@ -34,11 +38,9 @@ def ensure_within(path: Path, base_dir: Path) -> Path:
     return path
 
 
-def _load_dotenv(path: Path) -> None:
-    """Minimal .env loader (no external dependency)."""
-    if not path.exists():
-        return
-    for line in path.read_text().splitlines():
+def _parse_dotenv(path: Path) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -50,7 +52,42 @@ def _load_dotenv(path: Path) -> None:
         elif " #" in v:
             v = v.split(" #", 1)[0].strip()
         if k:
-            os.environ.setdefault(k, v)
+            parsed[k] = v
+    return parsed
+
+
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader with mtime-based hot-reload (respecting explicit env overrides)."""
+    if not path.exists():
+        return
+    resolved = path.resolve()
+    with _DOTENV_LOCK:
+        try:
+            mtime_ns = resolved.stat().st_mtime_ns
+        except OSError:
+            return
+        prev = _DOTENV_STATE.get(resolved)
+        if prev is not None and prev[0] == mtime_ns:
+            return
+        prev_applied = prev[1] if prev is not None else {}
+        parsed = _parse_dotenv(resolved)
+        new_applied: dict[str, str] = {}
+
+        # Remove keys deleted from .env if they still hold the old dotenv value
+        for old_k, old_v in prev_applied.items():
+            if old_k not in parsed and os.environ.get(old_k) == old_v:
+                os.environ.pop(old_k, None)
+
+        for k, v in parsed.items():
+            cur = os.environ.get(k)
+            if cur is None or (k in prev_applied and cur == prev_applied[k]):
+                os.environ[k] = v
+                new_applied[k] = v
+            elif k in prev_applied:
+                # Key was overridden externally (e.g. test monkeypatch or shell); keep override
+                new_applied[k] = prev_applied[k]
+
+        _DOTENV_STATE[resolved] = (mtime_ns, new_applied)
 
 
 def _mask(secret: str) -> str:
