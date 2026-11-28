@@ -1,19 +1,26 @@
 import { create } from "zustand";
-import { api } from "../api/client";
+import { api, formatError } from "../api/client";
 import type {
   BacktestSummary,
   Deployment,
   DhanStatus,
   DurableEventDTO,
+  HealthDTO,
   JobRecord,
   JournalState,
   PositionsResponse,
   StrategyMode,
+  StrategySpecDTO,
   StrategyTabMode,
   TelemetryEvent,
   ValidationReport,
   WorkspaceId,
 } from "../types/terminal";
+
+let _toastTimer: number | undefined;
+let _refreshEpoch = 0;
+let _backtestEpoch = 0;
+let _syncInFlight: Promise<void> | null = null;
 
 interface TerminalStore {
   workspace: WorkspaceId;
@@ -21,8 +28,11 @@ interface TerminalStore {
   selectedModeTab: StrategyTabMode;
   commandOpen: boolean;
   killModalOpen: boolean;
+  railOpen: boolean;
 
   deployments: Deployment[];
+  strategySpecs: Record<string, StrategySpecDTO>;
+  health: HealthDTO | null;
   paperJournal: JournalState | null;
   liveJournal: JournalState | null;
   positions: PositionsResponse | null;
@@ -44,10 +54,13 @@ interface TerminalStore {
   setSelectedModeTab: (m: StrategyTabMode) => void;
   setCommandOpen: (v: boolean) => void;
   setKillModalOpen: (v: boolean) => void;
+  setRailOpen: (v: boolean) => void;
   setWsConnected: (v: boolean) => void;
   showToast: (text: string, level?: "info" | "ok" | "err") => void;
+  reportClientError: (err: unknown, context?: string) => void;
 
   refreshCore: () => Promise<void>;
+  refreshSpecs: () => Promise<void>;
   refreshBacktests: () => Promise<void>;
   syncEventsSince: () => Promise<void>;
   pushTelemetryEvent: (ev: TelemetryEvent) => void;
@@ -70,8 +83,11 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   selectedModeTab: "paper",
   commandOpen: false,
   killModalOpen: false,
+  railOpen: false,
 
   deployments: [],
+  strategySpecs: {},
+  health: null,
   paperJournal: null,
   liveJournal: null,
   positions: null,
@@ -88,7 +104,7 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   apiError: null,
   wsConnected: false,
 
-  setWorkspace: (workspace) => set({ workspace }),
+  setWorkspace: (workspace) => set({ workspace, railOpen: false }),
   setSelectedStrategy: (selectedStrategy, modeTab) =>
     set((st) => ({
       selectedStrategy,
@@ -97,18 +113,32 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   setSelectedModeTab: (selectedModeTab) => set({ selectedModeTab }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setKillModalOpen: (killModalOpen) => set({ killModalOpen }),
+  setRailOpen: (railOpen) => set({ railOpen }),
   setWsConnected: (wsConnected) => set({ wsConnected }),
 
   showToast: (text, level = "info") => {
+    if (_toastTimer !== undefined) {
+      window.clearTimeout(_toastTimer);
+    }
     set({ toast: { text, level } });
-    window.setTimeout(() => {
+    _toastTimer = window.setTimeout(() => {
+      _toastTimer = undefined;
       if (get().toast?.text === text) set({ toast: null });
     }, 4000);
   },
 
+  reportClientError: (err, context) => {
+    const formatted = formatError(err);
+    const msg = context ? `${context}: ${formatted}` : formatted;
+    set({ apiError: msg });
+    get().showToast(msg, "err");
+  },
+
   refreshCore: async () => {
-    const [deps, paperJ, liveJ, pos, dhan, jobs, logs] = await Promise.allSettled([
+    const epoch = ++_refreshEpoch;
+    const [deps, health, paperJ, liveJ, pos, dhan, jobs, logs] = await Promise.allSettled([
       api.deployments(),
+      api.health(),
       api.journalState("paper", 250),
       api.journalState("live", 250),
       api.positions("all"),
@@ -116,15 +146,16 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       api.jobs(),
       api.logs("all", 200),
     ]);
-    const results = [deps, paperJ, liveJ, pos, dhan, jobs, logs];
-    const firstErr = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    const apiError = firstErr
-      ? firstErr.reason instanceof Error
-        ? firstErr.reason.message
-        : String(firstErr.reason)
-      : null;
+    // Discard stale out-of-order responses if a newer refreshCore() started after us
+    if (epoch !== _refreshEpoch) return;
+    const results = [deps, health, paperJ, liveJ, pos, dhan, jobs, logs];
+    const errs = results
+      .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+      .map((r) => formatError(r.reason));
+    const apiError = errs.length > 0 ? (errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1} more)`) : null;
     set({
       deployments: deps.status === "fulfilled" ? deps.value : get().deployments,
+      health: health.status === "fulfilled" ? health.value : get().health,
       paperJournal: paperJ.status === "fulfilled" ? paperJ.value : get().paperJournal,
       liveJournal: liveJ.status === "fulfilled" ? liveJ.value : get().liveJournal,
       positions: pos.status === "fulfilled" ? pos.value : get().positions,
@@ -135,13 +166,24 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
     });
   },
 
+  refreshSpecs: async () => {
+    try {
+      const specs = await api.strategySpecs();
+      set({ strategySpecs: specs });
+    } catch {
+      // specs are presentation metadata; a failure leaves the last known set
+    }
+  },
+
   refreshBacktests: async () => {
+    const epoch = ++_backtestEpoch;
     const [namesRes, valRes, cmpRes] = await Promise.allSettled([
       api.backtests(),
       api.validations(),
       api.comparison(),
     ]);
-    const names = namesRes.status === "fulfilled" ? namesRes.value : [];
+    if (epoch !== _backtestEpoch) return;
+    const names = namesRes.status === "fulfilled" ? namesRes.value : get().backtestNames;
     const summaries: Record<string, BacktestSummary> = { ...get().backtestSummaries };
     await Promise.allSettled(
       names.slice(-12).map(async (n) => {
@@ -154,6 +196,7 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
         }
       })
     );
+    if (epoch !== _backtestEpoch) return;
     set({
       backtestNames: names,
       backtestSummaries: summaries,
@@ -163,19 +206,29 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   },
 
   syncEventsSince: async () => {
-    try {
-      const afterId = get().lastEventId;
-      const incoming = await api.eventsSince(afterId, 200);
-      if (incoming.length > 0) {
-        const maxId = incoming.reduce((acc, e) => Math.max(acc, e.event_id), afterId);
-        set((st) => ({
-          durableEvents: [...st.durableEvents, ...incoming].slice(-300),
-          lastEventId: maxId,
-        }));
+    if (_syncInFlight) return _syncInFlight;
+    _syncInFlight = (async () => {
+      try {
+        const afterId = get().lastEventId;
+        const incoming = await api.eventsSince(afterId, 200);
+        if (incoming.length > 0) {
+          set((st) => {
+            const seen = new Set(st.durableEvents.map((e) => e.event_id));
+            const uniqueNew = incoming.filter((e) => !seen.has(e.event_id));
+            const maxId = incoming.reduce((acc, e) => Math.max(acc, e.event_id), st.lastEventId);
+            return {
+              durableEvents: uniqueNew.length > 0 ? [...st.durableEvents, ...uniqueNew].slice(-300) : st.durableEvents,
+              lastEventId: maxId,
+            };
+          });
+        }
+      } catch {
+        // ignore if DB not yet initialized
+      } finally {
+        _syncInFlight = null;
       }
-    } catch {
-      // ignore if DB not yet initialized
-    }
+    })();
+    return _syncInFlight;
   },
 
   pushTelemetryEvent: (ev) =>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { formatError } from "../api/client";
 import { useTerminalStore } from "../store/terminalStore";
 import type { JobRecord } from "../types/terminal";
 
@@ -13,6 +14,8 @@ export function useTrackedJob(options?: UseTrackedJobOptions) {
 
   const [trackedJobId, setTrackedJobId] = useState<string | null>(null);
   const [handledJobId, setHandledJobId] = useState<string | null>(null);
+  const onCompletedRef = useRef(options?.onCompleted);
+  onCompletedRef.current = options?.onCompleted;
 
   const activeJob = jobs.find((j) => j.status === "running" || j.status === "queued");
   const trackedJob = trackedJobId ? jobs.find((j) => j.job_id === trackedJobId) : undefined;
@@ -29,12 +32,13 @@ export function useTrackedJob(options?: UseTrackedJobOptions) {
     if (!trackedJob || trackedJob.job_id === handledJobId) return;
     if (trackedJob.status === "completed") {
       setHandledJobId(trackedJob.job_id);
-      void options?.onCompleted?.(trackedJob);
+      void onCompletedRef.current?.(trackedJob);
     } else if (trackedJob.status === "failed") {
       setHandledJobId(trackedJob.job_id);
-      showToast(trackedJob.error || `Job ${trackedJob.job_id} failed`, "err");
+      const codePrefix = trackedJob.error_code ? `[${trackedJob.error_code}] ` : "";
+      showToast(`${codePrefix}${trackedJob.error || `Job ${trackedJob.job_id} failed`}`, "err");
     }
-  }, [trackedJob, handledJobId, showToast, options]);
+  }, [trackedJob, handledJobId, showToast]);
 
   const submitJob = async (
     starter: () => Promise<JobRecord>,
@@ -49,7 +53,7 @@ export function useTrackedJob(options?: UseTrackedJobOptions) {
       showToast(queuedMsg.replace("{id}", job.job_id), "info");
       extra?.();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "err");
+      showToast(formatError(err), "err");
     }
   };
 

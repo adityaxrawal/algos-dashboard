@@ -61,6 +61,8 @@ export interface Heartbeat {
   daily_pnl: number;
   kill_switch: boolean;
   pending_orders: number;
+  consecutive_errors?: number;
+  last_error?: string | null;
   positions: Record<string, HeartbeatPosition>;
   strategy_state?: Record<string, unknown>;
 }
@@ -118,6 +120,7 @@ export interface DhanStatus {
   live_trading_enabled: boolean;
   cached_instruments: string[];
   error: string | null;
+  error_code?: string | null;
 }
 
 export interface DhanAccountSnapshot {
@@ -127,6 +130,45 @@ export interface DhanAccountSnapshot {
   positions: Record<string, unknown>[];
   holdings: Record<string, unknown>[];
   orders: Record<string, unknown>[];
+}
+
+/** GET /api/health */
+export interface HealthDTO {
+  status: string;
+  server_time_ist: string;
+  utc_time: string;
+  db_ok: boolean;
+  live_trading_enabled: boolean;
+  dhan_credentials_configured: boolean;
+  workers_running: number;
+  outbox_pending: number;
+}
+
+/** GET /api/ops/preflight */
+export interface PreflightReportDTO {
+  passed: boolean;
+  checks: Record<string, boolean>;
+  blockers: string[];
+  warnings: string[];
+  public_ip: string | null;
+  registered_ips: string[];
+  token_validity: string | null;
+  hours_until_token_expiry: number | null;
+  checked_at_ist: string | null;
+}
+
+/** GET /api/ops/promotion/{strategy} */
+export interface PromotionResultDTO {
+  strategy: string;
+  passed: boolean;
+  sessions: number;
+  n_trades: number;
+  paper_expectancy_inr: number | null;
+  backtest_expectancy_inr: number | null;
+  divergence_pct: number | null;
+  checks: Record<string, boolean>;
+  reasons: string[];
+  thresholds: Record<string, number>;
 }
 
 export interface BacktestContext {
@@ -184,6 +226,7 @@ export interface JobRecord {
   logs: string[];
   result: Record<string, unknown> | null;
   error: string | null;
+  error_code?: string | null;
 }
 
 export interface DataStoreRow {

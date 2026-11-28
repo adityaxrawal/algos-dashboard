@@ -9,14 +9,33 @@ export function connectTerminalWS(
   let ws: WebSocket | null = null;
   let closed = false;
   let retryTimer: number | undefined;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed || retryTimer !== undefined) return;
+    const baseMs = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
+    const jitterMs = Math.floor(Math.random() * 500);
+    attempt += 1;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      connect();
+    }, baseMs + jitterMs);
+  };
 
   const connect = () => {
     if (closed) return;
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${window.location.host}${path}`;
-    ws = new WebSocket(url);
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      onStatus?.(false);
+      scheduleReconnect();
+      return;
+    }
 
     ws.onopen = () => {
+      attempt = 0;
       onStatus?.(true);
       onOpen?.();
     };
@@ -31,9 +50,7 @@ export function connectTerminalWS(
 
     ws.onclose = () => {
       onStatus?.(false);
-      if (!closed) {
-        retryTimer = window.setTimeout(connect, 2500);
-      }
+      scheduleReconnect();
     };
 
     ws.onerror = () => {
@@ -46,7 +63,10 @@ export function connectTerminalWS(
 
   return () => {
     closed = true;
-    if (retryTimer) window.clearTimeout(retryTimer);
+    if (retryTimer !== undefined) {
+      window.clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
     ws?.close();
   };
 }

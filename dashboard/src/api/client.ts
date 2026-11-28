@@ -8,10 +8,13 @@ import type {
   DhanAccountSnapshot,
   DhanStatus,
   DurableEventDTO,
+  HealthDTO,
   JobRecord,
   JournalState,
   OutboxAlertDTO,
   PositionsResponse,
+  PreflightReportDTO,
+  PromotionResultDTO,
   ReconcileResultDTO,
   SanitizedSettingsDTO,
   StrategyBarsResponse,
@@ -21,26 +24,116 @@ import type {
   ValidationReport,
 } from "../types/terminal";
 
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
-    ...init,
-  });
+const MUTATING = new Set(["POST", "PUT", "DELETE", "PATCH"]);
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+export class ApiClientError extends Error {
+  status: number;
+  errorCode: string;
+  requestId?: string;
+  details?: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    opts: { status: number; errorCode: string; requestId?: string; details?: Record<string, unknown> },
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = opts.status;
+    this.errorCode = opts.errorCode;
+    this.requestId = opts.requestId;
+    this.details = opts.details;
+  }
+}
+
+export function formatError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    const code = err.errorCode ? `[${err.errorCode}] ` : "";
+    const req = err.requestId ? ` (req:${err.requestId})` : "";
+    return `${code}${err.message}${req}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+function authHeaders(init?: RequestInit): Record<string, string> {
+  const token = import.meta.env.VITE_ALGO_API_TOKEN;
+  if (!token || !MUTATING.has((init?.method ?? "GET").toUpperCase())) return {};
+  // Backend accepts either header (api.py:59-78).
+  return { "x-algo-token": token, Authorization: `Bearer ${token}` };
+}
+
+async function req<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const timeoutMs = init?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const controller = new AbortController();
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(init),
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === "AbortError";
+    throw new ApiClientError(
+      isAbort ? `Request timed out after ${Math.round(timeoutMs / 1000)}s` : "Network error reaching API server",
+      { status: 0, errorCode: isAbort ? "REQUEST_TIMEOUT" : "NETWORK_ERROR" },
+    );
+  } finally {
+    window.clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
+
+  const reqIdHeader = res.headers.get("x-request-id") ?? undefined;
   if (!res.ok) {
     const text = await res.text();
-    let detail = text;
+    let message = text || `${res.status} ${res.statusText}`;
+    let errorCode = `HTTP_${res.status}`;
+    let requestId = reqIdHeader;
+    let details: Record<string, unknown> | undefined;
     try {
-      const parsed = JSON.parse(text);
-      detail = parsed.detail || text;
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (typeof parsed.message === "string" && parsed.message) {
+        message = parsed.message;
+      } else if (typeof parsed.detail === "string" && parsed.detail) {
+        message = parsed.detail;
+      }
+      if (typeof parsed.error_code === "string" && parsed.error_code) errorCode = parsed.error_code;
+      if (typeof parsed.request_id === "string" && parsed.request_id) requestId = parsed.request_id;
+      if (parsed.details && typeof parsed.details === "object") details = parsed.details as Record<string, unknown>;
     } catch {
-      // ignore
+      // non-JSON response
     }
-    throw new Error(detail || `${res.status} ${res.statusText}`);
+    throw new ApiClientError(message, { status: res.status, errorCode, requestId, details });
   }
-  return res.json() as Promise<T>;
+
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ApiClientError("Invalid JSON payload from API", {
+      status: res.status,
+      errorCode: "INVALID_RESPONSE",
+      requestId: reqIdHeader,
+    });
+  }
 }
 
 export const api = {
+  health: () => req<HealthDTO>("/api/health"),
   deployments: () => req<Deployment[]>("/api/deployments"),
   updateDeploymentConfig: (strategy: string, mode: StrategyMode, patch: Record<string, unknown>) =>
     req(`/api/deployments/${strategy}/${mode}/config`, {
@@ -97,7 +190,13 @@ export const api = {
   settings: () => req<SanitizedSettingsDTO>("/api/settings"),
   auditLog: (limit = 100) => req<AuditLogRowDTO[]>(`/api/audit?limit=${limit}`),
   opsPreflight: (requireStaticIp = true) =>
-    req<Record<string, unknown>>(`/api/ops/preflight?require_static_ip=${requireStaticIp}`),
+    req<PreflightReportDTO>(`/api/ops/preflight?require_static_ip=${requireStaticIp}`),
+  opsPromotion: (strategy: string, btExpectancy?: number) => {
+    const p = new URLSearchParams();
+    if (btExpectancy !== undefined) p.set("bt_expectancy", String(btExpectancy));
+    const qs = p.toString();
+    return req<PromotionResultDTO>(`/api/ops/promotion/${encodeURIComponent(strategy)}${qs ? `?${qs}` : ""}`);
+  },
   opsBackup: () =>
     req<Record<string, unknown>>("/api/ops/backup", { method: "POST", body: JSON.stringify({ verify: true }) }),
 

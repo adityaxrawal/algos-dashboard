@@ -33,8 +33,8 @@ export function fmtAge(isoTs: string | null | undefined): string {
   return `${Math.floor(diffS / 86400)}d`;
 }
 
-export function getISTClock(): { timeStr: string; phase: "PRE-OPEN" | "LIVE" | "SQUARE-OFF" | "CLOSED" } {
-  const now = new Date();
+export function getISTClock(atMs?: number): { timeStr: string; phase: "PRE-OPEN" | "LIVE" | "SQUARE-OFF" | "CLOSED" } {
+  const now = new Date(atMs ?? Date.now());
   const ist = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
   const hh = ist.getHours();
   const mm = ist.getMinutes();
