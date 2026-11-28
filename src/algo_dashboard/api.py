@@ -11,15 +11,26 @@ import json
 import logging
 import math
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Body,
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .config import Settings
 from .data.ws_feed import TELEMETRY_BUS
+from .db import Database, StateRepository
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +48,47 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="algo-dashboard bridge", version="0.2.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
+
+_ALLOWED_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8000", "http://127.0.0.1:8000"}
+
+
+@app.middleware("http")
+async def _security_middleware(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin and origin not in _ALLOWED_ORIGINS and not origin.startswith("http://127.0.0.1:") and not origin.startswith("http://localhost:"):
+        return JSONResponse(
+            status_code=403,
+            content={"error_code": "FORBIDDEN_ORIGIN", "message": "Origin not allowed", "detail": "Origin not allowed", "details": {"origin": origin}},
+        )
+    if request.method in ("POST", "PUT", "DELETE"):
+        settings = Settings.load()
+        if settings.api_token:
+            auth = request.headers.get("authorization", "")
+            tok_hdr = request.headers.get("x-algo-token", "")
+            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if bearer != settings.api_token and tok_hdr != settings.api_token:
+                return JSONResponse(
+                    status_code=401,
+                    content={"error_code": "UNAUTHORIZED", "message": "Invalid or missing API token", "detail": "Invalid or missing API token", "details": {}},
+                )
+    return await call_next(request)
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception_handler(_request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error_code": f"HTTP_{exc.status_code}",
+            "message": str(exc.detail),
+            "detail": exc.detail,
+            "details": {},
+        },
+    )
 
 _MANAGER = None
 _JOBS = None
@@ -111,9 +159,32 @@ def _frame_records(frame: pd.DataFrame, date_format: str | None = None) -> list[
     return _json_safe(json.loads(frame.to_json(**kw)))
 
 
+def _db() -> Database:
+    return Database(_data_dir() / "algo.db")
+
+
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok"}
+    from .execution.email_outbox import AlertOutbox
+
+    settings = Settings.load()
+    db_ok = True
+    outbox_pending = 0
+    try:
+        outbox_pending = AlertOutbox(_db(), settings).pending_count()
+    except Exception:  # noqa: BLE001
+        db_ok = False
+    workers_running = sum(1 for d in _manager().list_deployments() if d.get("is_running"))
+    return {
+        "status": "ok",
+        "server_time_ist": datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(),
+        "utc_time": datetime.now(timezone.utc).isoformat(),
+        "db_ok": db_ok,
+        "live_trading_enabled": settings.live_trading_enabled,
+        "dhan_credentials_configured": settings.has_dhan_credentials,
+        "workers_running": workers_running,
+        "outbox_pending": outbox_pending,
+    }
 
 
 @app.get("/api/backtests")
@@ -443,7 +514,11 @@ def update_deployment_config(strategy: str, mode: str, patch: dict = _BODY_REQ) 
 
 @app.post("/api/deployments/{strategy}/{mode}/start")
 def start_deployment(strategy: str, mode: str, body: dict | None = _BODY_NONE) -> dict:
-    confirm_live = bool((body or {}).get("confirm_live", False))
+    payload = body or {}
+    confirm_text = str(payload.get("confirm_text") or "").strip().upper()
+    confirm_live = bool(payload.get("confirm_live", False))
+    if mode == "live" and "confirm_text" in payload and confirm_text != "LIVE":
+        raise HTTPException(403, "Live deployment requires typing LIVE in confirm_text")
     try:
         return _json_safe(_manager().start(strategy, mode, confirm_live=confirm_live))
     except PermissionError as exc:
@@ -496,7 +571,213 @@ def reset_kill_deployment(strategy: str, mode: str) -> dict:
 
 @app.post("/api/deployments/kill-all")
 def kill_all_deployments() -> dict:
-    return _json_safe(_manager().kill_all())
+    db = _db()
+    repo = StateRepository(db)
+    res = _manager().kill_all()
+    repo.append_event("kill_switch_l1", res, severity="critical")
+    repo.record_audit(actor="api", action="kill_all_layer1", target="fleet", details=res)
+    return _json_safe(res)
+
+
+@app.post("/api/kill-switch/layer2")
+def kill_switch_layer2() -> dict:
+    from .data.dhan_client import DhanClient
+
+    settings = Settings.load()
+    client = (
+        DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+        if settings.has_dhan_credentials
+        else None
+    )
+    repo = StateRepository(_db())
+    res = _manager().kill_all_layered(dhan_client=client, confirm_dhan_killswitch=False)
+    repo.append_event("kill_switch_l2", res, severity="critical")
+    return _json_safe(res)
+
+
+@app.post("/api/kill-switch/layer3")
+def kill_switch_layer3(body: dict = _BODY_REQ) -> dict:
+    from .data.dhan_client import DhanClient
+    from .execution.killswitch import KillSwitchCoordinator
+
+    confirm_text = str(body.get("confirm_text") or "").strip().upper()
+    if confirm_text != "KILL" and not bool(body.get("confirmed", False)):
+        raise HTTPException(403, "Layer 3 Dhan account kill switch requires confirm_text='KILL'")
+    settings = Settings.load()
+    if not settings.has_dhan_credentials:
+        raise HTTPException(400, "Dhan credentials required for Layer 3 kill switch")
+    client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+    coord = KillSwitchCoordinator(StateRepository(_db()))
+    try:
+        res = coord.trigger_layer3(client, confirmed=True, verify_flat=bool(body.get("verify_flat", True)))
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return _json_safe(res)
+
+
+# ---- Phase 5: Specs, Capability, Repro Runs, Reconcile, Outbox & Events ----
+
+
+@app.get("/api/strategies/specs")
+def strategy_specs() -> dict[str, Any]:
+    from .strategies import STRATEGY_SPECS
+
+    return {k: v.as_dict() for k, v in STRATEGY_SPECS.items()}
+
+
+@app.post("/api/strategies/capability")
+def strategy_capability(body: dict = _BODY_REQ) -> dict[str, Any]:
+    from .data.store import BarStore
+    from .strategies import STRATEGY_SPECS, STRATEGY_TIMEFRAME, check_capability
+    from .types import Instrument, Segment
+
+    strat = str(body.get("strategy") or "")
+    if strat not in STRATEGY_SPECS:
+        raise HTTPException(404, f"Unknown strategy {strat!r}")
+    tf = str(body.get("timeframe") or STRATEGY_TIMEFRAME.get(strat, "daily"))
+    inst_map: dict[str, Instrument] = {}
+    for item in body.get("instruments") or []:
+        sym = str(item.get("symbol") or "").strip()
+        if not sym:
+            continue
+        seg_raw = str(item.get("segment") or "NSE_EQ")
+        inst_map[sym] = Instrument(
+            security_id=str(item.get("security_id") or sym),
+            symbol=sym,
+            segment=Segment(seg_raw),
+            instrument_type=str(item.get("instrument_type") or item.get("instrument") or "EQUITY"),
+            lot_size=int(item.get("lot_size") or 1),
+            margin_pct=float(item.get("margin_pct") or 1.0),
+        )
+    res = check_capability(
+        STRATEGY_SPECS[strat],
+        inst_map,
+        tf,
+        bar_store=BarStore(_data_dir()),
+        date_from=body.get("date_from"),
+        date_to=body.get("date_to"),
+    )
+    return _json_safe(res.as_dict())
+
+
+@app.get("/api/backtests/runs")
+def backtest_runs(strategy: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    return _json_safe(StateRepository(_db()).list_backtest_runs(strategy=strategy, limit=limit))
+
+
+@app.post("/api/reports/reconcile")
+def reconcile_reports(body: dict = _BODY_REQ) -> dict[str, Any]:
+    from .backtest.costs import reconcile_contract_note
+
+    source = str(body.get("source") or "journal")
+    actual = body.get("actual_charges") or {}
+    if source == "backtest" and body.get("run_id"):
+        fills_df = _read_csv_safe(_backtest_file(str(body["run_id"]), "trades.csv"))
+    else:
+        fills_df = _read_csv_safe(_data_dir() / "journal" / "fills.csv")
+    return _json_safe(reconcile_contract_note(fills_df, actual))
+
+
+@app.get("/api/alerts")
+def get_alerts(status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    from .execution.email_outbox import AlertOutbox
+
+    return _json_safe(AlertOutbox(_db(), Settings.load()).list_alerts(status=status, limit=limit))
+
+
+@app.post("/api/alerts/test-email")
+def test_email_alert(body: dict | None = _BODY_NONE) -> dict[str, Any]:
+    from .execution.email_outbox import AlertOutbox
+
+    settings = Settings.load()
+    recipient = str((body or {}).get("recipient") or "").strip() or None
+    outbox = AlertOutbox(_db(), settings)
+    res = outbox.send_test_email(recipient=recipient)
+    if not res.get("ok"):
+        raise HTTPException(400, res.get("message") or "SMTP delivery failed")
+    return _json_safe(res)
+
+
+@app.get("/api/settings")
+def get_sanitized_settings() -> dict[str, Any]:
+    from dataclasses import asdict
+
+    from .execution.risk import RiskLimits
+
+    settings = Settings.load()
+    return _json_safe({
+        **settings.masked_summary(),
+        "default_risk_limits": {k: str(v) if not isinstance(v, (int, float, bool)) and v is not None else v for k, v in asdict(RiskLimits()).items()},
+    })
+
+
+@app.get("/api/audit")
+def get_audit(limit: int = 100) -> list[dict[str, Any]]:
+    return _json_safe(StateRepository(_db()).list_audit(limit=limit))
+
+
+@app.get("/api/ops/preflight")
+def ops_preflight(require_static_ip: bool = True) -> dict[str, Any]:
+    from .ops import run_live_preflight
+
+    return _json_safe(run_live_preflight(Settings.load(), require_static_ip=require_static_ip).as_dict())
+
+
+@app.get("/api/ops/promotion/{strategy}")
+def ops_promotion(strategy: str, bt_expectancy: float | None = None) -> dict[str, Any]:
+    from .execution.journal import TradeJournal
+    from .ops import evaluate_paper_promotion
+
+    return _json_safe(
+        evaluate_paper_promotion(
+            TradeJournal(_data_dir() / "journal"),
+            _safe_name(strategy),
+            backtest_expectancy_inr=bt_expectancy,
+        )
+    )
+
+
+@app.post("/api/ops/backup")
+def ops_backup(body: dict | None = _BODY_NONE) -> dict[str, Any]:
+    from .ops import create_backup, verify_backup_restore
+
+    cfg_dir = _data_dir().parent / "config"
+    if not cfg_dir.exists():
+        cfg_dir = Path("config")
+    snap = create_backup(_data_dir(), cfg_dir)
+    verify = bool((body or {}).get("verify", True))
+    res: dict[str, Any] = {"backup": snap}
+    if verify:
+        res["restore_check"] = verify_backup_restore(Path(snap["snapshot_dir"]))
+    StateRepository(_db()).record_audit(actor="api", action="ops_backup", target=snap["snapshot_dir"], details=res)
+    return _json_safe(res)
+
+
+@app.get("/api/events")
+def get_events_replay(after_id: int = 0, run_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    return _json_safe(StateRepository(_db()).list_events(after_id=after_id, run_id=run_id, limit=limit))
+
+
+@app.get("/api/events/stream")
+async def stream_events_sse(request: Request, after_id: int = 0, run_id: str | None = None):
+    """Server-Sent Events endpoint replaying persisted SQLite events from `after_id` or `Last-Event-ID`."""
+    hdr = request.headers.get("last-event-id")
+    cursor = max(after_id, int(hdr)) if (hdr and hdr.isdigit()) else after_id
+
+    async def _gen():
+        nonlocal cursor
+        repo = StateRepository(_db())
+        while True:
+            if await request.is_disconnected():
+                break
+            rows = repo.list_events(after_id=cursor, run_id=run_id, limit=100)
+            for row in rows:
+                cursor = int(row["event_id"])
+                yield f"id: {cursor}\nevent: {row['event_type']}\ndata: {json.dumps(_json_safe(row))}\n\n"
+            yield ": keepalive\n\n"
+            await asyncio.sleep(1.0)
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
 
 
 # ---- Strategy Internals & Charts ----------------------------------------

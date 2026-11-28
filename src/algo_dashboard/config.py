@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -52,6 +53,14 @@ def _load_dotenv(path: Path) -> None:
             os.environ.setdefault(k, v)
 
 
+def _mask(secret: str) -> str:
+    if not secret:
+        return ""
+    if len(secret) <= 4:
+        return "****"
+    return f"{secret[:2]}***{secret[-2:]}"
+
+
 @dataclass
 class Settings:
     dhan_client_id: str = ""
@@ -60,6 +69,12 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: Path("data"))
     api_base: str = "https://api.dhan.co/v2"
     live_trading_enabled: bool = False
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_recipients: list[str] = field(default_factory=list)
+    api_token: str = ""
 
     @classmethod
     def load(cls, env_file: str | Path = ".env") -> Settings:
@@ -72,14 +87,43 @@ class Settings:
             raise ValueError(f"invalid PAPER_CAPITAL={cap_raw!r}") from exc
         if paper_capital <= 0:
             raise ValueError(f"PAPER_CAPITAL must be > 0, got {paper_capital}")
+
+        smtp_port_raw = os.environ.get("SMTP_PORT", "587").strip() or "587"
+        rec_raw = os.environ.get("SMTP_TO", os.environ.get("ALERT_EMAIL_TO", "")).strip()
+        recipients = [r.strip() for r in rec_raw.split(",") if r.strip()]
         return cls(
             dhan_client_id=os.environ.get("DHAN_CLIENT_ID", ""),
             dhan_access_token=os.environ.get("DHAN_ACCESS_TOKEN", ""),
             paper_capital=paper_capital,
             data_dir=Path(os.environ.get("ALGO_DATA_DIR", "data")),
             live_trading_enabled=live_raw in ("1", "true", "yes", "on"),
+            smtp_host=os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com",
+            smtp_port=int(smtp_port_raw),
+            smtp_user=os.environ.get("SMTP_USER", "").strip(),
+            smtp_password=os.environ.get("SMTP_PASSWORD", "").strip(),
+            smtp_recipients=recipients,
+            api_token=os.environ.get("ALGO_API_TOKEN", "").strip(),
         )
 
     @property
     def has_dhan_credentials(self) -> bool:
         return bool(self.dhan_client_id and self.dhan_access_token)
+
+    @property
+    def has_smtp_credentials(self) -> bool:
+        return bool(self.smtp_user and self.smtp_password and self.smtp_recipients)
+
+    def masked_summary(self) -> dict[str, Any]:
+        return {
+            "dhan_credentials_configured": self.has_dhan_credentials,
+            "dhan_client_id_masked": _mask(self.dhan_client_id),
+            "live_trading_enabled": self.live_trading_enabled,
+            "paper_capital": self.paper_capital,
+            "data_dir": str(self.data_dir),
+            "smtp_configured": self.has_smtp_credentials,
+            "smtp_host": self.smtp_host,
+            "smtp_port": self.smtp_port,
+            "smtp_user": self.smtp_user,
+            "smtp_recipients": list(self.smtp_recipients),
+            "api_token_required": bool(self.api_token),
+        }

@@ -1,16 +1,11 @@
-"""Alerts: local logging always; optional push via Telegram or a generic webhook.
-
-Configure via .env (all optional):
-  TELEGRAM_BOT_TOKEN=...
-  TELEGRAM_CHAT_ID=...
-  ALERT_WEBHOOK_URL=...     # any URL accepting {"text": "..."} POST JSON
-"""
+"""Alerts: local logging, optional Telegram/webhook push, and durable SQLite email outbox."""
 
 from __future__ import annotations
 
 import logging
 import os
 from dataclasses import dataclass
+from typing import Any
 
 import requests
 
@@ -22,26 +17,38 @@ class Notifier:
     telegram_token: str = ""
     telegram_chat_id: str = ""
     webhook_url: str = ""
+    outbox: Any = None  # optional AlertOutbox
 
     @classmethod
-    def from_env(cls) -> Notifier:
+    def from_env(cls, outbox=None) -> Notifier:
         return cls(
             telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
             telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", ""),
             webhook_url=os.environ.get("ALERT_WEBHOOK_URL", ""),
+            outbox=outbox,
         )
 
     @property
     def enabled(self) -> bool:
-        return bool((self.telegram_token and self.telegram_chat_id) or self.webhook_url)
+        return bool((self.telegram_token and self.telegram_chat_id) or self.webhook_url or self.outbox is not None)
 
-    def send(self, message: str, level: str = "info") -> None:
+    def send(self, message: str, level: str = "info", dedupe_key: str | None = None) -> None:
         """Never raise: alerts must not take down the trading loop."""
         if level == "error":
             logger.error(message)
         else:
             logger.info(message)
-        if not self.enabled:
+        if self.outbox is not None:
+            try:
+                self.outbox.enqueue(
+                    severity=level,
+                    subject=message[:80],
+                    body=message,
+                    dedupe_key=dedupe_key,
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("outbox enqueue failed for message: %s", message[:80])
+        if not ((self.telegram_token and self.telegram_chat_id) or self.webhook_url):
             return
         try:
             if self.telegram_token and self.telegram_chat_id:
