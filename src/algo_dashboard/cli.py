@@ -29,6 +29,7 @@ from .backtest.compare import walk_forward
 from .backtest.costs import CostModel
 from .backtest.engine import BacktestEngine
 from .config import Settings
+from .data.ban_list import FnOBanList
 from .data.dhan_client import DhanClient
 from .data.instruments import InstrumentMaster
 from .data.store import BarStore
@@ -168,7 +169,7 @@ def _load_cli_scenario(args, settings: Settings):
     capital = (
         float(args.capital)
         if getattr(args, "capital", None) is not None
-        else (scenario.capital if scenario else 300_000.0)
+        else (scenario.capital if scenario else 1_000_000.0)
     )
     slippage_bps = (
         float(args.slippage_bps)
@@ -251,25 +252,74 @@ def cmd_backtest(args, settings: Settings) -> None:
     bench = _load_benchmark(store, tf, bench_sym, data, args.from_, args.to)
 
     scenario = resolved["scenario"]
-    allow_overnight = (
-        scenario.allow_overnight
-        if scenario is not None
-        else (STRATEGY_TIMEFRAME.get(strategy_key) == "daily")
-    )
-    risk = _backtest_risk_factory(instruments, resolved["capital"], allow_overnight=allow_overnight)()
-    engine = BacktestEngine(
-        instruments=instruments,
-        cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
-        starting_capital=resolved["capital"],
-        risk=risk,
-        enforce_max_hold=True,
-        force_intraday_squareoff=True,
-    )
-    result = engine.run(strategy, data, benchmark=bench, benchmark_symbol=bench_sym)
+    summary: dict
+    is_modelled = False
+    if strategy_key == "s1-orb":
+        # ORB runs through the flag-pinning ORB runner (own analytics/CAGR)
+        from datetime import time as _time
+
+        from .orb.backtest import ORBRunConfig, run_backtest
+        from .orb.data import expected_roll_dates
+        from .orb.strategy import build_orb_config
+
+        orb_params = dict(scenario.params if scenario is not None else {})
+        if orb_params.get("slippage_bps") is not None and "fill_slippage_bps" not in orb_params:
+            orb_params["fill_slippage_bps"] = orb_params["slippage_bps"]
+        orb_cfg = build_orb_config(orb_params, resolved["events"] or set())
+        vehicle = (
+            "option"
+            if any(inst.instrument_type.upper().startswith("OPT") for inst in instruments.values())
+            else "future"
+        )
+        run = run_backtest(
+            ORBRunConfig(
+                symbols=list(data),
+                vehicle=vehicle,
+                capital=resolved["capital"],
+                orb=orb_cfg,
+                max_loss_per_day_inr=float(getattr(scenario, "max_loss_per_day_inr", 0.0) or 0.0),
+                max_loss_per_week_inr=float(getattr(scenario, "max_loss_per_week_inr", 0.0) or 0.0),
+                max_loss_per_trade_inr=float(getattr(scenario, "max_loss_per_trade_inr", 0.0) or 0.0),
+                max_positions=int(getattr(scenario, "max_positions", 0) or 3),
+                risk_entry_start=getattr(scenario, "entry_start", _time(9, 20)),
+                risk_entry_end=getattr(scenario, "entry_end", _time(14, 45)),
+                roll_dates={
+                    s: expected_roll_dates(s, sorted({ts.date() for ts in data[s].index})) for s in data
+                },
+                benchmark_symbol=bench_sym if bench is not None and not bench.empty else None,
+            ),
+            data,
+            instruments,
+        )
+        result = run.result
+        summary = run.report
+        is_modelled = bool(run.is_modelled)
+    else:
+        allow_overnight = (
+            scenario.allow_overnight
+            if scenario is not None
+            else (STRATEGY_TIMEFRAME.get(strategy_key) == "daily")
+        )
+        risk = _backtest_risk_factory(
+            instruments, allow_overnight=allow_overnight,
+            ban_loader=FnOBanList(settings.data_dir / "ban_list").load_for_date,
+        )()
+        engine = BacktestEngine(
+            instruments=instruments,
+            cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
+            starting_capital=resolved["capital"],
+            risk=risk,
+            # max-hold is a swing-strategy (daily) safety cap; intraday strategies
+            # square off within the session and must not be bar-capped
+            enforce_max_hold=(tf == "daily"),
+            force_intraday_squareoff=True,
+        )
+        result = engine.run(strategy, data, benchmark=bench, benchmark_symbol=bench_sym)
+        summary = result.summary()
 
     is_syn = any(s.startswith("DEMO-") for s in symbols)
     print(f"\n=== {strategy_key} backtest ({'SYNTHETIC' if is_syn else 'REAL'}) ===")
-    print(json.dumps(result.summary(), indent=2))
+    print(json.dumps(summary, indent=2, default=str))
     if any(result.skipped_trades.values()) or result.rejected_count:
         print(f"diagnostics: skipped={result.skipped_trades} rejected={result.rejected_count}")
     if not result.trades.empty:
@@ -280,12 +330,13 @@ def cmd_backtest(args, settings: Settings) -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
         result.trades.to_csv(f"{out}-trades.csv", index=False)
         result.equity.to_frame().to_csv(f"{out}-equity.csv")
-        Path(f"{out}-summary.json").write_text(json.dumps(result.summary(), indent=2))
+        Path(f"{out}-summary.json").write_text(json.dumps(summary, indent=2, default=str))
 
         db = Database(settings.data_dir / "algo.db")
         manifest = save_backtest_run(
             strategy=strategy_key,
             result=result,
+            metrics=summary,
             config={
                 "strategy": strategy_key,
                 "symbols": symbols,
@@ -300,6 +351,7 @@ def cmd_backtest(args, settings: Settings) -> None:
             db=db,
             config_id=str(args.config) if getattr(args, "config", None) else None,
             is_synthetic=is_syn,
+            is_modelled=is_modelled,
         )
         run_id = manifest["run_id"]
         print(f"\nrun_id -> {run_id}")
@@ -329,7 +381,7 @@ def _build_strategy(strategy_key: str, symbols: list[str], scenario=None, events
 
 def _compare_frame(data, instruments, args, benchmark: pd.DataFrame | None = None,
                    benchmark_symbol: str = "NIFTY", events: set | None = None,
-                   scenario=None) -> pd.DataFrame:
+                   scenario=None, ban_loader=None) -> pd.DataFrame:
     from .strategies import STRATEGIES, STRATEGY_TIMEFRAME
 
     wanted = args.strategy or list(STRATEGIES)
@@ -354,7 +406,9 @@ def _compare_frame(data, instruments, args, benchmark: pd.DataFrame | None = Non
         factories, data, instruments,
         cost_model=CostModel(slippage_pct=args.slippage_bps / 10_000),
         capital=args.capital,
-        risk_factory=_backtest_risk_factory(instruments, args.capital, allow_overnight=is_daily),
+        risk_factory=_backtest_risk_factory(
+            instruments, allow_overnight=is_daily, ban_loader=ban_loader,
+        ),
         benchmark=benchmark,
         benchmark_symbol=benchmark_symbol,
     )
@@ -381,6 +435,7 @@ def cmd_compare(args, settings: Settings) -> None:
     frame = _compare_frame(
         data, instruments, cmp_args, benchmark=bench, benchmark_symbol=bench_sym,
         events=resolved["events"], scenario=resolved["scenario"],
+        ban_loader=FnOBanList(settings.data_dir / "ban_list").load_for_date,
     )
     print(f"\n=== strategy comparison ({tf} bars, capital ₹{resolved['capital']:,.0f}) ===")
     print(frame.to_string(index=False))
@@ -435,7 +490,10 @@ def cmd_walkforward(args, settings: Settings) -> None:
         data, instruments, train, test,
         cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
         capital=resolved["capital"],
-        risk_factory=_backtest_risk_factory(instruments, resolved["capital"], allow_overnight=allow_overnight),
+        risk_factory=_backtest_risk_factory(
+            instruments, allow_overnight=allow_overnight,
+            ban_loader=FnOBanList(settings.data_dir / "ban_list").load_for_date,
+        ),
         benchmark=bench,
         benchmark_symbol=bench_sym,
     )
@@ -522,23 +580,25 @@ def cmd_run(args, settings: Settings) -> None:
                 if scenario.max_loss_per_day_inr is not None
                 else defaults.max_loss_per_day_inr
             ),
+            max_loss_per_week_inr=(
+                scenario.max_loss_per_week_inr
+                if scenario.max_loss_per_week_inr is not None
+                else defaults.max_loss_per_week_inr
+            ),
+            max_loss_per_trade_inr=(
+                scenario.max_loss_per_trade_inr
+                or round(float(scenario.params.get("risk_per_trade_pct") or 0.03) * scenario.capital, 2)
+            ),
             max_positions=(
                 scenario.max_positions if scenario.max_positions is not None else defaults.max_positions
-            ),
-            max_notional_per_trade=(
-                scenario.max_notional_per_trade
-                if scenario.max_notional_per_trade is not None
-                else defaults.max_notional_per_trade
-            ),
-            max_order_qty=(
-                scenario.max_order_qty if scenario.max_order_qty is not None else defaults.max_order_qty
             ),
             entry_start=scenario.entry_start,
             entry_end=scenario.entry_end,
             square_off=scenario.square_off,
             # swing strategies (S3/S5) hold CNC/MARGIN overnight by design
-            allow_overnight=scenario.allow_overnight,
-        )
+            allow_overnight=bool(scenario.allow_overnight or scenario.params.get("hold_to_target")),
+        ),
+        ban_loader=FnOBanList(settings.data_dir / "ban_list").load_for_date,
     )
     loop = TradingLoop(
         strategy=strategy,
@@ -625,25 +685,23 @@ def _default_instruments(
     }
 
 
-def _backtest_risk_factory(instruments: dict[str, Instrument], capital: float, allow_overnight: bool = False):
+def _backtest_risk_factory(instruments: dict[str, Instrument], allow_overnight: bool = False, ban_loader=None):
     """Build a per-run RiskManager factory aligned with live risk limits and instrument margins."""
     from datetime import time as dtime
 
     from .execution.risk import RiskLimits, RiskManager
 
-    min_margin = min((i.margin_pct for i in instruments.values()), default=1.0)
-    max_notional = max(250_000.0, capital / max(min_margin, 1e-6))
     max_positions = max(5, len(instruments))
 
     def _factory() -> RiskManager:
         return RiskManager(
             RiskLimits(
                 max_positions=max_positions,
-                max_notional_per_trade=max_notional,
                 entry_start=dtime(9, 15),
                 entry_end=dtime(15, 0),
                 allow_overnight=allow_overnight,
-            )
+            ),
+            ban_loader=ban_loader,
         )
 
     return _factory
@@ -710,7 +768,10 @@ def cmd_validate(args, settings: Settings) -> None:
         data, instruments, bench, train, test,
         cost_model=CostModel(slippage_pct=resolved["slippage_bps"] / 10_000),
         capital=resolved["capital"],
-        risk_factory=_backtest_risk_factory(instruments, resolved["capital"], allow_overnight=allow_overnight),
+        risk_factory=_backtest_risk_factory(
+            instruments, allow_overnight=allow_overnight,
+            ban_loader=FnOBanList(settings.data_dir / "ban_list").load_for_date,
+        ),
         universe=uni,
         benchmark_symbol=bench_sym,
     )
@@ -946,7 +1007,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("demo", help="generate synthetic data and run the comparison (no creds needed)")
     p.add_argument("--seed", type=int, default=7)
-    p.add_argument("--capital", type=float, default=300_000)
+    p.add_argument("--capital", type=float, default=1_000_000)
     p.set_defaults(func=cmd_demo)
 
     p = sub.add_parser("instruments", help="refresh the instrument master")

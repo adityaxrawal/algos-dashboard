@@ -199,7 +199,7 @@ class TradingLoop:
         instruments: dict[str, Instrument],
         config: LoopConfig | None = None,
         cost_model: CostModel | None = None,
-        starting_capital: float = 300_000.0,
+        starting_capital: float = 1_000_000.0,
         risk: RiskManager | None = None,
         journal: TradeJournal | None = None,
         notifier: Notifier | None = None,
@@ -560,6 +560,9 @@ class TradingLoop:
         for sym, quote in quotes.items():
             self.prices[sym] = quote.ltp
 
+        if self._enforce_daily_loss_limit(now_ts):
+            return
+
         if self.cfg.timeframe == "daily":
             drained = self._update_daily_bars(quotes, now_ts)
         else:
@@ -655,6 +658,43 @@ class TradingLoop:
     def _daily_stamp(day: date, tz_aware: bool) -> pd.Timestamp:
         stamp = pd.Timestamp(day)
         return stamp.tz_localize("Asia/Kolkata") if tz_aware else stamp
+
+    def _enforce_daily_loss_limit(self, now_ts: pd.Timestamp) -> bool:
+        """Flatten all open positions immediately if realized + unrealized daily loss breaches cap."""
+        if not isinstance(self.risk, RiskManager):
+            return False
+        open_positions = [p for p in self.portfolio.positions.values() if p.is_open]
+        if not open_positions:
+            return False
+        unrealized = sum(
+            (float(self.prices.get(p.symbol, p.avg_price)) - p.avg_price) * p.quantity
+            for p in open_positions
+        )
+        if not self.risk.daily_loss_breached(unrealized, now=now_ts):
+            return False
+        self.risk.trip_daily_halt(now_ts)
+        for pos in list(open_positions):
+            if self._has_pending(pos.symbol):
+                continue
+            self._execute(
+                OrderIntent(
+                    symbol=pos.symbol,
+                    side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                    quantity=abs(pos.quantity),
+                    order_type=OrderType.MARKET,
+                    product=pos.product,
+                    tag=pos.tag or "daily-loss-cap",
+                    reason="daily loss limit",
+                ),
+                now_ts,
+            )
+        self.notifier.kill_switch(
+            self.cfg.strategy_name,
+            f"3% daily loss cap hit (realized={self.risk.daily_pnl:.0f}, unrealized={unrealized:.0f}); flattened open positions",
+        )
+        self._save_state()
+        self._write_heartbeat("paused" if self._paused else "running")
+        return True
 
     def square_off(self) -> None:
         """EOD flatten — INTRADAY (MIS) positions only.

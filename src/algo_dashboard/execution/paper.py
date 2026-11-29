@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 class PaperBroker(Broker):
     def __init__(
         self,
-        starting_capital: float = 300_000.0,
+        starting_capital: float = 1_000_000.0,
         cost_model: CostModel | None = None,
         margin_rates: dict[str, float] | None = None,
     ) -> None:

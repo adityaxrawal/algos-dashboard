@@ -6,12 +6,13 @@ import json
 import logging
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from ..backtest.costs import CostModel
 from ..config import Settings
+from ..data.ban_list import FnOBanList
 from ..data.dhan_client import DhanClient
 from ..data.instruments import INDEX_SEEDS, InstrumentMaster
 from ..data.store import BarStore
@@ -19,7 +20,7 @@ from ..data.ws_feed import TELEMETRY_BUS
 from ..db import Database, StateRepository
 from ..errors import ConflictError, atomic_write_json, report_critical_error
 from ..logging_setup import log_context
-from ..scenario import RunScenario, build_strategy, load_scenario
+from ..scenario import RunScenario, build_strategy, load_scenario, validate_symbol_specs
 from ..strategies import STRATEGY_TIMEFRAME
 from ..types import ProductType
 from .dhan_live import DhanBroker
@@ -128,10 +129,28 @@ class DeploymentManager:
         allowed_keys = {
             "capital", "bar_interval_min", "poll_seconds", "square_off",
             "entry_start", "entry_end", "slippage_bps", "allow_overnight",
-            "max_notional_per_trade", "max_loss_per_day_inr", "max_positions",
-            "max_order_qty", "params", "symbols",
+            "max_loss_per_day_inr", "max_loss_per_week_inr",
+            "max_positions", "params", "symbols",
         }
         with self._lock:
+            if "symbols" in patch:
+                handle = self._workers.get((strategy, mode))
+                if handle and handle.thread.is_alive():
+                    raise ConflictError(
+                        f"Stop {strategy} ({mode}) worker before changing instruments",
+                        error_code="WORKER_RUNNING_SYMBOLS_LOCKED",
+                    )
+                hb = self._read_heartbeat(strategy, mode)
+                st = self._read_state(strategy, mode)
+                if (hb and hb.get("positions")) or (st and st.get("position_tags")):
+                    raise ConflictError(
+                        f"Close open positions in {strategy} ({mode}) before changing instruments",
+                        error_code="OPEN_POSITIONS_SYMBOLS_LOCKED",
+                    )
+                master = InstrumentMaster(self.data_dir / "instruments")
+                specs = validate_symbol_specs(strategy, patch["symbols"], master=master)
+                patch = {**patch, "symbols": [asdict(s) for s in specs]}
+
             current = self.load_config(strategy, mode)
             for k, v in patch.items():
                 if k in allowed_keys:
@@ -280,11 +299,14 @@ class DeploymentManager:
                 entry_start=scenario.entry_start,
                 entry_end=scenario.entry_end,
                 square_off=scenario.square_off,
-                allow_overnight=scenario.allow_overnight,
-                max_notional_per_trade=scenario.max_notional_per_trade or 250_000.0,
-                max_loss_per_day_inr=scenario.max_loss_per_day_inr or 15_000.0,
+                allow_overnight=bool(scenario.allow_overnight or scenario.params.get("hold_to_target")),
+                max_loss_per_day_inr=scenario.max_loss_per_day_inr or 30_000.0,
+                max_loss_per_week_inr=scenario.max_loss_per_week_inr or 100_000.0,
+                max_loss_per_trade_inr=(
+                    scenario.max_loss_per_trade_inr
+                    or round(float(scenario.params.get("risk_per_trade_pct") or 0.03) * scenario.capital, 2)
+                ),
                 max_positions=scenario.max_positions or 5,
-                max_order_qty=scenario.max_order_qty or 10_000,
             )
             stop_event = threading.Event()
             loop = TradingLoop(
@@ -304,7 +326,7 @@ class DeploymentManager:
                 ),
                 cost_model=costs,
                 starting_capital=scenario.capital,
-                risk=RiskManager(limits),
+                risk=RiskManager(limits, ban_loader=FnOBanList(self.data_dir / "ban_list").load_for_date),
                 journal=TradeJournal(self.data_dir / "journal"),
                 notifier=Notifier(),
                 stop_event=stop_event,
@@ -479,14 +501,14 @@ class DeploymentManager:
         for spec in scenario.symbols:
             if spec.security_id:
                 continue
-            if spec.segment == "NSE_FNO":
+            if spec.segment in ("NSE_FNO", "NSE_EQ"):
                 try:
-                    resolved = master.find(spec.symbol, "NSE_FNO", instrument_type=spec.instrument)
+                    resolved = master.find(spec.symbol, spec.segment, instrument_type=spec.instrument)
                     if resolved is not None:
                         instruments[spec.symbol] = resolved
                         continue
                 except FileNotFoundError:
                     pass
-                if mode == "paper" and spec.symbol.upper() in INDEX_SEEDS:
+                if mode == "paper" and spec.segment == "NSE_FNO" and spec.symbol.upper() in INDEX_SEEDS:
                     instruments[spec.symbol] = INDEX_SEEDS[spec.symbol.upper()]
         return instruments

@@ -293,12 +293,19 @@ def health() -> dict:
         outbox_pending = AlertOutbox(_db(), settings).pending_count()
     except Exception:  # noqa: BLE001
         db_ok = False
-    workers_running = sum(1 for d in _manager().list_deployments() if d.get("is_running"))
+    manager_ok = True
+    workers_running = 0
+    try:
+        workers_running = sum(1 for d in _manager().list_deployments() if d.get("is_running"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("health check: manager unavailable: %s", exc)
+        manager_ok = False
     return {
-        "status": "ok",
+        "status": "ok" if (db_ok and manager_ok) else "degraded",
         "server_time_ist": datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(),
         "utc_time": datetime.now(timezone.utc).isoformat(),
         "db_ok": db_ok,
+        "manager_ok": manager_ok,
         "live_trading_enabled": settings.live_trading_enabled,
         "dhan_credentials_configured": settings.has_dhan_credentials,
         "workers_running": workers_running,
@@ -316,10 +323,16 @@ def list_backtests() -> list[str]:
 
 
 @app.get("/api/backtests/context")
-def backtest_context(strategy: str, timeframe: str | None = None) -> dict:
-    from .config import ensure_within, validate_safe_name
+def backtest_context(
+    strategy: str,
+    timeframe: str | None = None,
+    mode: str | None = None,
+    symbols: str | None = None,
+) -> dict:
+    from .config import validate_safe_name
+    from .data.instruments import InstrumentMaster
     from .data.store import BarStore
-    from .scenario import load_scenario
+    from .scenario import load_effective_scenario
 
     try:
         strategy_key = validate_safe_name(strategy, "strategy")
@@ -331,16 +344,11 @@ def backtest_context(strategy: str, timeframe: str | None = None) -> dict:
     cfg_dir = _data_dir().parent / "config"
     if not cfg_dir.exists():
         cfg_dir = Path("config")
-    try:
-        cfg_path = ensure_within(cfg_dir / f"{strategy_key}.json", cfg_dir)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    if not cfg_path.exists():
-        raise HTTPException(404, f"unknown strategy {strategy}")
-
-    sc = load_scenario(cfg_path)
+    master = InstrumentMaster(_data_dir() / "instruments")
+    sym_override = [s.strip() for s in symbols.split(",") if s.strip()] if symbols else None
+    sc = load_effective_scenario(cfg_dir, strategy_key, mode=mode, symbols_override=sym_override, master=master)
     tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
-    symbols = sc.names()
+    sym_names = sc.names()
     store = BarStore(_data_dir())
 
     available: list[str] = []
@@ -349,7 +357,7 @@ def backtest_context(strategy: str, timeframe: str | None = None) -> dict:
     max_dates: list[str] = []
     total_bars = 0
 
-    for sym in symbols:
+    for sym in sym_names:
         path = store._path(sym, tf)
         if not path.exists():
             missing.append(sym)
@@ -365,13 +373,13 @@ def backtest_context(strategy: str, timeframe: str | None = None) -> dict:
         max_dates.append(ts_idx.max().strftime("%Y-%m-%d"))
 
     demo_available_syms = [
-        sym for sym in symbols if store._path(f"DEMO-{sym}" if not sym.startswith("DEMO-") else sym, tf).exists()
+        sym for sym in sym_names if store._path(f"DEMO-{sym}" if not sym.startswith("DEMO-") else sym, tf).exists()
     ]
     settings = Settings.load()
     return _json_safe({
         "strategy": strategy_key,
         "timeframe": tf,
-        "symbols": symbols,
+        "symbols": sym_names,
         "available_symbols": available,
         "missing_symbols": missing,
         "has_data": len(available) > 0,
@@ -380,6 +388,8 @@ def backtest_context(strategy: str, timeframe: str | None = None) -> dict:
         "max_date": max(max_dates) if max_dates else None,
         "total_bars": total_bars,
         "has_dhan_credentials": settings.has_dhan_credentials,
+        "max_intraday_years": 5,
+        "supports_10y": tf == "daily",
     })
 
 
@@ -428,7 +438,90 @@ def backtest_summary(name: str) -> dict:
     path = _backtest_file(name, "-summary.json")
     if not path.exists():
         raise HTTPException(404, f"no summary for {name}")
+    payload = json.loads(path.read_text())
+    if isinstance(payload, dict) and isinstance(payload.get("metrics"), dict) and "total_return_pct" not in payload:
+        payload = {**payload["metrics"], **payload}
+    return _json_safe(payload)
+
+
+def _assert_backtest_exists(name: str) -> None:
+    if not (
+        _backtest_file(name, "-trades.csv").exists()
+        or _backtest_file(name, "-summary.json").exists()
+        or _backtest_file(name, "-equity.csv").exists()
+    ):
+        raise HTTPException(404, f"unknown backtest {name}")
+
+
+@app.get("/api/backtests/{name}/orders")
+def backtest_orders(name: str) -> list[dict]:
+    _assert_backtest_exists(name)
+    path = _backtest_file(name, "-orders.csv")
+    if not path.exists():
+        return []
+    return _frame_records(_read_csv_safe(path), date_format="iso")
+
+
+@app.get("/api/backtests/{name}/fills")
+def backtest_fills(name: str) -> list[dict]:
+    _assert_backtest_exists(name)
+    path = _backtest_file(name, "-fills.csv")
+    if not path.exists():
+        return []
+    return _frame_records(_read_csv_safe(path), date_format="iso")
+
+
+@app.get("/api/backtests/{name}/diagnostics")
+def backtest_diagnostics(name: str) -> dict:
+    _assert_backtest_exists(name)
+    path = _backtest_file(name, "-diagnostics.json")
+    if not path.exists():
+        return {
+            "available": False,
+            "run_id": name,
+            "skipped_trades": {},
+            "rejected_count": 0,
+            "rejection_reasons": {},
+            "orders_total": 0,
+            "orders_filled": 0,
+            "orders_rejected": 0,
+            "orders_expired": 0,
+            "fills_total": 0,
+        }
     return _json_safe(json.loads(path.read_text()))
+
+
+@app.get("/api/orb/runs")
+def orb_runs(limit: int = 50) -> list[dict]:
+    """ORB runs — backtest summaries carrying the ORB analytics report (newest first)."""
+    folder = _data_dir() / "backtests"
+    if not folder.exists():
+        return []
+    out: list[dict] = []
+    for path in sorted(folder.glob("*-summary.json"), reverse=True):
+        try:
+            payload = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("skipping unreadable ORB summary %s: %s", path.name, exc)
+            continue
+        if not (isinstance(payload, dict) and "cagr_status" in payload):
+            continue
+        out.append({"name": path.name.removesuffix("-summary.json"), **_json_safe(payload)})
+        if len(out) >= max(int(limit), 1):
+            break
+    return out
+
+
+@app.get("/api/orb/runs/{name}/report")
+def orb_run_report(name: str) -> dict:
+    """Full ORB analytics report for a run (CAGR, DD, periods, risk & sizing)."""
+    path = _backtest_file(name, "-summary.json")
+    if not path.exists():
+        raise HTTPException(404, f"no report for {name}")
+    payload = json.loads(path.read_text())
+    if not (isinstance(payload, dict) and "cagr_status" in payload):
+        raise HTTPException(404, f"{name} is not an ORB run")
+    return _json_safe(payload)
 
 
 @app.get("/api/comparison")
@@ -629,7 +722,7 @@ def update_deployment_config(strategy: str, mode: str, patch: dict = _BODY_REQ) 
         return _json_safe(_manager().update_config(strategy, mode, patch))
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
@@ -646,7 +739,7 @@ def start_deployment(strategy: str, mode: str, body: dict | None = _BODY_NONE) -
         raise HTTPException(403, str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
@@ -737,6 +830,95 @@ def kill_switch_layer3(body: dict = _BODY_REQ) -> dict:
 
 
 # ---- Phase 5: Specs, Capability, Repro Runs, Reconcile, Outbox & Events ----
+
+
+@app.get("/api/instruments/search")
+def search_instruments(
+    q: str = "",
+    strategy: str | None = None,
+    segment: str | None = None,
+    mode: str = "all",
+    limit: int = 50,
+) -> dict[str, Any]:
+    from .data.instruments import InstrumentMaster
+    from .data.store import BarStore
+    from .strategies import STRATEGY_SPECS
+
+    supported_types: tuple[str, ...] | None = None
+    if strategy:
+        if strategy not in STRATEGY_SPECS:
+            raise HTTPException(404, f"Unknown strategy {strategy!r}")
+        supported_types = tuple(t for t in STRATEGY_SPECS[strategy].supported_instruments if t != "INDEX")
+
+    segs: tuple[str, ...]
+    if segment:
+        segs = (segment.strip().upper(),)
+    elif supported_types is not None:
+        seg_list: list[str] = []
+        if "EQUITY" in supported_types:
+            seg_list.append("NSE_EQ")
+        if any(t in supported_types for t in ("FUTIDX", "FUTSTK", "OPTIDX", "OPTSTK")):
+            seg_list.append("NSE_FNO")
+        segs = tuple(seg_list) or ("NSE_EQ", "NSE_FNO")
+    else:
+        segs = ("NSE_EQ", "NSE_FNO")
+
+    master = InstrumentMaster(_data_dir() / "instruments")
+    items = master.search(
+        q,
+        segments=segs,
+        instrument_types=supported_types,
+        mode=mode if mode in ("all", "logical", "contract") else "all",
+        limit=max(1, min(limit, 100)),
+    )
+
+    store = BarStore(_data_dir())
+    stored_daily = set(store.symbols("daily"))
+    stored_5m = set(store.symbols("5m"))
+    stored_1m = set(store.symbols("1m"))
+
+    # Also include BarStore-only symbols when InstrumentMaster CSVs are not yet cached
+    q_up = q.strip().upper()
+    seen_keys = {(str(it["symbol"]).upper(), str(it["segment"]), str(it["instrument"])) for it in items}
+    if not master.cached_segments():
+        for sym in sorted(stored_daily | stored_5m | stored_1m):
+            if sym.startswith("DEMO-"):
+                continue
+            if q_up and q_up not in sym.upper():
+                continue
+            if supported_types and "EQUITY" not in supported_types:
+                continue
+            key = (sym.upper(), "NSE_EQ", "EQUITY")
+            if key not in seen_keys and len(items) < max(1, min(limit, 100)):
+                seen_keys.add(key)
+                items.append({
+                    "symbol": sym,
+                    "segment": "NSE_EQ",
+                    "instrument": "EQUITY",
+                    "security_id": "",
+                    "lot_size": 1,
+                    "margin_pct": 1.0,
+                    "tick_size": 0.05,
+                    "expiry": None,
+                    "strike": None,
+                    "option_type": "",
+                    "underlying": "",
+                    "kind": "contract",
+                })
+
+    for it in items:
+        s = str(it["symbol"])
+        it["bars"] = {
+            "daily": s in stored_daily,
+            "5m": s in stored_5m,
+            "1m": s in stored_1m,
+        }
+
+    return _json_safe({
+        "items": items,
+        "cached_segments": master.cached_segments(),
+        "supported_instruments": list(supported_types) if supported_types else ["EQUITY", "FUTIDX", "FUTSTK", "OPTIDX", "OPTSTK"],
+    })
 
 
 @app.get("/api/strategies/specs")
@@ -910,18 +1092,27 @@ async def stream_events_sse(request: Request, after_id: int = 0, run_id: str | N
 
 
 @app.get("/api/strategies/{strategy}/bars")
-def strategy_bars(strategy: str, symbol: str | None = None, timeframe: str | None = None, limit: int = 300) -> dict:
+def strategy_bars(
+    strategy: str,
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    mode: str | None = None,
+    limit: int = 300,
+) -> dict:
     from .backtest.indicators import bollinger, ema, keltner, vwap_session
+    from .data.instruments import InstrumentMaster
     from .data.store import BarStore
-    from .scenario import load_scenario
+    from .scenario import load_effective_scenario
 
     cfg_dir = _data_dir().parent / "config"
     if not cfg_dir.exists():
         cfg_dir = Path("config")
-    cfg_path = cfg_dir / f"{_safe_name(strategy)}.json"
-    if not cfg_path.exists():
-        raise HTTPException(404, f"unknown strategy {strategy}")
-    sc = load_scenario(cfg_path)
+    sc = load_effective_scenario(
+        cfg_dir,
+        _safe_name(strategy),
+        mode=mode,
+        master=InstrumentMaster(_data_dir() / "instruments"),
+    )
     target_sym = symbol or sc.names()[0]
     tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
 
@@ -1125,5 +1316,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
     try:
         while True:
             await ws.receive_text()
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
         TELEMETRY_BUS.disconnect(ws)

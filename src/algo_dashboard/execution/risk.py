@@ -1,7 +1,7 @@
 """Risk gates that run before any order reaches a broker.
 
 The RiskManager is the last line of defence: daily & weekly loss limits, max concurrent
-positions, max notional, Phase-1 live caps, OPS rate caps, consecutive-reject breaker,
+positions, Phase-1 live caps, OPS rate caps, consecutive-reject breaker,
 F&O ban list, physical-settlement guard, entry windows, and a kill switch that must be
 flipped manually. Keep it dumb and strict — risk-reducing exits always pass.
 """
@@ -25,12 +25,10 @@ Clock = Callable[[], object]
 
 @dataclass
 class RiskLimits:
-    max_loss_per_day_inr: float = 6_000.0        # hard stop for the day
-    max_loss_per_week_inr: float = 15_000.0      # hard stop for ISO week
-    max_loss_per_trade_inr: float = 3_000.0      # per-trade risk check when stop known
+    max_loss_per_day_inr: float = 30_000.0       # hard 3% daily stop (on ₹10L capital)
+    max_loss_per_week_inr: float = 100_000.0     # hard 10% ISO-week stop (on ₹10L capital)
+    max_loss_per_trade_inr: float = 30_000.0     # 3% per-trade risk check when stop known
     max_positions: int = 3
-    max_notional_per_trade: float = 250_000.0
-    max_order_qty: int = 2_000
     entry_start: time = time(9, 20)
     entry_end: time = time(14, 45)               # no new intraday entries after this
     square_off: time = time(15, 0)
@@ -57,10 +55,13 @@ class RiskManager:
     kill_switch: bool = False
     clock: Clock | None = None  # injectable for tests; defaults to wall clock
     ban_symbols: set[str] = field(default_factory=set)
+    # per-date F&O ban lookup (e.g. FnOBanList.load_for_date) — consulted for derivatives
+    ban_loader: Callable[[date], set[str]] | None = None
     circuit_breaker_tripped: bool = False
     _consecutive_rejects: int = 0
     _order_timestamps: deque[datetime] = field(default_factory=deque)
     _daily_orders: int = 0
+    _daily_halt_date: date | None = field(default=None, init=False, repr=False)
 
     def approve(
         self,
@@ -100,7 +101,7 @@ class RiskManager:
             return "kill switch engaged"
         if self.circuit_breaker_tripped:
             return f"circuit breaker tripped after {self._consecutive_rejects} consecutive rejects"
-        if self.daily_pnl <= -abs(self.limits.max_loss_per_day_inr):
+        if self.daily_pnl <= -abs(self.limits.max_loss_per_day_inr) or self._daily_halt_date == wall_dt.date():
             return f"daily loss limit hit ({self.daily_pnl:.0f})"
         if self.weekly_pnl <= -abs(self.limits.max_loss_per_week_inr):
             return f"weekly loss limit hit ({self.weekly_pnl:.0f})"
@@ -112,11 +113,15 @@ class RiskManager:
             if itype.startswith("OPT") and intent.side.value == "SELL":
                 return f"short option {intent.symbol} disallowed (long CE/PE only)"
             underlying = getattr(instrument, "underlying", "") or ""
-            if instrument.is_deriv and (
-                intent.symbol.upper() in self.ban_symbols
-                or (underlying and underlying.upper() in self.ban_symbols)
-            ):
-                return f"{intent.symbol} is in NSE F&O ban list"
+            if instrument.is_deriv:
+                banned = self.ban_symbols
+                if self.ban_loader is not None:
+                    try:
+                        banned = banned | {s.upper() for s in (self.ban_loader(wall_dt.date()) or set())}
+                    except Exception:  # noqa: BLE001 - a missing cache must not block trading
+                        pass
+                if intent.symbol.upper() in banned or (underlying and underlying.upper() in banned):
+                    return f"{intent.symbol} is in NSE F&O ban list"
             expiry = getattr(instrument, "expiry", None)
             if itype in ("FUTSTK", "OPTSTK") and expiry is not None:
                 days_to_exp = _trading_days_between(wall_dt.date(), expiry, calendar=calendar)
@@ -132,8 +137,6 @@ class RiskManager:
 
         if lot_size > 1 and open_qty % lot_size != 0:
             return f"quantity {open_qty} not a multiple of lot_size {lot_size}"
-        if open_qty > self.limits.max_order_qty:
-            return f"quantity {open_qty} > max {self.limits.max_order_qty}"
 
         if self._daily_orders >= self.limits.max_orders_per_day:
             return f"daily order cap {self.limits.max_orders_per_day} reached"
@@ -148,10 +151,8 @@ class RiskManager:
 
         price = intent.limit_price or intent.stop_price or ref_price or 0.0
         if price <= 0:
-            return "cannot verify notional: no reference price for order"
+            return "no reference price for order"
         est_notional = open_qty * price
-        if est_notional > self.limits.max_notional_per_trade:
-            return f"notional {est_notional:.0f} > cap {self.limits.max_notional_per_trade:.0f}"
         if (
             self.limits.phase1_live_max_eq_notional
             and (instrument is None or not instrument.is_deriv)
@@ -162,8 +163,9 @@ class RiskManager:
                 f"{self.limits.phase1_live_max_eq_notional:.0f}"
             )
 
-        if intent.stop_price and ref_price > 0 and self.limits.max_loss_per_trade_inr > 0:
-            est_risk = abs(ref_price - intent.stop_price) * open_qty
+        risk_stop = intent.stop_price or (getattr(intent, "meta", None) or {}).get("risk_stop")
+        if risk_stop and ref_price > 0 and self.limits.max_loss_per_trade_inr > 0:
+            est_risk = abs(ref_price - float(risk_stop)) * open_qty
             if est_risk > self.limits.max_loss_per_trade_inr:
                 return f"per-trade risk {est_risk:.0f} > cap {self.limits.max_loss_per_trade_inr:.0f}"
 
@@ -242,6 +244,17 @@ class RiskManager:
                 due.append(sym)
         return due
 
+    def daily_loss_breached(self, unrealized_pnl: float, now: datetime | pd.Timestamp | None = None) -> bool:
+        """True when realized daily PnL + open unrealized PnL breaches the daily loss cap."""
+        self._roll_day(now)
+        limit = abs(float(self.limits.max_loss_per_day_inr))
+        return limit > 0 and (self.daily_pnl + float(unrealized_pnl)) <= -limit
+
+    def trip_daily_halt(self, now: datetime | pd.Timestamp | None = None) -> None:
+        """Block further risk-increasing entries for the current trading day after a forced exit."""
+        self._roll_day(now)
+        self._daily_halt_date = self._now_date(now)
+
     def engage_kill_switch(self) -> None:
         self.kill_switch = True
         logger.warning("KILL SWITCH ENGAGED — no further orders will pass")
@@ -260,6 +273,7 @@ class RiskManager:
             self.daily_pnl = 0.0
             self._daily_orders = 0
             self.daily_pnl_date = today
+            self._daily_halt_date = None
         iso = today.isocalendar()[:2]
         if iso != self.weekly_iso:
             self.weekly_pnl = 0.0
