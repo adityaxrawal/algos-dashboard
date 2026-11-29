@@ -6,6 +6,7 @@ import {
   FlaskConical,
   Layers,
   Settings as SettingsIcon,
+  TrendingUp,
 } from "lucide-react";
 import { useTerminalStore } from "../../store/terminalStore";
 import type { WorkspaceId } from "../../types/terminal";
@@ -13,6 +14,7 @@ import type { WorkspaceId } from "../../types/terminal";
 const NAV_ITEMS: { id: WorkspaceId; fkey: string; label: string; icon: typeof Layers }[] = [
   { id: "F1_FLEET", fkey: "F1", label: "FLEET", icon: Layers },
   { id: "F2_STRATEGY", fkey: "F2", label: "STRATEGY", icon: Cpu },
+  { id: "F3_ORB", fkey: "F3", label: "ORB", icon: TrendingUp },
   { id: "F4_BACKTEST", fkey: "F4", label: "BACKTEST LAB", icon: FlaskConical },
   { id: "F5_BLOTTER", fkey: "F5", label: "BLOTTER & RISK", icon: BarChart3 },
   { id: "F6_DATA", fkey: "F6", label: "DATA PIPELINE", icon: Database },

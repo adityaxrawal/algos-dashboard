@@ -1,6 +1,7 @@
 export type WorkspaceId =
   | "F1_FLEET"
   | "F2_STRATEGY"
+  | "F3_ORB"
   | "F4_BACKTEST"
   | "F5_BLOTTER"
   | "F6_DATA"
@@ -32,10 +33,8 @@ export interface StrategyConfig {
   square_off: string;
   allow_overnight: boolean;
   slippage_bps?: number;
-  max_notional_per_trade: number | null;
   max_loss_per_day_inr: number | null;
   max_positions: number | null;
-  max_order_qty: number | null;
   symbols: SymbolSpec[];
   params: Record<string, unknown>;
 }
@@ -138,6 +137,7 @@ export interface HealthDTO {
   server_time_ist: string;
   utc_time: string;
   db_ok: boolean;
+  manager_ok?: boolean;
   live_trading_enabled: boolean;
   dhan_credentials_configured: boolean;
   workers_running: number;
@@ -183,6 +183,8 @@ export interface BacktestContext {
   max_date: string | null;
   total_bars: number;
   has_dhan_credentials: boolean;
+  max_intraday_years?: number;
+  supports_10y?: boolean;
 }
 
 export interface BacktestSummary {
@@ -197,9 +199,118 @@ export interface BacktestSummary {
   profit_factor?: number | null;
   expectancy_inr?: number;
   n_trades?: number;
+  avg_holding_days?: number;
+  exposure_pct?: number;
+  annualized_vol_pct?: number;
+  avg_win_inr?: number;
+  avg_loss_inr?: number;
+  payoff_ratio?: number;
+  recovery_factor?: number;
+  max_consec_wins?: number;
+  max_consec_losses?: number;
   total_costs_inr?: number;
   alpha_annual_pct?: number | null;
   beta?: number | null;
+  max_drawdown_duration_days?: number;
+  turnover_inr?: number;
+  cost_drag_pct?: number;
+  max_single_trade_profit_pct?: number;
+  max_single_day_profit_pct?: number;
+  best_trade_inr?: number;
+  worst_trade_inr?: number;
+  [key: string]: unknown;
+}
+
+export interface BacktestDiagnostics {
+  available: boolean;
+  run_id: string;
+  skipped_trades: Record<string, number>;
+  rejected_count: number;
+  rejection_reasons: Record<string, number>;
+  orders_total: number;
+  orders_filled: number;
+  orders_rejected: number;
+  orders_expired: number;
+  fills_total: number;
+  final_cash?: number;
+  symbols?: string[];
+  params?: Record<string, unknown>;
+  risk_limits?: Record<string, unknown>;
+}
+
+/** ORB analytics report — served verbatim by GET /api/orb/runs/{name}/report.
+ *  All figures are backend-computed (orb/analytics.py); the frontend only formats. */
+export interface OrbPeriodRow {
+  bucket: string;
+  n_trades: number;
+  net_pnl: number;
+  win_rate_pct: number;
+}
+
+export interface OrbMonthlyReturn {
+  month: string;
+  ending_equity: number;
+  return_pct: number;
+}
+
+export interface OrbRiskTrade {
+  tag?: string;
+  side?: string;
+  quantity?: number;
+  meta_init_risk?: number;
+  meta_risk_inr?: number;
+  meta_per_unit_risk?: number;
+  meta_or_width?: number;
+  net_pnl?: number;
+  realized_r?: number;
+  [key: string]: unknown;
+}
+
+export interface OrbReport {
+  name?: string;
+  starting_capital: number;
+  final_equity: number;
+  absolute_pnl_inr: number;
+  total_return_pct: number;
+  noncompounded_return_pct: number;
+  cagr_pct: number | null;
+  cagr_status: "ok" | "not_meaningful" | "blowup";
+  sharpe?: number;
+  sortino?: number;
+  annualized_vol_pct?: number;
+  max_drawdown_pct: number;
+  max_drawdown_inr: number;
+  n_trades: number;
+  win_rate_pct: number;
+  profit_factor: number | null;
+  expectancy_inr: number;
+  avg_win_inr: number;
+  avg_loss_inr: number;
+  payoff_ratio: number | null;
+  gross_profit_inr: number;
+  gross_loss_inr: number;
+  best_trade_inr: number;
+  worst_trade_inr: number;
+  max_consec_wins: number;
+  max_consec_losses: number;
+  total_costs_inr: number;
+  turnover_inr: number;
+  cost_drag_pct: number;
+  by_day: OrbPeriodRow[];
+  by_month: OrbPeriodRow[];
+  by_year: OrbPeriodRow[];
+  monthly_returns: OrbMonthlyReturn[];
+  risk_sizing: {
+    per_trade: OrbRiskTrade[];
+    avg_realized_r: number;
+    total_realized_r: number;
+  };
+  skipped_trades: Record<string, number>;
+  is_modelled: boolean;
+  vehicle?: string;
+  symbols?: string[];
+  charge_totals_inr?: Record<string, number>;
+  data_reports?: Record<string, unknown>[];
   [key: string]: unknown;
 }
 
@@ -283,7 +394,31 @@ export interface StrategySpecDTO {
   supported_instruments: string[];
   warmup_bars: number;
   allows_overnight: boolean;
+  min_symbols?: number;
+  max_symbols?: number | null;
   params: StrategyParamSpecDTO[];
+}
+
+export interface InstrumentSearchItemDTO {
+  symbol: string;
+  segment: string;
+  instrument: string;
+  security_id: string;
+  lot_size: number;
+  margin_pct: number;
+  tick_size: number;
+  expiry: string | null;
+  strike: number | null;
+  option_type: string;
+  underlying: string;
+  kind: "logical" | "contract";
+  bars?: { daily: boolean; "5m": boolean; "1m": boolean };
+}
+
+export interface InstrumentSearchResponseDTO {
+  items: InstrumentSearchItemDTO[];
+  cached_segments: string[];
+  supported_instruments: string[];
 }
 
 export interface CapabilityCheckDTO {

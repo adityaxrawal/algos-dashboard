@@ -4,12 +4,13 @@ export function connectTerminalWS(
   path: string,
   onMessage: MessageHandler,
   onStatus?: (connected: boolean) => void,
-  onOpen?: () => void,
+  onOpen?: (isReconnect: boolean) => void,
 ): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
   let retryTimer: number | undefined;
   let attempt = 0;
+  let openedOnce = false;
 
   const scheduleReconnect = () => {
     if (closed || retryTimer !== undefined) return;
@@ -35,9 +36,11 @@ export function connectTerminalWS(
     }
 
     ws.onopen = () => {
+      const isReconnect = openedOnce;
+      openedOnce = true;
       attempt = 0;
       onStatus?.(true);
-      onOpen?.();
+      onOpen?.(isReconnect);
     };
 
     ws.onmessage = (ev) => {

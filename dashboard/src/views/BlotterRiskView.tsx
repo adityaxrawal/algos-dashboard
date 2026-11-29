@@ -237,7 +237,7 @@ export function BlotterRiskView() {
           </div>
 
           {/* GET /api/positions → heartbeats[] — per-worker cash / equity / pending */}
-          <div style={{ borderTop: "1px solid var(--border)", padding: "6px 8px", minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <div className="blotter-sub" style={{ borderTop: "1px solid var(--border)", padding: "6px 8px" }}>
             <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>
               WORKER HEARTBEATS ({positions?.heartbeats?.length ?? 0})
             </div>

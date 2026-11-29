@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle, Download, GitCompare, Play, ShieldCheck } from "lucide-react";
-import { api } from "../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle, Download, GitCompare, Play, RotateCcw, ShieldCheck, Sliders } from "lucide-react";
+import { api, formatError } from "../api/client";
 import { EquityDrawdownChart } from "../components/charts/EquityDrawdownChart";
+import { InstrumentSelector } from "../components/terminal/InstrumentSelector";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { TradesTable } from "../components/terminal/TradesTable";
 import { useTrackedJob } from "../hooks/useTrackedJob";
 import { useTerminalStore } from "../store/terminalStore";
-import type { BacktestContext, BacktestSummary, CapabilityCheckDTO } from "../types/terminal";
-import { fmtINR, fmtNum, fmtPct } from "../utils/format";
-
-function shiftIsoDate(anchorIso: string, monthsBack: number): string {
-  const d = new Date(`${anchorIso}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() - monthsBack);
-  return d.toISOString().slice(0, 10);
-}
+import type {
+  BacktestContext,
+  BacktestDiagnostics,
+  BacktestSummary,
+  CapabilityCheckDTO,
+  SymbolSpec,
+} from "../types/terminal";
+import { fmtINR, fmtNum, fmtPct, shiftIsoDate } from "../utils/format";
 
 /** Column metadata for `comparison-*.csv` rows (strategy, years, score + Metrics fields). */
 type ColKind = "text" | "int" | "num" | "pct" | "inr";
@@ -49,7 +50,42 @@ const COMPARE_COLS: Record<string, { label: string; kind: ColKind }> = {
   cost_drag_pct: { label: "COST DRAG", kind: "pct" },
   max_single_trade_profit_pct: { label: "BEST TRADE %", kind: "pct" },
   max_single_day_profit_pct: { label: "BEST DAY %", kind: "pct" },
+  best_trade_inr: { label: "BEST TRADE ₹", kind: "inr" },
+  worst_trade_inr: { label: "WORST TRADE ₹", kind: "inr" },
 };
+
+const TEARSHEET_METRICS: { key: keyof BacktestSummary; label: string; kind: ColKind }[] = [
+  { key: "total_return_pct", label: "TOTAL RETURN", kind: "pct" },
+  { key: "cagr_pct", label: "CAGR", kind: "pct" },
+  { key: "sharpe", label: "SHARPE", kind: "num" },
+  { key: "sortino", label: "SORTINO", kind: "num" },
+  { key: "calmar_ratio", label: "CALMAR", kind: "num" },
+  { key: "annualized_vol_pct", label: "ANN VOL", kind: "pct" },
+  { key: "max_drawdown_pct", label: "MAX DD %", kind: "pct" },
+  { key: "max_drawdown_inr", label: "MAX DD ₹", kind: "inr" },
+  { key: "max_drawdown_duration_days", label: "MAX DD DAYS", kind: "int" },
+  { key: "recovery_factor", label: "RECOVERY", kind: "num" },
+  { key: "n_trades", label: "TRADES", kind: "int" },
+  { key: "win_rate_pct", label: "WIN RATE", kind: "pct" },
+  { key: "profit_factor", label: "PROFIT FACTOR", kind: "num" },
+  { key: "expectancy_inr", label: "EXPECTANCY", kind: "inr" },
+  { key: "payoff_ratio", label: "PAYOFF RATIO", kind: "num" },
+  { key: "avg_win_inr", label: "AVG WIN", kind: "inr" },
+  { key: "avg_loss_inr", label: "AVG LOSS", kind: "inr" },
+  { key: "best_trade_inr", label: "BEST TRADE ₹", kind: "inr" },
+  { key: "worst_trade_inr", label: "WORST TRADE ₹", kind: "inr" },
+  { key: "max_single_trade_profit_pct", label: "BEST TRADE SHARE", kind: "pct" },
+  { key: "max_single_day_profit_pct", label: "BEST DAY SHARE", kind: "pct" },
+  { key: "max_consec_wins", label: "MAX WIN STREAK", kind: "int" },
+  { key: "max_consec_losses", label: "MAX LOSS STREAK", kind: "int" },
+  { key: "avg_holding_days", label: "AVG HOLD (D)", kind: "num" },
+  { key: "exposure_pct", label: "EXPOSURE", kind: "pct" },
+  { key: "turnover_inr", label: "TURNOVER", kind: "inr" },
+  { key: "total_costs_inr", label: "TOTAL COSTS", kind: "inr" },
+  { key: "cost_drag_pct", label: "COST DRAG", kind: "pct" },
+  { key: "alpha_annual_pct", label: "ALPHA %", kind: "pct" },
+  { key: "beta", label: "BETA", kind: "num" },
+];
 
 function fmtCompareCell(v: unknown, kind: ColKind): string {
   if (v === null || v === undefined || v === "") return "—";
@@ -162,9 +198,9 @@ export function BacktestLabView() {
     showToast,
   } = useTerminalStore();
 
-  const [strategy, setStrategy] = useState("s1-orb");
+  const [strategy, setStrategy] = useState("s2-vwap");
   const [timeframe, setTimeframe] = useState("5m");
-  const [capital, setCapital] = useState("300000");
+  const [capital, setCapital] = useState("1000000");
   const [slippageBps, setSlippageBps] = useState("5");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -175,10 +211,51 @@ export function BacktestLabView() {
   const [selectedRun, setSelectedRun] = useState<string>("");
   const [equity, setEquity] = useState<{ timestamp: string; equity: number }[]>([]);
   const [trades, setTrades] = useState<Record<string, unknown>[]>([]);
+  const [orders, setOrders] = useState<Record<string, unknown>[]>([]);
+  const [fills, setFills] = useState<Record<string, unknown>[]>([]);
+  const [diagnostics, setDiagnostics] = useState<BacktestDiagnostics | null>(null);
   const [subTab, setSubTab] = useState<"tearsheet" | "compare" | "validation">("tearsheet");
+  const [blotterTab, setBlotterTab] = useState<"trades" | "orders" | "fills">("trades");
+  const [rejectedOnly, setRejectedOnly] = useState(false);
+  const [showTradeMarkers, setShowTradeMarkers] = useState(true);
+  const [showParams, setShowParams] = useState(false);
+  const [paramDrafts, setParamDrafts] = useState<Record<string, string>>({});
+  const [maxLossPerDay, setMaxLossPerDay] = useState("");
   const [capability, setCapability] = useState<CapabilityCheckDTO | null>(null);
   const [capabilityErr, setCapabilityErr] = useState<string | null>(null);
   const [dbRuns, setDbRuns] = useState<Record<string, unknown>[]>([]);
+  const [selectedSymbols, setSelectedSymbols] = useState<SymbolSpec[]>([]);
+
+  const activeDeploymentCfg = deployments.find((d) => d.strategy === strategy)?.config;
+  const defaultSymbols = activeDeploymentCfg?.symbols || [];
+  const defaultSymbolsSig = defaultSymbols.map((s) => `${s.symbol}:${s.segment}:${s.instrument}`).join(",");
+  const selectedSymbolsSig = selectedSymbols.map((s) => `${s.symbol}:${s.segment}:${s.instrument}`).join(",");
+
+  const buildDefaultParamDrafts = useCallback(() => {
+    const specParams = strategySpecs[strategy]?.params || [];
+    const cfgParams = (activeDeploymentCfg?.params || {}) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const p of specParams) {
+      const val = cfgParams[p.name] !== undefined ? cfgParams[p.name] : p.default;
+      out[p.name] = val === undefined || val === null ? "" : String(val);
+    }
+    return out;
+  }, [strategy, strategySpecs, activeDeploymentCfg]);
+
+  useEffect(() => {
+    setSelectedSymbols(defaultSymbols);
+    setCapability(null);
+    setCapabilityErr(null);
+  }, [strategy, defaultSymbolsSig]);
+
+  useEffect(() => {
+    setParamDrafts(buildDefaultParamDrafts());
+    const cfg = activeDeploymentCfg as Record<string, unknown> | undefined;
+    const cfgMaxLoss = cfg?.max_loss_per_day_inr;
+    setMaxLossPerDay(cfgMaxLoss != null ? String(cfgMaxLoss) : "");
+    if (cfg?.capital != null) setCapital(String(cfg.capital));
+    if (cfg?.slippage_bps != null) setSlippageBps(String(cfg.slippage_bps));
+  }, [strategy, buildDefaultParamDrafts, activeDeploymentCfg]);
 
   // GET /api/backtests/runs — the backtest_runs registry (repro hashes + gate verdicts).
   // Note: only CLI `algod backtest` writes this table; API jobs write CSV artifacts only.
@@ -194,15 +271,13 @@ export function BacktestLabView() {
     void loadDbRuns();
   }, [loadDbRuns]);
 
-  // POST /api/strategies/capability — pre-flight eligibility per symbol, using the
-  // strategy's real configured instruments (from /api/deployments config.symbols).
+  // POST /api/strategies/capability — pre-flight eligibility per symbol (run-local symbols).
   const runCapabilityCheck = async () => {
     setCapability(null);
     setCapabilityErr(null);
-    const dep = deployments.find((d) => d.strategy === strategy);
-    const instruments = dep?.config.symbols || [];
+    const instruments = selectedSymbols.length > 0 ? selectedSymbols : defaultSymbols;
     if (instruments.length === 0) {
-      setCapabilityErr("No configured instruments for this strategy — no deployment config loaded.");
+      setCapabilityErr("No instruments selected for this strategy.");
       return;
     }
     try {
@@ -222,13 +297,17 @@ export function BacktestLabView() {
       });
       setCapability(res);
     } catch (err) {
-      setCapabilityErr(err instanceof Error ? err.message : String(err));
+      setCapabilityErr(formatError(err));
     }
   };
 
-  const loadContext = useCallback(async (strat: string, tf: string) => {
+  const contextReqIdRef = useRef(0);
+
+  const loadContext = useCallback(async (strat: string, tf: string, syms?: string[]) => {
+    const reqId = ++contextReqIdRef.current;
     try {
-      const next = await api.backtestContext(strat, tf);
+      const next = await api.backtestContext(strat, tf, undefined, syms);
+      if (reqId !== contextReqIdRef.current) return;
       setCtx(next);
       if (!next.has_data && next.demo_available) {
         setUseDemo(true);
@@ -243,6 +322,7 @@ export function BacktestLabView() {
         setToDate("");
       }
     } catch {
+      if (reqId !== contextReqIdRef.current) return;
       setCtx(null);
     }
   }, []);
@@ -252,8 +332,9 @@ export function BacktestLabView() {
   }, []);
 
   useEffect(() => {
-    loadContext(strategy, timeframe);
-  }, [strategy, timeframe, loadContext]);
+    const names = selectedSymbols.map((s) => s.symbol).filter(Boolean);
+    void loadContext(strategy, timeframe, names.length > 0 ? names : undefined);
+  }, [strategy, timeframe, selectedSymbolsSig, loadContext]);
 
   useEffect(() => {
     if (!selectedRun && backtestNames.length) {
@@ -263,21 +344,35 @@ export function BacktestLabView() {
 
   useEffect(() => {
     if (!selectedRun) return;
-    Promise.allSettled([api.backtestEquity(selectedRun), api.backtestTrades(selectedRun)]).then(
-      ([eq, tr]) => {
-        setEquity(eq.status === "fulfilled" ? eq.value : []);
-        setTrades(tr.status === "fulfilled" ? tr.value : []);
-      }
-    );
+    let cancelled = false;
+    Promise.allSettled([
+      api.backtestEquity(selectedRun),
+      api.backtestTrades(selectedRun),
+      api.backtestOrders(selectedRun),
+      api.backtestFills(selectedRun),
+      api.backtestDiagnostics(selectedRun),
+    ]).then(([eq, tr, ord, fl, diag]) => {
+      if (cancelled) return;
+      setEquity(eq.status === "fulfilled" ? eq.value : []);
+      setTrades(tr.status === "fulfilled" ? tr.value : []);
+      setOrders(ord.status === "fulfilled" ? ord.value : []);
+      setFills(fl.status === "fulfilled" ? fl.value : []);
+      setDiagnostics(diag.status === "fulfilled" ? diag.value : null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedRun]);
 
   const { activeJob, trackedJob, submitJob } = useTrackedJob({
     onCompleted: async (job) => {
       if (job.kind === "strategy_fetch" || job.kind === "data_fetch" || job.kind === "demo_populate") {
-        await loadContext(strategy, timeframe);
+        const names = selectedSymbols.map((s) => s.symbol).filter(Boolean);
+        await loadContext(strategy, timeframe, names.length > 0 ? names : undefined);
         showToast("Market bars updated in BarStore", "ok");
       } else if (job.kind === "backtest") {
         await refreshBacktests();
+        await loadDbRuns();
         const outName = job.result?.name;
         if (typeof outName === "string" && outName) setSelectedRun(outName);
         setSubTab("tearsheet");
@@ -304,7 +399,16 @@ export function BacktestLabView() {
     }
     const end = ctx?.max_date || new Date().toISOString().slice(0, 10);
     const start = shiftIsoDate(end, monthsBack);
-    setFromDate(ctx?.min_date && start < ctx.min_date ? ctx.min_date : start);
+    if (ctx?.min_date && start < ctx.min_date) {
+      setFromDate(ctx.min_date);
+      setToDate(end);
+      showToast(`Clamped to available ${timeframe} bars starting ${ctx.min_date}`, "info");
+      return;
+    }
+    if (timeframe !== "daily" && monthsBack > 60 && !ctx?.has_data) {
+      showToast("Dhan intraday minute API serves up to 5 years; daily supports 10Y+", "info");
+    }
+    setFromDate(start);
     setToDate(end);
   };
 
@@ -316,8 +420,31 @@ export function BacktestLabView() {
     return true;
   };
 
+  const parseParamOverrides = (): Record<string, unknown> => {
+    const specParams = strategySpecs[strategy]?.params || [];
+    const parsed: Record<string, unknown> = {};
+    for (const p of specParams) {
+      const raw = (paramDrafts[p.name] ?? "").trim();
+      if (raw === "") continue;
+      if (p.type_name === "int") {
+        const n = Number.parseInt(raw, 10);
+        if (Number.isFinite(n)) parsed[p.name] = n;
+      } else if (p.type_name === "float") {
+        const n = Number.parseFloat(raw);
+        if (Number.isFinite(n)) parsed[p.name] = n;
+      } else if (p.type_name === "bool") {
+        parsed[p.name] = raw === "true" || raw === "1";
+      } else {
+        parsed[p.name] = raw;
+      }
+    }
+    return parsed;
+  };
+
   const launchBacktest = () => {
     if (!checkDateOrder()) return;
+    const paramOverrides = parseParamOverrides();
+    const maxLossVal = maxLossPerDay.trim() !== "" ? Number(maxLossPerDay) : undefined;
     return submitJob(
       () =>
         api.submitBacktest({
@@ -329,6 +456,9 @@ export function BacktestLabView() {
           to_date: toDate || null,
           name: runName.trim() || undefined,
           use_demo: useDemo,
+          ...(selectedSymbols.length > 0 ? { symbols: selectedSymbols } : {}),
+          ...(Object.keys(paramOverrides).length > 0 ? { params: paramOverrides } : {}),
+          ...(maxLossVal !== undefined && Number.isFinite(maxLossVal) ? { max_loss_per_day_inr: maxLossVal } : {}),
         }),
       "Backtest job {id} queued",
     );
@@ -361,6 +491,7 @@ export function BacktestLabView() {
           slippage_bps: Number(slippageBps),
           from_date: fromDate || null,
           to_date: toDate || null,
+          ...(selectedSymbols.length > 0 ? { symbols: selectedSymbols } : {}),
         }),
       "Validation job {id} queued",
       () => setSubTab("validation"),
@@ -378,6 +509,7 @@ export function BacktestLabView() {
           timeframe,
           from_date: fromDate || null,
           to_date: toDate || null,
+          ...(selectedSymbols.length > 0 ? { symbols: selectedSymbols } : {}),
         }),
       `Fetching ${timeframe} bars for ${strategy} ({id})...`,
     );
@@ -385,7 +517,7 @@ export function BacktestLabView() {
   return (
     <div className="view-backtest">
       {/* Runner Controls */}
-      <div className="panel">
+      <div className="panel panel--form">
         <div className="panel-head">
           <span>BACKTEST &amp; VALIDATION LAB</span>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -419,7 +551,7 @@ export function BacktestLabView() {
                   setTimeframe(tf === "daily" ? "daily" : "5m");
                 }}
               >
-                {(Object.keys(strategySpecs).length ? Object.keys(strategySpecs).sort() : ["s1-orb"]).map(
+                {(Object.keys(strategySpecs).length ? Object.keys(strategySpecs).sort() : ["s2-vwap"]).map(
                   (id) => (
                     <option key={id} value={id}>
                       {id}
@@ -490,6 +622,100 @@ export function BacktestLabView() {
             <button className="btn" onClick={runCapabilityCheck}>
               <CheckCircle size={11} /> CHECK CAPABILITY
             </button>
+            <button
+              type="button"
+              className={`btn ${showParams ? "btn-amber" : ""}`}
+              onClick={() => setShowParams((v) => !v)}
+            >
+              <Sliders size={11} /> PARAMS &amp; RISK
+            </button>
+          </div>
+
+          {showParams && (
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+                  EPHEMERAL STRATEGY PARAMS &amp; RISK OVERRIDES ({strategy})
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    setParamDrafts(buildDefaultParamDrafts());
+                    const cfgMaxLoss = (activeDeploymentCfg as Record<string, unknown> | undefined)?.max_loss_per_day_inr;
+                    setMaxLossPerDay(cfgMaxLoss != null ? String(cfgMaxLoss) : "");
+                  }}
+                >
+                  <RotateCcw size={10} /> RESET PARAMS
+                </button>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+                <label className="mono" style={{ fontSize: "var(--fs-micro)" }} title="Daily loss limit in INR (empty = default 3% of capital)">
+                  MAX DAILY LOSS ₹
+                  <input
+                    className="input"
+                    placeholder="default"
+                    style={{ display: "block", width: 110 }}
+                    value={maxLossPerDay}
+                    onChange={(e) => setMaxLossPerDay(e.target.value)}
+                  />
+                </label>
+                {(strategySpecs[strategy]?.params || []).map((p) => (
+                  <label
+                    key={p.name}
+                    className="mono"
+                    style={{ fontSize: "var(--fs-micro)" }}
+                    title={p.description || p.name}
+                  >
+                    {p.name.toUpperCase()}
+                    {p.type_name === "bool" ? (
+                      <select
+                        className="select"
+                        style={{ display: "block" }}
+                        value={paramDrafts[p.name] ?? String(p.default)}
+                        onChange={(e) => setParamDrafts((d) => ({ ...d, [p.name]: e.target.value }))}
+                      >
+                        <option value="true">true</option>
+                        <option value="false">false</option>
+                      </select>
+                    ) : (
+                      <input
+                        className="input"
+                        style={{ display: "block", width: 95 }}
+                        value={paramDrafts[p.name] ?? ""}
+                        onChange={(e) => setParamDrafts((d) => ({ ...d, [p.name]: e.target.value }))}
+                      />
+                    )}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+                RUN INSTRUMENTS (EPHEMERAL FOR THIS BACKTEST / FETCH)
+              </span>
+              {selectedSymbolsSig !== defaultSymbolsSig && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => setSelectedSymbols(defaultSymbols)}
+                >
+                  <RotateCcw size={10} /> RESET TO CONFIG
+                </button>
+              )}
+            </div>
+            <InstrumentSelector
+              strategy={strategy}
+              spec={strategySpecs[strategy]}
+              value={selectedSymbols}
+              onChange={setSelectedSymbols}
+              onRefreshMaster={(seg) =>
+                void submitJob(() => api.submitInstrumentsRefresh(seg), `Instrument master refresh (${seg}) queued: {id}`)
+              }
+            />
           </div>
 
           {/* POST /api/strategies/capability — per-symbol eligibility + reasons */}
@@ -553,6 +779,14 @@ export function BacktestLabView() {
             <button className="btn btn-xs" onClick={() => applyPreset(1)}>1M</button>
             <button className="btn btn-xs" onClick={() => applyPreset(3)}>3M</button>
             <button className="btn btn-xs" onClick={() => applyPreset(12)}>1Y</button>
+            <button className="btn btn-xs" onClick={() => applyPreset(60)}>5Y</button>
+            <button
+              className="btn btn-xs"
+              onClick={() => applyPreset(120)}
+              title={timeframe !== "daily" ? "10Y range (note: Dhan intraday API serves up to 5Y; daily supports 10Y+)" : "10 year range"}
+            >
+              10Y
+            </button>
             <button className="btn btn-xs" onClick={() => { setFromDate(""); setToDate(""); }}>CLEAR</button>
             {ctx?.demo_available && (
               <label className="mono" style={{ fontSize: "var(--fs-micro)", display: "flex", alignItems: "center", gap: 4, marginLeft: 8, cursor: "pointer" }}>
@@ -652,7 +886,7 @@ export function BacktestLabView() {
               {dbRuns.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="c muted">
-                    NO DB RUNS — API JOBS WRITE CSV ARTIFACTS ONLY (use SAVED RUN above)
+                    NO DB RUNS YET — RUN A BACKTEST ABOVE TO RECORD IN SQLITE &amp; ARTIFACTS
                   </td>
                 </tr>
               ) : (
@@ -670,9 +904,13 @@ export function BacktestLabView() {
                         </span>
                       </td>
                       <td>
-                        <span className={`badge ${r.gate_passed ? "badge-pos" : "badge-neg"}`}>
-                          {r.gate_passed ? "PASS" : "FAIL"}
-                        </span>
+                        {r.gate_passed == null ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <span className={`badge ${r.gate_passed ? "badge-pos" : "badge-neg"}`}>
+                            {r.gate_passed ? "PASS" : "FAIL"}
+                          </span>
+                        )}
                       </td>
                       <td className="r">{String(r.date_from ?? "—")}</td>
                       <td className="r">{String(r.date_to ?? "—")}</td>
@@ -730,17 +968,259 @@ export function BacktestLabView() {
             </div>
           </div>
 
+          {/* Complete 30-metric Tearsheet */}
+          {summary && (
+            <div className="panel bt-metrics">
+              <div className="panel-head">
+                <span>TEARSHEET METRICS ({TEARSHEET_METRICS.length})</span>
+                <span className="muted">{selectedRun}</span>
+              </div>
+              <div
+                className="panel-body mono"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(155px, 1fr))",
+                  gap: "6px 12px",
+                  fontSize: "var(--fs-micro)",
+                }}
+              >
+                {TEARSHEET_METRICS.map((m) => {
+                  const raw = summary[m.key];
+                  const valStr =
+                    m.key === "profit_factor" && (raw === Infinity || (raw == null && (summary.n_trades ?? 0) > 0))
+                      ? "∞"
+                      : fmtCompareCell(raw, m.kind);
+                  return (
+                    <div key={String(m.key)} style={{ display: "flex", justifyContent: "space-between", gap: 6, borderBottom: "1px solid var(--border)", paddingBottom: 2 }}>
+                      <span className="muted">{m.label}</span>
+                      <span>{valStr}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Diagnostics & Skipped / Rejected Signals */}
+          {diagnostics && (
+            <div className="panel bt-diag">
+              <div className="panel-head">
+                <span>DIAGNOSTICS &amp; SKIPPED / REJECTED SIGNALS</span>
+                <span className="muted">
+                  {diagnostics.available
+                    ? `ORDERS ${diagnostics.orders_total} · FILLED ${diagnostics.orders_filled} · REJECTED ${diagnostics.orders_rejected} · EXPIRED ${diagnostics.orders_expired}`
+                    : "LEGACY RUN (NO DIAGNOSTICS FILE)"}
+                </span>
+              </div>
+              {diagnostics.available && (
+                <div className="panel-body mono" style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: "var(--fs-micro)" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                    <span className="muted">SKIPPED SIGNALS:</span>
+                    {Object.entries(diagnostics.skipped_trades || {}).map(([k, v]) => (
+                      <span key={k} className={`badge ${v > 0 ? "badge-live" : "badge-muted"}`}>
+                        {k}: {v}
+                      </span>
+                    ))}
+                    <span className={`badge ${diagnostics.rejected_count > 0 ? "badge-neg" : "badge-pos"}`}>
+                      risk_rejected: {diagnostics.rejected_count}
+                    </span>
+                    {diagnostics.final_cash !== undefined && (
+                      <span className="muted">FINAL CASH {fmtINR(diagnostics.final_cash)}</span>
+                    )}
+                  </div>
+                  {Object.keys(diagnostics.rejection_reasons || {}).length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                      <span className="neg">REJECTION REASONS:</span>
+                      {Object.entries(diagnostics.rejection_reasons).map(([reason, cnt]) => (
+                        <span key={reason} className="badge badge-neg">
+                          {reason} ({cnt})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {(diagnostics.symbols?.length || Object.keys(diagnostics.params || {}).length > 0) && (
+                    <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                      {diagnostics.symbols && diagnostics.symbols.length > 0 && (
+                        <span>SYMBOLS: {diagnostics.symbols.join(", ")}</span>
+                      )}
+                      {diagnostics.risk_limits && diagnostics.risk_limits.max_loss_per_day_inr != null && (
+                        <span>MAX DAILY LOSS: {fmtINR(Number(diagnostics.risk_limits.max_loss_per_day_inr))}</span>
+                      )}
+                      {diagnostics.params && Object.keys(diagnostics.params).length > 0 && (
+                        <span>
+                          PARAMS:{" "}
+                          {Object.entries(diagnostics.params)
+                            .map(([k, v]) => `${k}=${String(v)}`)
+                            .join(" · ")}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="panel bt-chart">
-            <div className="panel-head"><span>EQUITY CURVE + DRAWDOWN ({selectedRun || "—"})</span></div>
+            <div className="panel-head">
+              <span>EQUITY CURVE + DRAWDOWN ({selectedRun || "—"})</span>
+              <label className="mono muted" style={{ fontSize: "var(--fs-micro)", display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={showTradeMarkers}
+                  onChange={(e) => setShowTradeMarkers(e.target.checked)}
+                />
+                TRADE MARKERS ({trades.length})
+              </label>
+            </div>
             <div className="panel-body chart-fill" style={{ padding: 0 }}>
-              <EquityDrawdownChart series={equity} />
+              <EquityDrawdownChart series={equity} trades={trades} showTradeMarkers={showTradeMarkers} />
             </div>
           </div>
 
           <div className="bt-trades tile-col">
-            <TablePanel title={`BACKTEST TRADES (${trades.length})`}>
-              <TradesTable trades={trades.slice(-100).reverse()} showReason />
-            </TablePanel>
+            <div className="panel" style={{ display: "flex", flexDirection: "column", minHeight: 0, height: "100%" }}>
+              <div className="panel-head" style={{ gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className={`btn btn-xs ${blotterTab === "trades" ? "btn-amber" : ""}`}
+                    onClick={() => setBlotterTab("trades")}
+                  >
+                    TRADES ({trades.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-xs ${blotterTab === "orders" ? "btn-amber" : ""}`}
+                    onClick={() => setBlotterTab("orders")}
+                  >
+                    ORDERS &amp; REJECTIONS ({orders.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-xs ${blotterTab === "fills" ? "btn-amber" : ""}`}
+                    onClick={() => setBlotterTab("fills")}
+                  >
+                    FILLS &amp; FEES ({fills.length})
+                  </button>
+                </div>
+                {blotterTab === "orders" && (
+                  <label className="mono muted" style={{ fontSize: "var(--fs-micro)", display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                    <input type="checkbox" checked={rejectedOnly} onChange={(e) => setRejectedOnly(e.target.checked)} />
+                    REJECTED ONLY
+                  </label>
+                )}
+              </div>
+              <div className="table-wrap" style={{ flex: 1, minHeight: 0 }}>
+                <table className="term-table">
+                  {blotterTab === "trades" && (
+                    <TradesTable trades={trades.slice().reverse()} detailed showReason />
+                  )}
+                  {blotterTab === "orders" && (
+                    <>
+                      <thead>
+                        <tr>
+                          <th>TS</th>
+                          <th>SYMBOL</th>
+                          <th>SIDE</th>
+                          <th>TYPE</th>
+                          <th className="r">QTY</th>
+                          <th>STATUS</th>
+                          <th>TAG</th>
+                          <th>REASON</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(() => {
+                          const shown = (rejectedOnly ? orders.filter((o) => String(o.status) === "rejected") : orders)
+                            .slice(-250)
+                            .reverse();
+                          if (shown.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={8} className="c muted">
+                                  {orders.length === 0 ? "NO ORDERS RECORDED FOR THIS RUN" : "NO MATCHING ORDERS"}
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return shown.map((o, idx) => {
+                            const st = String(o.status || "");
+                            const rawTs = String(o.ts || "");
+                            const shortTs = rawTs.length >= 19 ? rawTs.slice(0, 19).replace("T", " ") : rawTs || "—";
+                            return (
+                              <tr key={idx}>
+                                <td className="muted">{shortTs}</td>
+                                <td className="amber">{String(o.symbol || "")}</td>
+                                <td className={o.side === "BUY" ? "pos" : "neg"}>{String(o.side || "")}</td>
+                                <td className="muted">{String(o.order_type || "")}</td>
+                                <td className="r">{String(o.quantity ?? "")}</td>
+                                <td>
+                                  <span
+                                    className={`badge ${
+                                      st === "filled" ? "badge-pos" : st === "queued" ? "badge-cyan" : st === "rejected" ? "badge-neg" : "badge-muted"
+                                    }`}
+                                  >
+                                    {st}
+                                  </span>
+                                </td>
+                                <td className="muted">{String(o.tag || "—")}</td>
+                                <td className={st === "rejected" ? "neg" : "muted"}>{String(o.reason || "—")}</td>
+                              </tr>
+                            );
+                          });
+                        })()}
+                      </tbody>
+                    </>
+                  )}
+                  {blotterTab === "fills" && (
+                    <>
+                      <thead>
+                        <tr>
+                          <th>TS</th>
+                          <th>SYMBOL</th>
+                          <th>SIDE</th>
+                          <th className="r">QTY</th>
+                          <th className="r">PRICE</th>
+                          <th className="r">BROKERAGE</th>
+                          <th className="r">STT</th>
+                          <th className="r">TOTAL COST</th>
+                          <th>TAG</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {fills.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="c muted">NO FILLS RECORDED FOR THIS RUN</td>
+                          </tr>
+                        ) : (
+                          fills
+                            .slice(-250)
+                            .reverse()
+                            .map((f, idx) => {
+                              const rawTs = String(f.ts || "");
+                              const shortTs = rawTs.length >= 19 ? rawTs.slice(0, 19).replace("T", " ") : rawTs || "—";
+                              return (
+                                <tr key={idx}>
+                                  <td className="muted">{shortTs}</td>
+                                  <td className="amber">{String(f.symbol || "")}</td>
+                                  <td className={f.side === "BUY" ? "pos" : "neg"}>{String(f.side || "")}</td>
+                                  <td className="r">{String(f.quantity ?? "")}</td>
+                                  <td className="r">{fmtNum(f.price != null ? Number(f.price) : null)}</td>
+                                  <td className="r muted">{fmtINR(f.brokerage != null ? Number(f.brokerage) : null)}</td>
+                                  <td className="r muted">{fmtINR(f.stt != null ? Number(f.stt) : null)}</td>
+                                  <td className="r">{fmtINR(f.costs != null ? Number(f.costs) : null)}</td>
+                                  <td className="muted">{String(f.tag || "—")}</td>
+                                </tr>
+                              );
+                            })
+                        )}
+                      </tbody>
+                    </>
+                  )}
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       )}

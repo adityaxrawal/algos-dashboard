@@ -5,35 +5,27 @@ import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
 import { SideRail } from "./components/terminal/SideRail";
 import { TopBar } from "./components/terminal/TopBar";
 import { useTerminalStore } from "./store/terminalStore";
+import { WORKSPACES } from "./workspaces";
 import type { TelemetryEvent, WorkspaceId } from "./types/terminal";
 import { BacktestLabView } from "./views/BacktestLabView";
 import { BlotterRiskView } from "./views/BlotterRiskView";
 import { DataPipelineView } from "./views/DataPipelineView";
 import { FleetView } from "./views/FleetView";
 import { LogsView } from "./views/LogsView";
+import { OrbWorkspaceView } from "./views/OrbWorkspaceView";
 import { SettingsView } from "./views/SettingsView";
 import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
 const FKEY_MAP: Record<string, WorkspaceId> = {
   F1: "F1_FLEET",
   F2: "F2_STRATEGY",
+  F3: "F3_ORB",
   F4: "F4_BACKTEST",
   F5: "F5_BLOTTER",
   F6: "F6_DATA",
   F7: "F7_LOGS",
   F8: "F8_SETTINGS",
 };
-
-/** Shared workspace list for the rail and the mobile bottom tab bar. */
-export const WORKSPACES: { id: WorkspaceId; fkey: string; label: string }[] = [
-  { id: "F1_FLEET", fkey: "F1", label: "FLEET" },
-  { id: "F2_STRATEGY", fkey: "F2", label: "STRATEGY" },
-  { id: "F4_BACKTEST", fkey: "F4", label: "BACKTEST" },
-  { id: "F5_BLOTTER", fkey: "F5", label: "BLOTTER" },
-  { id: "F6_DATA", fkey: "F6", label: "DATA" },
-  { id: "F7_LOGS", fkey: "F7", label: "LOGS" },
-  { id: "F8_SETTINGS", fkey: "F8", label: "SETTINGS" },
-];
 
 function App() {
   const workspace = useTerminalStore((s) => s.workspace);
@@ -98,9 +90,11 @@ function App() {
         }
       },
       setWsConnected,
-      () => {
-        syncEventsSince();
-        refreshCore();
+      (isReconnect) => {
+        if (isReconnect) {
+          syncEventsSince();
+          refreshCore();
+        }
       },
     );
 
@@ -151,6 +145,7 @@ function App() {
         <ErrorBoundary key={workspace} label={workspace}>
           {workspace === "F1_FLEET" && <FleetView />}
           {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
+          {workspace === "F3_ORB" && <OrbWorkspaceView />}
           {workspace === "F4_BACKTEST" && <BacktestLabView />}
           {workspace === "F5_BLOTTER" && <BlotterRiskView />}
           {workspace === "F6_DATA" && <DataPipelineView />}
@@ -173,7 +168,7 @@ function App() {
       </nav>
 
       <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · ⌘K:COMMAND</span>
+        <span>F1:FLEET · F2:STRATEGY · F3:ORB · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · ⌘K:COMMAND</span>
         <span
           className={statusLevel === "err" ? "neg" : statusLevel === "ok" ? "pos" : statusLevel === "info" ? "amber" : "muted"}
         >

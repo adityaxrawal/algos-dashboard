@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { useTrackedJob } from "../hooks/useTrackedJob";
 import { useTerminalStore } from "../store/terminalStore";
 import type { DataStoreRow } from "../types/terminal";
-import { fmtAge } from "../utils/format";
+import { fmtAge, shiftIsoDate, shiftIsoDays } from "../utils/format";
 
 export function DataPipelineView() {
   const showToast = useTerminalStore((s) => s.showToast);
@@ -21,19 +21,43 @@ export function DataPipelineView() {
   // Bar interval in minutes — only meaningful for intraday fetches (API default 5).
   const [intervalMin, setIntervalMin] = useState("5");
 
-  const loadAll = async () => {
+  const loadAll = async (isCancelled?: () => boolean) => {
     try {
       const [inv, ev] = await Promise.all([api.dataStore(), api.events()]);
+      if (isCancelled?.()) return;
       setInventory(inv);
       setEventsRaw(ev.raw || "");
     } catch (err) {
+      if (isCancelled?.()) return;
       showToast(err instanceof Error ? err.message : String(err), "err");
     }
   };
 
   useEffect(() => {
-    loadAll();
+    let cancelled = false;
+    void loadAll(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const applyRangePreset = (preset: { days?: number; months?: number } | null) => {
+    if (preset === null) {
+      setFromDate("");
+      setToDate("");
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    if (preset.months && kind === "intraday" && preset.months > 60) {
+      showToast("Dhan intraday minute API is capped at 5 years; clamping to 5Y", "info");
+      setFromDate(shiftIsoDate(today, 60));
+      setToDate(today);
+      return;
+    }
+    const start = preset.days ? shiftIsoDays(today, preset.days) : shiftIsoDate(today, preset.months ?? 12);
+    setFromDate(start);
+    setToDate(today);
+  };
 
   const { submitJob } = useTrackedJob({
     onCompleted: async (job) => {
@@ -83,16 +107,16 @@ export function DataPipelineView() {
     <div className="view-data">
       {/* Ingestion & Instrument Master Controls */}
       <div className="grid-2">
-        <div className="panel">
+        <div className="panel panel--form">
           <div className="panel-head">
             <span>DHAN HISTORICAL &amp; INTRADAY INGESTION</span>
           </div>
-          <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+          <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 6 }}>
             <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
               KIND
               <select className="select" style={{ width: "100%" }} value={kind} onChange={(e) => setKind(e.target.value as "daily" | "intraday")}>
                 <option value="daily">DAILY HISTORY</option>
-                <option value="intraday">5-DAY INTRADAY (5m)</option>
+                <option value="intraday">INTRADAY (MINUTE)</option>
               </select>
             </label>
             <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
@@ -141,6 +165,24 @@ export function DataPipelineView() {
                 <Download size={11} /> FETCH BARS
               </button>
             </div>
+            <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", paddingTop: 2 }}>
+              <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>RANGE PRESETS:</span>
+              <button type="button" className="btn btn-xs" onClick={() => applyRangePreset({ days: 7 })}>7D</button>
+              <button type="button" className="btn btn-xs" onClick={() => applyRangePreset({ months: 1 })}>1M</button>
+              <button type="button" className="btn btn-xs" onClick={() => applyRangePreset({ months: 3 })}>3M</button>
+              <button type="button" className="btn btn-xs" onClick={() => applyRangePreset({ months: 12 })}>1Y</button>
+              <button type="button" className="btn btn-xs" onClick={() => applyRangePreset({ months: 60 })}>5Y</button>
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={kind === "intraday"}
+                title={kind === "intraday" ? "Dhan intraday minute API supports up to 5 years; use DAILY HISTORY for 10Y" : "10 year daily history"}
+                onClick={() => applyRangePreset({ months: 120 })}
+              >
+                10Y
+              </button>
+              <button type="button" className="btn btn-xs" onClick={() => applyRangePreset(null)}>CLEAR</button>
+            </div>
           </div>
         </div>
 
@@ -161,7 +203,7 @@ export function DataPipelineView() {
             <button className="btn" onClick={populateDemo}>
               LOAD DEMO BARS
             </button>
-            <button className="btn" onClick={loadAll}>
+            <button className="btn" onClick={() => void loadAll()}>
               RELOAD STORE
             </button>
           </div>
@@ -220,7 +262,7 @@ export function DataPipelineView() {
               <Save size={11} /> SAVE EVENTS
             </button>
           </div>
-          <div className="panel-body" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+          <div className="panel-body" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "hidden" }}>
             <textarea
               className="textarea"
               style={{ width: "100%", flex: 1, minHeight: 160, resize: "none" }}

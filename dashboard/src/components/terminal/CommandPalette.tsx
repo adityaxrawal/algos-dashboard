@@ -63,6 +63,7 @@ export function CommandPalette() {
       return;
     }
     if (clean === "FLEET" || clean === "F1") return setWorkspace("F1_FLEET");
+    if (clean === "ORB" || clean === "F3") return setWorkspace("F3_ORB");
     if (clean.startsWith("BT") || clean === "F4") return setWorkspace("F4_BACKTEST");
     if (clean === "BLOTTER" || clean === "F5") return setWorkspace("F5_BLOTTER");
     if (clean === "DATA" || clean === "F6") return setWorkspace("F6_DATA");
@@ -80,7 +81,7 @@ export function CommandPalette() {
       setWorkspace("F2_STRATEGY");
       return;
     }
-    // Also accept a literal strategy id (e.g. "s1-orb").
+    // Also accept a literal strategy id (e.g. "s2-vwap").
     if (strategyIds.includes(parts[0].toLowerCase())) {
       const mode = parts[1] === "LIVE" ? "live" : parts[1] === "BT" ? "backtest" : "paper";
       setSelectedStrategy(parts[0].toLowerCase(), mode);

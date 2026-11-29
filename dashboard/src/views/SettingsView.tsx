@@ -96,7 +96,7 @@ export function SettingsView() {
     <div className="view-settings">
       <div className="grid-2">
         {/* Security, Credentials Status & Gmail SMTP Test */}
-        <div className="panel">
+        <div className="panel panel--form">
           <div className="panel-head">
             <span>SECURITY &amp; CREDENTIALS STATUS (MASKED)</span>
             <button className="btn btn-xs" onClick={loadAll}>
@@ -212,7 +212,7 @@ export function SettingsView() {
         </div>
 
         {/* Contract-Note Cost Reconciliation */}
-        <div className="panel">
+        <div className="panel panel--form">
           <div className="panel-head">
             <span>CONTRACT-NOTE RECONCILIATION</span>
             <button className="btn btn-xs btn-amber" onClick={handleReconcile}>

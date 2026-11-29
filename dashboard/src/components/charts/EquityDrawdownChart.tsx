@@ -1,19 +1,21 @@
 import { useEffect, useRef } from "react";
-import { AreaSeries, type Time } from "lightweight-charts";
+import { AreaSeries, createSeriesMarkers, type SeriesMarker, type Time } from "lightweight-charts";
 import { CHART_COLORS, mountTerminalChart, toChartTime } from "./chartUtils";
 
 interface Props {
   series: { timestamp: string; equity: number }[];
+  trades?: Record<string, unknown>[];
+  showTradeMarkers?: boolean;
   /** Optional fixed height. When omitted the chart fills its container. */
   height?: number;
 }
 
 /**
- * Equity area series + a drawdown pane.
+ * Equity area series + a drawdown pane with optional trade entry/exit markers.
  * Drawdown is computed client-side from the returned equity points:
  *   dd[i] = (equity[i] - runningPeak[i]) / runningPeak[i] * 100   (<= 0)
  */
-export function EquityDrawdownChart({ series, height }: Props) {
+export function EquityDrawdownChart({ series, trades, showTradeMarkers = true, height }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -78,9 +80,59 @@ export function EquityDrawdownChart({ series, height }: Props) {
     });
     ddSeries.setData(dd);
 
+    let markerPlugin: ReturnType<typeof createSeriesMarkers<Time>> | null = null;
+    if (showTradeMarkers && trades && trades.length > 0 && deduped.length > 0) {
+      const minT = Number(deduped[0].time);
+      const maxT = Number(deduped[deduped.length - 1].time);
+      const rawMarkers: SeriesMarker<Time>[] = [];
+      for (const tr of trades.slice(-200)) {
+        const side = String(tr.side || "");
+        const sym = String(tr.symbol || "");
+        const net = tr.net_pnl != null ? Number(tr.net_pnl) : null;
+        if (tr.entry_ts) {
+          const t = toChartTime(String(tr.entry_ts));
+          const tn = Number(t);
+          if (Number.isFinite(tn) && tn >= minT && tn <= maxT) {
+            rawMarkers.push({
+              time: t,
+              position: side === "SELL" ? "aboveBar" : "belowBar",
+              shape: side === "SELL" ? "arrowDown" : "arrowUp",
+              color: CHART_COLORS.cyan,
+              text: `${side === "SELL" ? "S" : "B"} ${sym}`.trim(),
+            });
+          }
+        }
+        if (tr.exit_ts) {
+          const t = toChartTime(String(tr.exit_ts));
+          const tn = Number(t);
+          if (Number.isFinite(tn) && tn >= minT && tn <= maxT) {
+            const win = net != null && net >= 0;
+            const pnlLabel =
+              net != null && Number.isFinite(net)
+                ? `${net >= 0 ? "+" : "-"}₹${Math.abs(net) >= 1000 ? `${(Math.abs(net) / 1000).toFixed(1)}k` : Math.round(Math.abs(net))}`
+                : "EXIT";
+            rawMarkers.push({
+              time: t,
+              position: "aboveBar",
+              shape: "circle",
+              color: win ? CHART_COLORS.up : CHART_COLORS.down,
+              text: pnlLabel,
+            });
+          }
+        }
+      }
+      rawMarkers.sort((a, b) => Number(a.time) - Number(b.time));
+      if (rawMarkers.length > 0) {
+        markerPlugin = createSeriesMarkers(equitySeries, rawMarkers);
+      }
+    }
+
     chart.timeScale().fitContent();
-    return cleanup;
-  }, [series, height]);
+    return () => {
+      markerPlugin?.setMarkers([]);
+      cleanup();
+    };
+  }, [series, trades, showTradeMarkers, height]);
 
   if (!series.length) {
     return (

@@ -50,3 +50,27 @@ export function getISTClock(atMs?: number): { timeStr: string; phase: "PRE-OPEN"
   if (mins >= 15 * 60 && mins < 15 * 60 + 30) return { timeStr, phase: "SQUARE-OFF" };
   return { timeStr, phase: "CLOSED" };
 }
+
+/** Shift an ISO YYYY-MM-DD date backwards by `monthsBack` calendar months with month-end clamping. */
+export function shiftIsoDate(anchorIso: string, monthsBack: number): string {
+  const [yStr, mStr, dStr] = anchorIso.slice(0, 10).split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return anchorIso;
+  }
+  const totalMonths = y * 12 + (m - 1) - monthsBack;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const clampedDay = Math.min(d, lastDay);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${targetYear}-${pad(targetMonth)}-${pad(clampedDay)}`;
+}
+
+export function shiftIsoDays(anchorIso: string, daysBack: number): string {
+  const dt = new Date(`${anchorIso.slice(0, 10)}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - daysBack);
+  return dt.toISOString().slice(0, 10);
+}

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Play, Pause, Square, Zap, RotateCcw, Save } from "lucide-react";
-import { api } from "../api/client";
+import { api, formatError } from "../api/client";
 import { CandlestickChart } from "../components/charts/CandlestickChart";
 import { ConfirmLiveModal } from "../components/terminal/ConfirmLiveModal";
+import { InstrumentSelector } from "../components/terminal/InstrumentSelector";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { TradesTable } from "../components/terminal/TradesTable";
+import { useTrackedJob } from "../hooks/useTrackedJob";
 import { useTerminalStore } from "../store/terminalStore";
-import type { BarPoint, PromotionResultDTO, StrategyBarsResponse, StrategyMode, StrategyTabMode } from "../types/terminal";
+import type { BarPoint, PromotionResultDTO, StrategyBarsResponse, StrategyMode, StrategyTabMode, SymbolSpec } from "../types/terminal";
 import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
 
 const EMPTY_BARS: BarPoint[] = [];
@@ -25,7 +27,7 @@ function buildConfigSummary(strategy: string, dep: ReturnType<typeof useTerminal
     timeframe: `${tf} · ${cfg.entry_start ?? "—"}–${cfg.entry_end ?? "—"} · Square-off ${cfg.square_off ?? "—"}`,
     rules: [
       `Capital: ${fmtINR(cfg.capital)} · Slippage: ${cfg.slippage_bps ?? "—"} bps`,
-      `Risk: Max Notional ${fmtINR(cfg.max_notional_per_trade)} · Max Daily Loss ${fmtINR(cfg.max_loss_per_day_inr)}`,
+      `Risk: Max Daily Loss ${fmtINR(cfg.max_loss_per_day_inr)}`,
       ...(paramLines.length ? [`Params: ${paramLines.join(" · ")}`] : []),
     ],
   };
@@ -58,12 +60,13 @@ export function StrategyTerminalView() {
     entry_start: string;
     entry_end: string;
     square_off: string;
-    max_notional_per_trade: string;
     max_loss_per_day_inr: string;
     slippage_bps: string;
+    symbols: SymbolSpec[];
     paramsJson: string;
   } | null>(null);
   const [paramsError, setParamsError] = useState<string | null>(null);
+  const { submitJob } = useTrackedJob();
 
   // Validate the params textarea as JSON; returns the parsed object or null.
   const parseParams = (raw: string): Record<string, unknown> | null => {
@@ -86,7 +89,6 @@ export function StrategyTerminalView() {
     if (!configDraft) return null;
     for (const key of [
       "capital",
-      "max_notional_per_trade",
       "max_loss_per_day_inr",
       "slippage_bps",
     ] as const) {
@@ -107,50 +109,54 @@ export function StrategyTerminalView() {
     (d) => d.strategy === selectedStrategy && d.mode === activeExecMode
   );
   const spec = strategySpecs[selectedStrategy];
+  const depSymbolsKey = (dep?.config.symbols || []).map((s) => `${s.symbol}:${s.segment}:${s.instrument}`).join(",");
+  const hasOpenPositions = Boolean(dep?.heartbeat?.positions && Object.keys(dep.heartbeat.positions).length > 0);
+  const symbolsLocked = Boolean(dep?.is_running || hasOpenPositions);
+  const symbolsLockReason = dep?.is_running ? "STOP WORKER TO EDIT" : hasOpenPositions ? "CLOSE POSITIONS TO EDIT" : undefined;
 
   useEffect(() => {
     setSelectedSymbol("");
     setPromotion(null);
     api
-      .strategyBars(selectedStrategy, undefined, undefined, 300)
+      .strategyBars(selectedStrategy, undefined, undefined, 300, activeExecMode)
       .then((res) => {
         setBarsResp(res);
         if (res.symbol) setSelectedSymbol(res.symbol);
       })
       .catch((err) => {
         setBarsResp(null);
-        showToast(err instanceof Error ? err.message : String(err), "err");
+        showToast(formatError(err), "err");
       });
     // Paper→live promotion readiness (GET /api/ops/promotion/{strategy}) — read-only.
     api
       .opsPromotion(selectedStrategy)
       .then(setPromotion)
       .catch(() => setPromotion(null));
-  }, [selectedStrategy]);
+  }, [selectedStrategy, activeExecMode, depSymbolsKey]);
 
   useEffect(() => {
     if (!selectedSymbol) return;
     api
-      .strategyBars(selectedStrategy, selectedSymbol, undefined, 300)
+      .strategyBars(selectedStrategy, selectedSymbol, undefined, 300, activeExecMode)
       .then(setBarsResp)
       .catch((err) => {
-        showToast(err instanceof Error ? err.message : String(err), "err");
+        showToast(formatError(err), "err");
       });
-  }, [selectedSymbol, selectedStrategy]);
+  }, [selectedSymbol, selectedStrategy, activeExecMode]);
 
   useEffect(() => {
     if (!dep) return;
     setConfigDraft({
-      capital: String(dep.config.capital ?? 300000),
+      capital: String(dep.config.capital ?? 1000000),
       entry_start: dep.config.entry_start ?? "09:20",
       entry_end: dep.config.entry_end ?? "14:30",
       square_off: dep.config.square_off ?? "15:00",
-      max_notional_per_trade: String(dep.config.max_notional_per_trade ?? 250000),
-      max_loss_per_day_inr: String(dep.config.max_loss_per_day_inr ?? 15000),
+      max_loss_per_day_inr: String(dep.config.max_loss_per_day_inr ?? 30000),
       slippage_bps: String(dep.config.slippage_bps ?? 5),
+      symbols: dep.config.symbols || [],
       paramsJson: JSON.stringify(dep.config.params || {}, null, 2),
     });
-  }, [dep?.strategy, dep?.mode]);
+  }, [dep?.strategy, dep?.mode, depSymbolsKey]);
 
   const rules = buildConfigSummary(selectedStrategy, dep);
 
@@ -169,15 +175,15 @@ export function StrategyTerminalView() {
         entry_start: configDraft.entry_start,
         entry_end: configDraft.entry_end,
         square_off: configDraft.square_off,
-        max_notional_per_trade: Number(configDraft.max_notional_per_trade),
         max_loss_per_day_inr: Number(configDraft.max_loss_per_day_inr),
         slippage_bps: Number(configDraft.slippage_bps),
+        ...(!symbolsLocked ? { symbols: configDraft.symbols } : {}),
         params: parsedParams,
       });
       showToast(`Saved ${selectedStrategy} (${activeExecMode}) config`, "ok");
       await refreshCore();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "err");
+      showToast(formatError(err), "err");
     }
   };
 
@@ -498,10 +504,6 @@ export function StrategyTerminalView() {
                     <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.square_off} onChange={(e) => setConfigDraft({ ...configDraft, square_off: e.target.value })} />
                   </label>
                   <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    MAX NOTIONAL
-                    <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.max_notional_per_trade} onChange={(e) => setConfigDraft({ ...configDraft, max_notional_per_trade: e.target.value })} />
-                  </label>
-                  <label className="mono" style={{ fontSize: "var(--fs-micro)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     MAX DAILY LOSS
                     <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.max_loss_per_day_inr} onChange={(e) => setConfigDraft({ ...configDraft, max_loss_per_day_inr: e.target.value })} />
                   </label>
@@ -509,6 +511,19 @@ export function StrategyTerminalView() {
                     SLIPPAGE (BPS)
                     <input className="input" style={{ display: "block", width: "100%" }} value={configDraft.slippage_bps} onChange={(e) => setConfigDraft({ ...configDraft, slippage_bps: e.target.value })} />
                   </label>
+                  <div style={{ gridColumn: "1 / -1", borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                    <InstrumentSelector
+                      strategy={selectedStrategy}
+                      spec={spec}
+                      value={configDraft.symbols}
+                      onChange={(symbols) => setConfigDraft({ ...configDraft, symbols })}
+                      disabled={symbolsLocked}
+                      disabledReason={symbolsLockReason}
+                      onRefreshMaster={(seg) =>
+                        void submitJob(() => api.submitInstrumentsRefresh(seg), `Instrument master refresh (${seg}) queued: {id}`)
+                      }
+                    />
+                  </div>
                   <label className="mono" style={{ fontSize: "var(--fs-micro)", gridColumn: "1 / -1" }}>
                     STRATEGY PARAMS (JSON)
                     <textarea

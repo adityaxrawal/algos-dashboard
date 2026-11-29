@@ -79,7 +79,7 @@ interface TerminalStore {
 
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
   workspace: "F1_FLEET",
-  selectedStrategy: "s1-orb",
+  selectedStrategy: "s2-vwap",
   selectedModeTab: "paper",
   commandOpen: false,
   killModalOpen: false,
