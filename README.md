@@ -14,12 +14,14 @@ data API. Built for a retail trader with ₹1–5 lakh capital.
 | [docs/01-getting-started.md](docs/01-getting-started.md) | How retail algo trading works in India; the idea → data → backtest → paper → deploy pipeline; failure modes |
 | [docs/02-strategies.md](docs/02-strategies.md) | Five falsifiable strategy hypotheses (S1–S5) with mechanical rules |
 | [docs/03-dhan-integration.md](docs/03-dhan-integration.md) | Dhan API endpoints, payloads, and how this codebase wraps them |
+| [docs/05-orb-workspace.md](docs/05-orb-workspace.md) | The rebuilt S1 ORB: workspace, config, and how to run it |
+| [docs/06-orb-checkpoint-and-plan.md](docs/06-orb-checkpoint-and-plan.md) | ORB checkpoint (results as of 2026-11-30) + detailed improvement plan & experiment log |
 
 ## The five strategies
 
 | ID | Strategy | Vehicle | Horizon | Backtestable today? |
 |---|---|---|---|---|
-| S1 | Opening Range Breakout (ORB-15) | NIFTY/BANKNIFTY opt/fut | Intraday | needs minute bars |
+| S1 | Opening Range Breakout (ORB — trailing exits, rebuilt) | NIFTY/BANKNIFTY opt/fut | Intraday | needs minute bars |
 | S2 | VWAP Mean-Reversion Fade | NIFTY/BANKNIFTY opt/fut | Intraday | needs minute bars |
 | S3 | Cross-Sectional Momentum Basket | NSE cash equities | 3–5 days | **yes (daily data)** |
 | S4 | Gap Continuation / Fade | BANKNIFTY fut/opt | Intraday–2d | needs minute bars |
@@ -78,7 +80,7 @@ dashboard/        TS dashboard (backtests + live/paper journal)
 ```bash
 # terminal 1: serve backtest results
 pip install -e ".[dashboard]"
-uvicorn algo_dashboard.api:app --port 8000
+uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir src
 
 # terminal 2: the UI
 cd dashboard && npm install && npm run dev   # http://localhost:5173
