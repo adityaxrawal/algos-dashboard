@@ -114,7 +114,7 @@ class BacktestEngine:
         self,
         instruments: dict[str, Instrument],
         cost_model: CostModel | None = None,
-        starting_capital: float = 300_000.0,
+        starting_capital: float = 1_000_000.0,
         risk: RiskGate | None = None,
         order_ttl_bars: int = 1,
         universe=None,
@@ -127,6 +127,7 @@ class BacktestEngine:
         equity_squareoff_time: time = time(15, 0),
         fno_squareoff_time: time = time(15, 10),
         calendar=None,
+        allow_overnight: bool = False,
     ) -> None:
         self.instruments = instruments
         self.costs = cost_model or CostModel()
@@ -142,6 +143,7 @@ class BacktestEngine:
         self.equity_squareoff_time = equity_squareoff_time
         self.fno_squareoff_time = fno_squareoff_time
         self.calendar = calendar
+        self.allow_overnight = allow_overnight
 
         self.cash = starting_capital
         self.positions: dict[str, Position] = {}
@@ -154,6 +156,7 @@ class BacktestEngine:
         self._last_prices: dict[str, float] = {}
         self._dp_charged: set[tuple[object, str]] = set()
         self._hold_bars: dict[str, int] = {}
+        self._hold_last_date: dict[str, object] = {}
         self._diagnostics: dict[str, int] = {
             "skipped_size": 0,
             "skipped_data": 0,
@@ -272,7 +275,7 @@ class BacktestEngine:
                         present_bars[sym] = new_pos - 1
             self._last_prices = last_prices
 
-            if is_intraday and ts.date() != prev_date:
+            if is_intraday and ts.date() != prev_date and not self.allow_overnight:
                 self._close_missed_intraday(ts, data, present_bars, last_prices)
             prev_date = ts.date()
 
@@ -298,6 +301,8 @@ class BacktestEngine:
                 self.pending = [o for o in self.pending if o.intent.symbol in allowed]
 
             self._resolve_pending(ts, data, present_bars)
+            if self.risk is not None:
+                self._enforce_daily_loss_limit(ts, data, present_bars, last_prices)
             if self.force_intraday_squareoff and is_intraday:
                 self._enforce_intraday_squareoff(ts, data, present_bars, last_prices)
             if self.enforce_max_hold:
@@ -423,14 +428,22 @@ class BacktestEngine:
         present_bars: dict[str, int],
         last_prices: dict[str, float],
     ) -> None:
-        """Hard cap: no single trade may remain open past max_hold_trading_days or max_hold_calendar_days."""
+        """Hard cap: no single trade may remain open past max_hold_trading_days or max_hold_calendar_days.
+
+        `max_hold_trading_days` counts distinct trading SESSIONS (dates) held —
+        not bars — so intraday bars do not collapse the cap to a few minutes.
+        """
         cur_naive = ts.tz_localize(None) if ts.tzinfo is not None else ts
         for sym, pos in list(self.positions.items()):
             if not pos.is_open:
                 self._hold_bars.pop(sym, None)
+                self._hold_last_date.pop(sym, None)
                 continue
             if sym in present_bars:
-                self._hold_bars[sym] = self._hold_bars.get(sym, 0) + 1
+                cur_day = ts.date()
+                if self._hold_last_date.get(sym) != cur_day:
+                    self._hold_last_date[sym] = cur_day
+                    self._hold_bars[sym] = self._hold_bars.get(sym, 0) + 1
             opened = pos.opened_at or ts
             opened_naive = opened.tz_localize(None) if opened.tzinfo is not None else opened
             cal_days = (cur_naive.normalize() - opened_naive.normalize()).days
@@ -504,6 +517,82 @@ class BacktestEngine:
             )
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
             self.pending = [o for o in self.pending if o.intent.symbol != sym]
+
+    def _enforce_daily_loss_limit(
+        self,
+        ts: pd.Timestamp,
+        data: dict[str, pd.DataFrame],
+        present_bars: dict[str, int],
+        last_prices: dict[str, float],
+    ) -> None:
+        """Hard daily loss cap: flatten all open positions if realized + unrealized loss hits limit."""
+        if self.risk is None or not hasattr(self.risk, "limits"):
+            return
+        limit = abs(float(getattr(self.risk.limits, "max_loss_per_day_inr", 0.0) or 0.0))
+        if limit <= 0:
+            return
+        if hasattr(self.risk, "_roll_day"):
+            self.risk._roll_day(ts)
+        open_positions = [(sym, pos) for sym, pos in list(self.positions.items()) if pos.is_open]
+        if not open_positions:
+            return
+
+        realized_today = float(getattr(self.risk, "daily_pnl", 0.0))
+        exit_prices: dict[str, float] = {}
+
+        if len(open_positions) == 1:
+            sym, pos = open_positions[0]
+            budget_left = limit + realized_today
+            if sym in present_bars:
+                bar = data[sym].iloc[present_bars[sym]]
+                o, h, l = float(bar["open"]), float(bar["high"]), float(bar["low"])
+                if budget_left <= 0:
+                    exit_prices[sym] = o
+                else:
+                    thresh = pos.avg_price - (budget_left / pos.quantity)
+                    if pos.quantity > 0 and l <= thresh:
+                        exit_prices[sym] = min(o, thresh)
+                    elif pos.quantity < 0 and h >= thresh:
+                        exit_prices[sym] = max(o, thresh)
+            elif sym in last_prices:
+                px = float(last_prices[sym])
+                if realized_today + (px - pos.avg_price) * pos.quantity <= -limit:
+                    exit_prices[sym] = px
+        else:
+            total_unrealized = sum(
+                (float(last_prices.get(sym, pos.avg_price)) - pos.avg_price) * pos.quantity
+                for sym, pos in open_positions
+            )
+            if realized_today + total_unrealized <= -limit:
+                for sym, pos in open_positions:
+                    exit_prices[sym] = float(last_prices.get(sym, pos.avg_price))
+
+        if not exit_prices:
+            return
+
+        for sym, raw_px in exit_prices.items():
+            pos = self.positions.get(sym)
+            if pos is None or not pos.is_open:
+                continue
+            inst = self.instruments[sym]
+            intent = OrderIntent(
+                symbol=sym,
+                side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                quantity=abs(pos.quantity),
+                order_type=OrderType.MARKET,
+                product=pos.product,
+                tag=pos.tag or "daily-loss-cap",
+                reason="daily loss limit",
+            )
+            order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
+            fill_price = self._try_fill(
+                order, pd.Series({"open": raw_px, "high": raw_px, "low": raw_px, "close": raw_px})
+            )
+            self._apply_fill(order, fill_price if fill_price is not None else raw_px, ts)
+            self.pending = [o for o in self.pending if o.intent.symbol != sym]
+
+        if hasattr(self.risk, "trip_daily_halt"):
+            self.risk.trip_daily_halt(ts)
 
     # ---- internals -------------------------------------------------------
 
@@ -661,6 +750,7 @@ class BacktestEngine:
         sym = intent.symbol
         inst = order.instrument
         qty = intent.quantity
+        meta_cols = _meta_cols(getattr(intent, "meta", None) or {})
 
         dp_key = (ts.date(), sym)
         charge_dp = (not inst.is_deriv) and intent.product.value == "CNC" and intent.side == Side.SELL and (dp_key not in self._dp_charged)
@@ -692,6 +782,7 @@ class BacktestEngine:
             self.cash += acc.cash_delta
             if prev_qty == 0:
                 self._hold_bars[sym] = 0
+                self._hold_last_date.pop(sym, None)
                 pos.avg_price = acc.new_avg_price
                 pos.opened_at = ts
                 pos.product = intent.product
@@ -702,6 +793,7 @@ class BacktestEngine:
                     "quantity": qty,
                     "side": intent.side,
                     "costs": total_cost,
+                    "meta": dict(getattr(intent, "meta", None) or {}),
                 }
             else:
                 pos.avg_price = acc.new_avg_price
@@ -709,6 +801,7 @@ class BacktestEngine:
                 if key in self._open_trades:
                     self._open_trades[key]["quantity"] += qty
                     self._open_trades[key]["costs"] += total_cost
+                    self._open_trades[key].setdefault("meta", {}).update(getattr(intent, "meta", None) or {})
                     # CR-06: keep the round-turn entry price consistent with the
                     # weighted average used for PnL arithmetic
                     self._open_trades[key]["entry_price"] = pos.avg_price
@@ -732,6 +825,7 @@ class BacktestEngine:
                     "quantity": abs(prev_qty),
                     "side": Side.BUY if prev_qty > 0 else Side.SELL,
                     "costs": 0.0,
+                    "meta": {},
                 }
             # HIGH-01: pro-rate entry costs across partial exits (matching PortfolioState.apply)
             frac = min(acc.closed_qty / max(abs(prev_qty), 1), 1.0)
@@ -756,6 +850,7 @@ class BacktestEngine:
                     "costs": entry_costs,
                     "net_pnl": net_pnl,
                     "reason": intent.reason,
+                    **_meta_cols({**entry.get("meta", {}), **(getattr(intent, "meta", None) or {})}),
                 }
             )
             if self.risk is not None and hasattr(self.risk, "record_fill_pnl"):
@@ -779,10 +874,12 @@ class BacktestEngine:
                     "quantity": abs(acc.new_qty),
                     "side": intent.side,
                     "costs": 0.0,
+                    "meta": dict(getattr(intent, "meta", None) or {}),
                 }
             elif acc.new_qty == 0:
                 self._open_trades.pop(key, None)
                 self._hold_bars.pop(sym, None)
+                self._hold_last_date.pop(sym, None)
                 self.positions[sym] = Position(symbol=sym)
             else:
                 pos.quantity = acc.new_qty
@@ -797,6 +894,7 @@ class BacktestEngine:
                 "tag": intent.tag,
                 "costs": total_cost,
                 **cost_breakdown,
+                **meta_cols,
             }
         )
 
@@ -820,6 +918,11 @@ class BacktestEngine:
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
 
 
+def _meta_cols(meta: dict) -> dict:
+    """Flatten strategy metadata into stable `meta_*` scalar columns."""
+    return {f"meta_{k}": v for k, v in sorted(meta.items()) if isinstance(v, (int, float, bool, str))}
+
+
 def _order_row(ts: pd.Timestamp, intent: OrderIntent, status: str, reason: str) -> dict:
     return {
         "ts": ts,
@@ -832,4 +935,5 @@ def _order_row(ts: pd.Timestamp, intent: OrderIntent, status: str, reason: str) 
         "tag": intent.tag,
         "status": status,
         "reason": reason,
+        **_meta_cols(getattr(intent, "meta", None) or {}),
     }

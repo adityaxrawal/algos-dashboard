@@ -266,7 +266,7 @@ class StateRepository:
         with self.db.transaction() as conn:
             conn.execute(
                 """
-                INSERT INTO backtest_runs (
+                INSERT OR REPLACE INTO backtest_runs (
                     run_id, strategy, config_id, config_hash, code_git_hash,
                     data_version_hash, is_synthetic, date_from, date_to, timeframe,
                     status, metrics_json, gate_passed, gate_reasons_json, created_at

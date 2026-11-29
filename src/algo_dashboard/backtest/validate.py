@@ -93,7 +93,7 @@ def regime_breakdown(
     instruments: dict[str, Instrument],
     benchmark: pd.DataFrame,
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory=None,
     universe=None,
     benchmark_symbol: str = "NIFTY",
@@ -160,7 +160,7 @@ def validation_report(
     train_slice: tuple[str, str],
     test_slice: tuple[str, str],
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory=None,
     universe=None,
     benchmark_symbol: str = "NIFTY",
@@ -203,7 +203,7 @@ def cost_stress_report(
     instruments: dict[str, Instrument],
     cost_model: CostModel | None = None,
     slippage_multipliers: tuple[float, ...] = (1.0, 2.0, 3.0),
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory=None,
     universe=None,
     benchmark: pd.DataFrame | None = None,
@@ -242,7 +242,7 @@ def parameter_sensitivity(
     data: dict[str, pd.DataFrame],
     instruments: dict[str, Instrument],
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory=None,
     universe=None,
 ) -> list[dict]:
@@ -403,7 +403,7 @@ def parameter_grid_summary(rows: list[dict]) -> dict:
 
 def buy_and_hold_benchmark(
     benchmark: pd.DataFrame | None,
-    starting_capital: float = 300_000.0,
+    starting_capital: float = 1_000_000.0,
 ) -> dict:
     """Compute passive buy-and-hold baseline metrics on the benchmark series."""
     if benchmark is None or benchmark.empty or len(benchmark) < 2:
@@ -472,7 +472,7 @@ def randomized_entry_baseline(
     n_trials: int = 10,
     seed: int = 42,
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory=None,
 ) -> dict:
     """Compare edge against fixed-seed randomized entries with matched holding period."""
@@ -511,7 +511,7 @@ def full_validation_report(
     train_slice: tuple[str, str],
     test_slice: tuple[str, str],
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory=None,
     universe=None,
     benchmark_symbol: str = "NIFTY",

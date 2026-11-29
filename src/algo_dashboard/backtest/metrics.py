@@ -49,6 +49,8 @@ class Metrics:
     cost_drag_pct: float = 0.0
     max_single_trade_profit_pct: float = 0.0
     max_single_day_profit_pct: float = 0.0
+    best_trade_inr: float = 0.0
+    worst_trade_inr: float = 0.0
 
     def as_dict(self) -> dict:
         return {
@@ -212,6 +214,8 @@ def compute_metrics(
     turnover_inr = 0.0
     max_single_trade_pct = 0.0
     max_single_day_pct = 0.0
+    best_trade_inr = 0.0
+    worst_trade_inr = 0.0
     if fills is not None and not fills.empty and {"price", "quantity"}.issubset(fills.columns):
         turnover_inr = float((fills["price"].astype(float) * fills["quantity"].astype(float)).sum())
 
@@ -223,6 +227,8 @@ def compute_metrics(
         gross_loss = float(-losses["net_pnl"].sum())
         profit_factor = (gross_win / gross_loss) if gross_loss > 0 else float("inf") if gross_win > 0 else 0.0
         expectancy = float(trades["net_pnl"].mean())
+        best_trade_inr = float(trades["net_pnl"].max())
+        worst_trade_inr = float(trades["net_pnl"].min())
         avg_win = float(wins["net_pnl"].mean()) if len(wins) else 0.0
         avg_loss = float(losses["net_pnl"].mean()) if len(losses) else 0.0
         payoff = (avg_win / abs(avg_loss)) if avg_loss < 0 else (float("inf") if avg_win > 0 else 0.0)
@@ -320,6 +326,8 @@ def compute_metrics(
         cost_drag_pct=float(cost_drag_pct),
         max_single_trade_profit_pct=float(max_single_trade_pct),
         max_single_day_profit_pct=float(max_single_day_pct),
+        best_trade_inr=float(best_trade_inr),
+        worst_trade_inr=float(worst_trade_inr),
     )
 
 

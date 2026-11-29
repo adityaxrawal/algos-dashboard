@@ -60,15 +60,21 @@ def run_one(
     data: dict[str, pd.DataFrame],
     instruments: dict[str, Instrument],
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk: RiskGate | None = None,
     universe=None,
     trade_start: pd.Timestamp | str | None = None,
     benchmark: pd.DataFrame | None = None,
     benchmark_symbol: str = "NIFTY",
-    enforce_max_hold: bool = True,
+    enforce_max_hold: bool | None = None,
     force_intraday_squareoff: bool = True,
 ) -> BacktestResult:
+    """Run one strategy; `enforce_max_hold=None` derives it from the strategy's
+    declared timeframe (daily = swing = capped, intraday = never capped —
+    aligning validation/comparison with the plain backtest paths)."""
+    if enforce_max_hold is None:
+        spec = getattr(strategy, "spec", None)
+        enforce_max_hold = bool(spec is not None and spec.timeframe == "daily")
     engine = BacktestEngine(
         instruments,
         cost_model=cost_model,
@@ -88,14 +94,17 @@ def compare(
     data: dict[str, pd.DataFrame],
     instruments: dict[str, Instrument],
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory: Callable[[], RiskGate] | None = None,
     universe=None,
     benchmark: pd.DataFrame | None = None,
     benchmark_symbol: str = "NIFTY",
-    enforce_max_hold: bool = True,
+    enforce_max_hold: bool | None = None,
 ) -> pd.DataFrame:
-    """Run every strategy factory over the same data; return a ranked DataFrame."""
+    """Run every strategy factory over the same data; return a ranked DataFrame.
+
+    `enforce_max_hold=None` derives the flag per strategy (see `run_one`).
+    """
     rows: list[dict] = []
     for name, factory in strategies.items():
         risk = risk_factory() if risk_factory else None
@@ -119,7 +128,7 @@ def walk_forward(
     train_slice: slice | tuple[str, str],
     test_slice: slice | tuple[str, str],
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory: Callable[[], RiskGate] | None = None,
     universe=None,
     warmup_days: int = 90,
@@ -196,7 +205,7 @@ def rolling_walk_forward(
     step_months: int = 3,
     warmup_days: int = 90,
     cost_model: CostModel | None = None,
-    capital: float = 300_000.0,
+    capital: float = 1_000_000.0,
     risk_factory: Callable[[], RiskGate] | None = None,
     universe=None,
     benchmark: pd.DataFrame | None = None,
