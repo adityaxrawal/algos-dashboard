@@ -1,13 +1,19 @@
 from .base import CapabilityCheck, ParamSpec, Strategy, StrategySpec, check_capability
 from .gap_continuation import GapConfig, GapContinuationFade
 from .momentum_basket import MomentumBasket, MomentumConfig
-from .orb import OpeningRangeBreakout, ORBConfig
 from .specs import STRATEGY_SPECS
 from .squeeze import SqueezeBreakout, SqueezeConfig
 from .vwap_reversion import VWAPReversion, VWAPReversionConfig
 
+# s1-orb lives in algo_dashboard.orb; guarded import (see specs.py for the
+# import-order rationale). When the guard trips, orb/__init__ self-registers.
+try:
+    from ..orb.strategy import ORBStrategy
+except ImportError:  # pragma: no cover - import-order fallback
+    ORBStrategy = None  # type: ignore[assignment]
+
 STRATEGIES = {
-    "s1-orb": OpeningRangeBreakout,
+    **({"s1-orb": ORBStrategy} if ORBStrategy is not None else {}),
     "s2-vwap": VWAPReversion,
     "s3-momentum": MomentumBasket,
     "s4-gap": GapContinuationFade,
@@ -33,8 +39,7 @@ __all__ = [
     "GapContinuationFade",
     "MomentumBasket",
     "MomentumConfig",
-    "ORBConfig",
-    "OpeningRangeBreakout",
+    "ORBStrategy",
     "ParamSpec",
     "SqueezeBreakout",
     "SqueezeConfig",
