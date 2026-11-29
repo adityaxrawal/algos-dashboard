@@ -57,6 +57,29 @@ def ensure_utc_index(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+def sanitize_intraday_frame(
+    frame: pd.DataFrame,
+    timeframe: str,
+    *,
+    session_open: time = time(9, 15),
+    session_close: time = time(15, 40),
+) -> pd.DataFrame:
+    """Drop junk bars from an intraday frame: outside the session window or
+    misaligned to the timeframe grid (e.g. stray 12:14 / 18:15 timestamps from
+    broken vendor responses). Daily frames are returned unchanged."""
+    if frame is None or frame.empty:
+        return frame
+    tf_min = _timeframe_minutes(timeframe)
+    if tf_min is None:
+        return frame
+    f = ensure_ist_index(frame)
+    t = f.index.time
+    keep = (t >= session_open) & (t <= session_close)
+    mins = f.index.hour * 60 + f.index.minute
+    keep &= (mins % tf_min == 0) & (f.index.second == 0)
+    return f.loc[keep]
+
+
 def validate_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     """Dedupe/sort/drop impossible rows; repair wicks to bracket open/close."""
     if frame.empty:
@@ -102,6 +125,7 @@ class QualityReport:
     zero_or_negative_prices: int
     ohlc_inconsistencies: int
     outside_session_bars: int
+    misaligned_bars: int
     holiday_bars: int
     zero_volume_bars: int
     volume_spikes: int
@@ -144,6 +168,7 @@ def analyze_frame_quality(
             zero_or_negative_prices=0,
             ohlc_inconsistencies=0,
             outside_session_bars=0,
+            misaligned_bars=0,
             holiday_bars=0,
             zero_volume_bars=0,
             volume_spikes=0,
@@ -171,6 +196,10 @@ def analyze_frame_quality(
     outside_session = 0
     holiday_bars = 0
     intraday_gaps = 0
+    misaligned = 0
+    if tf_min is not None:
+        mins = idx.hour * 60 + idx.minute
+        misaligned = int((((mins % tf_min != 0) | (idx.second != 0))).sum())
 
     dates = pd.Series(idx.date, index=idx)
     unique_dates = sorted(set(dates.tolist()))
@@ -225,6 +254,7 @@ def analyze_frame_quality(
         and bad_price == 0
         and bad_ohlc == 0
         and outside_session == 0
+        and misaligned == 0
         and holiday_bars == 0
     )
 
@@ -238,6 +268,7 @@ def analyze_frame_quality(
         zero_or_negative_prices=bad_price,
         ohlc_inconsistencies=bad_ohlc,
         outside_session_bars=outside_session,
+        misaligned_bars=misaligned,
         holiday_bars=holiday_bars,
         zero_volume_bars=zero_vol,
         volume_spikes=vol_spikes,

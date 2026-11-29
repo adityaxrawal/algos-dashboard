@@ -215,7 +215,11 @@ class DhanClient:
         expiry_code: int = 0,
         oi: bool = False,
     ) -> pd.DataFrame:
-        """Daily OHLCV(+open_interest) candles. Available from scrip inception."""
+        """Daily OHLCV(+open_interest) candles. Available from scrip inception (supports 5Y/10Y+)."""
+        start_d = date.fromisoformat(from_date.strip()[:10])
+        end_d = date.fromisoformat(to_date.strip()[:10])
+        if end_d < start_d:
+            return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
         body = self._request(
             "POST",
             "/charts/historical",
@@ -225,8 +229,8 @@ class DhanClient:
                 "instrument": instrument,
                 "expiryCode": expiry_code,
                 "oi": oi,
-                "fromDate": from_date,
-                "toDate": to_date,
+                "fromDate": start_d.isoformat(),
+                "toDate": end_d.isoformat(),
             },
             category="data",
         )
@@ -251,9 +255,33 @@ class DhanClient:
         if end_d < start_d:
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
 
+        # DhanHQ v2.2+ serves up to 5 years of minute candles from today.
+        today = date.today()
+        try:
+            min_allowed = today.replace(year=today.year - INTRADAY_MAX_HISTORY_YEARS)
+        except ValueError:
+            # Feb 29 leap-day fallback
+            min_allowed = today.replace(year=today.year - INTRADAY_MAX_HISTORY_YEARS, day=28)
+        was_clamped = False
+        if start_d < min_allowed:
+            logger.warning(
+                "Clamping intraday_minute from_date %s to Dhan %dY limit %s",
+                start_d.isoformat(),
+                INTRADAY_MAX_HISTORY_YEARS,
+                min_allowed.isoformat(),
+            )
+            start_d = min_allowed
+            was_clamped = True
+            if end_d < start_d:
+                return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
+
         # Single <=90-day request preserves exact caller date-time format if supplied
         if (end_d - start_d).days <= INTRADAY_CHUNK_DAYS:
-            from_dt = f"{from_date} 09:00:00" if len(from_date.strip()) == 10 else from_date
+            from_dt = (
+                f"{start_d.isoformat()} 09:00:00"
+                if was_clamped or len(from_date.strip()) == 10
+                else from_date
+            )
             to_dt = f"{to_date} 15:30:00" if len(to_date.strip()) == 10 else to_date
             body = self._request(
                 "POST",

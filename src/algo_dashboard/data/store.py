@@ -24,6 +24,7 @@ from .quality import (
     analyze_frame_quality,
     ensure_ist_index,
     ensure_utc_index,
+    sanitize_intraday_frame,
     validate_ohlcv,
 )
 
@@ -77,7 +78,7 @@ class BarStore:
     ) -> Path:
         path = self._path(symbol, timeframe)
         lock_path = path.with_suffix(".parquet.lock")
-        cleaned = validate_ohlcv(frame)
+        cleaned = validate_ohlcv(sanitize_intraday_frame(frame, timeframe))
         utc_frame = ensure_utc_index(cleaned)
         utc_frame.index.name = "timestamp"
         if "source" not in utc_frame.columns:
@@ -119,7 +120,7 @@ class BarStore:
         """Merge new bars into existing history (locked, atomic, idempotent on timestamp)."""
         path = self._path(symbol, timeframe)
         lock_path = path.with_suffix(".parquet.lock")
-        cleaned_new = ensure_utc_index(validate_ohlcv(new_bars))
+        cleaned_new = ensure_utc_index(validate_ohlcv(sanitize_intraday_frame(new_bars, timeframe)))
         if "source" not in cleaned_new.columns:
             cleaned_new["source"] = source
         if "fetched_at" not in cleaned_new.columns:
@@ -137,6 +138,7 @@ class BarStore:
                 )
             else:
                 merged = cleaned_new
+            merged = ensure_utc_index(validate_ohlcv(sanitize_intraday_frame(merged, timeframe)))
             merged.index.name = "timestamp"
             _atomic_write_parquet(merged, path)
 

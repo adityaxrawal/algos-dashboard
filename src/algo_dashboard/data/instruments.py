@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import requests
@@ -250,13 +251,14 @@ class InstrumentMaster:
             except (TypeError, ValueError):
                 pass
 
+        margin_val = 0.12 if inst_val in ("FUTIDX", "FUTSTK") else 1.0
         inst = Instrument(
             security_id=sec_val,
             symbol=str(row[sym_col]),
             segment=Segment(segment),
             instrument_type=inst_val,
             lot_size=lot_val,
-            margin_pct=0.12 if "FNO" in segment else 1.0,
+            margin_pct=margin_val,
             tick_size=tick_val,
         )
         return InstrumentDetails(
@@ -278,6 +280,201 @@ class InstrumentMaster:
     def lot_size(self, trading_symbol: str, segment: str = "NSE_FNO") -> int:
         inst = self.find(trading_symbol, segment)
         return inst.lot_size if inst else 1
+
+    def cached_segments(self) -> list[str]:
+        with self._lock:
+            return sorted(p.stem for p in self.cache_dir.glob("*.csv"))
+
+    def search(
+        self,
+        query: str = "",
+        *,
+        segments: tuple[str, ...] | list[str] = ("NSE_EQ", "NSE_FNO"),
+        instrument_types: tuple[str, ...] | list[str] | None = None,
+        mode: str = "all",  # "all" | "logical" | "contract"
+        limit: int = 50,
+        as_of: date | None = None,
+    ) -> list[dict[str, Any]]:
+        """Search cached InstrumentMaster CSVs + logical index seeds.
+
+        Supports both logical underlyings (e.g. `NIFTY` FUTIDX, `RELIANCE` FUTSTK
+        with empty `security_id` resolved to nearest expiry at runtime) and
+        specific dated F&O / equity contracts.
+        """
+        q = query.strip().upper()
+        allowed_types = {t.upper() for t in instrument_types} if instrument_types else None
+        today = as_of or date.today()
+        results: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str, str]] = set()
+
+        def _add(item: dict[str, Any]) -> None:
+            key = (
+                str(item["symbol"]),
+                str(item["segment"]),
+                str(item["instrument"]),
+                str(item.get("security_id") or ""),
+            )
+            if key in seen:
+                return
+            seen.add(key)
+            results.append(item)
+
+        # 1) Logical index futures/options seeds (always available even before CSV refresh)
+        if mode in ("all", "logical") and "NSE_FNO" in segments:
+            for sym, seed in INDEX_SEEDS.items():
+                if q and q not in sym:
+                    continue
+                if allowed_types is None or "FUTIDX" in allowed_types:
+                    _add({
+                        "symbol": sym,
+                        "segment": "NSE_FNO",
+                        "instrument": "FUTIDX",
+                        "security_id": "",
+                        "lot_size": seed.lot_size,
+                        "margin_pct": 0.12,
+                        "tick_size": seed.tick_size,
+                        "expiry": None,
+                        "strike": None,
+                        "option_type": "",
+                        "underlying": sym,
+                        "kind": "logical",
+                    })
+
+        # 2) Cached CSVs (NSE_EQ / NSE_FNO)
+        for seg in segments:
+            try:
+                frame = self._load(seg)
+            except FileNotFoundError:
+                continue
+            sym_col = _first_col(
+                frame,
+                ("trading_symbol", "tradingsymbol", "symbol_name", "sem_trading_symbol", "sem_custom_symbol"),
+            )
+            if sym_col is None:
+                continue
+            inst_col = _first_col(frame, ("instrument", "sem_instrument_name", "instrument_type"))
+            sec_col = _first_col(frame, ("security_id", "securityid", "sem_smst_security_id"))
+            lot_col = _first_col(frame, ("lot_size", "sem_lot_units"))
+            tick_col = _first_col(frame, ("tick_size", "sem_tick_size"))
+            exp_col = _first_col(frame, ("sm_expiry_date", "expiry_date", "sem_expiry_date", "expiry"))
+            strike_col = _first_col(frame, ("strike_price", "sem_strike_price"))
+            opt_col = _first_col(frame, ("option_type", "sem_option_type"))
+            und_col = _first_col(frame, ("underlying_symbol", "sem_underlying_symbol", "underlying"))
+
+            sub = frame
+            if allowed_types and inst_col is not None:
+                sub = sub[sub[inst_col].astype(str).str.upper().isin(allowed_types)]
+            if sub.empty:
+                continue
+
+            if seg == "NSE_FNO" and exp_col is not None:
+                parsed_exp = pd.to_datetime(sub[exp_col], errors="coerce").dt.date
+                sub = sub[parsed_exp.isna() | (parsed_exp >= today)]
+                if sub.empty:
+                    continue
+
+            # Logical underlyings from NSE_FNO (FUTIDX / FUTSTK)
+            if seg == "NSE_FNO" and mode in ("all", "logical") and und_col is not None and inst_col is not None:
+                fut_mask = sub[inst_col].astype(str).str.upper().isin(("FUTIDX", "FUTSTK"))
+                fut_rows = sub[fut_mask]
+                if q:
+                    fut_rows = fut_rows[fut_rows[und_col].astype(str).str.upper().str.contains(q, regex=False, na=False)]
+                for und_val, grp in fut_rows.groupby(fut_rows[und_col].astype(str).str.upper()):
+                    if not und_val or und_val == "NAN":
+                        continue
+                    row = grp.iloc[0]
+                    inst_val = str(row[inst_col]).upper()
+                    if allowed_types and inst_val not in allowed_types:
+                        continue
+                    lot_val = int(float(row[lot_col])) if lot_col and pd.notna(row[lot_col]) and float(row[lot_col]) > 0 else 1
+                    raw_tick = float(row[tick_col]) if tick_col and pd.notna(row[tick_col]) and float(row[tick_col]) > 0 else 0.05
+                    _add({
+                        "symbol": und_val,
+                        "segment": "NSE_FNO",
+                        "instrument": inst_val,
+                        "security_id": "",
+                        "lot_size": lot_val,
+                        "margin_pct": 0.12,
+                        "tick_size": normalize_tick_size(raw_tick, inst_val),
+                        "expiry": None,
+                        "strike": None,
+                        "option_type": "",
+                        "underlying": und_val,
+                        "kind": "logical",
+                    })
+                    if len(results) >= limit * 2:
+                        break
+
+            if mode not in ("all", "contract"):
+                continue
+
+            sym_series = sub[sym_col].astype(str).str.upper()
+            mask = sym_series.str.contains(q, regex=False, na=False) if q else pd.Series(True, index=sub.index)
+            if q and und_col is not None:
+                mask = mask | sub[und_col].astype(str).str.upper().str.contains(q, regex=False, na=False)
+            matches = sub[mask]
+            if matches.empty:
+                continue
+
+            # Rank prefix matches first, then nearest expiry
+            exact = matches[matches[sym_col].astype(str).str.upper().str.startswith(q)] if q else matches.iloc[0:0]
+            rest = matches.drop(index=exact.index)
+            ordered = pd.concat([exact, rest]).head(max(limit * 2, 100))
+
+            for _, row in ordered.iterrows():
+                inst_val = str(row[inst_col]).upper() if inst_col else "EQUITY"
+                if inst_val == "INDEX":
+                    continue
+                if allowed_types and inst_val not in allowed_types:
+                    continue
+                sym_val = str(row[sym_col]).strip()
+                if not sym_val:
+                    continue
+                sec_val = str(row[sec_col]).strip() if sec_col and pd.notna(row[sec_col]) else ""
+                lot_val = int(float(row[lot_col])) if lot_col and pd.notna(row[lot_col]) and float(row[lot_col]) > 0 else 1
+                raw_tick = float(row[tick_col]) if tick_col and pd.notna(row[tick_col]) and float(row[tick_col]) > 0 else 0.05
+                exp_str = None
+                if exp_col and pd.notna(row[exp_col]) and str(row[exp_col]).strip():
+                    p_exp = pd.to_datetime(row[exp_col], errors="coerce")
+                    if pd.notna(p_exp):
+                        exp_str = p_exp.date().isoformat()
+                strike_val = None
+                if strike_col and pd.notna(row[strike_col]):
+                    try:
+                        sv = float(row[strike_col])
+                        if sv > 0:
+                            strike_val = sv
+                    except (TypeError, ValueError):
+                        pass
+                opt_val = str(row[opt_col]).upper() if opt_col and pd.notna(row[opt_col]) else ""
+                und_val = str(row[und_col]).upper() if und_col and pd.notna(row[und_col]) else ""
+                margin_val = 0.12 if inst_val in ("FUTIDX", "FUTSTK") else 1.0
+                _add({
+                    "symbol": sym_val,
+                    "segment": seg,
+                    "instrument": inst_val,
+                    "security_id": sec_val,
+                    "lot_size": lot_val,
+                    "margin_pct": margin_val,
+                    "tick_size": normalize_tick_size(raw_tick, inst_val),
+                    "expiry": exp_str,
+                    "strike": strike_val,
+                    "option_type": opt_val,
+                    "underlying": und_val,
+                    "kind": "contract",
+                })
+                if len(results) >= limit * 3:
+                    break
+
+        results.sort(
+            key=lambda r: (
+                0 if (q and str(r["symbol"]).upper() == q) else (1 if (q and str(r["symbol"]).upper().startswith(q)) else 2),
+                0 if r["kind"] == "logical" else 1,
+                str(r.get("expiry") or "9999-12-31"),
+                str(r["symbol"]),
+            )
+        )
+        return results[:limit]
 
 
 def _first_col(frame: pd.DataFrame, candidates: tuple[str, ...]) -> str | None:
