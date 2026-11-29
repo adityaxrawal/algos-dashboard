@@ -72,6 +72,10 @@ class OrderIntent:
     product: ProductType = ProductType.INTRADAY
     tag: str = ""  # strategy id / trade id, becomes Dhan correlationId
     reason: str = ""
+    # Strategy-side attribution/risk metadata (JSON-safe). Carried into fills/trades
+    # rows verbatim. `risk_stop` is consulted by RiskManager's per-trade risk cap for
+    # MARKET entries whose protective stop is managed by the strategy, not the broker.
+    meta: dict = field(default_factory=dict)
 
 
 @dataclass

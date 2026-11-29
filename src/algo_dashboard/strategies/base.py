@@ -38,6 +38,8 @@ class StrategySpec:
     supported_instruments: tuple[str, ...]  # e.g. ("FUTIDX", "OPTIDX", "EQUITY", "FUTSTK")
     warmup_bars: int
     allows_overnight: bool
+    min_symbols: int = 1
+    max_symbols: int | None = None
     params: tuple[ParamSpec, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
@@ -49,6 +51,8 @@ class StrategySpec:
             "supported_instruments": list(self.supported_instruments),
             "warmup_bars": self.warmup_bars,
             "allows_overnight": self.allows_overnight,
+            "min_symbols": self.min_symbols,
+            "max_symbols": self.max_symbols,
             "params": [p.as_dict() for p in self.params],
         }
 
@@ -90,6 +94,11 @@ def check_capability(
 
     if not instruments:
         reasons.append("no instruments supplied")
+    else:
+        if len(instruments) < spec.min_symbols:
+            reasons.append(f"{spec.strategy_id} requires at least {spec.min_symbols} symbol(s)")
+        if spec.max_symbols is not None and len(instruments) > spec.max_symbols:
+            reasons.append(f"{spec.strategy_id} supports at most {spec.max_symbols} symbol(s), got {len(instruments)}")
 
     for sym, inst in instruments.items():
         itype = inst.instrument_type.upper()
@@ -293,11 +302,46 @@ def scale_out_qty(qty_total: int, lot_size: int) -> int:
     return (lots // 2) * lot
 
 
-def order_qty_from_context(ctx, symbol: str, lot_size: int | None, lots: int = 1) -> int:
-    """Resolve order quantity from `ctx.instrument(symbol).lot_size` and `lots` multiplier."""
+def order_qty_from_context(ctx, symbol: str, lot_size: int | None) -> int:
+    """Resolve fallback order quantity: explicit `lot_size` override, else one instrument lot."""
     inst_lot = ctx.instrument(symbol).lot_size if symbol in ctx.instruments else 1
     unit_lot = max(int(inst_lot or 1), 1)
-    mult = max(int(lots or 1), 1)
     if lot_size is not None and lot_size > 0 and lot_size >= unit_lot and lot_size % unit_lot == 0:
-        return int(lot_size) * mult if mult > 1 else int(lot_size)
-    return unit_lot * mult
+        return int(lot_size)
+    return unit_lot
+
+
+def risk_sized_qty(
+    ctx,
+    symbol: str,
+    price: float,
+    stop: float,
+    risk_inr: float,
+    fixed_qty: int | None = None,
+) -> int:
+    """Entry qty risking at most `risk_inr` if stopped at `stop`, floored to whole lots.
+
+    `fixed_qty` pins an explicit quantity (still lot-aligned, margin-capped and
+    risk-checked). Otherwise qty comes from the risk budget and is also capped by
+    what free cash can margin at `price`. Returns 0 when even one lot breaches a
+    cap. `risk_inr <= 0` (risk cap disabled) sizes one lot in the derived path and
+    skips the risk check in the fixed path.
+    """
+    inst = ctx.instrument(symbol) if symbol in ctx.instruments else None
+    lot = max(int((inst.lot_size if inst is not None else 1) or 1), 1)
+    per_unit_risk = abs(price - stop)
+    if per_unit_risk <= 0:
+        return 0
+    if fixed_qty is not None and fixed_qty > 0:
+        qty = int(fixed_qty)
+        if risk_inr > 0 and qty * per_unit_risk > risk_inr:
+            return 0
+    else:
+        qty = lot if risk_inr <= 0 else int(risk_inr / per_unit_risk)
+    if price > 0:
+        cash = getattr(ctx, "cash", None)
+        if cash is not None:
+            margin_rate = max(float((inst.margin_pct if inst is not None else 1.0) or 1.0), 1e-9)
+            # 1% cash headroom so entry costs can't push the fill over free cash
+            qty = min(qty, int(float(cash) * 0.99 / (price * margin_rate)))
+    return (qty // lot) * lot

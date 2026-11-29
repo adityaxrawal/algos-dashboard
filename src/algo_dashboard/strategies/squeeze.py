@@ -28,8 +28,8 @@ class SqueezeConfig:
     stop_atr_mult: float = 2.0
     holding_days: int = 5
     max_positions: int = 2
-    risk_per_trade_pct: float = 0.01
-    max_position_fraction: float = 0.45  # cap single-name margin/cash to <=45% of equity
+    risk_per_trade_pct: float = 0.03
+    max_position_fraction: float = 0.6  # cap single-name margin/cash to <=60% of equity
     lot_size: int = 1  # in instrument units (multiplied by instrument lot size)
     failure_band: str = "bb_mid"  # "bb_mid" (avoids bb_std expansion whipsaw) | "bb_upper"
     allow_short: bool = False

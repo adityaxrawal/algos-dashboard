@@ -1,34 +1,18 @@
-"""Declarative specifications (`StrategySpec` + `ParamSpec`) for all 5 strategies (S1-S5)."""
+"""Declarative specifications (`StrategySpec` + `ParamSpec`) for the registered strategies."""
 
 from __future__ import annotations
 
 from .base import ParamSpec, StrategySpec
 
+# s1-orb's spec lives in algo_dashboard.orb; guarded so a first-import-from-orb
+# order cannot deadlock (orb/__init__ self-registers in that case).
+try:
+    from ..orb.spec import ORB_SPEC
+except ImportError:  # pragma: no cover - import-order fallback
+    ORB_SPEC = None
+
 STRATEGY_SPECS: dict[str, StrategySpec] = {
-    "s1-orb": StrategySpec(
-        strategy_id="s1-orb",
-        name="Opening Range Breakout",
-        hypothesis=(
-            "Early institutional order flow breaks the first 15-minute range with elevated volume "
-            "and expands monotonically intraday without overnight gap risk."
-        ),
-        timeframe="intraday",
-        supported_instruments=("FUTIDX", "OPTIDX", "EQUITY", "FUTSTK"),
-        warmup_bars=40,
-        allows_overnight=False,
-        params=(
-            ParamSpec("volume_confirm_mult", "float", 1.2, 0.5, 5.0, "Breakout volume multiple vs prior same-slot avg"),
-            ParamSpec("volume_lookback", "int", 20, 5, 100, "Fallback volume lookback bars"),
-            ParamSpec("max_or_width_pct", "float", 0.0055, 0.001, 0.03, "Max opening range width fraction"),
-            ParamSpec("min_or_width_pct", "float", 0.0012, 0.0002, 0.01, "Min opening range width fraction"),
-            ParamSpec("max_gap_pct", "float", 0.012, 0.002, 0.05, "Max overnight gap filter"),
-            ParamSpec("stop_cap_pct", "float", 0.0035, 0.0005, 0.02, "Maximum initial stop cap fraction"),
-            ParamSpec("target_r", "float", 1.5, 0.5, 6.0, "Target OR-width multiple"),
-            ParamSpec("trail_r", "float", 0.5, 0.1, 3.0, "Trailing distance in OR-width multiples after target"),
-            ParamSpec("risk_per_trade_pct", "float", 0.012, 0.001, 0.05, "Max equity risked per trade"),
-            ParamSpec("lots", "int", 1, 1, 10, "Lots multiplier per entry"),
-        ),
-    ),
+    **({"s1-orb": ORB_SPEC} if ORB_SPEC is not None else {}),
     "s2-vwap": StrategySpec(
         strategy_id="s2-vwap",
         name="VWAP Mean Reversion",
@@ -40,6 +24,8 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
         supported_instruments=("FUTIDX", "EQUITY", "FUTSTK", "OPTIDX"),
         warmup_bars=60,
         allows_overnight=False,
+        min_symbols=1,
+        max_symbols=1,
         params=(
             ParamSpec("max_gap_pct", "float", 0.0035, 0.0005, 0.02, "Max gap threshold for range-day eligibility"),
             ParamSpec("max_first_hour_range_pct", "float", 0.006, 0.001, 0.03, "Max first-hour range threshold"),
@@ -53,8 +39,7 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
             ParamSpec("stop_buffer_sigmas", "float", 0.5, 0.1, 2.0, "Stop buffer in VWAP sigmas"),
             ParamSpec("max_trades_per_day", "int", 2, 1, 6, "Max entries per session"),
             ParamSpec("kill_vwap_slope_pct_per_hour", "float", 0.0015, 0.0002, 0.01, "Trend slope abort threshold"),
-            ParamSpec("risk_per_trade_pct", "float", 0.015, 0.0, 0.05, "Equity risked per trade"),
-            ParamSpec("lots", "int", 1, 1, 10, "Lots multiplier per entry"),
+            ParamSpec("risk_per_trade_pct", "float", 0.03, 0.0, 0.1, "Equity risked per trade"),
         ),
     ),
     "s3-momentum": StrategySpec(
@@ -68,6 +53,8 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
         supported_instruments=("EQUITY", "FUTSTK", "FUTIDX"),
         warmup_bars=30,
         allows_overnight=True,
+        min_symbols=1,
+        max_symbols=30,
         params=(
             ParamSpec("momentum_window", "int", 20, 5, 90, "Lookback trading days for momentum return"),
             ParamSpec("vol_window", "int", 20, 5, 90, "Volatility normalization window"),
@@ -79,11 +66,12 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
             ParamSpec("stop_pct_cap", "float", 0.06, 0.01, 0.15, "Maximum percentage stop cap"),
             ParamSpec("atr_period", "int", 14, 5, 30, "ATR period"),
             ParamSpec("max_positions", "int", 5, 1, 15, "Max open positions"),
-            ParamSpec("capital_fraction", "float", 0.60, 0.1, 1.0, "Max deployed portfolio fraction"),
-            ParamSpec("per_name_fraction", "float", 0.12, 0.02, 0.5, "Target allocation per symbol"),
+            ParamSpec("capital_fraction", "float", 0.80, 0.1, 1.0, "Max deployed portfolio fraction"),
+            ParamSpec("per_name_fraction", "float", 0.18, 0.02, 0.5, "Target allocation per symbol"),
             ParamSpec("risk_off_ma", "int", 50, 10, 200, "Benchmark MA regime filter length"),
             ParamSpec("min_price", "float", 50.0, 1.0, 5000.0, "Minimum share price filter"),
             ParamSpec("exit_rank_floor", "int", 40, 5, 100, "Exit if symbol rank falls below floor"),
+            ParamSpec("risk_per_trade_pct", "float", 0.03, 0.0, 0.1, "Max equity risked per trade"),
             ParamSpec("allow_short", "bool", False, None, None, "Allow bottom-ranked futures/intraday shorts"),
         ),
     ),
@@ -98,6 +86,8 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
         supported_instruments=("FUTIDX", "OPTIDX", "EQUITY", "FUTSTK"),
         warmup_bars=40,
         allows_overnight=False,
+        min_symbols=1,
+        max_symbols=1,
         params=(
             ParamSpec("min_gap_pct", "float", 0.0035, 0.0005, 0.03, "Minimum overnight gap for continuation"),
             ParamSpec("min_fade_gap_pct", "float", 0.0045, 0.0005, 0.05, "Minimum counter-trend gap for fade"),
@@ -105,8 +95,7 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
             ParamSpec("target_gap_mult", "float", 1.5, 0.5, 5.0, "Continuation target multiple of gap size"),
             ParamSpec("trend_fast", "int", 5, 2, 20, "Daily fast EMA window"),
             ParamSpec("trend_slow", "int", 20, 5, 60, "Daily slow EMA window"),
-            ParamSpec("risk_per_trade_pct", "float", 0.012, 0.001, 0.05, "Equity risked per trade"),
-            ParamSpec("lots", "int", 1, 1, 10, "Lots multiplier per entry"),
+            ParamSpec("risk_per_trade_pct", "float", 0.03, 0.001, 0.1, "Equity risked per trade"),
             ParamSpec("hold_overnight", "bool", False, None, None, "Carry profitable continuation trades up to 2 sessions"),
             ParamSpec("max_overnight_sessions", "int", 2, 1, 5, "Max sessions for carried continuation trades"),
         ),
@@ -122,6 +111,8 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
         supported_instruments=("FUTSTK", "EQUITY", "FUTIDX"),
         warmup_bars=40,
         allows_overnight=True,
+        min_symbols=1,
+        max_symbols=30,
         params=(
             ParamSpec("bb_window", "int", 20, 10, 50, "Bollinger Band window"),
             ParamSpec("bb_std", "float", 2.0, 1.0, 3.5, "Bollinger standard deviation width"),
@@ -133,8 +124,8 @@ STRATEGY_SPECS: dict[str, StrategySpec] = {
             ParamSpec("stop_atr_mult", "float", 2.0, 0.5, 5.0, "Trailing stop ATR multiple"),
             ParamSpec("holding_days", "int", 5, 1, 5, "Maximum holding trading sessions"),
             ParamSpec("max_positions", "int", 2, 1, 10, "Maximum open positions"),
-            ParamSpec("risk_per_trade_pct", "float", 0.01, 0.001, 0.05, "Equity risked per trade"),
-            ParamSpec("max_position_fraction", "float", 0.45, 0.05, 1.0, "Max single-position margin cap"),
+            ParamSpec("risk_per_trade_pct", "float", 0.03, 0.001, 0.1, "Equity risked per trade"),
+            ParamSpec("max_position_fraction", "float", 0.6, 0.05, 1.0, "Max single-position margin cap"),
             ParamSpec("allow_short", "bool", False, None, None, "Allow bearish breakdown shorts on futures"),
             ParamSpec("cooldown_bars", "int", 0, 0, 20, "Cooldown sessions after exit before re-entry"),
             ParamSpec("failure_band", "str", "bb_mid", None, None, "Squeeze failure exit band: bb_mid|bb_upper"),

@@ -2,14 +2,15 @@
   "strategy": "s3-momentum",
   "mode": "paper",
   "timeframe": "daily",
-  "capital": 300000,
+  "capital": 1000000,
   "bar_interval_min": 60,
   "poll_seconds": 30,
   "square_off": "15:15",
   "entry_start": "09:20",
   "entry_end": "15:00",
   "slippage_bps": 5,
-  "max_notional_per_trade": 250000,
+  "max_loss_per_day_inr": 30000,
+  "max_loss_per_week_inr": 100000,
   "max_positions": 5,
   "symbols": [
     {
@@ -53,10 +54,11 @@
     "momentum_window": 20,
     "top_n": 5,
     "holding_days": 5,
-    "capital_fraction": 0.6,
-    "per_name_fraction": 0.12,
+    "capital_fraction": 0.8,
+    "per_name_fraction": 0.18,
     "stop_pct_cap": 0.06,
     "exit_rank_floor": 40,
+    "risk_per_trade_pct": 0.03,
     "benchmark": "NIFTY"
   },
   "allow_overnight": true

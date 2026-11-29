@@ -37,6 +37,7 @@ from .base import (
     deserialize_state_value,
     order_qty_from_context,
     prev_session,
+    risk_sized_qty,
     scale_out_qty,
     serialize_state_value,
 )
@@ -62,8 +63,7 @@ class VWAPReversionConfig:
     half_target_sigmas: float = 0.5     # remainder's far band after the VWAP half
     max_trades_per_day: int = 2
     kill_vwap_slope_pct_per_hour: float = 0.0015
-    risk_per_trade_pct: float = 0.015   # cap single-trade stop risk to 1.5% of equity (0 disables)
-    lots: int = 1
+    risk_per_trade_pct: float = 0.03   # cap single-trade stop risk to 3% of equity (0 disables)
     lot_size: int | None = None  # optional explicit qty override; None derives from ctx.instrument
     event_days: set = field(default_factory=set)
     ban_symbols: set[str] = field(default_factory=set)
@@ -100,7 +100,8 @@ class VWAPReversion(Strategy):
             pos_prev = ctx.position(self.symbol)
             state.clear()
             state.update(day=day, eligible=None, adx_source=None, gap=None, rng=None,
-                         trades=0, armed=False, armed_at=None, side=None, half_done=False)
+                         trades=0, armed=False, armed_at=None, side=None, half_done=False,
+                         rejected_counts={}, rejected_sides=[])
             if pos_prev.is_open and not ctx.has_pending(self.symbol):
                 return [OrderIntent(
                     self.symbol, Side.SELL if pos_prev.quantity > 0 else Side.BUY, abs(pos_prev.quantity),
@@ -113,8 +114,19 @@ class VWAPReversion(Strategy):
         pos = ctx.position(self.symbol)
         pending = ctx.has_pending(self.symbol)
         if state.get("armed") and not pos.is_open and not pending and state.get("armed_at") is not None and ts > state["armed_at"]:
-            # Unfilled/rejected entry must not consume the daily trade budget
+            # Unfilled/rejected entry must not consume the daily trade budget,
+            # but cap same-side retries so persistent rejections (daily loss/margin) stop re-arming.
             state["trades"] = max(0, state.get("trades", 0) - 1)
+            prev_side = state.get("side")
+            if prev_side in ("long", "short"):
+                counts = dict(state.get("rejected_counts") or {})
+                counts[prev_side] = int(counts.get(prev_side, 0)) + 1
+                state["rejected_counts"] = counts
+                if counts[prev_side] >= 2:
+                    blocked = list(state.get("rejected_sides") or [])
+                    if prev_side not in blocked:
+                        blocked.append(prev_side)
+                    state["rejected_sides"] = blocked
             state.update(armed=False, side=None, stop=None, half_done=False)
 
         session = current_session(frame, ts)
@@ -182,18 +194,18 @@ class VWAPReversion(Strategy):
                     return []
 
         rsi_val = self._rsi(session, state)
-        qty = self._order_qty(ctx)
         bar_close = float(frame["close"].iloc[-1])
         bar_high = float(frame["high"].iloc[-1])
         bar_low = float(frame["low"].iloc[-1])
 
-        def _risk_ok(stop_px: float) -> bool:
-            if cfg.risk_per_trade_pct <= 0:
-                return True
-            ok = abs(bar_close - stop_px) * qty <= cfg.risk_per_trade_pct * ctx.equity
-            if not ok and hasattr(ctx, "record_skip"):
+        def _entry_qty(stop_px: float) -> int:
+            # cap the stop risk at risk_per_trade_pct of equity; skip when not
+            # even one lot fits the risk/margin budget (0 disables the cap)
+            sized = risk_sized_qty(ctx, self.symbol, bar_close, stop_px,
+                                   cfg.risk_per_trade_pct * ctx.equity, fixed_qty=cfg.lot_size)
+            if sized <= 0 and hasattr(ctx, "record_skip"):
                 ctx.record_skip("skipped_size")
-            return ok
+            return sized
 
         is_option = (
             self.symbol in ctx.instruments
@@ -204,20 +216,23 @@ class VWAPReversion(Strategy):
         if short_sig and long_sig:
             return []  # ambiguous bar engulfing both ±2σ bands
 
+        rejected_sides = set(state.get("rejected_sides") or ())
         # fade extensions: bar tagged ±2σ and closed back inside
-        if short_sig:
+        if short_sig and "short" not in rejected_sides:
             if is_option:
                 if hasattr(ctx, "record_skip"):
                     ctx.record_skip("skipped_option_short")
                 return []
             stop = upper + cfg.stop_buffer_sigmas * sigma
-            if _risk_ok(stop):
+            qty = _entry_qty(stop)
+            if qty > 0:
                 self._arm(state, ts, "short", stop, qty)
                 return [OrderIntent(self.symbol, Side.SELL, qty, OrderType.MARKET,
                                     product=ProductType.INTRADAY, tag=f"s2-{day}-short", reason="+2σ VWAP fade")]
-        elif long_sig:
+        elif long_sig and "long" not in rejected_sides:
             stop = lower - cfg.stop_buffer_sigmas * sigma
-            if _risk_ok(stop):
+            qty = _entry_qty(stop)
+            if qty > 0:
                 self._arm(state, ts, "long", stop, qty)
                 return [OrderIntent(self.symbol, Side.BUY, qty, OrderType.MARKET,
                                     product=ProductType.INTRADAY, tag=f"s2-{day}-long", reason="-2σ VWAP fade")]
@@ -226,7 +241,7 @@ class VWAPReversion(Strategy):
     # ---- helpers ----------------------------------------------------------
 
     def _order_qty(self, ctx) -> int:
-        return order_qty_from_context(ctx, self.symbol, self.cfg.lot_size, self.cfg.lots)
+        return order_qty_from_context(ctx, self.symbol, self.cfg.lot_size)
 
     def _arm(self, state, ts, side: str, stop: float, qty: int) -> None:
         state["trades"] = state.get("trades", 0) + 1

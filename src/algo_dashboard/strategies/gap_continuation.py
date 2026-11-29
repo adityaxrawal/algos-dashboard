@@ -32,6 +32,7 @@ from .base import (
     deserialize_state_value,
     order_qty_from_context,
     prev_session,
+    risk_sized_qty,
     scale_out_qty,
     serialize_state_value,
 )
@@ -49,8 +50,7 @@ class GapConfig:
     target_gap_mult: float = 1.5
     trend_fast: int = 5
     trend_slow: int = 20
-    risk_per_trade_pct: float = 0.012
-    lots: int = 1
+    risk_per_trade_pct: float = 0.03
     lot_size: int | None = None  # optional explicit qty override; None derives from ctx.instrument
     hold_overnight: bool = False
     max_overnight_sessions: int = 2
@@ -124,6 +124,7 @@ class GapContinuationFade(Strategy):
 
         # CR-05 / CRIT-03: the engine's position is the truth, while pending
         # broker orders preserve armed state until fill/rejection reconciles.
+        # `fired` remains True so a rejected entry does not re-arm on subsequent bars.
         pos = ctx.position(self.symbol)
         pending = ctx.has_pending(self.symbol)
         if state.get("armed") and not pos.is_open and not pending and state.get("armed_at") is not None and ts > state["armed_at"]:
@@ -162,15 +163,16 @@ class GapContinuationFade(Strategy):
 
         bar = frame.iloc[-1]
         close = float(bar["close"])
-        qty = self._order_qty(ctx)
         intents: list[OrderIntent] = []
 
-        def _risk_ok(stop: float) -> bool:
-            risk_inr = abs(close - stop) * qty
-            ok = risk_inr <= cfg.risk_per_trade_pct * ctx.equity
-            if not ok and hasattr(ctx, "record_skip"):
+        def _entry_qty(stop: float) -> int:
+            # cap the stop risk at risk_per_trade_pct of equity; skip when not
+            # even one lot fits the risk/margin budget
+            sized = risk_sized_qty(ctx, self.symbol, close, stop, cfg.risk_per_trade_pct * ctx.equity,
+                                   fixed_qty=cfg.lot_size)
+            if sized <= 0 and hasattr(ctx, "record_skip"):
                 ctx.record_skip("skipped_size")
-            return ok
+            return sized
 
         is_option = (
             self.symbol in ctx.instruments
@@ -179,7 +181,8 @@ class GapContinuationFade(Strategy):
 
         if state["plan"] == "continuation-long" and close > state["or_high"] and not state.get("fired"):
             stop = max(state["or_low"], close - cfg.stop_cap_pct * close)
-            if _risk_ok(stop):
+            qty = _entry_qty(stop)
+            if qty > 0:
                 target = close + cfg.target_gap_mult * state["gap_size"]
                 intents.append(OrderIntent(self.symbol, Side.BUY, qty, OrderType.MARKET,
                                            product=self._product, tag=f"s4-{day}-cont-long",
@@ -193,7 +196,8 @@ class GapContinuationFade(Strategy):
                     ctx.record_skip("skipped_option_short")
                 return intents
             stop = min(state["or_high"], close + cfg.stop_cap_pct * close)
-            if _risk_ok(stop):
+            qty = _entry_qty(stop)
+            if qty > 0:
                 target = close - cfg.target_gap_mult * state["gap_size"]
                 intents.append(OrderIntent(self.symbol, Side.SELL, qty, OrderType.MARKET,
                                            product=self._product, tag=f"s4-{day}-cont-short",
@@ -204,7 +208,8 @@ class GapContinuationFade(Strategy):
         elif state["plan"] == "fade-long" and ts.time() >= cfg.fade_confirm and close > state["mid"] and not state.get("fired"):
             # Stop just beyond the post-gap swing low, capped at stop_cap_pct below close.
             stop = max(state["swing_low"] - 0.05, close * (1.0 - cfg.stop_cap_pct))
-            if _risk_ok(stop):
+            qty = _entry_qty(stop)
+            if qty > 0:
                 intents.append(OrderIntent(self.symbol, Side.BUY, qty, OrderType.MARKET,
                                            product=self._product, tag=f"s4-{day}-fade-long",
                                            reason="gap fade long"))
@@ -218,7 +223,8 @@ class GapContinuationFade(Strategy):
                     ctx.record_skip("skipped_option_short")
                 return intents
             stop = min(state["swing_high"] + 0.05, close * (1.0 + cfg.stop_cap_pct))
-            if _risk_ok(stop):
+            qty = _entry_qty(stop)
+            if qty > 0:
                 intents.append(OrderIntent(self.symbol, Side.SELL, qty, OrderType.MARKET,
                                            product=self._product, tag=f"s4-{day}-fade-short",
                                            reason="gap fade short"))
@@ -229,7 +235,7 @@ class GapContinuationFade(Strategy):
         return intents
 
     def _order_qty(self, ctx) -> int:
-        return order_qty_from_context(ctx, self.symbol, self.cfg.lot_size, self.cfg.lots)
+        return order_qty_from_context(ctx, self.symbol, self.cfg.lot_size)
 
     def _manage(self, ctx, state: dict) -> list[OrderIntent]:
         cfg = self.cfg

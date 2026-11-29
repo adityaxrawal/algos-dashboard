@@ -36,12 +36,13 @@ class MomentumConfig:
     stop_pct_cap: float = 0.06
     atr_period: int = 14
     max_positions: int = 5
-    capital_fraction: float = 0.60      # deploy at most 60% of capital (incl. held)
-    per_name_fraction: float = 0.12     # 60% / 5 names = 12% per name (HIGH-03)
+    capital_fraction: float = 0.80      # deploy at most 80% of capital (incl. held)
+    per_name_fraction: float = 0.18     # target per-name allocation (budget-capped)
     risk_off_ma: int = 50               # if benchmark < MA, halve size
     benchmark: str = ""                 # e.g. "NIFTY"; empty disables
     min_price: float = 50.0
     exit_rank_floor: int = 40           # spec: exit when out of the top-40 score
+    risk_per_trade_pct: float = 0.03    # cap single-trade stop risk to 3% of equity (0 disables)
     allow_short: bool = False
     event_days: set[date] = field(default_factory=set)
     ban_symbols: set[str] = field(default_factory=set)
@@ -227,9 +228,16 @@ class MomentumBasket(Strategy):
             px = ctx.last_price(sym)
             if px <= 0:
                 continue
+            atr_val = self._atr(ctx, sym)
+            if not np.isfinite(atr_val) or atr_val <= 0:
+                continue
+            stop_pct = min(cfg.stop_atr_mult * atr_val / px, cfg.stop_pct_cap)
             per_unit_cash = px * max(inst.margin_pct, 1e-6)
             notional_cash = min(equity * size_frac, remaining_budget)
             raw_qty = int(notional_cash / per_unit_cash)
+            if cfg.risk_per_trade_pct > 0 and stop_pct > 0:
+                risk_qty = int((cfg.risk_per_trade_pct * equity) / (px * stop_pct))
+                raw_qty = min(raw_qty, risk_qty)
             step = max(inst.lot_size, 1)
             qty = (raw_qty // step) * step if step > 1 else raw_qty
             if qty <= 0:
@@ -237,11 +245,6 @@ class MomentumBasket(Strategy):
                     ctx.record_skip("skipped_size")
                 continue
             remaining_budget -= qty * per_unit_cash
-
-            atr_val = self._atr(ctx, sym)
-            if not np.isfinite(atr_val) or atr_val <= 0:
-                continue
-            stop_pct = min(cfg.stop_atr_mult * atr_val / px, cfg.stop_pct_cap)
             stop_px = px * (1 - stop_pct) if side == Side.BUY else px * (1 + stop_pct)
             product = self._product_for(ctx, sym)
             tag_suffix = "-short" if side == Side.SELL else ""

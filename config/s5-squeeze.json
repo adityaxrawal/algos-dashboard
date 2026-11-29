@@ -2,14 +2,15 @@
   "strategy": "s5-squeeze",
   "mode": "paper",
   "timeframe": "daily",
-  "capital": 300000,
+  "capital": 1000000,
   "bar_interval_min": 60,
   "poll_seconds": 30,
   "square_off": "15:15",
   "entry_start": "09:20",
   "entry_end": "15:00",
   "slippage_bps": 5,
-  "max_notional_per_trade": 250000,
+  "max_loss_per_day_inr": 30000,
+  "max_loss_per_week_inr": 100000,
   "symbols": [
     {
       "symbol": "RELIANCE",
@@ -44,7 +45,8 @@
     "min_squeeze_sessions": 5,
     "stop_atr_mult": 2.0,
     "holding_days": 5,
-    "max_positions": 2
+    "max_positions": 2,
+    "risk_per_trade_pct": 0.03
   },
   "allow_overnight": true
 }

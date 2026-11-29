@@ -102,7 +102,7 @@ def _mask(secret: str) -> str:
 class Settings:
     dhan_client_id: str = ""
     dhan_access_token: str = ""
-    paper_capital: float = 300_000.0
+    paper_capital: float = 1_000_000.0
     data_dir: Path = field(default_factory=lambda: Path("data"))
     api_base: str = "https://api.dhan.co/v2"
     live_trading_enabled: bool = False
@@ -117,7 +117,7 @@ class Settings:
     def load(cls, env_file: str | Path = ".env") -> Settings:
         _load_dotenv(Path(env_file))
         live_raw = os.environ.get("LIVE_TRADING_ENABLED", "").strip().lower()
-        cap_raw = os.environ.get("PAPER_CAPITAL", "300000").strip()
+        cap_raw = os.environ.get("PAPER_CAPITAL", "1000000").strip()
         try:
             paper_capital = float(cap_raw)
         except ValueError as exc:

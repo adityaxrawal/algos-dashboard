@@ -1,14 +1,15 @@
 {
   "strategy": "s2-vwap",
   "mode": "paper",
-  "capital": 300000,
+  "capital": 1000000,
   "bar_interval_min": 5,
   "poll_seconds": 5,
   "square_off": "15:00",
   "entry_start": "09:45",
   "entry_end": "14:30",
   "slippage_bps": 8,
-  "max_notional_per_trade": 2500000,
+  "max_loss_per_day_inr": 30000,
+  "max_loss_per_week_inr": 100000,
   "symbols": [
     {
       "symbol": "BANKNIFTY",
@@ -20,10 +21,10 @@
     }
   ],
   "params": {
-    "lots": 1,
     "max_gap_pct": 0.0035,
     "adx_max": 22.0,
     "band_std_mult": 2.0,
-    "max_trades_per_day": 2
+    "max_trades_per_day": 2,
+    "risk_per_trade_pct": 0.03
   }
 }
