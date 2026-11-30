@@ -2,7 +2,25 @@
 
 ## Unreleased
 
-### M2 — broker connection & system health (built)
+### M3 — account, instruments & watchlists (built)
+
+- **Migrations v5 + v6** (append-only): `watchlists`/`watchlist_items`
+  (case-insensitive unique names) and the `settings` KV table (hosts the
+  account cache). Fresh applies `[1..6]`, upgrade-from-v1 applies `[2..6]`.
+- **ACC-01..06**: funds/holdings/positions/orders/trades served from a
+  broker-pulled cache with per-block `synced_at` + `?refresh`; `POST
+  /account/sync` = 202 job; **positions reconciliation** (local deployment
+  rows vs broker) with `match|mismatch|no_local` + diffs; all gated by
+  `PRECONDITION_FAILED` without credentials.
+- **INS-04..08**: watchlist CRUD — 409 on case-insensitive duplicate names,
+  ordered membership with dedupe, LEFT JOIN detail (unsynced ids flagged
+  `in_master:false`), 204 delete.
+- **UI**: new F3 INSTRUMENTS (master sync, search with segment/type filters,
+  watchlists create/rename/delete/add/remove) and F11 ACCOUNT (funds KPI
+  strip, 4 tabs with per-block age + refresh + CSV export, red
+  reconciliation banner on positions).
+
+## Unreleased — M2 (previous)
 
 - **BRK-01..04** under `/api/v1`: status (masked id, token validity/expiry,
   data plan, API health, 60 s cache), **write-only** credentials (atomic
