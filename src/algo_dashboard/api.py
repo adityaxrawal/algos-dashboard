@@ -54,6 +54,15 @@ _BODY_EMPTY = Body(default={})
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     TELEMETRY_BUS.bind_loop(asyncio.get_running_loop())
+    # Crash recovery: jobs left queued/running by a previous process are dead.
+    try:
+        from .jobs import JobRunner
+
+        stale = JobRunner.recover_stale_jobs(Database(_data_dir() / "algo.db"))
+        if stale:
+            logger.warning("marked %d stale job(s) as failed after restart", stale)
+    except Exception:
+        logger.warning("stale-job recovery skipped", exc_info=True)
     yield
 
 
@@ -76,6 +85,31 @@ def _request_id(request: Request) -> str:
     return str(rid)
 
 
+def _is_v1(request: Request) -> bool:
+    return request.url.path.startswith("/api/v1")
+
+
+def _v1_error(request: Request, status: int, code: str, message: str, details: dict | None = None) -> JSONResponse:
+    """API_SPEC error envelope: { error: { code, message, details, request_id } }."""
+    rid = _request_id(request)
+    resp = JSONResponse(
+        status_code=status,
+        content={"error": {"code": code, "message": message, "details": details or {}, "request_id": rid}},
+    )
+    resp.headers["X-Request-ID"] = rid
+    return resp
+
+
+def _v1_status_code(status: int) -> str:
+    return {
+        401: "UNAUTHORIZED",
+        403: "FORBIDDEN",
+        404: "NOT_FOUND",
+        409: "CONFLICT",
+        422: "INVALID_PARAMS",
+    }.get(status, f"HTTP_{status}")
+
+
 def _unexpected_error_response(request: Request, exc: BaseException) -> JSONResponse:
     rid = _request_id(request)
     app_err = classify_exception(exc)
@@ -96,6 +130,10 @@ def _unexpected_error_response(request: Request, exc: BaseException) -> JSONResp
         public_msg = f"Internal server error: {sanitize_text(str(exc), 180)}"
     else:
         public_msg = app_err.message
+    if _is_v1(request):
+        code = app_err.error_code if app_err.http_status < 500 else "INTERNAL_ERROR"
+        details = {} if app_err.http_status >= 500 else app_err.details
+        return _v1_error(request, app_err.http_status, code, public_msg, details)
     resp = JSONResponse(
         status_code=app_err.http_status,
         content=app_err.to_payload(request_id=rid, public_message=public_msg),
@@ -111,6 +149,8 @@ async def _security_middleware(request: Request, call_next):
     with log_context(correlation_id=rid):
         origin = request.headers.get("origin")
         if origin and origin not in _ALLOWED_ORIGINS and not origin.startswith("http://127.0.0.1:") and not origin.startswith("http://localhost:"):
+            if _is_v1(request):
+                return _v1_error(request, 403, "FORBIDDEN_ORIGIN", "Origin not allowed", {"origin": origin})
             resp = JSONResponse(
                 status_code=403,
                 content={
@@ -130,6 +170,8 @@ async def _security_middleware(request: Request, call_next):
                 tok_hdr = request.headers.get("x-algo-token", "")
                 bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
                 if bearer != settings.api_token and tok_hdr != settings.api_token:
+                    if _is_v1(request):
+                        return _v1_error(request, 401, "UNAUTHORIZED", "Invalid or missing API token")
                     resp = JSONResponse(
                         status_code=401,
                         content={
@@ -155,6 +197,8 @@ async def _app_error_handler(request: Request, exc: AppError):
     rid = _request_id(request)
     if exc.http_status >= 500:
         return _unexpected_error_response(request, exc)
+    if _is_v1(request):
+        return _v1_error(request, exc.http_status, exc.error_code, exc.message, exc.details)
     resp = JSONResponse(status_code=exc.http_status, content=exc.to_payload(request_id=rid))
     resp.headers["X-Request-ID"] = rid
     return resp
@@ -164,6 +208,8 @@ async def _app_error_handler(request: Request, exc: AppError):
 async def _http_exception_handler(request: Request, exc: HTTPException):
     rid = _request_id(request)
     msg = sanitize_text(str(exc.detail))
+    if _is_v1(request):
+        return _v1_error(request, exc.status_code, _v1_status_code(exc.status_code), msg)
     resp = JSONResponse(
         status_code=exc.status_code,
         content={
@@ -182,6 +228,8 @@ async def _http_exception_handler(request: Request, exc: HTTPException):
 async def _validation_exception_handler(request: Request, exc: RequestValidationError):
     rid = _request_id(request)
     errors = sanitize_details(exc.errors())
+    if _is_v1(request):
+        return _v1_error(request, 422, "INVALID_PARAMS", "Request validation failed", {"errors": errors})
     resp = JSONResponse(
         status_code=422,
         content={
@@ -226,7 +274,9 @@ def _jobs():
             if _JOBS is None:
                 from .jobs import JobRunner
 
-                _JOBS = JobRunner()
+                # Persist transitions so SYS-03/04 read a crash-safe view and
+                # the ingest fingerprint index works across restarts.
+                _JOBS = JobRunner(db_factory=lambda: Database(_data_dir() / "algo.db"))
     return _JOBS
 
 
@@ -917,3 +967,9 @@ async def ws_telemetry(ws: WebSocket) -> None:
         pass
     finally:
         TELEMETRY_BUS.disconnect(ws)
+
+
+# ---- versioned API surface (docs/API_SPEC.md) ----------------------------
+from .api_v1 import router as v1_router
+
+app.include_router(v1_router)

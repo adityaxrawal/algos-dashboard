@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### M1 — data layer (built)
+
+- **Migration v3 + v4** (append-only): `instruments` + `candle_coverage`
+  tables, `jobs.dedupe_key`/`ingest_fingerprint` columns with a partial
+  unique index (duplicate active ingest → 409 CONFLICT), `instruments.kind`.
+  Verified fresh (`[1..4]`) and upgrading from v1/v2 state.
+- **Job runner**: DB persistence for every transition, cooperative cancel
+  (`jobs.check_cancelled()`), boot recovery of stale `queued/running` rows,
+  UTC timestamps.
+- **Services** (`services/`): instrument master → SQLite sync; DuckDB-backed
+  coverage (table + live parquet scan), calendar-aware gap detection,
+  row-level quality findings, candle reads; Dhan candle ingest job with
+  progress windows, cancel/resume/retry (idempotent appends).
+- **Versioned API** (`api_v1/`, 16 paths): `SYS-01..07`, `INS-01..03`,
+  `MD-01..06` with the `API_SPEC.md` error envelope, cursor pagination,
+  202+job semantics. Legacy `/api/*` keeps its own envelope.
+- **UI**: F6 workspace rebuilt as the Market Data Manager (coverage
+  heatmap, ingest form + job controls, gaps, quality, candle viewer) using
+  `@tanstack/react-query`; typed hand-written `/api/v1` client.
+- **CI**: GitHub Actions — ruff + module import sweep + `algod --help` +
+  `npm ci`/`npm run build` on push/PR to `dev`.
+- **Deps (approved)**: `duckdb>=1.1` (Python), `@tanstack/react-query` (npm).
+
 ## Unreleased — strategy strip (platform reset)
 
 Complete removal of strategy-specific code, configs, data and docs so the

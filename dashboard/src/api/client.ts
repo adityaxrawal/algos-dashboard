@@ -56,7 +56,7 @@ function authHeaders(init?: RequestInit): Record<string, string> {
   return { "x-algo-token": token, Authorization: `Bearer ${token}` };
 }
 
-async function req<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const timeoutMs = init?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
   const externalSignal = init?.signal;
@@ -101,14 +101,23 @@ async function req<T>(url: string, init?: RequestInit & { timeoutMs?: number }):
     let details: Record<string, unknown> | undefined;
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (typeof parsed.message === "string" && parsed.message) {
-        message = parsed.message;
-      } else if (typeof parsed.detail === "string" && parsed.detail) {
-        message = parsed.detail;
+      if (parsed.error && typeof parsed.error === "object") {
+        // /api/v1 envelope: { error: { code, message, details, request_id } }
+        const env = parsed.error as Record<string, unknown>;
+        if (typeof env.message === "string" && env.message) message = env.message;
+        if (typeof env.code === "string" && env.code) errorCode = env.code;
+        if (typeof env.request_id === "string" && env.request_id) requestId = env.request_id;
+        if (env.details && typeof env.details === "object") details = env.details as Record<string, unknown>;
+      } else {
+        if (typeof parsed.message === "string" && parsed.message) {
+          message = parsed.message;
+        } else if (typeof parsed.detail === "string" && parsed.detail) {
+          message = parsed.detail;
+        }
+        if (typeof parsed.error_code === "string" && parsed.error_code) errorCode = parsed.error_code;
+        if (typeof parsed.request_id === "string" && parsed.request_id) requestId = parsed.request_id;
+        if (parsed.details && typeof parsed.details === "object") details = parsed.details as Record<string, unknown>;
       }
-      if (typeof parsed.error_code === "string" && parsed.error_code) errorCode = parsed.error_code;
-      if (typeof parsed.request_id === "string" && parsed.request_id) requestId = parsed.request_id;
-      if (parsed.details && typeof parsed.details === "object") details = parsed.details as Record<string, unknown>;
     } catch {
       // non-JSON response
     }

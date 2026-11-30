@@ -5,7 +5,7 @@ const WORKSPACE_MNEMONICS = [
   { cmd: "FLEET", desc: "F1: Multi-Strategy Fleet Command Matrix" },
   { cmd: "BT", desc: "F4: Interactive Backtest & Validation Lab" },
   { cmd: "BLOTTER", desc: "F5: Execution Blotter, Risk & Dhan Account" },
-  { cmd: "DATA", desc: "F6: BarStore Parquet & Ingestion Pipeline" },
+  { cmd: "DATA", desc: "F6: Market data coverage, ingest, gaps & quality" },
   { cmd: "LOGS", desc: "F7: Live Worker Logs & Alerts" },
   { cmd: "SETTINGS", desc: "F8: System Settings, Alerts, Audit & Specs" },
   { cmd: "KILL ALL", desc: "EMERGENCY: Flatten & Halt All Active Workers" },
