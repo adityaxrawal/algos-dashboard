@@ -313,86 +313,6 @@ def health() -> dict:
     }
 
 
-@app.get("/api/backtests")
-def list_backtests() -> list[str]:
-    folder = _data_dir() / "backtests"
-    if not folder.exists():
-        return []
-    names = {p.name.removesuffix("-trades.csv") for p in folder.glob("*-trades.csv")}
-    return sorted(names)
-
-
-@app.get("/api/backtests/context")
-def backtest_context(
-    strategy: str,
-    timeframe: str | None = None,
-    mode: str | None = None,
-    symbols: str | None = None,
-) -> dict:
-    from .config import validate_safe_name
-    from .data.instruments import InstrumentMaster
-    from .data.store import BarStore
-    from .scenario import load_effective_scenario
-
-    try:
-        strategy_key = validate_safe_name(strategy, "strategy")
-        if timeframe:
-            validate_safe_name(timeframe, "timeframe")
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-
-    cfg_dir = _data_dir().parent / "config"
-    if not cfg_dir.exists():
-        cfg_dir = Path("config")
-    master = InstrumentMaster(_data_dir() / "instruments")
-    sym_override = [s.strip() for s in symbols.split(",") if s.strip()] if symbols else None
-    sc = load_effective_scenario(cfg_dir, strategy_key, mode=mode, symbols_override=sym_override, master=master)
-    tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
-    sym_names = sc.names()
-    store = BarStore(_data_dir())
-
-    available: list[str] = []
-    missing: list[str] = []
-    min_dates: list[str] = []
-    max_dates: list[str] = []
-    total_bars = 0
-
-    for sym in sym_names:
-        path = store._path(sym, tf)
-        if not path.exists():
-            missing.append(sym)
-            continue
-        idx_df = pd.read_parquet(path, columns=["close"])
-        if idx_df.empty:
-            missing.append(sym)
-            continue
-        available.append(sym)
-        total_bars += len(idx_df)
-        ts_idx = pd.to_datetime(idx_df.index)
-        min_dates.append(ts_idx.min().strftime("%Y-%m-%d"))
-        max_dates.append(ts_idx.max().strftime("%Y-%m-%d"))
-
-    demo_available_syms = [
-        sym for sym in sym_names if store._path(f"DEMO-{sym}" if not sym.startswith("DEMO-") else sym, tf).exists()
-    ]
-    settings = Settings.load()
-    return _json_safe({
-        "strategy": strategy_key,
-        "timeframe": tf,
-        "symbols": sym_names,
-        "available_symbols": available,
-        "missing_symbols": missing,
-        "has_data": len(available) > 0,
-        "demo_available": len(demo_available_syms) > 0,
-        "min_date": min(min_dates) if min_dates else None,
-        "max_date": max(max_dates) if max_dates else None,
-        "total_bars": total_bars,
-        "has_dhan_credentials": settings.has_dhan_credentials,
-        "max_intraday_years": 5,
-        "supports_10y": tf == "daily",
-    })
-
-
 def _safe_name(name: str) -> str:
     from .config import validate_safe_name
 
@@ -411,143 +331,6 @@ def _backtest_file(name: str, suffix: str) -> Path:
         return ensure_within(base / f"{safe}{suffix}", base)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-
-
-@app.get("/api/backtests/{name}/trades")
-def backtest_trades(name: str) -> list[dict]:
-    path = _backtest_file(name, "-trades.csv")
-    if not path.exists():
-        raise HTTPException(404, f"no trade log for {name}")
-    return _frame_records(_read_csv_safe(path), date_format="iso")
-
-
-@app.get("/api/backtests/{name}/equity")
-def backtest_equity(name: str) -> list[dict]:
-    path = _backtest_file(name, "-equity.csv")
-    if not path.exists():
-        raise HTTPException(404, f"no equity curve for {name}")
-    frame = _read_csv_safe(path, parse_dates=True)
-    if frame.empty:
-        return []
-    frame.columns = ["timestamp", "equity"][: len(frame.columns)]
-    return _frame_records(frame, date_format="iso")
-
-
-@app.get("/api/backtests/{name}/summary")
-def backtest_summary(name: str) -> dict:
-    path = _backtest_file(name, "-summary.json")
-    if not path.exists():
-        raise HTTPException(404, f"no summary for {name}")
-    payload = json.loads(path.read_text())
-    if isinstance(payload, dict) and isinstance(payload.get("metrics"), dict) and "total_return_pct" not in payload:
-        payload = {**payload["metrics"], **payload}
-    return _json_safe(payload)
-
-
-def _assert_backtest_exists(name: str) -> None:
-    if not (
-        _backtest_file(name, "-trades.csv").exists()
-        or _backtest_file(name, "-summary.json").exists()
-        or _backtest_file(name, "-equity.csv").exists()
-    ):
-        raise HTTPException(404, f"unknown backtest {name}")
-
-
-@app.get("/api/backtests/{name}/orders")
-def backtest_orders(name: str) -> list[dict]:
-    _assert_backtest_exists(name)
-    path = _backtest_file(name, "-orders.csv")
-    if not path.exists():
-        return []
-    return _frame_records(_read_csv_safe(path), date_format="iso")
-
-
-@app.get("/api/backtests/{name}/fills")
-def backtest_fills(name: str) -> list[dict]:
-    _assert_backtest_exists(name)
-    path = _backtest_file(name, "-fills.csv")
-    if not path.exists():
-        return []
-    return _frame_records(_read_csv_safe(path), date_format="iso")
-
-
-@app.get("/api/backtests/{name}/diagnostics")
-def backtest_diagnostics(name: str) -> dict:
-    _assert_backtest_exists(name)
-    path = _backtest_file(name, "-diagnostics.json")
-    if not path.exists():
-        return {
-            "available": False,
-            "run_id": name,
-            "skipped_trades": {},
-            "rejected_count": 0,
-            "rejection_reasons": {},
-            "orders_total": 0,
-            "orders_filled": 0,
-            "orders_rejected": 0,
-            "orders_expired": 0,
-            "fills_total": 0,
-        }
-    return _json_safe(json.loads(path.read_text()))
-
-
-@app.get("/api/orb/runs")
-def orb_runs(limit: int = 50) -> list[dict]:
-    """ORB runs — backtest summaries carrying the ORB analytics report (newest first)."""
-    folder = _data_dir() / "backtests"
-    if not folder.exists():
-        return []
-    out: list[dict] = []
-    for path in sorted(folder.glob("*-summary.json"), reverse=True):
-        try:
-            payload = json.loads(path.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("skipping unreadable ORB summary %s: %s", path.name, exc)
-            continue
-        if not (isinstance(payload, dict) and "cagr_status" in payload):
-            continue
-        out.append({"name": path.name.removesuffix("-summary.json"), **_json_safe(payload)})
-        if len(out) >= max(int(limit), 1):
-            break
-    return out
-
-
-@app.get("/api/orb/runs/{name}/report")
-def orb_run_report(name: str) -> dict:
-    """Full ORB analytics report for a run (CAGR, DD, periods, risk & sizing)."""
-    path = _backtest_file(name, "-summary.json")
-    if not path.exists():
-        raise HTTPException(404, f"no report for {name}")
-    payload = json.loads(path.read_text())
-    if not (isinstance(payload, dict) and "cagr_status" in payload):
-        raise HTTPException(404, f"{name} is not an ORB run")
-    return _json_safe(payload)
-
-
-@app.get("/api/comparison")
-def comparison() -> list[dict]:
-    folder = _data_dir() / "backtests"
-    files = sorted(folder.glob("comparison-*.csv")) if folder.exists() else []
-    if not files:
-        return []
-    return _frame_records(_read_csv_safe(files[-1]))
-
-
-@app.get("/api/validation")
-def validation_reports() -> list[dict]:
-    """Return all saved walk-forward / regime / stress validation reports (newest first)."""
-    folder = _data_dir() / "backtests"
-    files = sorted(folder.glob("validation-*.json"), reverse=True) if folder.exists() else []
-    out: list[dict] = []
-    for path in files:
-        try:
-            payload = json.loads(path.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("skipping unreadable validation report %s: %s", path.name, exc)
-            continue
-        if isinstance(payload, dict):
-            out.append({"name": path.stem, **_json_safe(payload)})
-    return out
 
 
 def _filter_mode(frame: pd.DataFrame, mode: str | None) -> pd.DataFrame:
@@ -829,37 +612,22 @@ def kill_switch_layer3(body: dict = _BODY_REQ) -> dict:
     return _json_safe(res)
 
 
-# ---- Phase 5: Specs, Capability, Repro Runs, Reconcile, Outbox & Events ----
+# ---- Reconcile, Outbox & Events ----
 
 
 @app.get("/api/instruments/search")
 def search_instruments(
     q: str = "",
-    strategy: str | None = None,
     segment: str | None = None,
     mode: str = "all",
     limit: int = 50,
 ) -> dict[str, Any]:
     from .data.instruments import InstrumentMaster
     from .data.store import BarStore
-    from .strategies import STRATEGY_SPECS
-
-    supported_types: tuple[str, ...] | None = None
-    if strategy:
-        if strategy not in STRATEGY_SPECS:
-            raise HTTPException(404, f"Unknown strategy {strategy!r}")
-        supported_types = tuple(t for t in STRATEGY_SPECS[strategy].supported_instruments if t != "INDEX")
 
     segs: tuple[str, ...]
     if segment:
         segs = (segment.strip().upper(),)
-    elif supported_types is not None:
-        seg_list: list[str] = []
-        if "EQUITY" in supported_types:
-            seg_list.append("NSE_EQ")
-        if any(t in supported_types for t in ("FUTIDX", "FUTSTK", "OPTIDX", "OPTSTK")):
-            seg_list.append("NSE_FNO")
-        segs = tuple(seg_list) or ("NSE_EQ", "NSE_FNO")
     else:
         segs = ("NSE_EQ", "NSE_FNO")
 
@@ -867,7 +635,7 @@ def search_instruments(
     items = master.search(
         q,
         segments=segs,
-        instrument_types=supported_types,
+        instrument_types=None,
         mode=mode if mode in ("all", "logical", "contract") else "all",
         limit=max(1, min(limit, 100)),
     )
@@ -885,8 +653,6 @@ def search_instruments(
             if sym.startswith("DEMO-"):
                 continue
             if q_up and q_up not in sym.upper():
-                continue
-            if supported_types and "EQUITY" not in supported_types:
                 continue
             key = (sym.upper(), "NSE_EQ", "EQUITY")
             if key not in seen_keys and len(items) < max(1, min(limit, 100)):
@@ -917,55 +683,8 @@ def search_instruments(
     return _json_safe({
         "items": items,
         "cached_segments": master.cached_segments(),
-        "supported_instruments": list(supported_types) if supported_types else ["EQUITY", "FUTIDX", "FUTSTK", "OPTIDX", "OPTSTK"],
+        "supported_instruments": ["EQUITY", "FUTIDX", "FUTSTK", "OPTIDX", "OPTSTK"],
     })
-
-
-@app.get("/api/strategies/specs")
-def strategy_specs() -> dict[str, Any]:
-    from .strategies import STRATEGY_SPECS
-
-    return {k: v.as_dict() for k, v in STRATEGY_SPECS.items()}
-
-
-@app.post("/api/strategies/capability")
-def strategy_capability(body: dict = _BODY_REQ) -> dict[str, Any]:
-    from .data.store import BarStore
-    from .strategies import STRATEGY_SPECS, STRATEGY_TIMEFRAME, check_capability
-    from .types import Instrument, Segment
-
-    strat = str(body.get("strategy") or "")
-    if strat not in STRATEGY_SPECS:
-        raise HTTPException(404, f"Unknown strategy {strat!r}")
-    tf = str(body.get("timeframe") or STRATEGY_TIMEFRAME.get(strat, "daily"))
-    inst_map: dict[str, Instrument] = {}
-    for item in body.get("instruments") or []:
-        sym = str(item.get("symbol") or "").strip()
-        if not sym:
-            continue
-        seg_raw = str(item.get("segment") or "NSE_EQ")
-        inst_map[sym] = Instrument(
-            security_id=str(item.get("security_id") or sym),
-            symbol=sym,
-            segment=Segment(seg_raw),
-            instrument_type=str(item.get("instrument_type") or item.get("instrument") or "EQUITY"),
-            lot_size=int(item.get("lot_size") or 1),
-            margin_pct=float(item.get("margin_pct") or 1.0),
-        )
-    res = check_capability(
-        STRATEGY_SPECS[strat],
-        inst_map,
-        tf,
-        bar_store=BarStore(_data_dir()),
-        date_from=body.get("date_from"),
-        date_to=body.get("date_to"),
-    )
-    return _json_safe(res.as_dict())
-
-
-@app.get("/api/backtests/runs")
-def backtest_runs(strategy: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-    return _json_safe(StateRepository(_db()).list_backtest_runs(strategy=strategy, limit=limit))
 
 
 @app.post("/api/reports/reconcile")
@@ -1027,20 +746,6 @@ def ops_preflight(require_static_ip: bool = True) -> dict[str, Any]:
     return _json_safe(run_live_preflight(Settings.load(), require_static_ip=require_static_ip).as_dict())
 
 
-@app.get("/api/ops/promotion/{strategy}")
-def ops_promotion(strategy: str, bt_expectancy: float | None = None) -> dict[str, Any]:
-    from .execution.journal import TradeJournal
-    from .ops import evaluate_paper_promotion
-
-    return _json_safe(
-        evaluate_paper_promotion(
-            TradeJournal(_data_dir() / "journal"),
-            _safe_name(strategy),
-            backtest_expectancy_inr=bt_expectancy,
-        )
-    )
-
-
 @app.post("/api/ops/backup")
 def ops_backup(body: dict | None = _BODY_NONE) -> dict[str, Any]:
     from .ops import create_backup, verify_backup_restore
@@ -1091,122 +796,14 @@ async def stream_events_sse(request: Request, after_id: int = 0, run_id: str | N
 # ---- Strategy Internals & Charts ----------------------------------------
 
 
-@app.get("/api/strategies/{strategy}/bars")
-def strategy_bars(
-    strategy: str,
-    symbol: str | None = None,
-    timeframe: str | None = None,
-    mode: str | None = None,
-    limit: int = 300,
-) -> dict:
-    from .backtest.indicators import bollinger, ema, keltner, vwap_session
-    from .data.instruments import InstrumentMaster
-    from .data.store import BarStore
-    from .scenario import load_effective_scenario
-
-    cfg_dir = _data_dir().parent / "config"
-    if not cfg_dir.exists():
-        cfg_dir = Path("config")
-    sc = load_effective_scenario(
-        cfg_dir,
-        _safe_name(strategy),
-        mode=mode,
-        master=InstrumentMaster(_data_dir() / "instruments"),
-    )
-    target_sym = symbol or sc.names()[0]
-    tf = timeframe or ("daily" if sc.timeframe == "daily" else f"{sc.bar_interval_min}m")
-
-    store = BarStore(_data_dir())
-    try:
-        frame = store.load(target_sym, tf)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    if frame is None or frame.empty:
-        return {"strategy": strategy, "symbol": target_sym, "timeframe": tf, "last_ts": None, "bars": [], "overlays": {}}
-
-    frame = frame.tail(max(10, min(limit, 2000))).copy()
-    overlays: dict[str, list[dict]] = {}
-    if strategy == "s2-vwap" and tf != "daily":
-        vwap_s, band_std = vwap_session(frame)
-        overlays["vwap"] = _series_points(vwap_s)
-        overlays["vwap_upper"] = _series_points(vwap_s + 2.0 * band_std)
-        overlays["vwap_lower"] = _series_points(vwap_s - 2.0 * band_std)
-    elif strategy == "s5-squeeze":
-        bb = bollinger(frame["close"])
-        kc = keltner(frame)
-        overlays["bb_upper"] = _series_points(bb["upper"])
-        overlays["bb_lower"] = _series_points(bb["lower"])
-        overlays["kc_upper"] = _series_points(kc["upper"])
-        overlays["kc_lower"] = _series_points(kc["lower"])
-    elif strategy == "s3-momentum":
-        overlays["ema_20"] = _series_points(ema(frame["close"], 20))
-        overlays["ema_50"] = _series_points(ema(frame["close"], 50))
-
-    bars_out = []
-    for ts, row in frame.iterrows():
-        bars_out.append({
-            "time": ts.isoformat(),
-            "open": float(row["open"]),
-            "high": float(row["high"]),
-            "low": float(row["low"]),
-            "close": float(row["close"]),
-            "volume": float(row.get("volume", 0.0) or 0.0),
-        })
-    return _json_safe({
-        "strategy": strategy,
-        "symbol": target_sym,
-        "timeframe": tf,
-        "symbols": sc.names(),
-        "last_ts": bars_out[-1]["time"] if bars_out else None,
-        "bars": bars_out,
-        "overlays": overlays,
-    })
-
-
-def _series_points(series: pd.Series) -> list[dict]:
-    out: list[dict] = []
-    for ts, val in series.items():
-        if pd.notna(val) and math.isfinite(float(val)):
-            out.append({"time": ts.isoformat(), "value": float(val)})
-    return out
-
-
-# ---- Background Jobs (Backtest / Compare / Validate / Data) -------------
-
-
 @app.get("/api/jobs")
 def list_jobs(limit: int = 30) -> list[dict]:
     return _json_safe(_jobs().list_jobs(limit=limit))
 
 
-@app.post("/api/jobs/backtest")
-def submit_backtest(body: dict = _BODY_REQ) -> dict:
-    return _json_safe(_jobs().run_backtest(body))
-
-
-@app.post("/api/jobs/compare")
-def submit_compare(body: dict = _BODY_EMPTY) -> dict:
-    return _json_safe(_jobs().run_compare(body))
-
-
-@app.post("/api/jobs/validate")
-def submit_validate(body: dict = _BODY_REQ) -> dict:
-    return _json_safe(_jobs().run_validate(body))
-
-
 @app.post("/api/jobs/data/fetch")
 def submit_data_fetch(body: dict = _BODY_REQ) -> dict:
     return _json_safe(_jobs().run_data_fetch(body))
-
-
-@app.post("/api/jobs/data/fetch-strategy")
-def submit_strategy_fetch(body: dict = _BODY_REQ) -> dict:
-    return _json_safe(_jobs().run_strategy_fetch(body))
-
-
-@app.post("/api/jobs/data/demo")
-def submit_demo_populate() -> dict:
-    return _json_safe(_jobs().run_demo_populate())
 
 
 @app.post("/api/jobs/data/instruments")
