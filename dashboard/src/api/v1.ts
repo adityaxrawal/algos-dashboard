@@ -153,6 +153,51 @@ export interface StreamFrame {
   data: Record<string, unknown>;
 }
 
+// ---- account (ACC-*) ------------------------------------------------------
+
+export interface Reconciliation {
+  status: "match" | "mismatch" | "no_local";
+  diffs: { symbol: string; security_id: string; local_qty: number; broker_qty: number; delta: number }[];
+  local_count: number;
+  broker_count: number;
+  checked_at: string;
+}
+
+export type AccountListResp = Page<Record<string, unknown>> & {
+  synced_at: string | null;
+  source: string;
+  reconciliation?: Reconciliation;
+};
+
+// ---- watchlists ------------------------------------------------------------
+
+export interface WatchlistSummary {
+  watchlist_id: string;
+  name: string;
+  item_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WatchlistItem {
+  instrument_id: string;
+  position: number;
+  symbol: string | null;
+  segment: string | null;
+  instrument_type: string | null;
+  security_id: string | null;
+  lot_size: number | null;
+  expiry: string | null;
+  strike: string | null;
+  option_type: string | null;
+  kind: string | null;
+  in_master: boolean;
+}
+
+export interface WatchlistDetail extends WatchlistSummary {
+  items: WatchlistItem[];
+}
+
 // ---- calls ----------------------------------------------------------------
 
 const qs = (params: Record<string, string | number | undefined | null>) => {
@@ -198,6 +243,31 @@ export const v1 = {
     req<void>("/api/v1/broker/credentials", { method: "PUT", body: JSON.stringify(body) }),
   renewToken: () => req<BrokerStatus>("/api/v1/broker/token/renew", { method: "POST" }),
   ipStatus: () => req<IpStatus>("/api/v1/broker/ip-status"),
+
+  // ACC
+  funds: (refresh = false) =>
+    req<{ funds: Record<string, unknown>; synced_at: string | null; source: string }>(
+      `/api/v1/account/funds${qs({ refresh: refresh ? "true" : "" })}`,
+    ),
+  accountList: (
+    block: "holdings" | "positions" | "orders" | "trades",
+    params: { refresh?: boolean; status?: string; limit?: number; cursor?: string } = {},
+  ) => req<AccountListResp>(`/api/v1/account/${block}${qs({ ...params, refresh: params.refresh ? "true" : "" })}`),
+  syncAccount: () =>
+    req<{ job_id: string; status: string; submitted_at: string }>("/api/v1/account/sync", { method: "POST" }),
+
+  // INS-04..08 watchlists
+  watchlists: () => req<{ items: WatchlistSummary[] }>("/api/v1/watchlists"),
+  createWatchlist: (name: string) =>
+    req<WatchlistSummary>("/api/v1/watchlists", { method: "POST", body: JSON.stringify({ name }) }),
+  getWatchlist: (id: string) => req<WatchlistDetail>(`/api/v1/watchlists/${encodeURIComponent(id)}`),
+  updateWatchlist: (id: string, patch: { name?: string; instrument_ids?: string[] }) =>
+    req<WatchlistDetail>(`/api/v1/watchlists/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  deleteWatchlist: (id: string) =>
+    req<void>(`/api/v1/watchlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>

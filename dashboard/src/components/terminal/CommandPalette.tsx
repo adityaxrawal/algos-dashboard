@@ -3,6 +3,7 @@ import { useTerminalStore } from "../../store/terminalStore";
 
 const WORKSPACE_MNEMONICS = [
   { cmd: "FLEET", desc: "F1: Multi-Strategy Fleet Command Matrix" },
+  { cmd: "INSTRUMENTS", desc: "F3: Instrument master search & watchlists" },
   { cmd: "BT", desc: "F4: Interactive Backtest & Validation Lab" },
   { cmd: "BLOTTER", desc: "F5: Execution Blotter, Risk & Dhan Account" },
   { cmd: "DATA", desc: "F6: Market data coverage, ingest, gaps & quality" },
@@ -10,6 +11,7 @@ const WORKSPACE_MNEMONICS = [
   { cmd: "SETTINGS", desc: "F8: System Settings, Alerts, Audit & Specs" },
   { cmd: "BROKER", desc: "F9: Dhan connection, token, static IP, pre-flight" },
   { cmd: "SYSTEM", desc: "F10: Health, RT-01 alerts, jobs, workers, logs" },
+  { cmd: "ACCOUNT", desc: "F11: Funds, holdings, positions, orders, trades" },
   { cmd: "KILL ALL", desc: "EMERGENCY: Flatten & Halt All Active Workers" },
 ];
 
@@ -65,6 +67,7 @@ export function CommandPalette() {
       return;
     }
     if (clean === "FLEET" || clean === "F1") return setWorkspace("F1_FLEET");
+    if (clean === "INSTRUMENTS" || clean === "F3") return setWorkspace("F3_INSTRUMENTS");
     if (clean.startsWith("BT") || clean === "F4") return setWorkspace("F4_BACKTEST");
     if (clean === "BLOTTER" || clean === "F5") return setWorkspace("F5_BLOTTER");
     if (clean === "DATA" || clean === "F6") return setWorkspace("F6_DATA");
@@ -72,6 +75,7 @@ export function CommandPalette() {
     if (clean === "SETTINGS" || clean === "F8") return setWorkspace("F8_SETTINGS");
     if (clean === "BROKER" || clean === "F9") return setWorkspace("F9_BROKER");
     if (clean === "SYSTEM" || clean === "F10") return setWorkspace("F10_SYSTEM");
+    if (clean === "ACCOUNT" || clean === "F11") return setWorkspace("F11_ACCOUNT");
 
     // "S2 LIVE" / "S2 PAPER" / "S2 BT" — index into the ordered spec registry.
     const parts = clean.split(/\s+/);

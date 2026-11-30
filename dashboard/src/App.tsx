@@ -11,7 +11,9 @@ import { BacktestLabView } from "./views/BacktestLabView";
 import { BlotterRiskView } from "./views/BlotterRiskView";
 import { BrokerView } from "./views/BrokerView";
 import { DataPipelineView } from "./views/DataPipelineView";
+import { AccountView } from "./views/AccountView";
 import { FleetView } from "./views/FleetView";
+import { InstrumentsView } from "./views/InstrumentsView";
 import { LogsView } from "./views/LogsView";
 import { SettingsView } from "./views/SettingsView";
 import { SystemView } from "./views/SystemView";
@@ -20,6 +22,7 @@ import { StrategyTerminalView } from "./views/StrategyTerminalView";
 const FKEY_MAP: Record<string, WorkspaceId> = {
   F1: "F1_FLEET",
   F2: "F2_STRATEGY",
+  F3: "F3_INSTRUMENTS",
   F4: "F4_BACKTEST",
   F5: "F5_BLOTTER",
   F6: "F6_DATA",
@@ -27,6 +30,7 @@ const FKEY_MAP: Record<string, WorkspaceId> = {
   F8: "F8_SETTINGS",
   F9: "F9_BROKER",
   F10: "F10_SYSTEM",
+  F11: "F11_ACCOUNT",
 };
 
 function App() {
@@ -143,6 +147,7 @@ function App() {
         <ErrorBoundary key={workspace} label={workspace}>
           {workspace === "F1_FLEET" && <FleetView />}
           {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
+          {workspace === "F3_INSTRUMENTS" && <InstrumentsView />}
           {workspace === "F4_BACKTEST" && <BacktestLabView />}
           {workspace === "F5_BLOTTER" && <BlotterRiskView />}
           {workspace === "F6_DATA" && <DataPipelineView />}
@@ -150,6 +155,7 @@ function App() {
           {workspace === "F8_SETTINGS" && <SettingsView />}
           {workspace === "F9_BROKER" && <BrokerView />}
           {workspace === "F10_SYSTEM" && <SystemView />}
+          {workspace === "F11_ACCOUNT" && <AccountView />}
         </ErrorBoundary>
       </main>
 
@@ -167,7 +173,7 @@ function App() {
       </nav>
 
       <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · F9:BROKER · F10:SYSTEM · ⌘K:COMMAND</span>
+        <span>F1:FLEET · F2:STRATEGY · F3:INSTRUMENTS · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · F9:BROKER · F10:SYSTEM · F11:ACCOUNT · ⌘K:COMMAND</span>
         <span
           className={statusLevel === "err" ? "neg" : statusLevel === "ok" ? "pos" : statusLevel === "info" ? "amber" : "muted"}
         >
