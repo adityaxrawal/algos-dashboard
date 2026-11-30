@@ -21,3 +21,5 @@ dashboard/dist/
 # Docs & tests (local only, never tracked)
 /docs/
 /tests/
+AGENTS.md
+CLAUDE.md
