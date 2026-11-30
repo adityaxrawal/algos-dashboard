@@ -63,7 +63,30 @@ async def _lifespan(_app: FastAPI):
             logger.warning("marked %d stale job(s) as failed after restart", stale)
     except Exception:
         logger.warning("stale-job recovery skipped", exc_info=True)
+
+    # RT-01: telemetry bus -> sequenced stream hub.
+    from .api_v1.realtime import hub as stream_hub
+
+    stream_hub.bind_loop(asyncio.get_running_loop())
+    TELEMETRY_BUS.remove_listener(stream_hub.on_telemetry)  # idempotent on reload
+    TELEMETRY_BUS.add_listener(stream_hub.on_telemetry)
+
+    # Token-expiry watcher: pushes system alerts at T-60/T-15 min via RT-01.
+    stop_watcher = threading.Event()
+    try:
+        from .services.broker import TokenExpiryWatcher
+        from .services.broker import get_status as _broker_status
+
+        watcher = TokenExpiryWatcher(_broker_status, TELEMETRY_BUS.emit)
+        threading.Thread(
+            target=watcher.run_forever, args=(stop_watcher,), daemon=True, name="token-watcher"
+        ).start()
+    except Exception:
+        logger.warning("token watcher not started", exc_info=True)
+
     yield
+    stop_watcher.set()
+    TELEMETRY_BUS.remove_listener(stream_hub.on_telemetry)
 
 
 app = FastAPI(title="algo-dashboard bridge", version="0.2.0", lifespan=_lifespan)
