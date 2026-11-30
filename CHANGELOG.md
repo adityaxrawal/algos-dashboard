@@ -2,7 +2,27 @@
 
 ## Unreleased
 
-### M1 — data layer (built)
+### M2 — broker connection & system health (built)
+
+- **BRK-01..04** under `/api/v1`: status (masked id, token validity/expiry,
+  data plan, API health, 60 s cache), **write-only** credentials (atomic
+  `.env` write + immediate apply, never echoed/logged), token revalidate
+  (Dhan has no renew API — verified in official docs), static-IP status that
+  prefers Dhan's own `detectedIP`/`ipMatchStatus`/`ordersAllowed`
+  (live-verified; `IpGetItem` model extended with the 3 fields real Dhan
+  returns).
+- **RT-01** `WS /api/v1/ws/stream`: shared seq counter, ring buffer (2 000),
+  snapshots on connect, `resume` op (snapshot fallback when uncovered),
+  15 s heartbeats, token auth (4401) and unknown-channel close (4400);
+  telemetry bus gained a listener hook.
+- **TokenExpiryWatcher**: T-60 min / T-15 min system alerts through RT-01,
+  deduped per threshold+expiry, fake-clock testable (SimulatedClock).
+- **UI**: new F9 BROKER page (status, write-only credential form, renew,
+  IP whitelist, pre-flight) and F10 SYSTEM page (health strip, RT-01 alert
+  feed + connection chip, jobs, workers, log tail); shared `JobsPanel`
+  extracted and reused by F6.
+
+## Unreleased — M1 (previous)
 
 - **Migration v3 + v4** (append-only): `instruments` + `candle_coverage`
   tables, `jobs.dedupe_key`/`ingest_fingerprint` columns with a partial
