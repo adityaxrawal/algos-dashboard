@@ -215,6 +215,54 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         DROP TABLE IF EXISTS configs;
         """,
     ),
+    (
+        3,
+        "m1_data_layer",
+        """
+        CREATE TABLE IF NOT EXISTS instruments (
+            instrument_id TEXT PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            name TEXT,
+            segment TEXT NOT NULL,
+            instrument_type TEXT NOT NULL,
+            security_id TEXT,
+            lot_size INTEGER,
+            tick_size NUMERIC,
+            expiry TEXT,
+            strike NUMERIC,
+            option_type TEXT,
+            underlying TEXT,
+            margin_pct NUMERIC,
+            valid_from TEXT,
+            valid_to TEXT,
+            master_synced_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_instruments_symbol_seg ON instruments(symbol, segment);
+        CREATE INDEX IF NOT EXISTS idx_instruments_seg_type ON instruments(segment, instrument_type);
+        CREATE INDEX IF NOT EXISTS idx_instruments_security ON instruments(security_id);
+        CREATE TABLE IF NOT EXISTS candle_coverage (
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            first_ts TEXT,
+            last_ts TEXT,
+            bar_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (symbol, timeframe)
+        );
+        ALTER TABLE jobs ADD COLUMN dedupe_key TEXT;
+        ALTER TABLE jobs ADD COLUMN ingest_fingerprint TEXT;
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_jobs_active_ingest
+            ON jobs(ingest_fingerprint)
+            WHERE ingest_fingerprint IS NOT NULL AND status IN ('queued', 'running');
+        """,
+    ),
+    (
+        4,
+        "instruments_add_kind",
+        """
+        ALTER TABLE instruments ADD COLUMN kind TEXT NOT NULL DEFAULT 'contract';
+        """,
+    ),
 ]
 
 

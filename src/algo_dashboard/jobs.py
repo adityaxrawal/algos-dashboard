@@ -1,14 +1,17 @@
-"""Async background job runner for data ingestion."""
+"""Async background job runner for data ingestion and system jobs."""
 
 from __future__ import annotations
 
 import calendar
+import json
 import logging
+import sqlite3
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .config import Settings
@@ -16,19 +19,44 @@ from .data.dhan_client import DhanAuthError, DhanClient
 from .data.instruments import InstrumentMaster
 from .data.store import BarStore
 from .data.ws_feed import TELEMETRY_BUS
-from .errors import classify_exception, report_critical_error
+from .errors import AppError, classify_exception, report_critical_error
 from .logging_setup import log_context
 
 logger = logging.getLogger(__name__)
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+# Cooperative cancellation: JobRunner binds the current job's event here so
+# long-running job functions can poll `cancel_requested()` between chunks.
+_CANCEL_EVENT: ContextVar[threading.Event | None] = ContextVar("job_cancel_event", default=None)
+
+
+class JobCancelled(Exception):
+    """Raised inside a job function when a cancel has been requested."""
+
+
+def cancel_requested() -> bool:
+    ev = _CANCEL_EVENT.get()
+    return bool(ev is not None and ev.is_set())
+
+
+def check_cancelled() -> None:
+    if cancel_requested():
+        raise JobCancelled()
 
 
 @dataclass
 class JobRecord:
     job_id: str
     kind: str
-    status: str = "queued"  # queued | running | completed | failed
+    status: str = "queued"  # queued | running | completed | failed | cancelled
     progress: int = 0
-    created_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+    params: dict[str, Any] | None = None
+    ingest_fingerprint: str | None = None
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
+    created_at: str = field(default_factory=_utc_now_iso)
     finished_at: str | None = None
     logs: list[str] = field(default_factory=list)
     result: dict[str, Any] | None = None
@@ -48,6 +76,7 @@ class JobRecord:
             "result": self.result,
             "error": self.error,
             "error_code": self.error_code,
+            "cancel_requested": self.cancel_event.is_set(),
         }
 
 
@@ -130,12 +159,96 @@ def _resolve_date_range(
 
 
 class JobRunner:
-    """Thread-pool job executor with live status & TelemetryBus updates."""
+    """Thread-pool job executor with live status & TelemetryBus updates.
 
-    def __init__(self, max_workers: int = 2) -> None:
+    When ``db_factory`` is provided every state transition is persisted to the
+    ``jobs`` table (crash recovery + cross-restart duplicate detection).
+    """
+
+    def __init__(self, max_workers: int = 2, db_factory=None) -> None:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="algod-job")
         self._jobs: dict[str, JobRecord] = {}
         self._lock = threading.Lock()
+        self._db_factory = db_factory
+
+    # ---- persistence -----------------------------------------------------
+
+    def _persist(self, rec: JobRecord) -> None:
+        if self._db_factory is None:
+            return
+        try:
+            db = self._db_factory()
+            with db.transaction() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO jobs
+                        (job_id, job_type, status, progress_pct, params_json,
+                         result_json, error, created_at, updated_at, dedupe_key, ingest_fingerprint)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(job_id) DO UPDATE SET
+                        status = excluded.status,
+                        progress_pct = excluded.progress_pct,
+                        result_json = excluded.result_json,
+                        error = excluded.error,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        rec.job_id,
+                        rec.kind,
+                        rec.status,
+                        float(rec.progress),
+                        json.dumps(rec.params or {}),
+                        json.dumps(rec.result) if rec.result is not None else None,
+                        rec.error,
+                        rec.created_at,
+                        _utc_now_iso(),
+                        rec.dedupe_key,
+                        rec.ingest_fingerprint,
+                    ),
+                )
+        except Exception:
+            logger.debug("failed to persist job %s", rec.job_id, exc_info=True)
+
+    def get_record(self, job_id: str) -> JobRecord | None:
+        with self._lock:
+            return self._jobs.get(job_id)
+
+    def request_cancel(self, job_id: str) -> dict[str, Any] | None:
+        """Request cooperative cancellation. Returns the job dict or None."""
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            if rec is None:
+                return None
+            if rec.status in ("completed", "failed", "cancelled"):
+                return rec.to_dict()
+            rec.cancel_event.set()
+            if rec.status == "queued":
+                # _run() checks the event before flipping to running; flip now
+                # so the API can report cancelled immediately.
+                rec.status = "cancelled"
+                rec.finished_at = _utc_now_iso()
+                payload = rec.to_dict()
+            else:
+                payload = rec.to_dict()
+        self._persist(rec)
+        TELEMETRY_BUS.emit("job", payload, worker=f"job:{rec.kind}")
+        return payload
+
+    @staticmethod
+    def recover_stale_jobs(db) -> int:
+        """Mark jobs left `queued/running` by a crash as failed (boot recovery)."""
+        with db.transaction() as conn:
+            cur = conn.execute(
+                """
+                UPDATE jobs
+                   SET status = 'failed',
+                       error = 'interrupted by restart',
+                       updated_at = ?
+                 WHERE status IN ('queued', 'running')
+                """,
+                (_utc_now_iso(),),
+            )
+            return cur.rowcount
 
     def get(self, job_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -147,23 +260,46 @@ class JobRunner:
             items = sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
             return [j.to_dict() for j in items[:limit]]
 
-    def submit(self, kind: str, fn, *args, dedupe_key: str | None = None, **kwargs) -> dict[str, Any]:
+    def submit(
+        self,
+        kind: str,
+        fn,
+        *args,
+        dedupe_key: str | None = None,
+        params: dict[str, Any] | None = None,
+        ingest_fingerprint: str | None = None,
+        **kwargs,
+    ) -> dict[str, Any]:
         with self._lock:
             if dedupe_key:
                 for existing in self._jobs.values():
                     if existing.dedupe_key == dedupe_key and existing.status in ("queued", "running"):
                         return existing.to_dict()
             job_id = uuid.uuid4().hex[:10]
-            rec = JobRecord(job_id=job_id, kind=kind, dedupe_key=dedupe_key)
+            rec = JobRecord(
+                job_id=job_id,
+                kind=kind,
+                dedupe_key=dedupe_key,
+                params=params,
+                ingest_fingerprint=ingest_fingerprint,
+            )
             if len(self._jobs) >= 100:
                 finished = sorted(
-                    (j for j in self._jobs.values() if j.status in ("completed", "failed")),
+                    (j for j in self._jobs.values() if j.status in ("completed", "failed", "cancelled")),
                     key=lambda j: j.created_at,
                 )
                 for old in finished[: len(self._jobs) - 99]:
                     self._jobs.pop(old.job_id, None)
             self._jobs[job_id] = rec
             snapshot = rec.to_dict()
+
+        if ingest_fingerprint is not None:
+            # Cross-restart duplicate guard: the partial unique index on
+            # jobs(ingest_fingerprint) rejects a second active ingest; surface
+            # it as 409 CONFLICT with the existing job id.
+            self._insert_or_conflict(rec)
+        else:
+            self._persist(rec)
 
         def _log(msg: str, progress: int | None = None) -> None:
             with self._lock:
@@ -174,42 +310,106 @@ class JobRunner:
             TELEMETRY_BUS.emit("job", payload, worker=f"job:{kind}")
 
         def _run() -> None:
-            with log_context(correlation_id=job_id, worker=f"job:{kind}"):
-                with self._lock:
-                    rec.status = "running"
-                _log(f"Started {kind}", 5)
-                try:
-                    res = fn(_log, *args, **kwargs)
+            token = _CANCEL_EVENT.set(rec.cancel_event)
+            try:
+                with log_context(correlation_id=job_id, worker=f"job:{kind}"):
                     with self._lock:
-                        rec.result = res
-                        rec.progress = 100
-                        rec.status = "completed"
-                        rec.finished_at = datetime.now().isoformat(timespec="seconds")
-                    _log(f"Completed {kind}", 100)
-                except Exception as exc:
-                    app_err = classify_exception(exc)
-                    logger.exception("Job %s (%s) failed [%s]", job_id, kind, app_err.error_code)
-                    with self._lock:
-                        rec.status = "failed"
-                        rec.error = app_err.message
-                        rec.error_code = app_err.error_code
-                        rec.finished_at = datetime.now().isoformat(timespec="seconds")
-                    _log(f"Failed [{app_err.error_code}]: {app_err.message}")
-                    if isinstance(exc, DhanAuthError) or app_err.http_status >= 500:
-                        try:
-                            data_dir = Settings.load().data_dir
-                        except Exception:  # noqa: BLE001
-                            data_dir = None
-                        report_critical_error(
-                            source=f"job:{kind}:{job_id}",
-                            exc=app_err,
-                            data_dir=data_dir,
-                            worker=f"job:{kind}",
-                            dedupe_key=f"job-{kind}-{app_err.error_code}",
-                        )
+                        if rec.cancel_event.is_set():
+                            rec.status = "cancelled"
+                            rec.finished_at = _utc_now_iso()
+                            early = rec.to_dict()
+                        else:
+                            rec.status = "running"
+                            early = None
+                    if early is not None:
+                        self._persist(rec)
+                        TELEMETRY_BUS.emit("job", early, worker=f"job:{kind}")
+                        return
+                    _log(f"Started {kind}", 5)
+                    try:
+                        res = fn(_log, *args, **kwargs)
+                        with self._lock:
+                            rec.result = res
+                            rec.progress = 100
+                            rec.status = "completed"
+                            rec.finished_at = _utc_now_iso()
+                        _log(f"Completed {kind}", 100)
+                        self._persist(rec)
+                    except JobCancelled:
+                        with self._lock:
+                            rec.status = "cancelled"
+                            rec.finished_at = _utc_now_iso()
+                        _log(f"Cancelled {kind}", rec.progress)
+                        self._persist(rec)
+                    except Exception as exc:
+                        app_err = classify_exception(exc)
+                        logger.exception("Job %s (%s) failed [%s]", job_id, kind, app_err.error_code)
+                        with self._lock:
+                            rec.status = "failed"
+                            rec.error = app_err.message
+                            rec.error_code = app_err.error_code
+                            rec.finished_at = _utc_now_iso()
+                        _log(f"Failed [{app_err.error_code}]: {app_err.message}")
+                        self._persist(rec)
+                        if isinstance(exc, DhanAuthError) or app_err.http_status >= 500:
+                            try:
+                                data_dir = Settings.load().data_dir
+                            except Exception:  # noqa: BLE001
+                                data_dir = None
+                            report_critical_error(
+                                source=f"job:{kind}:{job_id}",
+                                exc=app_err,
+                                data_dir=data_dir,
+                                worker=f"job:{kind}",
+                                dedupe_key=f"job-{kind}-{app_err.error_code}",
+                            )
+            finally:
+                _CANCEL_EVENT.reset(token)
 
         self._pool.submit(_run)
         return snapshot
+
+    def _insert_or_conflict(self, rec: JobRecord) -> None:
+        assert self._db_factory is not None
+        db = self._db_factory()
+        try:
+            with db.transaction() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO jobs
+                        (job_id, job_type, status, progress_pct, params_json,
+                         result_json, error, created_at, updated_at, dedupe_key, ingest_fingerprint)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rec.job_id,
+                        rec.kind,
+                        rec.status,
+                        0.0,
+                        json.dumps(rec.params or {}),
+                        None,
+                        None,
+                        rec.created_at,
+                        _utc_now_iso(),
+                        rec.dedupe_key,
+                        rec.ingest_fingerprint,
+                    ),
+                )
+        except sqlite3.IntegrityError:
+            with db.connection() as conn:
+                row = conn.execute(
+                    "SELECT job_id FROM jobs WHERE ingest_fingerprint = ? "
+                    "AND status IN ('queued', 'running') LIMIT 1",
+                    (rec.ingest_fingerprint,),
+                ).fetchone()
+            with self._lock:
+                self._jobs.pop(rec.job_id, None)
+            raise AppError(
+                "An ingest job for this instrument/timeframe/range is already active",
+                error_code="CONFLICT",
+                http_status=409,
+                details={"existing_job_id": row[0] if row else None},
+            ) from None
 
     # ---- job implementations ----------------------------------------------
 
