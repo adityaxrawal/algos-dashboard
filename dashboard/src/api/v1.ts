@@ -118,6 +118,41 @@ export interface QualityFinding {
   detail: string;
 }
 
+// ---- broker (BRK-*) -------------------------------------------------------
+
+export interface BrokerStatus {
+  credentials_configured: boolean;
+  client_id_masked: string;
+  token: {
+    configured: boolean;
+    valid: boolean;
+    validity?: string;
+    expires_at?: string;
+    hours_until_expiry?: number;
+  };
+  data_plan: { configured: boolean; active: boolean; plan?: string; validity?: string };
+  api_health: { reachable: boolean; checked_at: string; error?: string; latency_source?: string };
+  checked_at: string;
+}
+
+export interface IpStatus {
+  current_ip: string | null;
+  registered_ips: string[];
+  whitelisted: boolean | null;
+  checked_at: string;
+  note: string;
+}
+
+// ---- RT-01 frame -----------------------------------------------------------
+
+export interface StreamFrame {
+  seq: number;
+  channel: string;
+  ts: string;
+  type: "snapshot" | "delta" | "heartbeat";
+  data: Record<string, unknown>;
+}
+
 // ---- calls ----------------------------------------------------------------
 
 const qs = (params: Record<string, string | number | undefined | null>) => {
@@ -156,6 +191,13 @@ export const v1 = {
     }),
   instruments: (params: { q?: string; segment?: string; instrument_type?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<InstrumentV1>>(`/api/v1/instruments${qs(params)}`),
+
+  // BRK
+  brokerStatus: (refresh = false) => req<BrokerStatus>(`/api/v1/broker/status${qs({ refresh: refresh ? "true" : "" })}`),
+  putCredentials: (body: { client_id: string; access_token: string }) =>
+    req<void>("/api/v1/broker/credentials", { method: "PUT", body: JSON.stringify(body) }),
+  renewToken: () => req<BrokerStatus>("/api/v1/broker/token/renew", { method: "POST" }),
+  ipStatus: () => req<IpStatus>("/api/v1/broker/ip-status"),
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>

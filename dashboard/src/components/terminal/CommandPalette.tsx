@@ -8,6 +8,8 @@ const WORKSPACE_MNEMONICS = [
   { cmd: "DATA", desc: "F6: Market data coverage, ingest, gaps & quality" },
   { cmd: "LOGS", desc: "F7: Live Worker Logs & Alerts" },
   { cmd: "SETTINGS", desc: "F8: System Settings, Alerts, Audit & Specs" },
+  { cmd: "BROKER", desc: "F9: Dhan connection, token, static IP, pre-flight" },
+  { cmd: "SYSTEM", desc: "F10: Health, RT-01 alerts, jobs, workers, logs" },
   { cmd: "KILL ALL", desc: "EMERGENCY: Flatten & Halt All Active Workers" },
 ];
 
@@ -68,6 +70,8 @@ export function CommandPalette() {
     if (clean === "DATA" || clean === "F6") return setWorkspace("F6_DATA");
     if (clean === "LOGS" || clean === "F7") return setWorkspace("F7_LOGS");
     if (clean === "SETTINGS" || clean === "F8") return setWorkspace("F8_SETTINGS");
+    if (clean === "BROKER" || clean === "F9") return setWorkspace("F9_BROKER");
+    if (clean === "SYSTEM" || clean === "F10") return setWorkspace("F10_SYSTEM");
 
     // "S2 LIVE" / "S2 PAPER" / "S2 BT" — index into the ordered spec registry.
     const parts = clean.split(/\s+/);

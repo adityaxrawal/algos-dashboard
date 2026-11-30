@@ -1,9 +1,11 @@
 import {
+  Activity,
   BarChart3,
   Cpu,
   Database,
   FileText,
   FlaskConical,
+  Landmark,
   Layers,
   Settings as SettingsIcon,
 } from "lucide-react";
@@ -18,6 +20,8 @@ const NAV_ITEMS: { id: WorkspaceId; fkey: string; label: string; icon: typeof La
   { id: "F6_DATA", fkey: "F6", label: "MARKET DATA", icon: Database },
   { id: "F7_LOGS", fkey: "F7", label: "LOGS & ALERTS", icon: FileText },
   { id: "F8_SETTINGS", fkey: "F8", label: "SETTINGS", icon: SettingsIcon },
+  { id: "F9_BROKER", fkey: "F9", label: "BROKER", icon: Landmark },
+  { id: "F10_SYSTEM", fkey: "F10", label: "SYSTEM", icon: Activity },
 ];
 
 export function SideRail() {
