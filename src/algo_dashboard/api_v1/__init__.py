@@ -6,6 +6,7 @@ singleton lazily (via `common.runner()`) to avoid circular imports.
 
 from fastapi import APIRouter
 
+from .account import router as account_router
 from .broker import router as broker_router
 from .instruments import router as instruments_router
 from .market_data import router as market_data_router
@@ -19,6 +20,7 @@ router.include_router(system_router)
 router.include_router(instruments_router)
 router.include_router(market_data_router)
 router.include_router(broker_router)
+router.include_router(account_router)
 router.include_router(realtime_router)
 
 # RT-01 snapshot providers (state as-of-current-seq on connect/resume)
