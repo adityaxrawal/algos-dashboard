@@ -57,6 +57,13 @@ class PendingOrder:
     bars_held: int = 0
 
 
+def _bump_day(skip_log: dict[str, dict[str, int]], ts, reason: str, count: int = 1) -> None:
+    """Attribute a skip to its calendar day (A6-i per-day skip log)."""
+    day = ts.strftime("%Y-%m-%d") if hasattr(ts, "strftime") else str(ts)[:10]
+    per_day = skip_log.setdefault(day, {})
+    per_day[reason] = per_day.get(reason, 0) + count
+
+
 @dataclass
 class Context:
     """Read-only view handed to strategies on each bar."""
@@ -72,9 +79,11 @@ class Context:
     daily_history: dict[str, pd.DataFrame] = field(default_factory=dict)
     benchmark_history: dict[str, pd.DataFrame] = field(default_factory=dict)
     diagnostics: dict[str, int] = field(default_factory=dict)
+    skip_log: dict[str, dict[str, int]] = field(default_factory=dict)
 
     def record_skip(self, reason: str, count: int = 1) -> None:
         self.diagnostics[reason] = self.diagnostics.get(reason, 0) + count
+        _bump_day(self.skip_log, self.now, reason, count)
 
     def history_of(self, symbol: str, n: int | None = None) -> pd.DataFrame:
         frame = self.history[symbol]
@@ -103,6 +112,7 @@ class BacktestResult:
     final_cash: float
     final_positions: dict[str, Position] = field(default_factory=dict)
     skipped_trades: dict[str, int] = field(default_factory=dict)
+    skip_log: dict[str, dict[str, int]] = field(default_factory=dict)
     rejected_count: int = 0
 
     def summary(self) -> dict:
@@ -165,6 +175,7 @@ class BacktestEngine:
             "rejected_margin": 0,
             "circuit_locked": 0,
         }
+        self._skip_log: dict[str, dict[str, int]] = {}
         self._rejected_count: int = 0
 
     # ---- public API -------------------------------------------------------
@@ -358,6 +369,7 @@ class BacktestEngine:
             final_cash=self.cash,
             final_positions=dict(self.positions),
             skipped_trades=dict(self._diagnostics),
+            skip_log={d: dict(r) for d, r in self._skip_log.items()},
             rejected_count=int(self._rejected_count),
         )
 
@@ -383,7 +395,7 @@ class BacktestEngine:
                 )
                 order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
                 fill_price = self._try_fill(
-                    order, pd.Series({"open": price, "high": price, "low": price, "close": price})
+                    order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts
                 )
                 self._apply_fill(order, fill_price if fill_price is not None else price, ts)
 
@@ -414,7 +426,7 @@ class BacktestEngine:
                 reason="missed-eod square-off",
             )
             order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
-            fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}))
+            fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts)
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
             self.pending = [
                 o for o in self.pending
@@ -466,7 +478,7 @@ class BacktestEngine:
                 )
                 order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
                 fill_price = self._try_fill(
-                    order, pd.Series({"open": price, "high": price, "low": price, "close": price})
+                    order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts
                 )
                 self._apply_fill(order, fill_price if fill_price is not None else price, ts)
                 self.pending = [o for o in self.pending if o.intent.symbol != sym]
@@ -513,7 +525,7 @@ class BacktestEngine:
             )
             order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
             fill_price = self._try_fill(
-                order, pd.Series({"open": price, "high": price, "low": price, "close": price})
+                order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts
             )
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
             self.pending = [o for o in self.pending if o.intent.symbol != sym]
@@ -586,7 +598,7 @@ class BacktestEngine:
             )
             order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
             fill_price = self._try_fill(
-                order, pd.Series({"open": raw_px, "high": raw_px, "low": raw_px, "close": raw_px})
+                order, pd.Series({"open": raw_px, "high": raw_px, "low": raw_px, "close": raw_px}), ts
             )
             self._apply_fill(order, fill_price if fill_price is not None else raw_px, ts)
             self.pending = [o for o in self.pending if o.intent.symbol != sym]
@@ -609,7 +621,12 @@ class BacktestEngine:
             benchmark_history=benchmark_history or {},
             daily_history=daily_history or {},
             diagnostics=self._diagnostics,
+            skip_log=self._skip_log,
         )
+
+    def _bump_skip(self, reason: str, ts, count: int = 1) -> None:
+        self._diagnostics[reason] = self._diagnostics.get(reason, 0) + count
+        _bump_day(self._skip_log, ts, reason, count)
 
     def _equity(self, last_prices: dict[str, float]) -> float:
         margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
@@ -622,12 +639,12 @@ class BacktestEngine:
         pos = self.positions.get(intent.symbol)
         is_reducing = pos is not None and pos.is_open and (pos.quantity * intent.side.sign < 0)
         if not is_reducing and inst.instrument_type.upper().startswith("OPT") and intent.side == Side.SELL:
-            self._diagnostics["skipped_option_short"] = self._diagnostics.get("skipped_option_short", 0) + 1
+            self._bump_skip("skipped_option_short", ts)
             self._rejected_count += 1
             self.order_log.append(_order_row(ts, intent, "rejected", "short options disallowed"))
             return
         if not is_reducing and self.calendar is not None and not self.calendar.is_trading_day(ts.date()):
-            self._diagnostics["skipped_holiday"] = self._diagnostics.get("skipped_holiday", 0) + 1
+            self._bump_skip("skipped_holiday", ts)
             self.order_log.append(_order_row(ts, intent, "rejected", "nse holiday"))
             return
         reason = self._risk_approve(intent, ts, ref_price, inst.lot_size)
@@ -685,7 +702,7 @@ class BacktestEngine:
                     continue
                 bar = data[sym].loc[ts]
             order.bars_held += 1
-            fill_price = self._try_fill(order, bar)
+            fill_price = self._try_fill(order, bar, ts)
             if fill_price is not None:
                 pos_before = self.positions.get(sym)
                 was_reducing = (
@@ -703,15 +720,15 @@ class BacktestEngine:
                 still.append(order)
         self.pending = still
 
-    def _try_fill(self, order: PendingOrder, bar: pd.Series) -> float | None:
+    def _try_fill(self, order: PendingOrder, bar: pd.Series, ts: pd.Timestamp) -> float | None:
         intent = order.intent
         side = intent.side
         tick = order.instrument.tick_size
         if bool(bar.get("circuit_locked", False)) or bool(bar.get("halted", False)):
-            self._diagnostics["circuit_locked"] = self._diagnostics.get("circuit_locked", 0) + 1
+            self._bump_skip("circuit_locked", ts)
             return None
         if self.reject_zero_volume_fills and float(bar.get("volume", 1.0)) <= 0:
-            self._diagnostics["skipped_data"] = self._diagnostics.get("skipped_data", 0) + 1
+            self._bump_skip("skipped_data", ts)
             return None
         o, high, low = float(bar["open"]), float(bar["high"]), float(bar["low"])
 
@@ -775,7 +792,7 @@ class BacktestEngine:
 
         if acc.opened_or_scaled:
             if -acc.cash_delta > self.cash:
-                self._diagnostics["rejected_margin"] = self._diagnostics.get("rejected_margin", 0) + 1
+                self._bump_skip("rejected_margin", ts)
                 self._rejected_count += 1
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
@@ -914,7 +931,7 @@ class BacktestEngine:
             )
             inst = self.instruments[sym]
             order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
-            fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}))
+            fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts)
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
 
 

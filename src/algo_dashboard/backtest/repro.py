@@ -86,6 +86,10 @@ def write_backtest_diagnostic_artifacts(
         "available": True,
         "run_id": run_id,
         "skipped_trades": {str(k): int(v) for k, v in (result.skipped_trades or {}).items()},
+        "skip_log": {
+            str(day): {str(reason): int(cnt) for reason, cnt in reasons.items()}
+            for day, reasons in sorted((result.skip_log or {}).items())
+        },
         "rejected_count": int(result.rejected_count or 0),
         "rejection_reasons": rej_reasons,
         "orders_total": len(orders_df),
