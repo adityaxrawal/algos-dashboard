@@ -1,0 +1,178 @@
+/**
+ * Typed client for the versioned API surface (`/api/v1`, docs/API_SPEC.md).
+ * Hand-written for M1; OpenAPI-generated types land with the M4 client codegen.
+ */
+import { req } from "./client";
+
+// ---- shared ---------------------------------------------------------------
+
+export interface Page<T> {
+  items: T[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface JobV1 {
+  job_id: string;
+  kind: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  progress: number;
+  params: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  error_code: string | null;
+  created_at: string;
+  updated_at?: string;
+  logs: string[];
+  cancel_requested: boolean;
+}
+
+export const TIMEFRAMES = ["1m", "5m", "15m", "25m", "60m", "daily"] as const;
+export type Timeframe = (typeof TIMEFRAMES)[number];
+
+// ---- system ---------------------------------------------------------------
+
+export interface SystemStatus {
+  generated_at: string;
+  version: string;
+  db: { ok: boolean; schema_version: number };
+  jobs: Record<string, number>;
+  dhan: { credentials_configured: boolean };
+  data: {
+    root: string;
+    symbols_with_files: Record<string, number>;
+    coverage_cells: number;
+  };
+  instruments: { rows: number };
+}
+
+// ---- instruments ----------------------------------------------------------
+
+export interface InstrumentV1 {
+  instrument_id: string;
+  symbol: string;
+  name: string | null;
+  segment: string;
+  instrument_type: string;
+  security_id: string | null;
+  lot_size: number | null;
+  tick_size: string | null;
+  expiry: string | null;
+  strike: string | null;
+  option_type: string | null;
+  underlying: string | null;
+  margin_pct: string | null;
+  kind: string;
+  master_synced_at: string | null;
+}
+
+// ---- market data ----------------------------------------------------------
+
+export interface CoverageCell {
+  symbol: string;
+  timeframe: string;
+  first_ts: string | null;
+  last_ts: string | null;
+  bar_count: number;
+  updated_at?: string;
+}
+
+export interface CoverageResp {
+  source: "table" | "scan";
+  generated_at: string;
+  cells: CoverageCell[];
+}
+
+export interface IngestBody {
+  symbols: { symbol: string; segment: string; instrument: string; security_id?: string }[];
+  timeframe: string;
+  from: string;
+  to: string;
+  on_gap?: "fill" | "skip";
+}
+
+export interface Candle {
+  ts: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: number;
+}
+
+export interface Gap {
+  symbol: string;
+  timeframe: string;
+  kind: "missing_day" | "intraday";
+  gap_start: string;
+  gap_end: string;
+  missing_bars: number;
+}
+
+export interface QualityFinding {
+  symbol: string;
+  timeframe: string;
+  check: string;
+  severity: "error" | "warning" | "info";
+  ts: string;
+  detail: string;
+}
+
+// ---- calls ----------------------------------------------------------------
+
+const qs = (params: Record<string, string | number | undefined | null>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
+
+export const v1 = {
+  // SYS
+  health: () => req<{ status: string; utc_time: string; db_ok: boolean; version: string }>("/api/v1/health"),
+  status: () => req<SystemStatus>("/api/v1/system/status"),
+  jobs: (params: { status?: string; kind?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<JobV1>>(`/api/v1/system/jobs${qs(params)}`),
+  job: (id: string) => req<JobV1>(`/api/v1/system/jobs/${encodeURIComponent(id)}`),
+  cancelJob: (id: string) => req<JobV1>(`/api/v1/system/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  resumeJob: (id: string) =>
+    req<{ job_id: string; status: string; resumed_from: string }>(
+      `/api/v1/system/jobs/${encodeURIComponent(id)}/resume`,
+      { method: "POST" },
+    ),
+  retryJob: (id: string) =>
+    req<{ job_id: string; status: string; retried_from: string }>(
+      `/api/v1/system/jobs/${encodeURIComponent(id)}/retry`,
+      { method: "POST" },
+    ),
+
+  // INS
+  syncInstruments: (body: { segments?: string[]; refresh?: boolean } = {}) =>
+    req<{ job_id: string; status: string; submitted_at: string }>("/api/v1/instruments/sync", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  instruments: (params: { q?: string; segment?: string; instrument_type?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<InstrumentV1>>(`/api/v1/instruments${qs(params)}`),
+
+  // MD
+  coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>
+    req<CoverageResp>(`/api/v1/market-data/coverage${qs(params)}`),
+  ingest: (body: IngestBody) =>
+    req<{ job_id: string; status: string; fingerprint: string; submitted_at: string }>("/api/v1/market-data/ingest", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  candles: (params: { symbol: string; timeframe: string; limit?: number; from?: string; to?: string }) =>
+    req<Page<Candle> & { symbol: string; timeframe: string; generated_at: string }>(
+      `/api/v1/market-data/candles${qs(params)}`,
+    ),
+  gaps: (params: { timeframe: string; symbol?: string }) =>
+    req<{ timeframe: string; generated_at: string; items: Gap[] }>(`/api/v1/market-data/gaps${qs(params)}`),
+  quality: (params: { symbol: string; timeframe: string; check?: string; limit?: number }) =>
+    req<{ symbol: string; timeframe: string; checks_run: string[]; generated_at: string; items: QualityFinding[] }>(
+      `/api/v1/market-data/quality${qs(params)}`,
+    ),
+};
