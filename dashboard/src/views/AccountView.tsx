@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw } from "lucide-react";
-import { formatError } from "../api/client";
+import { ApiClientError, formatError } from "../api/client";
 import { v1, type AccountListResp } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
@@ -31,6 +31,33 @@ function ageClass(iso: string | null | undefined): string {
   return ageS > 300 ? "neg" : ageS > 30 ? "amber" : "pos";
 }
 
+function shouldRetry(count: number, err: unknown): boolean {
+  if (err instanceof ApiClientError && err.status === 412) return false;
+  return count < 1;
+}
+
+function PreconditionNotice({
+  err,
+  syncPending,
+  onSync,
+}: {
+  err: ApiClientError;
+  syncPending: boolean;
+  onSync: () => void;
+}) {
+  const needsSync = err.message.toLowerCase().includes("no cached");
+  return (
+    <div className="mono muted" style={{ fontSize: "var(--fs-chrome)", display: "flex", gap: 10, alignItems: "center" }}>
+      <span>{needsSync ? "No cached broker data yet — sync to load your account." : err.message}</span>
+      {needsSync && (
+        <button className="btn btn-xs btn-amber" disabled={syncPending} onClick={onSync}>
+          <Download size={11} /> SYNC NOW
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AccountView() {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
@@ -40,11 +67,13 @@ export function AccountView() {
     queryKey: ["v1", "funds"],
     queryFn: () => v1.funds(),
     refetchInterval: 60_000,
+    retry: shouldRetry,
   });
   const listQ = useQuery({
     queryKey: ["v1", "account", tab],
     queryFn: () => v1.accountList(tab, { limit: 200 }),
     refetchInterval: 60_000,
+    retry: shouldRetry,
   });
 
   const refreshBlock = useMutation({
@@ -76,7 +105,12 @@ export function AccountView() {
 
   const renderTable = () => {
     if (listQ.isPending) return <div className="mono muted">LOADING…</div>;
-    if (listQ.isError) return <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />;
+    if (listQ.isError) {
+      if (listQ.error instanceof ApiClientError && listQ.error.errorCode === "PRECONDITION_FAILED") {
+        return <PreconditionNotice err={listQ.error} syncPending={syncAll.isPending} onSync={() => syncAll.mutate()} />;
+      }
+      return <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />;
+    }
     if (rows.length === 0) return <div className="mono muted">NO {tab.toUpperCase()}.</div>;
     const cols = Object.keys(rows[0]).slice(0, 10);
     return (
@@ -121,7 +155,12 @@ export function AccountView() {
         </div>
         <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {fundsQ.isPending && <div className="mono muted">LOADING…</div>}
-          {fundsQ.isError && <ErrorCard err={fundsQ.error} onRetry={() => void fundsQ.refetch()} />}
+          {fundsQ.isError &&
+            (fundsQ.error instanceof ApiClientError && fundsQ.error.errorCode === "PRECONDITION_FAILED" ? (
+              <PreconditionNotice err={fundsQ.error} syncPending={syncAll.isPending} onSync={() => syncAll.mutate()} />
+            ) : (
+              <ErrorCard err={fundsQ.error} onRetry={() => void fundsQ.refetch()} />
+            ))}
           {fundsQ.data && Object.keys(funds).length === 0 && <div className="mono muted">EMPTY FUNDS PAYLOAD.</div>}
           {Object.entries(funds).map(([k, v]) =>
             typeof v === "number" || typeof v === "string" ? (

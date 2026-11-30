@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from datetime import datetime, timezone
+
+_MIGRATION_LOCK = threading.Lock()
 
 MIGRATIONS: list[tuple[int, str, str]] = [
     (
@@ -320,27 +323,37 @@ def current_schema_version(conn: sqlite3.Connection) -> int:
 
 def apply_migrations(conn: sqlite3.Connection) -> list[int]:
     """Apply all pending migrations idempotently and return newly applied versions."""
-    _ensure_migrations_table(conn)
-    applied_rows = conn.execute("SELECT version FROM schema_migrations").fetchall()
-    applied = {int(r["version"]) for r in applied_rows}
-    newly_applied: list[int] = []
+    with _MIGRATION_LOCK:
+        _ensure_migrations_table(conn)
+        applied_rows = conn.execute("SELECT version FROM schema_migrations").fetchall()
+        applied = {int(r["version"]) for r in applied_rows}
+        newly_applied: list[int] = []
 
-    for version, name, sql in MIGRATIONS:
-        if version in applied:
-            continue
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            for stmt in sql.split(";"):
-                cleaned = stmt.strip()
-                if cleaned:
-                    conn.execute(cleaned)
-            conn.execute(
-                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-                (version, name, datetime.now(timezone.utc).isoformat()),
-            )
-            conn.execute("COMMIT")
-            newly_applied.append(version)
-        except Exception:
-            conn.execute("ROLLBACK")
-            raise
-    return newly_applied
+        for version, name, sql in MIGRATIONS:
+            if version in applied:
+                continue
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                already = conn.execute(
+                    "SELECT 1 FROM schema_migrations WHERE version = ?",
+                    (version,),
+                ).fetchone()
+                if already is not None:
+                    conn.execute("COMMIT")
+                    applied.add(version)
+                    continue
+                for stmt in sql.split(";"):
+                    cleaned = stmt.strip()
+                    if cleaned:
+                        conn.execute(cleaned)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                    (version, name, datetime.now(timezone.utc).isoformat()),
+                )
+                conn.execute("COMMIT")
+                applied.add(version)
+                newly_applied.append(version)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return newly_applied
