@@ -8,7 +8,6 @@ import type {
   PreflightReportDTO,
   ReconcileResultDTO,
   SanitizedSettingsDTO,
-  StrategySpecDTO,
 } from "../types/terminal";
 import { fmtINR, fmtNum } from "../utils/format";
 
@@ -17,7 +16,6 @@ export function SettingsView() {
   const [settings, setSettings] = useState<SanitizedSettingsDTO | null>(null);
   const [alerts, setAlerts] = useState<OutboxAlertDTO[]>([]);
   const [audit, setAudit] = useState<AuditLogRowDTO[]>([]);
-  const [specs, setSpecs] = useState<Record<string, StrategySpecDTO>>({});
   const [testRecipient, setTestRecipient] = useState("");
   const [reconcileRes, setReconcileRes] = useState<ReconcileResultDTO | null>(null);
   const [preflight, setPreflight] = useState<PreflightReportDTO | null>(null);
@@ -43,17 +41,15 @@ export function SettingsView() {
   ]);
 
   const loadAll = async () => {
-    const [s, al, au, sp, pf] = await Promise.allSettled([
+    const [s, al, au, pf] = await Promise.allSettled([
       api.settings(),
       api.alerts(undefined, 50),
       api.auditLog(50),
-      api.strategySpecs(),
       api.opsPreflight(requireStaticIp),
     ]);
     if (s.status === "fulfilled") setSettings(s.value);
     if (al.status === "fulfilled") setAlerts(al.value);
     if (au.status === "fulfilled") setAudit(au.value);
-    if (sp.status === "fulfilled") setSpecs(sp.value);
     if (pf.status === "fulfilled") setPreflight(pf.value);
   };
 
@@ -338,37 +334,6 @@ export function SettingsView() {
               </div>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Strategy Specs Matrix */}
-      <div className="panel">
-        <div className="panel-head">
-          <span>DECLARATIVE STRATEGY SPECIFICATIONS (S1–S5)</span>
-        </div>
-        <div className="table-wrap">
-          <table className="term-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>TIMEFRAME</th>
-                <th>OVERNIGHT</th>
-                <th>INSTRUMENTS</th>
-                <th>HYPOTHESIS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.values(specs).map((sp) => (
-                <tr key={sp.strategy_id}>
-                  <td className="amber">{sp.strategy_id}</td>
-                  <td>{sp.timeframe}</td>
-                  <td>{sp.allows_overnight ? "YES (<=5d/7d)" : "NO (MIS)"}</td>
-                  <td className="cyan">{sp.supported_instruments.join(", ")}</td>
-                  <td className="muted wrap-cell">{sp.hypothesis}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
 

@@ -5,31 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import threading
-import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..backtest.costs import CostModel
 from ..config import Settings
-from ..data.ban_list import FnOBanList
-from ..data.dhan_client import DhanClient
-from ..data.instruments import INDEX_SEEDS, InstrumentMaster
-from ..data.store import BarStore
 from ..data.ws_feed import TELEMETRY_BUS
-from ..db import Database, StateRepository
-from ..errors import ConflictError, atomic_write_json, report_critical_error
-from ..logging_setup import log_context
-from ..scenario import RunScenario, build_strategy, load_scenario, validate_symbol_specs
-from ..strategies import STRATEGY_TIMEFRAME
-from ..types import ProductType
-from .dhan_live import DhanBroker
-from .feed import DhanQuoteFeed
-from .journal import TradeJournal
-from .notify import Notifier
-from .paper import PaperBroker
-from .risk import RiskLimits, RiskManager
-from .runner import LoopConfig, TradingLoop
+from ..errors import AppError, ConflictError, atomic_write_json
+from .runner import TradingLoop
 
 logger = logging.getLogger(__name__)
 
@@ -43,33 +26,6 @@ class _WorkerHandle:
     loop: TradingLoop
     thread: threading.Thread
     stop_event: threading.Event
-
-
-class _BarStoreFallbackFeed:
-    """Offline/paper fallback feed using BarStore when Dhan credentials are absent."""
-
-    def __init__(self, store: BarStore, instruments: dict) -> None:
-        self.store = store
-        self.instruments = instruments
-
-    def fetch(self, symbols: list[str]):
-        from .feed import Quote
-
-        out = {}
-        for sym in symbols:
-            frame = self.store.load(sym, "5m")
-            if frame is None:
-                frame = self.store.load(sym, "daily")
-            if frame is not None and not frame.empty:
-                out[sym] = Quote(symbol=sym, ltp=float(frame["close"].iloc[-1]), volume=0.0)
-        return out
-
-    def history(self, symbol: str, interval_min: int, from_date: str, to_date: str):
-        frame = self.store.load(symbol, f"{interval_min}m")
-        return frame if frame is not None else self.store.load(symbol, "daily")
-
-    def daily_history(self, symbol: str, from_date: str, to_date: str):
-        return self.store.load(symbol, "daily")
 
 
 class DeploymentManager:
@@ -147,9 +103,6 @@ class DeploymentManager:
                         f"Close open positions in {strategy} ({mode}) before changing instruments",
                         error_code="OPEN_POSITIONS_SYMBOLS_LOCKED",
                     )
-                master = InstrumentMaster(self.data_dir / "instruments")
-                specs = validate_symbol_specs(strategy, patch["symbols"], master=master)
-                patch = {**patch, "symbols": [asdict(s) for s in specs]}
 
             current = self.load_config(strategy, mode)
             for k, v in patch.items():
@@ -182,7 +135,7 @@ class DeploymentManager:
             return None
 
     def list_deployments(self) -> list[dict[str, Any]]:
-        strategies = sorted(p.stem for p in self.config_dir.glob("s*.json"))
+        strategies = sorted(p.stem for p in self.config_dir.glob("*.json"))
         out: list[dict[str, Any]] = []
         with self._lock:
             active_keys = {k: (h.thread.is_alive(), h.loop._paused) for k, h in self._workers.items()}
@@ -201,7 +154,7 @@ class DeploymentManager:
                 out.append({
                     "strategy": strat,
                     "mode": mode,
-                    "timeframe": cfg.get("timeframe") or STRATEGY_TIMEFRAME.get(strat, "intraday"),
+                    "timeframe": cfg.get("timeframe") or "intraday",
                     "status": status,
                     "is_running": is_alive,
                     "is_paused": is_paused,
@@ -246,140 +199,11 @@ class DeploymentManager:
             if not settings.has_dhan_credentials:
                 raise ValueError("Dhan credentials required for live trading")
 
-        key = (strategy, mode)
-        with self._lock:
-            existing = self._workers.get(key)
-            if existing and existing.thread.is_alive():
-                return {"status": "already_running", "strategy": strategy, "mode": mode}
-            if key in self._starting:
-                raise ConflictError(f"Worker {strategy} ({mode}) is already starting", error_code="WORKER_STARTING")
-            self._starting.add(key)
-
-        run_id = f"{strategy}-{mode}-{uuid.uuid4().hex[:8]}"
-        lock_key = f"worker:{strategy}:{mode}"
-        repo = StateRepository(Database(self.data_dir / "algo.db"))
-        lock_acquired = False
-        try:
-            lock_acquired = repo.acquire_lock(lock_key, run_id, lease_ttl_s=60)
-            if not lock_acquired:
-                raise ConflictError(
-                    f"Another worker instance already holds lock for {strategy} ({mode})",
-                    error_code="WORKER_LOCK_HELD",
-                )
-
-            cfg_dict = self.load_config(strategy, mode)
-            tmp_cfg_path = self.deployments_dir / f".resolved-{strategy}.{mode}.json"
-            atomic_write_json(tmp_cfg_path, cfg_dict)
-            scenario: RunScenario = load_scenario(tmp_cfg_path)
-
-            instruments = self._resolve_instruments(scenario, mode=mode)
-            strategy_obj = build_strategy(scenario)
-            costs = CostModel(slippage_pct=scenario.slippage_bps / 10_000)
-            default_prod = ProductType.CNC if scenario.timeframe == "daily" else ProductType.INTRADAY
-
-            if mode == "live":
-                broker = DhanBroker(
-                    settings.dhan_client_id,
-                    settings.dhan_access_token,
-                    default_product=default_prod,
-                    cost_model=costs,
-                    instruments=instruments,
-                )
-                client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
-                feed = DhanQuoteFeed(client, instruments)
-            else:
-                broker = PaperBroker(cost_model=costs, starting_capital=scenario.capital)
-                if settings.has_dhan_credentials:
-                    client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
-                    feed = DhanQuoteFeed(client, instruments)
-                else:
-                    feed = _BarStoreFallbackFeed(BarStore(self.data_dir), instruments)
-
-            limits = RiskLimits(
-                entry_start=scenario.entry_start,
-                entry_end=scenario.entry_end,
-                square_off=scenario.square_off,
-                allow_overnight=bool(scenario.allow_overnight or scenario.params.get("hold_to_target")),
-                max_loss_per_day_inr=scenario.max_loss_per_day_inr or 30_000.0,
-                max_loss_per_week_inr=scenario.max_loss_per_week_inr or 100_000.0,
-                max_loss_per_trade_inr=(
-                    scenario.max_loss_per_trade_inr
-                    or round(float(scenario.params.get("risk_per_trade_pct") or 0.03) * scenario.capital, 2)
-                ),
-                max_positions=scenario.max_positions or 5,
-            )
-            stop_event = threading.Event()
-            loop = TradingLoop(
-                strategy=strategy_obj,
-                broker=broker,
-                feed=feed,
-                instruments=instruments,
-                config=LoopConfig(
-                    strategy_name=strategy,
-                    mode=mode,
-                    timeframe=scenario.timeframe,
-                    poll_seconds=scenario.poll_seconds,
-                    bar_interval_min=scenario.bar_interval_min,
-                    square_off=scenario.square_off,
-                    entry_start=scenario.entry_start,
-                    entry_end=scenario.entry_end,
-                ),
-                cost_model=costs,
-                starting_capital=scenario.capital,
-                risk=RiskManager(limits, ban_loader=FnOBanList(self.data_dir / "ban_list").load_for_date),
-                journal=TradeJournal(self.data_dir / "journal"),
-                notifier=Notifier(),
-                stop_event=stop_event,
-                on_event=lambda et, p, w: TELEMETRY_BUS.emit(et, p, worker=w),
-                db_repo=repo,
-            )
-
-            handle_holder: list[_WorkerHandle] = []
-
-            def _runner() -> None:
-                worker_id = f"{strategy}:{mode}"
-                with log_context(run_id=run_id, worker=worker_id):
-                    TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} starting warmup"}, worker=worker_id)
-                    try:
-                        loop.warmup()
-                        loop.run()
-                    except Exception as exc:
-                        logger.exception("Worker %s crashed", worker_id)
-                        report_critical_error(
-                            source=f"worker:{worker_id}",
-                            exc=exc,
-                            data_dir=self.data_dir,
-                            run_id=run_id,
-                            worker=worker_id,
-                            dedupe_key=f"worker-crash-{worker_id}",
-                        )
-                    finally:
-                        try:
-                            repo.release_lock(lock_key, run_id)
-                        except Exception:
-                            logger.debug("Failed to release lock %s", lock_key, exc_info=True)
-                        with self._lock:
-                            if handle_holder and self._workers.get(key) is handle_holder[0]:
-                                self._workers.pop(key, None)
-                        TELEMETRY_BUS.emit("log", {"msg": f"Worker {worker_id} stopped"}, worker=worker_id)
-
-            thread = threading.Thread(target=_runner, name=f"worker-{strategy}-{mode}", daemon=True)
-            handle = _WorkerHandle(strategy, mode, loop, thread, stop_event)
-            handle_holder.append(handle)
-            with self._lock:
-                self._workers[key] = handle
-            thread.start()
-            return {"status": "started", "strategy": strategy, "mode": mode, "run_id": run_id}
-        except Exception:
-            if lock_acquired:
-                try:
-                    repo.release_lock(lock_key, run_id)
-                except Exception as rel_exc:  # noqa: BLE001
-                    logger.debug("Failed to release lock %s during error cleanup: %s", lock_key, rel_exc)
-            raise
-        finally:
-            with self._lock:
-                self._starting.discard(key)
+        raise AppError(
+            "No strategies registered: deployment start is disabled until the strategy plugin milestone (docs/ROADMAP.md)",
+            error_code="NO_STRATEGIES",
+            http_status=503,
+        )
 
     def stop(self, strategy: str, mode: str) -> dict[str, Any]:
         self._validate_strategy_mode(strategy, mode)
@@ -494,21 +318,3 @@ class DeploymentManager:
             l3 = coord.trigger_layer3(dhan_client, confirmed=True)
         TELEMETRY_BUS.emit("alert", {"msg": "Layered kill switch executed", "l1": l1, "l2": l2, "l3": l3}, worker="system", level="error")
         return {"status": "killed_layered", "layer1": l1, "layer2": l2, "layer3": l3}
-
-    def _resolve_instruments(self, scenario: RunScenario, mode: str) -> dict[str, Any]:
-        master = InstrumentMaster(self.data_dir / "instruments")
-        instruments = scenario.instruments()
-        for spec in scenario.symbols:
-            if spec.security_id:
-                continue
-            if spec.segment in ("NSE_FNO", "NSE_EQ"):
-                try:
-                    resolved = master.find(spec.symbol, spec.segment, instrument_type=spec.instrument)
-                    if resolved is not None:
-                        instruments[spec.symbol] = resolved
-                        continue
-                except FileNotFoundError:
-                    pass
-                if mode == "paper" and spec.segment == "NSE_FNO" and spec.symbol.upper() in INDEX_SEEDS:
-                    instruments[spec.symbol] = INDEX_SEEDS[spec.symbol.upper()]
-        return instruments

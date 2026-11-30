@@ -207,6 +207,14 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        2,
+        "strip_strategy_artifacts",
+        """
+        DELETE FROM backtest_runs;
+        DROP TABLE IF EXISTS configs;
+        """,
+    ),
 ]
 
 

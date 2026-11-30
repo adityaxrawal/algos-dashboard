@@ -1,109 +1,113 @@
 # algo-dashboard
 
-Research, backtest, and execution toolkit for **intraday and short-term swing
-strategies on the Indian market (NSE)**, integrated with the **Dhan** trading +
-data API. Built for a retail trader with ₹1–5 lakh capital.
+An NSE (India) algo trading platform: take a strategy and (1) backtest it,
+(2) paper trade it, (3) deploy it live — with every trading parameter
+selectable from the UI. Broker: **Dhan** (Trading API + Data API).
 
-> No strategy is "perfect". This project's job is to find the *least wrong*
-> strategy with honest backtests, then trade exactly one of them at minimum size.
-
-## Docs
-
-| Document | What it answers |
-|---|---|
-| [docs/01-getting-started.md](docs/01-getting-started.md) | How retail algo trading works in India; the idea → data → backtest → paper → deploy pipeline; failure modes |
-| [docs/02-strategies.md](docs/02-strategies.md) | Five falsifiable strategy hypotheses (S1–S5) with mechanical rules |
-| [docs/03-dhan-integration.md](docs/03-dhan-integration.md) | Dhan API endpoints, payloads, and how this codebase wraps them |
-| [docs/05-orb-workspace.md](docs/05-orb-workspace.md) | The rebuilt S1 ORB: workspace, config, and how to run it |
-| [docs/06-orb-checkpoint-and-plan.md](docs/06-orb-checkpoint-and-plan.md) | ORB checkpoint (results as of 2026-11-30) + detailed improvement plan & experiment log |
-
-## The five strategies
-
-| ID | Strategy | Vehicle | Horizon | Backtestable today? |
-|---|---|---|---|---|
-| S1 | Opening Range Breakout (ORB — trailing exits, rebuilt) | NIFTY/BANKNIFTY opt/fut | Intraday | needs minute bars |
-| S2 | VWAP Mean-Reversion Fade | NIFTY/BANKNIFTY opt/fut | Intraday | needs minute bars |
-| S3 | Cross-Sectional Momentum Basket | NSE cash equities | 3–5 days | **yes (daily data)** |
-| S4 | Gap Continuation / Fade | BANKNIFTY fut/opt | Intraday–2d | needs minute bars |
-| S5 | Volatility Squeeze Breakout | Stock F&O / cash | 2–5 days | **yes (daily data)** |
+> **Current status: platform reset in progress.** All previous strategies
+> and everything strategy-specific were removed so the
+> platform itself can be built right first. Strategies come back one at a time
+> as plugins, after the milestones in [docs/ROADMAP.md](docs/ROADMAP.md).
+> Anything not yet built is marked **Planned** in the docs.
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"          # add .[live] for orders, .[dashboard] for the UI
+pip install -e ".[dev]"          # add .[live] for Dhan orders, .[dashboard] for the API server
 cp .env.example .env             # fill in DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN
 
-# 0. no credentials yet? prove the whole pipeline on synthetic data
-algod demo
-
-# 1. pull daily history into the local parquet store
+# pull daily history into the local parquet store
 algod fetch-history --symbols NIFTY --security-id 13 --segment IDX_I --instrument FUTIDX --from 2022-01-01
 
-# 2. backtest / compare strategies (selection protocol) / walk-forward check
-algod backtest  --strategy s3-momentum --symbols TCS INFY RELIANCE HDFCBANK ITC
-algod compare   --symbols TCS INFY RELIANCE HDFCBANK ITC
-algod walkforward --strategy s3-momentum --symbols TCS INFY --train 2022-01-01:2023-12-31 --test 2024-01-01:2025-06-30
-
-# 3. start collecting minute bars TODAY (Dhan only serves the last 5 trading days;
-#    run this daily to build your own intraday history)
+# start collecting minute bars TODAY (Dhan only serves the last 5 trading days)
 algod collect-bars --symbols NIFTY --security-id 13 --segment IDX_I --instrument FUTIDX --interval 5
 
-# 4. paper trade from a scenario config (live data, simulated fills)
-algod run --config config/s3-momentum.json            # mode: paper
-algod run --config config/s3-momentum.json --mode live # when ready (needs .[live] + creds)
+# data coverage / quality report, DB init, ops tooling
+algod data-report
+algod db-init
+algod preflight                 # token, static IP, kill-switch readiness
 ```
 
-Scenario configs in `config/*.json` pin the symbols, security IDs, lot sizes,
-margin, and strategy parameters for each of S1–S5. The run loop polls Dhan
-quotes, builds bars, runs the strategy through the `RiskManager`, journals every
-order/fill/trade to `data/journal/`, and squares off at the configured time.
-
-## Layout
-
-```
-config/           scenario JSON per strategy (symbols, lots, params) + events.csv
-src/algo_dashboard/
-├── data/         Dhan REST client, parquet BarStore, instrument master, events calendar
-├── backtest/     CostModel (Dhan charge schedule), metrics, BacktestEngine, compare/walk-forward
-├── strategies/   S1..S5 implementations
-├── execution/    TradingLoop, PaperBroker, DhanBroker, RiskManager, journal, alerts
-├── scenario.py   JSON scenario loader
-├── api.py        FastAPI bridge for the dashboard
-└── cli.py        algod command line
-tests/            offline unit tests on synthetic data
-dashboard/        TS dashboard (backtests + live/paper journal)
-```
-
-## Dashboard
+Run the API server and dashboard:
 
 ```bash
-# terminal 1: serve backtest results
+# terminal 1: API (OpenAPI at http://127.0.0.1:8000/docs)
 pip install -e ".[dashboard]"
-uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir src
+uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
 
-# terminal 2: the UI
+# terminal 2: UI (proxies /api and /ws to :8000)
 cd dashboard && npm install && npm run dev   # http://localhost:5173
 ```
 
-The dashboard lists every backtest run saved under `data/backtests/` and shows
-the equity curve, trade blotter, win rate, and net PnL.
+## Architecture
+
+```
+config/            events calendar + deployments dir (no per-strategy configs yet)
+src/algo_dashboard/
+├── api.py         FastAPI bridge (32 routes) for the dashboard
+├── cli.py         algod CLI (9 commands)
+├── jobs.py        background job runner (data fetch, instrument refresh)
+├── backtest/      BacktestEngine (no-lookahead), CostModel, metrics, repro hashes
+├── execution/     TradingLoop, PaperBroker, DhanBroker, RiskManager, kill switch,
+│                  order FSM, deployment manager, journal, alerts
+├── data/          Dhan REST client + rate limiter, parquet BarStore, instrument
+│                  master, NSE calendar, universe, continuous futures, WS feed
+├── db/            SQLite (WAL) schema + versioned migrations (currently v2)
+├── ops/           preflight, backup/restore, scheduler, launchd
+├── strategies/    generic strategy seam only (base) — plugins return in Phase 4
+└── testing/       fake Dhan server for offline tests
+tests/             offline unit/integration tests (no credentials needed)
+dashboard/         React 18 + TS + Vite + Zustand + lightweight-charts UI
+docs/              specs and guides (see below)
+```
+
+Key properties the platform guarantees today:
+
+- **No lookahead** in the backtester: strategies see bars up to bar t's close;
+  orders fill against bar t+1 (gap-aware, circuit-lock aware).
+- **Full cost model** in Decimal arithmetic (brokerage, STT, exchange charges,
+  SEBI, GST, stamp duty, DP charges) — re-verify rates against Dhan/exchange
+  docs before trusting PnL (Phase 3 task).
+- **UTC storage, IST display**; official NSE calendar with special sessions.
+- **Three-layer kill switch** (engine → direct API → Dhan account-level).
+- **Single-writer worker locks** (DB lease) per (strategy, mode).
+
+## Docs
+
+| Document | What it answers |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is layered today (and the target layout) |
+| [docs/DASHBOARD_SPEC.md](docs/DASHBOARD_SPEC.md) | Every dashboard page: purpose, states, actions, API ids (Planned) |
+| [docs/API_SPEC.md](docs/API_SPEC.md) | REST + WebSocket contract for the platform (Planned) |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Tables, keys, indexes, retention (Planned) |
+| [docs/STRATEGY_PLUGIN_CONTRACT.md](docs/STRATEGY_PLUGIN_CONTRACT.md) | What a strategy plugin must implement (Planned) |
+| [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | Coding, naming, error-handling and testing rules |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Ordered milestones: data → backtest → paper → live → strategies |
+| [docs/01-getting-started.md](docs/01-getting-started.md) | How retail algo trading works in India; pipeline & failure modes |
+| [docs/03-dhan-integration.md](docs/03-dhan-integration.md) | Dhan API endpoints, payloads, and how this codebase wraps them |
+
+Work-in-progress reports from the strategy strip live in `docs/_work/`.
 
 ## Testing
 
 ```bash
-pytest
+make verify        # ruff + pytest
+make verify-all    # + dashboard build (tsc -b && vite build)
 ```
 
-Tests run fully offline on synthetic OHLCV data — no Dhan credentials required.
+Tests run fully offline (synthetic OHLCV + a fake Dhan server) — no
+credentials required.
 
 ## Safety
 
-- Paper trading first. Minimum live size. The `RiskManager` enforces daily loss
-  caps, position limits, entry windows, and a kill switch.
-- Statutory charges in `backtest/costs.py` are defaults from Dhan's published
-  schedule — verify against a real contract note before trusting backtest PnL.
-- Access tokens live in `.env` (gitignored). Never commit them.
+- Paper trading first; live trading requires `LIVE_TRADING_ENABLED=true`,
+  explicit confirmation, and passes a pre-flight (token, static IP, funds).
+- The `RiskManager` enforces daily/weekly loss caps, position limits, entry
+  windows, and a kill switch that must be flipped manually.
+- Secrets live in `.env` (gitignored); the API never returns them.
+- Dhan order APIs require a **static IP whitelist** — running from a home PC
+  needs a VPN/static IP setup (see `algod preflight`).
 
 ## License
 

@@ -1,9 +1,5 @@
 import type {
   AuditLogRowDTO,
-  BacktestContext,
-  BacktestDiagnostics,
-  BacktestSummary,
-  CapabilityCheckDTO,
   DataStoreRow,
   Deployment,
   DhanAccountSnapshot,
@@ -13,18 +9,13 @@ import type {
   InstrumentSearchResponseDTO,
   JobRecord,
   JournalState,
-  OrbReport,
   OutboxAlertDTO,
   PositionsResponse,
   PreflightReportDTO,
-  PromotionResultDTO,
   ReconcileResultDTO,
   SanitizedSettingsDTO,
-  StrategyBarsResponse,
   StrategyMode,
-  StrategySpecDTO,
   TelemetryEvent,
-  ValidationReport,
 } from "../types/terminal";
 
 const MUTATING = new Set(["POST", "PUT", "DELETE", "PATCH"]);
@@ -166,7 +157,6 @@ export const api = {
       body: JSON.stringify({ confirm_text: confirmText }),
     }),
 
-  strategySpecs: () => req<Record<string, StrategySpecDTO>>("/api/strategies/specs"),
   searchInstruments: (
     params: { q?: string; strategy?: string; segment?: string; mode?: "all" | "logical" | "contract"; limit?: number },
     signal?: AbortSignal,
@@ -179,15 +169,6 @@ export const api = {
     if (params.limit) p.set("limit", String(params.limit));
     return req<InstrumentSearchResponseDTO>(`/api/instruments/search?${p.toString()}`, { signal });
   },
-  checkCapability: (body: { strategy: string; instruments: Record<string, unknown>[]; timeframe?: string }) =>
-    req<CapabilityCheckDTO>("/api/strategies/capability", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  backtestRuns: (strategy?: string, limit = 50) =>
-    req<Record<string, unknown>[]>(
-      `/api/backtests/runs?limit=${limit}${strategy ? `&strategy=${encodeURIComponent(strategy)}` : ""}`
-    ),
   reconcileContractNote: (source: "journal" | "backtest", actualCharges: Record<string, number>, runId?: string) =>
     req<ReconcileResultDTO>("/api/reports/reconcile", {
       method: "POST",
@@ -206,64 +187,17 @@ export const api = {
   auditLog: (limit = 100) => req<AuditLogRowDTO[]>(`/api/audit?limit=${limit}`),
   opsPreflight: (requireStaticIp = true) =>
     req<PreflightReportDTO>(`/api/ops/preflight?require_static_ip=${requireStaticIp}`),
-  opsPromotion: (strategy: string, btExpectancy?: number) => {
-    const p = new URLSearchParams();
-    if (btExpectancy !== undefined) p.set("bt_expectancy", String(btExpectancy));
-    const qs = p.toString();
-    return req<PromotionResultDTO>(`/api/ops/promotion/${encodeURIComponent(strategy)}${qs ? `?${qs}` : ""}`);
-  },
   opsBackup: () =>
     req<Record<string, unknown>>("/api/ops/backup", { method: "POST", body: JSON.stringify({ verify: true }) }),
-
-  strategyBars: (strategy: string, symbol?: string, timeframe?: string, limit = 300, mode?: StrategyMode) => {
-    const p = new URLSearchParams({ limit: String(limit) });
-    if (symbol) p.set("symbol", symbol);
-    if (timeframe) p.set("timeframe", timeframe);
-    if (mode) p.set("mode", mode);
-    return req<StrategyBarsResponse>(`/api/strategies/${strategy}/bars?${p.toString()}`);
-  },
 
   journalState: (mode: "all" | "paper" | "live" = "all", limit = 250) =>
     req<JournalState>(`/api/journal/state?mode=${mode}&limit=${limit}`),
   positions: (mode: "all" | "paper" | "live" = "all") =>
     req<PositionsResponse>(`/api/positions?mode=${mode}`),
 
-  backtests: () => req<string[]>("/api/backtests"),
-  backtestContext: (strategy: string, timeframe?: string, mode?: StrategyMode, symbols?: string[]) => {
-    const p = new URLSearchParams({ strategy });
-    if (timeframe) p.set("timeframe", timeframe);
-    if (mode) p.set("mode", mode);
-    if (symbols && symbols.length > 0) p.set("symbols", symbols.join(","));
-    return req<BacktestContext>(`/api/backtests/context?${p.toString()}`);
-  },
-  backtestSummary: (name: string) => req<BacktestSummary>(`/api/backtests/${encodeURIComponent(name)}/summary`),
-  backtestEquity: (name: string) =>
-    req<{ timestamp: string; equity: number }[]>(`/api/backtests/${encodeURIComponent(name)}/equity`),
-  backtestTrades: (name: string) =>
-    req<Record<string, unknown>[]>(`/api/backtests/${encodeURIComponent(name)}/trades`),
-  backtestOrders: (name: string) =>
-    req<Record<string, unknown>[]>(`/api/backtests/${encodeURIComponent(name)}/orders`),
-  backtestFills: (name: string) =>
-    req<Record<string, unknown>[]>(`/api/backtests/${encodeURIComponent(name)}/fills`),
-  backtestDiagnostics: (name: string) =>
-    req<BacktestDiagnostics>(`/api/backtests/${encodeURIComponent(name)}/diagnostics`),
-  comparison: () => req<Record<string, unknown>[]>("/api/comparison"),
-  validations: () => req<ValidationReport[]>("/api/validation"),
-  orbRuns: (limit = 50) => req<(OrbReport & { name: string })[]>(`/api/orb/runs?limit=${limit}`),
-  orbReport: (name: string) => req<OrbReport>(`/api/orb/runs/${encodeURIComponent(name)}/report`),
-
   jobs: () => req<JobRecord[]>("/api/jobs"),
-  submitBacktest: (body: Record<string, unknown>) =>
-    req<JobRecord>("/api/jobs/backtest", { method: "POST", body: JSON.stringify(body) }),
-  submitCompare: (body: Record<string, unknown>) =>
-    req<JobRecord>("/api/jobs/compare", { method: "POST", body: JSON.stringify(body) }),
-  submitValidate: (body: Record<string, unknown>) =>
-    req<JobRecord>("/api/jobs/validate", { method: "POST", body: JSON.stringify(body) }),
   submitDataFetch: (body: Record<string, unknown>) =>
     req<JobRecord>("/api/jobs/data/fetch", { method: "POST", body: JSON.stringify(body) }),
-  submitStrategyDataFetch: (body: Record<string, unknown>) =>
-    req<JobRecord>("/api/jobs/data/fetch-strategy", { method: "POST", body: JSON.stringify(body) }),
-  submitDemoPopulate: () => req<JobRecord>("/api/jobs/data/demo", { method: "POST" }),
   submitInstrumentsRefresh: (segment: string) =>
     req<JobRecord>("/api/jobs/data/instruments", { method: "POST", body: JSON.stringify({ segment }) }),
 
