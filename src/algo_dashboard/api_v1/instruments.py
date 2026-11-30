@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from ..errors import AppError
+from ..services import watchlists as watchlist_svc
 from ..services.instruments import (
     DEFAULT_SEGMENTS,
     get_instrument,
@@ -14,7 +15,7 @@ from ..services.instruments import (
     sync_instrument_master,
 )
 from .common import db, decode_cursor, encode_cursor, now_iso, page, runner
-from .schemas import InstrumentSyncRequest
+from .schemas import InstrumentSyncRequest, WatchlistCreate, WatchlistUpdate
 
 router = APIRouter(prefix="/api/v1")
 
@@ -73,3 +74,44 @@ def instrument_detail(instrument_id: str) -> dict[str, Any]:
     if found is None:
         raise AppError(f"Unknown instrument {instrument_id!r}", error_code="NOT_FOUND", http_status=404)
     return found
+
+
+# ---- INS-04..08: watchlists ------------------------------------------------
+
+
+@router.get("/watchlists")
+def get_watchlists() -> dict[str, Any]:
+    """INS-04 — list watchlists with item counts."""
+    return watchlist_svc.list_watchlists(db())
+
+
+@router.post("/watchlists", status_code=201)
+def create_watchlist(body: WatchlistCreate) -> dict[str, Any]:
+    """INS-05 — create (409 on duplicate name, case-insensitive)."""
+    return watchlist_svc.create_watchlist(db(), body.name)
+
+
+@router.get("/watchlists/{watchlist_id}")
+def get_watchlist(watchlist_id: str) -> dict[str, Any]:
+    """INS-06 — detail with instrument rows (LEFT JOIN for unsynced ids)."""
+    return watchlist_svc.get_watchlist(db(), watchlist_id)
+
+
+@router.put("/watchlists/{watchlist_id}")
+def update_watchlist(watchlist_id: str, body: WatchlistUpdate) -> dict[str, Any]:
+    """INS-07 — rename and/or replace membership (array order = display order)."""
+    if body.name is None and body.instrument_ids is None:
+        raise AppError(
+            "Provide name and/or instrument_ids",
+            error_code="INVALID_PARAMS",
+            http_status=400,
+        )
+    return watchlist_svc.update_watchlist(
+        db(), watchlist_id, name=body.name, instrument_ids=body.instrument_ids
+    )
+
+
+@router.delete("/watchlists/{watchlist_id}", status_code=204)
+def delete_watchlist(watchlist_id: str) -> None:
+    """INS-08 — delete watchlist + items."""
+    watchlist_svc.delete_watchlist(db(), watchlist_id)

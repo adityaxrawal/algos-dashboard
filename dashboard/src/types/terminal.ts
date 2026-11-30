@@ -1,13 +1,15 @@
 export type WorkspaceId =
   | "F1_FLEET"
   | "F2_STRATEGY"
+  | "F3_INSTRUMENTS"
   | "F4_BACKTEST"
   | "F5_BLOTTER"
   | "F6_DATA"
   | "F7_LOGS"
   | "F8_SETTINGS"
   | "F9_BROKER"
-  | "F10_SYSTEM";
+  | "F10_SYSTEM"
+  | "F11_ACCOUNT";
 
 export type StrategyMode = "paper" | "live";
 export type StrategyTabMode = "backtest" | "paper" | "live";

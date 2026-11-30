@@ -38,3 +38,16 @@ class CredentialsRequest(BaseModel):
 
     client_id: str
     access_token: str
+
+
+class WatchlistCreate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+
+
+class WatchlistUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = None
+    instrument_ids: list[str] | None = None

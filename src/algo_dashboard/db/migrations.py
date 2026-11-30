@@ -263,6 +263,40 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE instruments ADD COLUMN kind TEXT NOT NULL DEFAULT 'contract';
         """,
     ),
+    (
+        5,
+        "watchlists",
+        """
+        CREATE TABLE IF NOT EXISTS watchlists (
+            watchlist_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_watchlists_name ON watchlists(name);
+        CREATE TABLE IF NOT EXISTS watchlist_items (
+            watchlist_id TEXT NOT NULL,
+            instrument_id TEXT NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (watchlist_id, instrument_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_watchlist_items_order
+            ON watchlist_items(watchlist_id, position);
+        """,
+    ),
+    (
+        6,
+        "settings_kv",
+        """
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            updated_by TEXT
+        );
+        """,
+    ),
 ]
 
 

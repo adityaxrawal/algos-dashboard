@@ -231,6 +231,10 @@ def retry_job(job_id: str) -> dict[str, Any]:
         from ..services.instruments import sync_instrument_master
 
         new = runner().submit("instruments_sync", sync_instrument_master, params, params=params)
+    elif kind == "account_sync":
+        from ..services.account import sync_account
+
+        new = runner().submit("account_sync", sync_account, params, params=params)
     else:
         raise AppError(
             f"No retry handler for job kind {kind!r}",
