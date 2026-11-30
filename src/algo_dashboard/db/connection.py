@@ -39,7 +39,18 @@ class Database:
         )
         conn.row_factory = sqlite3.Row
         conn.execute(f"PRAGMA busy_timeout={int(self.busy_timeout_ms)}")
-        conn.execute("PRAGMA journal_mode=WAL")
+        # Switching a fresh file to WAL needs an exclusive lock and can return
+        # SQLITE_BUSY without honouring busy_timeout; retry briefly.
+        for attempt in range(20):
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                break
+            except sqlite3.OperationalError as exc:
+                if _is_transient_sqlite_error(exc) and attempt < 19:
+                    time.sleep(0.01 * (attempt + 1) + random.uniform(0.0, 0.01))
+                    continue
+                conn.close()
+                raise
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
         return conn

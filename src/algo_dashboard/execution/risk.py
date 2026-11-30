@@ -118,7 +118,7 @@ class RiskManager:
                 if self.ban_loader is not None:
                     try:
                         banned = banned | {s.upper() for s in (self.ban_loader(wall_dt.date()) or set())}
-                    except Exception:  # noqa: BLE001 - a missing cache must not block trading
+                    except Exception:
                         logger.debug("F&O ban list unavailable for %s", wall_dt.date(), exc_info=True)
                 if intent.symbol.upper() in banned or (underlying and underlying.upper() in banned):
                     return f"{intent.symbol} is in NSE F&O ban list"
