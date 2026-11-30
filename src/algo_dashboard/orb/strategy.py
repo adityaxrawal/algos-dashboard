@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from ..backtest.indicators import atr as atr_series
 from ..strategies.base import (
     Strategy,
     current_session,
@@ -28,7 +29,7 @@ from . import signals as signals_mod
 from .config import ORBConfig
 from .lifecycle import TradeState
 from .opening_range import mark_range
-from .sizing import per_unit_risk, size_position
+from .sizing import per_unit_risk, scale_out_qty, size_position
 from .spec import ORB_SPEC
 
 
@@ -48,7 +49,7 @@ def build_orb_config(params: dict, event_days: set) -> ORBConfig:
     for k, v in (params or {}).items():
         if k not in fields:
             continue
-        if k in ("or_start", "or_end", "square_off"):
+        if k in ("or_start", "or_end", "square_off", "derisk_time"):
             v = _as_time(v, getattr(ORBConfig, k))
         cfg_params[k] = v
     cfg_params["event_days"] = set(event_days or ())
@@ -102,6 +103,21 @@ class ORBStrategy(Strategy):
 
     def _tradable(self, sym: str) -> tuple[str, str]:
         return self.routes.get(sym, (sym, sym))
+
+    def _trail_distance(self, ctx, sym: str) -> float | None:
+        """B3: absolute ATR-scaled trail distance in underlying points.
+
+        Returns None (= approved OR-width trail) when trail_mode != "atr"
+        or during ATR warmup (falls back rather than skipping the trade).
+        """
+        cfg = self.cfg
+        if cfg.trail_mode != "atr":
+            return None
+        frame = ctx.history_of(sym)
+        if len(frame) <= cfg.trail_atr_period:
+            return None
+        a = float(atr_series(frame, cfg.trail_atr_period).iloc[-1])
+        return cfg.trail_atr_k * a if a > 0 else None
 
     def _open_position(self, ctx, sym: str):
         long_sym, short_sym = self._tradable(sym)
@@ -291,7 +307,8 @@ class ORBStrategy(Strategy):
             ctx.record_skip("skipped_size")
             return None
 
-        state.arm(side, stop=stop, or_width=rng.width, mark_done=False)
+        state.arm(side, stop=stop, or_width=rng.width, mark_done=False,
+                  trail_distance=self._trail_distance(ctx, sym))
         state.meta = {
             "armed_at": ctx.now.isoformat(),
             "or_high": rng.high,
@@ -302,6 +319,7 @@ class ORBStrategy(Strategy):
             "risk_inr": risk_inr,
             "per_unit_risk": per_unit,
             "entry_mode": "stop",
+            "trail_mode": cfg.trail_mode,
         }
         is_option_route = route != sym
         side_enum = Side.BUY if (side == "long" or is_option_route) else Side.SELL
@@ -367,7 +385,8 @@ class ORBStrategy(Strategy):
             state.on_entry_rejected()
             return []
 
-        state.arm(side, stop=stop, or_width=rng.width)
+        trail_distance = self._trail_distance(ctx, sym)
+        state.arm(side, stop=stop, or_width=rng.width, trail_distance=trail_distance)
         state.meta = {
             "armed_at": ctx.now.isoformat(),
             "or_high": rng.high,
@@ -378,6 +397,8 @@ class ORBStrategy(Strategy):
             "risk_inr": risk_inr,
             "per_unit_risk": per_unit,
             "entry_mode": cfg.entry_mode,
+            "trail_mode": cfg.trail_mode,
+            "trail_distance": trail_distance,
         }
         # Futures trade both directions on the underlying; the options vehicle
         # BUYS the routed leg (CE for longs, PE for shorts) — never sells options.
@@ -431,12 +452,17 @@ class ORBStrategy(Strategy):
         # the options vehicle anchors to the underlying's fill-bar OPEN — all
         # management (stops, breakeven, trail) is denominated in UNDERLYING
         # points so the stop model is vehicle-independent.
+        fill_bar = state.entry_ref is None
         if state.entry_ref is None:
             if is_option_route:
                 state.anchor(float(bar["open"]))
             elif float(pos.avg_price) > 0:
                 state.anchor(float(pos.avg_price))
         state.mark_filled()   # daily-limit marking at fill (idempotent)
+        if cfg.entry_bar_stop_grace and fill_bar and state.entry_ref is not None:
+            # B6: the fill bar does not participate in exit evaluation or
+            # ratchets — no same-bar fill->stop churn, no fill-bar BE lock.
+            return []
 
         # Conservative intrabar ordering: the exit check uses the stop from
         # BEFORE this bar's ratchets (a bar that both lifts the trail and gaps
@@ -460,6 +486,38 @@ class ORBStrategy(Strategy):
             )
             state.close()
             return [intent]
+
+        # B5: partial scale-out — bank a lot-floored fraction at
+        # +scale_out_trigger_r; the remainder keeps riding the existing
+        # stop/trail (the engine books the reduce as its own row under the
+        # same round-turn tag). Stop-first ordering above already won any
+        # same-bar stop conflict.
+        if cfg.scale_out_enabled and not state.scaled_out and state.entry_ref is not None \
+                and state.init_risk and state.init_risk > 0:
+            if state.side == "long":
+                trigger = state.entry_ref + cfg.scale_out_trigger_r * state.init_risk
+                reached = high >= trigger
+            else:
+                trigger = state.entry_ref - cfg.scale_out_trigger_r * state.init_risk
+                reached = low <= trigger
+            if reached:
+                state.scaled_out = True
+                qty = scale_out_qty(abs(pos.quantity), ctx.instrument(route).lot_size,
+                                    cfg.scale_out_fraction)
+                state.update_management(high, low, cfg)
+                if qty > 0:
+                    meta = self._entry_meta(state)
+                    meta["scale_out"] = True
+                    return [OrderIntent(
+                        route,
+                        Side.SELL if pos.quantity > 0 else Side.BUY,
+                        qty, OrderType.MARKET,
+                        product=ProductType.INTRADAY,
+                        tag=f"orb-{sym}-{state.day}-{state.side}",
+                        reason="scale-out",
+                        meta=meta,
+                    )]
+                return []
 
         state.update_management(high, low, cfg)
         return []

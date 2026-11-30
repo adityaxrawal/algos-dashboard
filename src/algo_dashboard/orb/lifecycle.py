@@ -45,6 +45,8 @@ class TradeState:
     best: float | None = None
     be_engaged: bool = False
     or_width: float | None = None
+    trail_distance: float | None = None  # absolute trail distance (B3 ATR mode); None = OR-based
+    scaled_out: bool = False             # B5: partial reduce already emitted
 
     # --- attribution --------------------------------------------------------
     meta: dict[str, Any] = field(default_factory=dict)
@@ -70,6 +72,8 @@ class TradeState:
         self.best = None
         self.be_engaged = False
         self.or_width = None
+        self.trail_distance = None
+        self.scaled_out = False
         self.meta = {}
 
     @property
@@ -92,11 +96,14 @@ class TradeState:
 
     # ---- trade transitions --------------------------------------------------
 
-    def arm(self, side: str, *, stop: float, or_width: float, mark_done: bool = True) -> None:
+    def arm(self, side: str, *, stop: float, or_width: float, mark_done: bool = True,
+            trail_distance: float | None = None) -> None:
         self.side = side
         self.armed = True
         self.stop = stop
         self.or_width = or_width
+        self.trail_distance = trail_distance
+        self.scaled_out = False
         self.best = None
         self.be_engaged = False
         self.entry_ref = None
@@ -122,6 +129,8 @@ class TradeState:
         self.side = None
         self.armed = False
         self.stop = None
+        self.trail_distance = None
+        self.scaled_out = False
         self.meta = {}
 
     def on_entry_rejected(self) -> None:
@@ -136,6 +145,8 @@ class TradeState:
         self.side = None
         self.armed = False
         self.stop = None
+        self.trail_distance = None
+        self.scaled_out = False
         self.meta = {}
 
     def anchor(self, fill_price: float) -> None:
@@ -161,6 +172,7 @@ class TradeState:
             or_width=float(self.or_width or 0.0),
             cfg_trigger_r=cfg.breakeven_trigger_r,
             cfg_trail_mult=cfg.trail_distance_mult,
+            trail_distance=self.trail_distance,
         )
 
     def evaluate_exit(self, bar_high: float, bar_low: float, bar_time, cfg: ORBConfig):
@@ -175,6 +187,7 @@ class TradeState:
             entry_ref=float(self.entry_ref),
             bar_time=bar_time,
             square_off_time=cfg.square_off,
+            derisk_time=cfg.derisk_time,
         )
 
     def close(self) -> None:
@@ -185,6 +198,8 @@ class TradeState:
         self.stop = None
         self.best = None
         self.be_engaged = False
+        self.trail_distance = None
+        self.scaled_out = False
 
     # ---- persistence --------------------------------------------------------
 

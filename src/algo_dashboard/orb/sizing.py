@@ -63,3 +63,14 @@ def size_position(
     if qty <= 0:
         return SizingResult(0, risk_inr, per_unit_risk_inr, "skipped_size")
     return SizingResult(qty, risk_inr, per_unit_risk_inr)
+
+
+def scale_out_qty(qty: int, lot_size: int, fraction: float) -> int:
+    """B5: size of the partial reduce — largest lot multiple <= qty x fraction.
+
+    Returns 0 when even one lot cannot be carved out (single-lot positions
+    are never split); the caller then skips the scale-out.
+    """
+    lot = max(int(lot_size or 1), 1)
+    target = int(qty * max(min(fraction, 1.0), 0.0))
+    return (target // lot) * lot

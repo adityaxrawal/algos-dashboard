@@ -21,12 +21,20 @@ class ORBConfig:
     entry_mode: str = "close"          # "close": close-confirmed breakout (default) | "stop": resting stop-market at edge
     stop_entry_buffer_ticks: int = 1   # entry_mode="stop": buffer above/below the OR edge, in ticks
     entry_window_min: int = 60         # minutes after or_end to accept new entries (cutoff exclusive)
+    entry_bar_stop_grace: bool = False # B6: skip stop evaluation/ratchets on the fill bar
 
     # --- exits (trailing model: fixed stop -> breakeven @ +1R -> trail) --------
     square_off: time = time(14, 55)    # decision bar; the exit fills at the 15:00 bar open
+    derisk_time: time | None = None    # B4: flatten pre-breakeven trades at/after this bar (None = off)
     stop_anchor: str = "opposite_or"   # initial stop = opposite side of the OR
     breakeven_trigger_r: float = 1.0   # move stop to entry after this R multiple (0 = disabled)
     trail_distance_mult: float = 0.5   # trail distance = mult x OR width, behind best price
+    trail_mode: str = "or"             # "or": trail = trail_distance_mult x OR width (approved) | "atr": trail = trail_atr_k x ATR(trail_atr_period)
+    trail_atr_k: float = 1.0           # trail_mode="atr": ATR multiplier
+    trail_atr_period: int = 14         # trail_mode="atr": ATR period in bars (5m)
+    scale_out_enabled: bool = False    # B5: partial reduce at +scale_out_trigger_r, rest trails
+    scale_out_trigger_r: float = 1.0   # B5: R multiple that triggers the scale-out
+    scale_out_fraction: float = 0.5    # B5: fraction of the position to bank (lot-floored)
 
     # --- sizing / risk -------------------------------------------------------
     risk_per_trade_pct: float = 0.015  # equity fraction risked per trade
@@ -67,12 +75,22 @@ class ORBConfig:
             raise ValueError(f"volume_baseline must be 'same_slot' or 'bars', got {self.volume_baseline!r}")
         if not (self.or_start < self.or_end):
             raise ValueError("or_start must be before or_end")
+        if self.derisk_time is not None and not (self.or_end < self.derisk_time < self.square_off):
+            raise ValueError("derisk_time must be after or_end and before square_off")
         if self.entry_window_min < 0:
             raise ValueError("entry_window_min must be >= 0")
         if not (0.0 < self.risk_per_trade_pct <= 0.1):
             raise ValueError("risk_per_trade_pct must be in (0, 0.1]")
         if self.breakeven_trigger_r < 0 or self.trail_distance_mult <= 0:
             raise ValueError("breakeven_trigger_r >= 0 and trail_distance_mult > 0 required")
+        if self.trail_mode not in ("or", "atr"):
+            raise ValueError(f"trail_mode must be 'or' or 'atr', got {self.trail_mode!r}")
+        if self.trail_atr_k <= 0 or self.trail_atr_period < 1:
+            raise ValueError("trail_atr_k > 0 and trail_atr_period >= 1 required")
+        if not (0.0 < self.scale_out_fraction <= 1.0):
+            raise ValueError("scale_out_fraction must be in (0, 1]")
+        if self.scale_out_trigger_r <= 0:
+            raise ValueError("scale_out_trigger_r must be > 0")
         if self.use_width_filter and not (0 < self.min_or_width_pct < self.max_or_width_pct):
             raise ValueError("require 0 < min_or_width_pct < max_or_width_pct")
         if self.use_gap_filter and self.max_gap_pct <= 0:
