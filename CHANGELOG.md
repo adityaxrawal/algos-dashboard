@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### M4 — backtest API (built; cost-rate verification open)
+
+- **BT-01..10** under `/api/v1`: queue (202 + `run_id` + `job_id` + queue
+  position), history (keyset cursor), detail with stored input config and
+  `config_hash`/`code_git_hash`/`data_version_hash`, trades/equity/metrics
+  (year/month/day-of-week breakdowns), CSV export, clone with overrides,
+  compare (≤6), delete. The `run_id` from BT-01 is the persisted id.
+- **Strategy registry** (`strategies/registry.py`): `register/get/require/ids`;
+  ships empty. **STR-01..03**: list, detail, JSON-Schema from the plugin's
+  Pydantic `params_model`.
+- **SET-03..05**: per-segment cost-model overrides (stored in `settings`),
+  merged defaults → stored → request overrides → slippage.
+- **Tests**: golden backtest vs hand-computed fixture
+  (`tests/fixtures/golden_backtest_expected.json`), engine property tests
+  (no lookahead under future-bar mutation, history is exact prefix, fills
+  inside bar range, costs ≥ 0, equity identity, determinism), API lifecycle
+  incl. byte-identical re-run. Suite: 186 passing.
+- **Open:** `backtest/costs.py` rates are marked `UNVERIFIED (2026-11-30)` — no
+  network access to Dhan/exchange sources in the build environment.
+
+## Unreleased — M3 (previous)
+
 ### M3 — account, instruments & watchlists (built)
 
 - **Migrations v5 + v6** (append-only): `watchlists`/`watchlist_items`
