@@ -694,7 +694,7 @@ def reconcile_reports(body: dict = _BODY_REQ) -> dict[str, Any]:
     source = str(body.get("source") or "journal")
     actual = body.get("actual_charges") or {}
     if source == "backtest" and body.get("run_id"):
-        # Artifacts are written as `{name}-trades.csv` (jobs.py:_do_backtest) — keep the hyphen.
+        # Backtest artifacts use a `{name}-trades.csv` suffix — keep the hyphen.
         fills_df = _read_csv_safe(_backtest_file(str(body["run_id"]), "-trades.csv"))
     else:
         fills_df = _read_csv_safe(_data_dir() / "journal" / "fills.csv")

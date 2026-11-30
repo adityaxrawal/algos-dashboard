@@ -126,8 +126,8 @@ def save_backtest_run(
 ) -> dict[str, Any]:
     """Persist immutable backtest artifacts (files + SQLite `backtest_runs` row).
 
-    `metrics` overrides `result.summary()` (used by the ORB runner whose report
-    is richer than the generic Metrics dict).
+    `metrics` overrides `result.summary()` when a caller's report is richer
+    than the generic Metrics dict.
     """
     rid = run_id or f"bt-{strategy}-{uuid.uuid4().hex[:12]}"
     cfg_hash = compute_config_hash(config)
