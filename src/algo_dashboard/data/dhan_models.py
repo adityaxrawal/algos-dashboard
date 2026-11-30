@@ -50,6 +50,11 @@ class IpGetItem(_StrictModel):
     secondaryIP: str | None = None
     modifyDatePrimary: str | None = None
     modifyDateSecondary: str | None = None
+    # observed on the live endpoint (2026-11-30): Dhan reports its own view
+    # of the egress IP + whether order APIs are allowed for this IP.
+    detectedIP: str | None = None
+    ipMatchStatus: str | None = None  # MATCH | MISMATCH
+    ordersAllowed: bool | None = None
     message: str | None = None
     status: str | None = None
 

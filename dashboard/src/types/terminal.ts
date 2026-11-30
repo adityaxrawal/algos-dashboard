@@ -5,7 +5,9 @@ export type WorkspaceId =
   | "F5_BLOTTER"
   | "F6_DATA"
   | "F7_LOGS"
-  | "F8_SETTINGS";
+  | "F8_SETTINGS"
+  | "F9_BROKER"
+  | "F10_SYSTEM";
 
 export type StrategyMode = "paper" | "live";
 export type StrategyTabMode = "backtest" | "paper" | "live";

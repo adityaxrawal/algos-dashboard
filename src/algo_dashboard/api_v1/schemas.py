@@ -29,3 +29,12 @@ class InstrumentSyncRequest(BaseModel):
 
     segments: list[str] | None = None
     refresh: bool = True
+
+
+class CredentialsRequest(BaseModel):
+    """Write-only credential body — values are never echoed back or logged."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    client_id: str
+    access_token: str

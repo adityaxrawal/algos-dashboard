@@ -24,9 +24,20 @@ class TelemetryBus:
         self._logs: deque[dict[str, Any]] = deque(maxlen=max_logs)
         self._log_lock = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._listeners: list[Any] = []  # callables receiving every emitted msg
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+
+    def add_listener(self, fn) -> None:
+        """Register a non-WebSocket consumer (e.g. the /api/v1/ws/stream hub)."""
+        with self._clients_lock:
+            self._listeners.append(fn)
+
+    def remove_listener(self, fn) -> None:
+        with self._clients_lock:
+            if fn in self._listeners:
+                self._listeners.remove(fn)
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
@@ -49,7 +60,13 @@ class TelemetryBus:
             with self._log_lock:
                 self._logs.append(msg)
         with self._clients_lock:
+            listeners = list(self._listeners)
             has_clients = bool(self._clients)
+        for fn in listeners:
+            try:
+                fn(msg)
+            except Exception:  # a listener must never break emit
+                logger.debug("telemetry listener failed", exc_info=True)
         if not has_clients:
             return
         loop = self._loop
