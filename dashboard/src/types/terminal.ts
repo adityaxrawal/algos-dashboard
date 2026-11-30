@@ -1,7 +1,6 @@
 export type WorkspaceId =
   | "F1_FLEET"
   | "F2_STRATEGY"
-  | "F3_ORB"
   | "F4_BACKTEST"
   | "F5_BLOTTER"
   | "F6_DATA"
@@ -158,34 +157,6 @@ export interface PreflightReportDTO {
 }
 
 /** GET /api/ops/promotion/{strategy} */
-export interface PromotionResultDTO {
-  strategy: string;
-  passed: boolean;
-  sessions: number;
-  n_trades: number;
-  paper_expectancy_inr: number | null;
-  backtest_expectancy_inr: number | null;
-  divergence_pct: number | null;
-  checks: Record<string, boolean>;
-  reasons: string[];
-  thresholds: Record<string, number>;
-}
-
-export interface BacktestContext {
-  strategy: string;
-  timeframe: string;
-  symbols: string[];
-  available_symbols: string[];
-  missing_symbols: string[];
-  has_data: boolean;
-  demo_available?: boolean;
-  min_date: string | null;
-  max_date: string | null;
-  total_bars: number;
-  has_dhan_credentials: boolean;
-  max_intraday_years?: number;
-  supports_10y?: boolean;
-}
 
 export interface BacktestSummary {
   total_return_pct?: number;
@@ -221,98 +192,6 @@ export interface BacktestSummary {
   [key: string]: unknown;
 }
 
-export interface BacktestDiagnostics {
-  available: boolean;
-  run_id: string;
-  skipped_trades: Record<string, number>;
-  rejected_count: number;
-  rejection_reasons: Record<string, number>;
-  orders_total: number;
-  orders_filled: number;
-  orders_rejected: number;
-  orders_expired: number;
-  fills_total: number;
-  final_cash?: number;
-  symbols?: string[];
-  params?: Record<string, unknown>;
-  risk_limits?: Record<string, unknown>;
-}
-
-/** ORB analytics report — served verbatim by GET /api/orb/runs/{name}/report.
- *  All figures are backend-computed (orb/analytics.py); the frontend only formats. */
-export interface OrbPeriodRow {
-  bucket: string;
-  n_trades: number;
-  net_pnl: number;
-  win_rate_pct: number;
-}
-
-export interface OrbMonthlyReturn {
-  month: string;
-  ending_equity: number;
-  return_pct: number;
-}
-
-export interface OrbRiskTrade {
-  tag?: string;
-  side?: string;
-  quantity?: number;
-  meta_init_risk?: number;
-  meta_risk_inr?: number;
-  meta_per_unit_risk?: number;
-  meta_or_width?: number;
-  net_pnl?: number;
-  realized_r?: number;
-  [key: string]: unknown;
-}
-
-export interface OrbReport {
-  name?: string;
-  starting_capital: number;
-  final_equity: number;
-  absolute_pnl_inr: number;
-  total_return_pct: number;
-  noncompounded_return_pct: number;
-  cagr_pct: number | null;
-  cagr_status: "ok" | "not_meaningful" | "blowup";
-  sharpe?: number;
-  sortino?: number;
-  annualized_vol_pct?: number;
-  max_drawdown_pct: number;
-  max_drawdown_inr: number;
-  n_trades: number;
-  win_rate_pct: number;
-  profit_factor: number | null;
-  expectancy_inr: number;
-  avg_win_inr: number;
-  avg_loss_inr: number;
-  payoff_ratio: number | null;
-  gross_profit_inr: number;
-  gross_loss_inr: number;
-  best_trade_inr: number;
-  worst_trade_inr: number;
-  max_consec_wins: number;
-  max_consec_losses: number;
-  total_costs_inr: number;
-  turnover_inr: number;
-  cost_drag_pct: number;
-  by_day: OrbPeriodRow[];
-  by_month: OrbPeriodRow[];
-  by_year: OrbPeriodRow[];
-  monthly_returns: OrbMonthlyReturn[];
-  risk_sizing: {
-    per_trade: OrbRiskTrade[];
-    avg_realized_r: number;
-    total_realized_r: number;
-  };
-  skipped_trades: Record<string, number>;
-  is_modelled: boolean;
-  vehicle?: string;
-  symbols?: string[];
-  charge_totals_inr?: Record<string, number>;
-  data_reports?: Record<string, unknown>[];
-  [key: string]: unknown;
-}
 
 export interface ValidationReport {
   name: string;
@@ -367,15 +246,6 @@ export interface BarPoint {
   volume: number;
 }
 
-export interface StrategyBarsResponse {
-  strategy: string;
-  symbol: string;
-  timeframe: string;
-  symbols?: string[];
-  last_ts?: string | null;
-  bars: BarPoint[];
-  overlays: Record<string, { time: string; value: number }[]>;
-}
 
 export interface StrategyParamSpecDTO {
   name: string;
@@ -421,13 +291,6 @@ export interface InstrumentSearchResponseDTO {
   supported_instruments: string[];
 }
 
-export interface CapabilityCheckDTO {
-  strategy_id: string;
-  timeframe: string;
-  eligible: boolean;
-  reasons: string[];
-  per_symbol: Record<string, { instrument_type: string; supported: boolean; bars: number | null; eligible: boolean; reasons: string[] }>;
-}
 
 export interface OutboxAlertDTO {
   alert_id: string;

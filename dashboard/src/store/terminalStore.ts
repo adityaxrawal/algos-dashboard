@@ -19,7 +19,6 @@ import type {
 
 let _toastTimer: number | undefined;
 let _refreshEpoch = 0;
-let _backtestEpoch = 0;
 let _syncInFlight: Promise<void> | null = null;
 
 interface TerminalStore {
@@ -60,8 +59,6 @@ interface TerminalStore {
   reportClientError: (err: unknown, context?: string) => void;
 
   refreshCore: () => Promise<void>;
-  refreshSpecs: () => Promise<void>;
-  refreshBacktests: () => Promise<void>;
   syncEventsSince: () => Promise<void>;
   pushTelemetryEvent: (ev: TelemetryEvent) => void;
 
@@ -79,7 +76,7 @@ interface TerminalStore {
 
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
   workspace: "F1_FLEET",
-  selectedStrategy: "s2-vwap",
+  selectedStrategy: "",
   selectedModeTab: "paper",
   commandOpen: false,
   killModalOpen: false,
@@ -163,45 +160,6 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       jobs: jobs.status === "fulfilled" ? jobs.value : get().jobs,
       logs: logs.status === "fulfilled" ? logs.value : get().logs,
       apiError,
-    });
-  },
-
-  refreshSpecs: async () => {
-    try {
-      const specs = await api.strategySpecs();
-      set({ strategySpecs: specs });
-    } catch {
-      // specs are presentation metadata; a failure leaves the last known set
-    }
-  },
-
-  refreshBacktests: async () => {
-    const epoch = ++_backtestEpoch;
-    const [namesRes, valRes, cmpRes] = await Promise.allSettled([
-      api.backtests(),
-      api.validations(),
-      api.comparison(),
-    ]);
-    if (epoch !== _backtestEpoch) return;
-    const names = namesRes.status === "fulfilled" ? namesRes.value : get().backtestNames;
-    const summaries: Record<string, BacktestSummary> = { ...get().backtestSummaries };
-    await Promise.allSettled(
-      names.slice(-12).map(async (n) => {
-        if (!summaries[n]) {
-          try {
-            summaries[n] = await api.backtestSummary(n);
-          } catch {
-            // ignore missing summary
-          }
-        }
-      })
-    );
-    if (epoch !== _backtestEpoch) return;
-    set({
-      backtestNames: names,
-      backtestSummaries: summaries,
-      validations: valRes.status === "fulfilled" ? valRes.value : get().validations,
-      comparison: cmpRes.status === "fulfilled" ? cmpRes.value : get().comparison,
     });
   },
 

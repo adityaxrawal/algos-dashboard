@@ -92,8 +92,6 @@ export function DataPipelineView() {
     );
   };
 
-  const populateDemo = () => submitJob(() => api.submitDemoPopulate(), "Demo bars job {id} queued");
-
   const saveEvents = async () => {
     try {
       await api.saveEvents(eventsRaw);
@@ -200,9 +198,6 @@ export function DataPipelineView() {
             <button className="btn" onClick={() => refreshMaster("IDX_I")}>
               <RefreshCw size={11} /> REFRESH IDX_I
             </button>
-            <button className="btn" onClick={populateDemo}>
-              LOAD DEMO BARS
-            </button>
             <button className="btn" onClick={() => void loadAll()}>
               RELOAD STORE
             </button>
@@ -236,9 +231,6 @@ export function DataPipelineView() {
                     <tr key={`${r.symbol}-${r.timeframe}`}>
                       <td className="amber">
                         {r.symbol}
-                        {(r.is_demo || r.symbol.startsWith("DEMO-")) && (
-                          <span className="badge badge-cyan" style={{ marginLeft: 6 }}>DEMO</span>
-                        )}
                       </td>
                       <td className="cyan">{r.timeframe}</td>
                       <td className="r">{r.bars.toLocaleString("en-IN")}</td>

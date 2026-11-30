@@ -12,14 +12,12 @@ import { BlotterRiskView } from "./views/BlotterRiskView";
 import { DataPipelineView } from "./views/DataPipelineView";
 import { FleetView } from "./views/FleetView";
 import { LogsView } from "./views/LogsView";
-import { OrbWorkspaceView } from "./views/OrbWorkspaceView";
 import { SettingsView } from "./views/SettingsView";
 import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
 const FKEY_MAP: Record<string, WorkspaceId> = {
   F1: "F1_FLEET",
   F2: "F2_STRATEGY",
-  F3: "F3_ORB",
   F4: "F4_BACKTEST",
   F5: "F5_BLOTTER",
   F6: "F6_DATA",
@@ -39,8 +37,6 @@ function App() {
   const killLayer2 = useTerminalStore((s) => s.killLayer2);
   const killLayer3 = useTerminalStore((s) => s.killLayer3);
   const refreshCore = useTerminalStore((s) => s.refreshCore);
-  const refreshSpecs = useTerminalStore((s) => s.refreshSpecs);
-  const refreshBacktests = useTerminalStore((s) => s.refreshBacktests);
   const syncEventsSince = useTerminalStore((s) => s.syncEventsSince);
   const pushTelemetryEvent = useTerminalStore((s) => s.pushTelemetryEvent);
   const setWsConnected = useTerminalStore((s) => s.setWsConnected);
@@ -74,8 +70,6 @@ function App() {
 
   useEffect(() => {
     refreshCore();
-    refreshSpecs();
-    refreshBacktests();
     syncEventsSince();
     const id = window.setInterval(() => {
       void refreshCore();
@@ -145,7 +139,6 @@ function App() {
         <ErrorBoundary key={workspace} label={workspace}>
           {workspace === "F1_FLEET" && <FleetView />}
           {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
-          {workspace === "F3_ORB" && <OrbWorkspaceView />}
           {workspace === "F4_BACKTEST" && <BacktestLabView />}
           {workspace === "F5_BLOTTER" && <BlotterRiskView />}
           {workspace === "F6_DATA" && <DataPipelineView />}
@@ -168,7 +161,7 @@ function App() {
       </nav>
 
       <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F3:ORB · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · ⌘K:COMMAND</span>
+        <span>F1:FLEET · F2:STRATEGY · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · ⌘K:COMMAND</span>
         <span
           className={statusLevel === "err" ? "neg" : statusLevel === "ok" ? "pos" : statusLevel === "info" ? "amber" : "muted"}
         >

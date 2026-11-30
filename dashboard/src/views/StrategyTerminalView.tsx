@@ -1,18 +1,14 @@
 import { useEffect, useState } from "react";
 import { Play, Pause, Square, Zap, RotateCcw, Save } from "lucide-react";
 import { api, formatError } from "../api/client";
-import { CandlestickChart } from "../components/charts/CandlestickChart";
 import { ConfirmLiveModal } from "../components/terminal/ConfirmLiveModal";
 import { InstrumentSelector } from "../components/terminal/InstrumentSelector";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { TradesTable } from "../components/terminal/TradesTable";
 import { useTrackedJob } from "../hooks/useTrackedJob";
 import { useTerminalStore } from "../store/terminalStore";
-import type { BarPoint, PromotionResultDTO, StrategyBarsResponse, StrategyMode, StrategyTabMode, SymbolSpec } from "../types/terminal";
+import type { StrategyMode, StrategyTabMode, SymbolSpec } from "../types/terminal";
 import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
-
-const EMPTY_BARS: BarPoint[] = [];
-const EMPTY_OVERLAYS: Record<string, { time: string; value: number }[]> = {};
 
 function buildConfigSummary(strategy: string, dep: ReturnType<typeof useTerminalStore.getState>["deployments"][number] | undefined) {
   if (!dep) {
@@ -51,10 +47,7 @@ export function StrategyTerminalView() {
     showToast,
   } = useTerminalStore();
 
-  const [barsResp, setBarsResp] = useState<StrategyBarsResponse | null>(null);
-  const [selectedSymbol, setSelectedSymbol] = useState<string>("");
   const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
-  const [promotion, setPromotion] = useState<PromotionResultDTO | null>(null);
   const [configDraft, setConfigDraft] = useState<{
     capital: string;
     entry_start: string;
@@ -113,36 +106,6 @@ export function StrategyTerminalView() {
   const hasOpenPositions = Boolean(dep?.heartbeat?.positions && Object.keys(dep.heartbeat.positions).length > 0);
   const symbolsLocked = Boolean(dep?.is_running || hasOpenPositions);
   const symbolsLockReason = dep?.is_running ? "STOP WORKER TO EDIT" : hasOpenPositions ? "CLOSE POSITIONS TO EDIT" : undefined;
-
-  useEffect(() => {
-    setSelectedSymbol("");
-    setPromotion(null);
-    api
-      .strategyBars(selectedStrategy, undefined, undefined, 300, activeExecMode)
-      .then((res) => {
-        setBarsResp(res);
-        if (res.symbol) setSelectedSymbol(res.symbol);
-      })
-      .catch((err) => {
-        setBarsResp(null);
-        showToast(formatError(err), "err");
-      });
-    // Paper→live promotion readiness (GET /api/ops/promotion/{strategy}) — read-only.
-    api
-      .opsPromotion(selectedStrategy)
-      .then(setPromotion)
-      .catch(() => setPromotion(null));
-  }, [selectedStrategy, activeExecMode, depSymbolsKey]);
-
-  useEffect(() => {
-    if (!selectedSymbol) return;
-    api
-      .strategyBars(selectedStrategy, selectedSymbol, undefined, 300, activeExecMode)
-      .then(setBarsResp)
-      .catch((err) => {
-        showToast(formatError(err), "err");
-      });
-  }, [selectedSymbol, selectedStrategy, activeExecMode]);
 
   useEffect(() => {
     if (!dep) return;
@@ -219,31 +182,8 @@ export function StrategyTerminalView() {
         </div>
       </div>
 
-      {/* Chart (left) + live telemetry (right, full height) */}
+      {/* Live telemetry (full height) */}
       <div className="view-strategy-body">
-          <div className="panel ss-chart">
-            <div className="panel-head">
-              <span>PRICE &amp; INDICATOR OVERLAYS ({barsResp?.symbol || "—"} · {barsResp?.timeframe || "—"})</span>
-              {barsResp?.symbols && barsResp.symbols.length > 1 && (
-                <select
-                  className="select"
-                  value={selectedSymbol}
-                  onChange={(e) => setSelectedSymbol(e.target.value)}
-                >
-                  {barsResp.symbols.map((sym) => (
-                    <option key={sym} value={sym}>{sym}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-            <div className="panel-body chart-fill" style={{ padding: 0 }}>
-              <CandlestickChart
-                bars={barsResp?.bars ?? EMPTY_BARS}
-                overlays={barsResp?.overlays ?? EMPTY_OVERLAYS}
-              />
-            </div>
-          </div>
-
         {/* How It Works & Live Signal State Machine (right column, full height) */}
         <div className="panel ss-tele">
           <div className="panel-head">
@@ -262,7 +202,7 @@ export function StrategyTerminalView() {
 
             <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", flex: "1 0 90px", minHeight: 90 }}>
               <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>
-                LIVE TELEMETRY ({activeExecMode.toUpperCase()} · HB {fmtAge(dep?.heartbeat?.ts)} · BARS {fmtAge(barsResp?.last_ts)})
+                LIVE TELEMETRY ({activeExecMode.toUpperCase()} · HB {fmtAge(dep?.heartbeat?.ts)})
               </div>
               <pre
                 className="mono"
@@ -443,38 +383,6 @@ export function StrategyTerminalView() {
                   </div>
                 </div>
 
-                {/* Paper→live promotion gate (GET /api/ops/promotion/{strategy}) */}
-                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
-                  <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>
-                    PAPER → LIVE PROMOTION GATE
-                  </div>
-                  {!promotion ? (
-                    <div className="mono muted">—</div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                        <span className={`badge ${promotion.passed ? "badge-pos" : "badge-neg"}`}>
-                          {promotion.passed ? "PASSED" : "NOT READY"}
-                        </span>
-                        <span className="mono" style={{ fontSize: "var(--fs-micro)" }}>
-                          SESSIONS {promotion.sessions} · TRADES {promotion.n_trades} · PAPER EXP{" "}
-                          {fmtINR(promotion.paper_expectancy_inr)} · BT EXP{" "}
-                          {fmtINR(promotion.backtest_expectancy_inr)} · DIVERGENCE{" "}
-                          {promotion.divergence_pct == null ? "—" : `${promotion.divergence_pct.toFixed(1)}%`}
-                        </span>
-                      </div>
-                      {promotion.reasons.length > 0 && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                          {promotion.reasons.map((r, i) => (
-                            <div key={i} className="mono" style={{ fontSize: "var(--fs-micro)", color: "var(--text-muted)" }}>
-                              · {r}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
 
