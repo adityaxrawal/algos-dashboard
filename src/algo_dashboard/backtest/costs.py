@@ -1,8 +1,16 @@
 """Indian market transaction cost model (Dhan schedule, Decimal precision).
 
 Rates mirror the DhanHQ schedule and post-April 1, 2026 Union Budget STT
-schedules — re-verify against Dhan/exchange docs before relying on them
-(verification task in Phase 3, see docs/ROADMAP.md):
+schedules.
+
+VERIFICATION STATUS (2026-11-30): **UNVERIFIED**. No authoritative source was
+reachable from the build environment (web fetch/search failed; the vendored
+docs/dhan-api-docs.md documents API fields only, not the charge schedule).
+Before trusting backtest PnL, verify each rate below against Dhan's pricing
+page, NSE/SEBI circulars and a real contract note (`POST /api/reports/reconcile`
+compares modelled vs actual charges), then replace this paragraph with
+`VERIFIED <date> <source URLs>`. Tracked as an open M4 acceptance item.
+
 - Brokerage: Equity delivery ₹0; Equity intraday min(₹20, 0.03%); F&O flat ₹20/order.
 - STT: Delivery 0.1% buy & sell; Intraday eq 0.025% sell; Futures 0.05% sell;
        Options 0.15% sell (on premium).
