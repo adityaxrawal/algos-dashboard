@@ -1,0 +1,445 @@
+"""Backtest service (API_SPEC BT-*): queue, run, artifacts, read/delete.
+
+Runs reuse the generic `BacktestEngine` + `repro.save_backtest_run` (which
+stores the full input config, config/code/data hashes and writes the
+trades/equity/summary artifacts). The strategy comes from the registry —
+the platform ships none, so a request for an unregistered id fails with
+`PRECONDITION_FAILED` until plugins land (M6).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from ..backtest.costs import CostModel
+from ..backtest.engine import BacktestEngine
+from ..backtest.repro import save_backtest_run
+from ..config import Settings
+from ..data.calendar import NSECalendar
+from ..data.store import BarStore
+from ..db import Database
+from ..errors import AppError
+from ..strategies import registry as strategy_registry
+from ..types import Instrument, Segment
+
+logger = logging.getLogger(__name__)
+
+TIMEFRAMES = ("1m", "5m", "15m", "25m", "60m", "daily")
+MAX_SYMBOLS = 200
+MAX_RANGE_DAYS = {"daily": 3653, "intraday": 1827}
+
+
+def _now() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_date(value: str, field: str) -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except (TypeError, ValueError) as exc:
+        raise AppError(
+            f"{field} must be an ISO date (YYYY-MM-DD)",
+            error_code="INVALID_PARAMS",
+            http_status=400,
+            details={field: "invalid"},
+        ) from exc
+
+
+def validate_request(body: dict[str, Any]) -> dict[str, Any]:
+    """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS."""
+    from ..services.coverage import validate_timeframe
+
+    strategy_id = str(body.get("strategy_id") or "").strip()
+    if not strategy_id:
+        raise AppError("strategy_id is required", error_code="INVALID_PARAMS", http_status=400)
+
+    timeframe = validate_timeframe(str(body.get("timeframe") or ""))
+
+    raw_symbols = body.get("symbols")
+    if not isinstance(raw_symbols, list) or not raw_symbols:
+        raise AppError("symbols must be a non-empty list", error_code="INVALID_PARAMS", http_status=400)
+    if len(raw_symbols) > MAX_SYMBOLS:
+        raise AppError(f"at most {MAX_SYMBOLS} symbols per run", error_code="INVALID_PARAMS", http_status=400)
+    symbols: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw_symbols:
+        if not isinstance(item, dict):
+            raise AppError("each symbol must be an object", error_code="INVALID_PARAMS", http_status=400)
+        sym = str(item.get("symbol") or "").strip().upper()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        symbols.append(
+            {
+                "symbol": sym,
+                "segment": str(item.get("segment") or "NSE_EQ").upper(),
+                "instrument": str(item.get("instrument") or "EQUITY").upper(),
+                "security_id": str(item.get("security_id") or ""),
+            }
+        )
+    if not symbols:
+        raise AppError("no valid symbols", error_code="INVALID_PARAMS", http_status=400)
+
+    from_d = _parse_date(body.get("from"), "from")
+    to_d = _parse_date(body.get("to"), "to")
+    if from_d > to_d:
+        raise AppError("from must be <= to", error_code="INVALID_PARAMS", http_status=400)
+    span = (to_d - from_d).days + 1
+    kind = "daily" if timeframe == "daily" else "intraday"
+    if span > MAX_RANGE_DAYS[kind]:
+        raise AppError(
+            f"{timeframe} range of {span} days exceeds the {MAX_RANGE_DAYS[kind]}-day limit",
+            error_code="INVALID_PARAMS",
+            http_status=400,
+        )
+
+    cap_raw = str(body.get("initial_capital") or "1000000")
+    try:
+        capital = Decimal(cap_raw)
+    except InvalidOperation as exc:
+        raise AppError("initial_capital must be a decimal string", error_code="INVALID_PARAMS", http_status=400) from exc
+    if capital <= 0:
+        raise AppError("initial_capital must be > 0", error_code="INVALID_PARAMS", http_status=400)
+
+    try:
+        slippage_bps = float(body.get("slippage_bps", 5.0))
+    except (TypeError, ValueError) as exc:
+        raise AppError("slippage_bps must be numeric", error_code="INVALID_PARAMS", http_status=400) from exc
+    if not (0 <= slippage_bps <= 1000):
+        raise AppError("slippage_bps must be within [0, 1000]", error_code="INVALID_PARAMS", http_status=400)
+
+    params = body.get("params") or {}
+    if not isinstance(params, dict):
+        raise AppError("params must be an object", error_code="INVALID_PARAMS", http_status=400)
+    cost_overrides = body.get("cost_overrides") or {}
+    if not isinstance(cost_overrides, dict):
+        raise AppError("cost_overrides must be an object", error_code="INVALID_PARAMS", http_status=400)
+    for k, v in cost_overrides.items():
+        if not isinstance(v, (int, float)) or float(v) < 0:
+            raise AppError(
+                "cost_overrides values must be numbers >= 0",
+                error_code="INVALID_PARAMS",
+                http_status=400,
+                details={str(k): "invalid"},
+            )
+
+    return {
+        "strategy_id": strategy_id,
+        "symbols": symbols,
+        "timeframe": timeframe,
+        "from": from_d.isoformat(),
+        "to": to_d.isoformat(),
+        "initial_capital": str(capital),
+        "slippage_bps": slippage_bps,
+        "params": params,
+        "allow_overnight": bool(body.get("allow_overnight", False)),
+        "force_intraday_squareoff": bool(body.get("force_intraday_squareoff", False)),
+        "order_ttl_bars": int(body.get("order_ttl_bars", 1) or 1),
+        "reject_zero_volume_fills": bool(body.get("reject_zero_volume_fills", False)),
+        "enforce_max_hold": bool(body.get("enforce_max_hold", False)),
+        "max_hold_trading_days": int(body.get("max_hold_trading_days", 5) or 5),
+        "max_hold_calendar_days": int(body.get("max_hold_calendar_days", 7) or 7),
+        "benchmark": str(body["benchmark"]) if body.get("benchmark") else None,
+        "cost_overrides": {str(k): float(v) for k, v in cost_overrides.items()},
+    }
+
+
+# ---- cost model ------------------------------------------------------------
+
+
+def build_cost_model(config: dict[str, Any]) -> CostModel:
+    """defaults → stored per-segment overrides → request-level overrides → slippage."""
+    from .cost_settings import stored_overrides
+
+    kwargs: dict[str, float] = dict(stored_overrides())
+    kwargs.update(config.get("cost_overrides") or {})
+    unknown = set(kwargs) - set(CostModel.__dataclass_fields__)
+    if unknown:
+        raise AppError(
+            f"Unknown cost field {min(unknown)!r}",
+            error_code="INVALID_PARAMS",
+            http_status=400,
+            details={"fields": sorted(unknown)},
+        )
+    model = CostModel(**kwargs)
+    model.slippage_pct = config["slippage_bps"] / 10_000.0
+    return model
+
+
+# ---- instruments -----------------------------------------------------------
+
+
+def _instruments_for(config: dict[str, Any]) -> dict[str, Instrument]:
+    """Master row when available, else a sane construction from the request."""
+    from ..services.instruments import get_instrument
+
+    settings = Settings.load()
+    db = Database(settings.data_dir / "algo.db")
+    out: dict[str, Instrument] = {}
+    for s in config["symbols"]:
+        row = None
+        try:
+            iid = "|".join(
+                [
+                    s["segment"],
+                    s["symbol"],
+                    s["instrument"],
+                    s["security_id"],
+                    "",
+                    "",
+                    "",
+                ]
+            )
+            row = get_instrument(db, iid)
+        except Exception:  # noqa: BLE001 — master may not be synced yet
+            row = None
+        if row is not None:
+            out[s["symbol"]] = Instrument(
+                security_id=str(row.get("security_id") or s["security_id"] or ""),
+                symbol=s["symbol"],
+                segment=Segment(s["segment"]),
+                instrument_type=s["instrument"],
+                lot_size=int(row.get("lot_size") or 1),
+                margin_pct=float(row.get("margin_pct") or 1.0),
+                tick_size=float(row.get("tick_size") or 0.05),
+                underlying=str(row.get("underlying") or ""),
+            )
+        else:
+            out[s["symbol"]] = Instrument(
+                security_id=s["security_id"] or "",
+                symbol=s["symbol"],
+                segment=Segment(s["segment"]) if s["segment"] in Segment.__members__ else Segment.NSE_EQ,
+                instrument_type=s["instrument"],
+            )
+    return out
+
+
+def _build_strategy(config: dict[str, Any]):
+    cls = strategy_registry.require(config["strategy_id"])
+    params = dict(config.get("params") or {})
+    model = getattr(cls, "params_model", None)
+    if model is not None:
+        try:
+            validated = model.model_validate(params)
+        except Exception as exc:  # pydantic ValidationError
+            raise AppError(
+                f"Invalid strategy params: {exc}",
+                error_code="INVALID_PARAMS",
+                http_status=400,
+            ) from exc
+        params = validated.model_dump()
+    try:
+        return cls(**params)
+    except TypeError as exc:
+        raise AppError(
+            f"Could not construct strategy {config['strategy_id']!r}: {exc}",
+            error_code="INVALID_PARAMS",
+            http_status=400,
+        ) from exc
+
+
+# ---- the job ---------------------------------------------------------------
+
+
+def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
+    """Job fn: validate → load bars → engine → persist artifacts + hashes."""
+    config = validate_request(params)
+    settings = Settings.load()
+    db = Database(settings.data_dir / "algo.db")
+
+    log("Loading bars…", 10)
+    store = BarStore(settings.data_dir)
+    data = store.load_many(
+        [s["symbol"] for s in config["symbols"]],
+        config["timeframe"],
+        config["from"],
+        config["to"],
+    )
+    if not data:
+        raise AppError(
+            f"No bars in store for {config['from']}..{config['to']} "
+            "(run a market-data ingest first)",
+            error_code="PRECONDITION_FAILED",
+            http_status=412,
+        )
+
+    strategy = _build_strategy(config)  # raises 412 when nothing registered
+    instruments = _instruments_for(config)
+    cost_model = build_cost_model(config)
+
+    log(f"Running engine over {len(data)} symbol(s)…", 30)
+    engine = BacktestEngine(
+        instruments,
+        cost_model=cost_model,
+        starting_capital=float(Decimal(config["initial_capital"])),
+        risk=None,
+        order_ttl_bars=config["order_ttl_bars"],
+        enforce_max_hold=config["enforce_max_hold"],
+        max_hold_trading_days=config["max_hold_trading_days"],
+        max_hold_calendar_days=config["max_hold_calendar_days"],
+        reject_zero_volume_fills=config["reject_zero_volume_fills"],
+        force_intraday_squareoff=config["force_intraday_squareoff"],
+        calendar=NSECalendar(),
+        allow_overnight=config["allow_overnight"],
+    )
+    benchmark = None
+    if config["benchmark"]:
+        bench = store.load(config["benchmark"], config["timeframe"])
+        if bench is None or bench.empty:
+            raise AppError(
+                f"No benchmark bars for {config['benchmark']!r}",
+                error_code="PRECONDITION_FAILED",
+                http_status=412,
+            )
+        benchmark = bench
+    result = engine.run(strategy, data, benchmark=benchmark)
+
+    log("Persisting artifacts + hashes…", 85)
+    run_id = str(params.get("run_id") or "").strip() or None
+    manifest = save_backtest_run(
+        strategy=config["strategy_id"],
+        result=result,
+        config=config,
+        data=data,
+        timeframe=config["timeframe"],
+        data_dir=settings.data_dir,
+        db=db,
+        run_id=run_id,
+    )
+    log("Backtest complete", 100)
+    return {
+        "run_id": manifest["run_id"],
+        "config_hash": manifest["config_hash"],
+        "code_git_hash": manifest["code_git_hash"],
+        "data_version_hash": manifest["data_version_hash"],
+        "metrics": manifest["metrics"],
+        "trades": len(result.trades),
+    }
+
+
+# ---- artifact readers ------------------------------------------------------
+
+
+def _summary_path(data_dir: Path, run_id: str) -> Path:
+    from ..config import ensure_within
+
+    base = data_dir / "backtests"
+    try:
+        return ensure_within(base / f"{run_id}-summary.json", base)
+    except ValueError as exc:
+        raise AppError("Invalid run id", error_code="INVALID_PARAMS", http_status=400) from exc
+
+
+def _artifact(data_dir: Path, run_id: str, suffix: str) -> Path:
+    from ..config import ensure_within
+
+    base = data_dir / "backtests"
+    try:
+        return ensure_within(base / f"{run_id}{suffix}", base)
+    except ValueError as exc:
+        raise AppError("Invalid run id", error_code="INVALID_PARAMS", http_status=400) from exc
+
+
+def load_manifest(data_dir: Path, run_id: str) -> dict[str, Any]:
+    path = _summary_path(data_dir, run_id)
+    if not path.exists():
+        raise AppError(f"Unknown backtest run {run_id!r}", error_code="NOT_FOUND", http_status=404)
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AppError(f"Unreadable manifest for {run_id!r}", error_code="INTERNAL_ERROR", http_status=500) from exc
+
+
+def list_runs(
+    db,
+    *,
+    strategy: str | None = None,
+    limit: int = 50,
+    after: tuple[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Keyset page of runs; `after` = (created_at, run_id) of the last row."""
+    where, args = [], []
+    if strategy:
+        where.append("strategy = ?")
+        args.append(strategy)
+    if after is not None:
+        where.append("(created_at < ? OR (created_at = ? AND run_id < ?))")
+        args.extend([after[0], after[0], after[1]])
+    sql = "SELECT * FROM backtest_runs"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY created_at DESC, run_id DESC LIMIT ?"
+    args.append(limit + 1)
+    with db.connection() as conn:
+        rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
+    has_more = len(rows) > limit
+    out = []
+    for r in rows[:limit]:
+        metrics = {}
+        try:
+            metrics = json.loads(r.get("metrics_json") or "{}")
+        except (TypeError, json.JSONDecodeError):
+            metrics = {}
+        out.append(
+            {
+                "run_id": r["run_id"],
+                "strategy": r["strategy"],
+                "timeframe": r["timeframe"],
+                "date_from": r["date_from"],
+                "date_to": r["date_to"],
+                "status": r["status"],
+                "config_hash": r["config_hash"],
+                "code_git_hash": r["code_git_hash"],
+                "data_version_hash": r["data_version_hash"],
+                "created_at": r["created_at"],
+                "metrics": metrics,
+            }
+        )
+    return out, has_more
+
+
+def delete_run(db, data_dir: Path, run_id: str) -> None:
+    manifest_path = _summary_path(data_dir, run_id)
+    if not manifest_path.exists():
+        raise AppError(f"Unknown backtest run {run_id!r}", error_code="NOT_FOUND", http_status=404)
+    for path in (data_dir / "backtests").glob(f"{run_id}-*"):
+        try:
+            path.unlink()
+        except OSError:
+            logger.warning("could not delete artifact %s", path)
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM backtest_runs WHERE run_id = ?", (run_id,))
+
+
+def trade_breakdowns(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    """year / month / day-of-week net-PnL buckets from trade rows."""
+    from collections import defaultdict
+
+    by_year: dict[str, float] = defaultdict(float)
+    by_month: dict[str, float] = defaultdict(float)
+    by_dow: dict[str, float] = defaultdict(float)
+    dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    for t in trades:
+        exit_ts = str(t.get("exit_ts") or "")
+        net = float(t.get("net_pnl") or 0)
+        if len(exit_ts) < 10:
+            continue
+        try:
+            d = date.fromisoformat(exit_ts[:10])
+        except ValueError:
+            continue
+        by_year[d.strftime("%Y")] += net
+        by_month[d.strftime("%Y-%m")] += net
+        by_dow[dow_names[d.weekday()]] += net
+
+    def _r(d: dict[str, float]) -> dict[str, float]:
+        return {k: round(v, 2) for k, v in sorted(d.items())}
+
+    return {"by_year": _r(by_year), "by_month": _r(by_month), "by_day_of_week": _r(by_dow)}
