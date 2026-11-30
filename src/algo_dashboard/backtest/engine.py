@@ -650,6 +650,7 @@ class BacktestEngine:
         reason = self._risk_approve(intent, ts, ref_price, inst.lot_size)
         if reason:
             self._rejected_count += 1
+            self._bump_skip("rejected_risk", ts)
             self.order_log.append(_order_row(ts, intent, "rejected", reason))
             return
         self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst))

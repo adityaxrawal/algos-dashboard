@@ -88,6 +88,7 @@ class BacktestRequest(BaseModel):
     max_hold_calendar_days: int = 7
     benchmark: str | None = None
     cost_overrides: dict[str, float] = {}
+    risk: dict[str, float] = {}
 
 
 class CostSegmentUpdate(BaseModel):

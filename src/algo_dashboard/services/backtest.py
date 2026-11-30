@@ -130,6 +130,26 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
                 details={str(k): "invalid"},
             )
 
+    risk_in = body.get("risk") or {}
+    if not isinstance(risk_in, dict):
+        raise AppError("risk must be an object", error_code="INVALID_PARAMS", http_status=400)
+    unknown = sorted(set(risk_in) - RISK_FIELDS)
+    if unknown:
+        raise AppError(
+            f"Unknown risk field {unknown[0]!r}",
+            error_code="INVALID_PARAMS",
+            http_status=400,
+            details={"fields": unknown, "allowed": sorted(RISK_FIELDS)},
+        )
+    for k, v in risk_in.items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) < 0:
+            raise AppError(
+                "risk values must be numbers >= 0",
+                error_code="INVALID_PARAMS",
+                http_status=400,
+                details={k: "invalid"},
+            )
+
     return {
         "strategy_id": strategy_id,
         "symbols": symbols,
@@ -148,7 +168,55 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "max_hold_calendar_days": int(body.get("max_hold_calendar_days", 7) or 7),
         "benchmark": str(body["benchmark"]) if body.get("benchmark") else None,
         "cost_overrides": {str(k): float(v) for k, v in cost_overrides.items()},
+        "risk": {str(k): float(v) for k, v in risk_in.items()},
     }
+
+
+# ---- risk gate -------------------------------------------------------------
+
+# Numeric RiskLimits fields a request may override. Unset fields are neutral
+# (never bind) so results are driven by the strategy unless the user opts in.
+RISK_FIELDS = frozenset(
+    {
+        "max_loss_per_day_inr",
+        "max_loss_per_week_inr",
+        "max_loss_per_trade_inr",
+        "max_positions",
+        "max_orders_per_min",
+        "max_orders_per_day",
+    }
+)
+_NEUTRAL_RISK = {
+    "max_loss_per_day_inr": 1e18,
+    "max_loss_per_week_inr": 1e18,
+    "max_loss_per_trade_inr": 0.0,  # 0 disables the per-trade check
+    "max_positions": 10_000,
+    "max_orders_per_min": 10_000_000,
+    "max_orders_per_day": 10_000_000,
+}
+
+
+def build_risk_manager(config: dict[str, Any]):
+    """Every backtest order goes through RiskManager (neutral unless overridden)."""
+    from datetime import time
+
+    from ..execution.risk import RiskLimits, RiskManager
+
+    vals = {**_NEUTRAL_RISK, **(config.get("risk") or {})}
+    limits = RiskLimits(
+        max_loss_per_day_inr=float(vals["max_loss_per_day_inr"]),
+        max_loss_per_week_inr=float(vals["max_loss_per_week_inr"]),
+        max_loss_per_trade_inr=float(vals["max_loss_per_trade_inr"]),
+        max_positions=int(vals["max_positions"]),
+        max_orders_per_min=int(vals["max_orders_per_min"]),
+        max_orders_per_day=int(vals["max_orders_per_day"]),
+        entry_start=time(0, 0),
+        entry_end=time(23, 59, 59),
+        # overnight policy is the engine's (allow_overnight / force_intraday_squareoff);
+        # the gate must not double-apply it or CNC backtests would never trade.
+        allow_overnight=True,
+    )
+    return RiskManager(limits=limits)
 
 
 # ---- cost model ------------------------------------------------------------
@@ -279,7 +347,7 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
         instruments,
         cost_model=cost_model,
         starting_capital=float(Decimal(config["initial_capital"])),
-        risk=None,
+        risk=build_risk_manager(config),
         order_ttl_bars=config["order_ttl_bars"],
         enforce_max_hold=config["enforce_max_hold"],
         max_hold_trading_days=config["max_hold_trading_days"],

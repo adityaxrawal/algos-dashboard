@@ -115,6 +115,8 @@ def _read_csv(run_id: str, suffix: str) -> pd.DataFrame:
         raise AppError(f"No {suffix.strip('-')} artifact for {run_id!r}", error_code="NOT_FOUND", http_status=404)
     try:
         return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()  # a run with zero trades/rows is valid
     except Exception as exc:
         raise AppError(f"Unreadable {suffix} artifact", error_code="INTERNAL_ERROR", http_status=500) from exc
 
@@ -154,7 +156,7 @@ def backtest_metrics(run_id: str) -> dict[str, Any]:
     trades: list[dict[str, Any]] = []
     path = bt_svc._artifact(data_dir(), run_id, "-trades.csv")
     if path.exists():
-        frame = pd.read_csv(path)
+        frame = _read_csv(run_id, "-trades.csv")
         trades = json.loads(frame.to_json(orient="records", date_format="iso"))
     return {
         "run_id": run_id,
