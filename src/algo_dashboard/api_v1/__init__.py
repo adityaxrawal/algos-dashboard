@@ -7,6 +7,7 @@ singleton lazily (via `common.runner()`) to avoid circular imports.
 from fastapi import APIRouter
 
 from .account import router as account_router
+from .alerts import router as alerts_router
 from .backtests import router as backtests_router
 from .broker import router as broker_router
 from .deployments import get_service
@@ -31,6 +32,7 @@ router.include_router(backtests_router)
 router.include_router(strategies_router)
 router.include_router(deployments_router)
 router.include_router(risk_router)
+router.include_router(alerts_router)
 router.include_router(settings_router)
 router.include_router(realtime_router)
 

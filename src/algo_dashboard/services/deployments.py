@@ -108,6 +108,18 @@ class DeploymentService:
         except Exception:
             logger.debug("telemetry emit failed", exc_info=True)
 
+    def _alert(self, event: str, severity: str, subject: str, body: str, dedupe_key: str | None = None) -> None:
+        """Queue an operator email (gated by SET-06 event toggles); never raises."""
+        try:
+            from ..config import Settings
+            from ..execution.email_outbox import AlertOutbox
+
+            AlertOutbox(self.db, Settings.load()).enqueue(
+                severity=severity, subject=subject, body=body, dedupe_key=dedupe_key, event=event
+            )
+        except Exception:
+            logger.debug("alert enqueue failed", exc_info=True)
+
     @staticmethod
     def _log(conn: sqlite3.Connection, deployment_id: str, level: str, message: str) -> None:
         conn.execute(
@@ -382,6 +394,9 @@ class DeploymentService:
                         deployment_id, ("running", "pausing", "paused"), "errored", action="worker_died",
                         actor="system", error="worker exited unexpectedly",
                     )
+                    self._alert("error", "error", f"Deployment {deployment_id} errored",
+                                "Worker exited unexpectedly; the deployment is `errored` and needs attention.",
+                                dedupe_key=f"errored-{deployment_id}")
                 self._workers.pop(deployment_id, None)
                 return
             except AppError:
@@ -488,6 +503,7 @@ class DeploymentService:
             raise AppError("reason is required", error_code="INVALID_PARAMS", http_status=400)
         if not self.kill_switch_state()["engaged"]:
             self._kill_event("engage", reason, actor)
+            self._alert("kill_switch", "error", "KILL SWITCH ENGAGED", f"Global kill switch engaged by {actor}: {reason}")
         with self._lock:
             workers = dict(self._workers)
         for dep_id, worker in workers.items():

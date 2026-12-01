@@ -384,6 +384,22 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         CREATE INDEX IF NOT EXISTS idx_deployment_logs_dep ON deployment_logs(deployment_id, id);
         """,
     ),
+    (
+        9,
+        "strategy_presets",
+        """
+        CREATE TABLE IF NOT EXISTS strategy_presets (
+            preset_id TEXT PRIMARY KEY,
+            strategy_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            params_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_strategy_presets_name
+            ON strategy_presets(strategy_id, lower(name));
+        """,
+    ),
 ]
 
 

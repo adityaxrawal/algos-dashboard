@@ -66,7 +66,15 @@ class AlertOutbox:
         body: str,
         dedupe_key: str | None = None,
         now: datetime | None = None,
+        event: str | None = None,
     ) -> str | None:
+        """Queue an alert. `event` (fill, order_reject, error, kill_switch, token_expiry, daily_summary)
+        is checked against the operator's alert settings (SET-06); unknown/None always enqueues."""
+        if event is not None:
+            from ..services.alerts import event_enabled
+
+            if not event_enabled(self.db, event):
+                return None
         now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
         iso = now_utc.isoformat()
         with self.db.transaction() as conn:
@@ -94,10 +102,17 @@ class AlertOutbox:
         transport: SmtpTransport | None = None,
         now: datetime | None = None,
         settings_override: Settings | None = None,
+        recipients: list[str] | None = None,
     ) -> dict[str, int]:
-        """Deliver due PENDING alerts via Gmail SMTP STARTTLS (serialized & lease-claimed)."""
+        """Deliver due PENDING alerts via Gmail SMTP STARTTLS (serialized & lease-claimed).
+
+        Recipients: explicit argument, else the operator's SET-06 list, else SMTP_TO from the environment."""
         cfg = settings_override or self.settings
-        if not cfg.has_smtp_credentials and transport is None:
+        if recipients is None:
+            from ..services.alerts import recipients as configured_recipients
+
+            recipients = configured_recipients(self.db)
+        if not (cfg.smtp_user and cfg.smtp_password and recipients) and transport is None:
             return {"sent": 0, "retried": 0, "failed": 0, "skipped_no_smtp": 1}
 
         now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
@@ -131,7 +146,7 @@ class AlertOutbox:
                 msg = EmailMessage()
                 msg["Subject"] = f"[ALGOD:{str(row['severity']).upper()}] {row['subject']}"
                 msg["From"] = cfg.smtp_user or "algo-dashboard@localhost"
-                msg["To"] = ", ".join(cfg.smtp_recipients)
+                msg["To"] = ", ".join(recipients)
                 msg.set_content(str(row["body"]))
 
                 try:
@@ -191,26 +206,14 @@ class AlertOutbox:
         recipient: str | None = None,
         transport: SmtpTransport | None = None,
     ) -> dict[str, Any]:
+        from ..services.alerts import recipients as configured_recipients
+
         settings = self.settings
-        if recipient:
-            settings = Settings(
-                dhan_client_id=settings.dhan_client_id,
-                dhan_access_token=settings.dhan_access_token,
-                paper_capital=settings.paper_capital,
-                data_dir=settings.data_dir,
-                api_base=settings.api_base,
-                live_trading_enabled=settings.live_trading_enabled,
-                smtp_host=settings.smtp_host,
-                smtp_port=settings.smtp_port,
-                smtp_user=settings.smtp_user,
-                smtp_password=settings.smtp_password,
-                smtp_recipients=[recipient],
-                api_token=settings.api_token,
-            )
-        if not settings.has_smtp_credentials and transport is None:
+        recips = [recipient] if recipient else configured_recipients(self.db)
+        if not (settings.smtp_user and settings.smtp_password and recips) and transport is None:
             return {
                 "ok": False,
-                "message": "SMTP credentials incomplete; configure SMTP_USER, SMTP_PASSWORD, SMTP_TO in .env",
+                "message": "SMTP credentials incomplete; configure SMTP_USER, SMTP_PASSWORD and at least one recipient",
             }
         aid = self.enqueue(
             severity="info",
@@ -218,6 +221,6 @@ class AlertOutbox:
             body="algo-dashboard test alert email via Gmail STARTTLS.",
             dedupe_key=None,
         )
-        stats = self.flush(transport=transport, settings_override=settings)
+        stats = self.flush(transport=transport, settings_override=settings, recipients=recips)
         ok = stats.get("sent", 0) >= 1
-        return {"ok": ok, "alert_id": aid, "recipients": settings.smtp_recipients, **stats}
+        return {"ok": ok, "alert_id": aid, "recipients": recips, **stats}

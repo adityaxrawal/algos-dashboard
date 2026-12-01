@@ -4,13 +4,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 
-from ..services import cost_settings
+from ..services import app_settings, cost_settings
 from .common import db
 from .schemas import CostSegmentUpdate
 
 router = APIRouter(prefix="/api/v1")
+_BODY_REQ = Body(...)
+
+
+@router.get("/settings")
+def get_settings() -> dict[str, Any]:
+    """SET-01 — sanitized settings (secrets never returned), defaults and the calendar slice."""
+    return app_settings.get_settings(db())
+
+
+@router.put("/settings")
+def put_settings(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """SET-02 — update defaults (timezone display, capital, slippage, session rules)."""
+    return app_settings.put_settings(db(), body)
 
 
 @router.get("/settings/cost-model")

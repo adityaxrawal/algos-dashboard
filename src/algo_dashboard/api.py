@@ -95,14 +95,36 @@ async def _lifespan(_app: FastAPI):
         from .services.broker import TokenExpiryWatcher
         from .services.broker import get_status as _broker_status
 
-        watcher = TokenExpiryWatcher(_broker_status, TELEMETRY_BUS.emit)
+        def _emit_and_mail(event_type, payload, worker="system", level="info"):
+            TELEMETRY_BUS.emit(event_type, payload, worker=worker, level=level)
+            if event_type == "alert" and str(payload.get("code", "")).startswith("TOKEN_EXPIRING"):
+                from .config import Settings as _S
+                from .execution.email_outbox import AlertOutbox
+
+                AlertOutbox(Database(_data_dir() / "algo.db"), _S.load()).enqueue(
+                    severity="error", subject="Dhan token expiring", body=str(payload.get("message") or payload),
+                    dedupe_key=f"token-{payload.get('expires_at') or payload.get('code')}", event="token_expiry",
+                )
+
+        watcher = TokenExpiryWatcher(_broker_status, _emit_and_mail)
         threading.Thread(
             target=watcher.run_forever, args=(stop_watcher,), daemon=True, name="token-watcher"
         ).start()
     except Exception:
         logger.warning("token watcher not started", exc_info=True)
 
+    alerts_worker = None
+    try:
+        from .services.alert_worker import AlertsWorker
+
+        alerts_worker = AlertsWorker(Database(_data_dir() / "algo.db"))
+        alerts_worker.start()
+    except Exception:
+        logger.warning("alerts worker not started", exc_info=True)
+
     yield
+    if alerts_worker is not None:
+        alerts_worker.stop()
     stop_watcher.set()
     try:
         from .api_v1.deployments import get_service as _dep_service

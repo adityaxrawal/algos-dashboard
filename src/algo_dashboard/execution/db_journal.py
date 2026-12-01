@@ -134,7 +134,21 @@ class DbJournal(TradeJournal):
         if state != "rejected":  # rejected orders never receive fills
             self._last_uid[symbol] = uid
         self._emit_order(uid, row, state, qty, filled, reason, now)
+        if prev is None or prev["state"] != state:
+            if state == "rejected":
+                self._mail("order_reject", "error", f"Order rejected {symbol}", f"{self.deployment_id}: {symbol} {row.get('side')} x{qty} rejected: {reason}")
+            elif state == "filled":
+                self._mail("fill", "info", f"Fill {symbol}", f"{self.deployment_id}: {symbol} {row.get('side')} x{qty} filled")
         return uid
+
+    def _mail(self, event: str, severity: str, subject: str, body: str) -> None:
+        try:
+            from ..config import Settings
+            from .email_outbox import AlertOutbox
+
+            AlertOutbox(self.db, Settings.load()).enqueue(severity=severity, subject=subject, body=body, event=event)
+        except Exception:
+            logger.debug("alert enqueue failed", exc_info=True)
 
     def _emit_order(self, uid: str, row: dict[str, Any], state: str, qty: int, filled: int, reason: str | None, now: str) -> None:
         try:

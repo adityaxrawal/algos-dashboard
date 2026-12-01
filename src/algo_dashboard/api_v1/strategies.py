@@ -1,16 +1,18 @@
-"""STR-* endpoints: strategy registry (empty until plugins land — M6)."""
+"""STR-01..07: strategy registry, parameter schema, presets."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body, Response
 
 from ..errors import AppError
+from ..services import presets as preset_svc
 from ..strategies import registry as strategy_registry
-from .common import page
+from .common import db, page
 
 router = APIRouter(prefix="/api/v1")
+_BODY_REQ = Body(...)
 
 
 @router.get("/strategies")
@@ -55,3 +57,28 @@ def strategy_schema(strategy_id: str) -> dict[str, Any]:
         "defaults": detail["defaults"],
         "version": detail["version"],
     }
+
+
+@router.get("/strategies/{strategy_id}/presets")
+def list_presets(strategy_id: str) -> dict[str, Any]:
+    """STR-04"""
+    return page(preset_svc.list_presets(db(), strategy_id), None, False)
+
+
+@router.post("/strategies/{strategy_id}/presets", status_code=201)
+def create_preset(strategy_id: str, body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """STR-05 — params are validated against the strategy's parameter model."""
+    return preset_svc.create_preset(db(), strategy_id, body.get("name"), body.get("params", {}))
+
+
+@router.put("/strategies/{strategy_id}/presets/{preset_id}")
+def update_preset(strategy_id: str, preset_id: str, body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """STR-06"""
+    return preset_svc.update_preset(db(), strategy_id, preset_id, body)
+
+
+@router.delete("/strategies/{strategy_id}/presets/{preset_id}", status_code=204)
+def delete_preset(strategy_id: str, preset_id: str) -> Response:
+    """STR-07"""
+    preset_svc.delete_preset(db(), strategy_id, preset_id)
+    return Response(status_code=204)
