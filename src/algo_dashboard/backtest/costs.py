@@ -14,9 +14,9 @@ https://dhan.co/calculators/brokerage-calculator.md last updated 2026-11-12):
   expired/exercised/assigned options — NOT modelled (the engine never holds to expiry).
 
 UNVERIFIED (primary source unreadable from the build environment on 2026-12-01 — NSE PDFs timed out):
-  - F&O exchange transaction charges (futures 0.00173%, options 0.03503%). Secondary summaries of NSE
-    circular FA73061 (27 Feb 2026) suggest ~0.00183% (futures) and ~0.03553% (options on premium) from
-    1 Mar 2026; conflicting aggregators exist.
+  - F&O exchange transaction charges: futures 0.00183 %, options 0.03553 % on premium (from 1 Mar 2026). ADOPTED on the
+    owner's decision (2026-12-01) from two secondary summaries of NSE circular FA73061 (27 Feb 2026); the circular
+    itself was unreadable. The pre-2026 values were 0.00173 % / 0.03503 %.
   - STT futures 0.05% sell / options 0.15% sell (Finance Act 2026, NSE circular FATAX73524, effective
     1 Apr 2026): consistent across news summaries, primary text not read.
   - Stamp duty on F&O buys (0.002% futures, 0.003% options).
@@ -26,7 +26,7 @@ modelled vs actual charges), then update this paragraph with the source and date
 - Brokerage: Equity delivery ₹0; Equity intraday min(₹20, 0.03%); F&O flat ₹20/order.
 - STT: Delivery 0.1% buy & sell; Intraday eq 0.025% sell; Futures 0.05% sell;
        Options 0.15% sell (on premium).
-- NSE Txn: Equity 0.0030699%; Futures 0.00173%; Options 0.03503%.
+- NSE Txn: Equity 0.0030699%; Futures 0.00183% and Options 0.03553% (UNVERIFIED, see above).
 - SEBI: 0.0001% (₹10/Cr); Stamp (buy only): 0.015% CNC, 0.003% MIS/OPT, 0.002% FUT.
 - GST: 18% on brokerage + exchange txn + SEBI + IPFT + DP charge.
 """
@@ -68,8 +68,8 @@ class CostModel:
     stt_options_sell_pct: float = 0.0015     # 0.15% on sell of premium (options, Budget 2026)
 
     txn_nse_equity_pct: float = 0.000030699  # 0.0030699% (₹3.07/lakh) — Dhan pricing page, verified 2026-12-01
-    txn_nse_futures_pct: float = 0.0000173   # 0.00173% (₹1.73/lakh)
-    txn_nse_options_pct: float = 0.0003503   # 0.03503% on premium
+    txn_nse_futures_pct: float = 0.0000183   # 0.00183% (₹1.83/lakh) — secondary sources, NSE FA73061 from 1 Mar 2026; UNVERIFIED
+    txn_nse_options_pct: float = 0.0003553   # 0.03553% on premium — secondary sources, NSE FA73061 from 1 Mar 2026; UNVERIFIED
 
     sebi_turnover_pct: float = 0.000001      # 0.0001% (₹10/Cr)
     ipft_pct: float = 0.000000001            # 0.0000001%
