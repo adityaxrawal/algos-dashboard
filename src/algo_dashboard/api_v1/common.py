@@ -108,3 +108,57 @@ def _loads(raw: Any) -> Any:
         return json.loads(raw)
     except (TypeError, json.JSONDecodeError):
         return None
+
+
+# ---- idempotency (API_SPEC §1: DEP-04..06, ORD-03/04, RSK-03/04) -----------
+
+
+def idempotent(key: str | None, route: str, body: dict[str, Any], fn):
+    """Run `fn()` once per (key, route). Replays return the stored response.
+
+    Missing key → 400. Same key with a different body → 409. Only successful
+    responses are stored, so a failed attempt can be retried with the same key.
+    """
+    import hashlib
+
+    from fastapi.responses import JSONResponse
+
+    from ..errors import AppError
+
+    if not key or not key.strip():
+        raise AppError("Idempotency-Key header is required", error_code="INVALID_PARAMS", http_status=400)
+    key = key.strip()
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+    database = db()
+    with database.connection() as conn:
+        row = conn.execute(
+            "SELECT request_hash, status_code, response_json FROM idempotency_keys "
+            "WHERE key = ? AND route = ? AND created_at > ?",
+            (key, route, _iso_ago(hours=24)),
+        ).fetchone()
+    if row is not None:
+        if row["request_hash"] != digest:
+            raise AppError(
+                "Idempotency-Key was already used with a different request body",
+                error_code="CONFLICT",
+                http_status=409,
+            )
+        return JSONResponse(
+            status_code=int(row["status_code"]),
+            content=json.loads(row["response_json"]),
+            headers={"Idempotency-Replayed": "true"},
+        )
+    result = fn()
+    with database.transaction() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO idempotency_keys (key, route, request_hash, status_code, response_json, created_at) "
+            "VALUES (?, ?, ?, 200, ?, ?)",
+            (key, route, digest, json.dumps(result, default=str), now_iso()),
+        )
+    return result
+
+
+def _iso_ago(hours: int) -> str:
+    from datetime import timedelta
+
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -64,6 +64,16 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("stale-job recovery skipped", exc_info=True)
 
+    # Deployments: no worker survives a restart -> active rows become `stopped` (interrupted).
+    try:
+        from .api_v1.deployments import get_service as _dep_service
+
+        interrupted = _dep_service().recover_on_boot()
+        if interrupted:
+            logger.warning("marked %d deployment(s) interrupted after restart", interrupted)
+    except Exception:
+        logger.warning("deployment recovery skipped", exc_info=True)
+
     # RT-01: telemetry bus -> sequenced stream hub.
     from .api_v1.realtime import hub as stream_hub
 
@@ -86,6 +96,12 @@ async def _lifespan(_app: FastAPI):
 
     yield
     stop_watcher.set()
+    try:
+        from .api_v1.deployments import get_service as _dep_service
+
+        _dep_service().shutdown()
+    except Exception:
+        logger.warning("deployment shutdown skipped", exc_info=True)
     TELEMETRY_BUS.remove_listener(stream_hub.on_telemetry)
 
 

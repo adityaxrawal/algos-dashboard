@@ -1,0 +1,131 @@
+"""DEP-01..06: deployment lifecycle (docs/API_SPEC.md §4.2, state machine §4.4)."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+from fastapi import APIRouter, Body, Header
+from pydantic import BaseModel, ConfigDict
+
+from ..config import Settings
+from ..services.deployments import DeploymentService
+from .common import data_dir, db, decode_cursor, encode_cursor, idempotent, page
+
+router = APIRouter(prefix="/api/v1")
+_BODY_NONE = Body(default=None)
+
+_SERVICE: DeploymentService | None = None
+_LOCK = threading.Lock()
+
+
+def _default_factory(deployment: dict[str, Any]):
+    """Paper worker with the live Dhan quote feed (None when credentials are missing)."""
+    from ..data.dhan_client import DhanClient
+    from ..execution.feed import DhanQuoteFeed
+    from ..execution.paper_worker import PaperWorker
+
+    settings = Settings.load()
+    feed = None
+    if settings.has_dhan_credentials:
+        client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+        feed = lambda instruments: DhanQuoteFeed(client, instruments)
+    return PaperWorker(
+        deployment,
+        db=db(),
+        feed=feed,
+        journal_root=data_dir() / "deployments" / deployment["deployment_id"] / "journal",
+    )
+
+
+def get_service() -> DeploymentService:
+    global _SERVICE
+    if _SERVICE is None:
+        with _LOCK:
+            if _SERVICE is None:
+                _SERVICE = DeploymentService(db(), _default_factory)
+    return _SERVICE
+
+
+def set_service(service: DeploymentService | None) -> None:
+    """Swap the singleton (tests, app shutdown)."""
+    global _SERVICE
+    with _LOCK:
+        _SERVICE = service
+
+
+class DeploymentCreate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    strategy_id: str
+    mode: str = "paper"
+    params: dict[str, Any] = {}
+    instrument_ids: list[str]
+    capital: str
+    session: dict[str, Any] = {}
+    risk: dict[str, Any] = {}
+
+
+@router.post("/deployments", status_code=201)
+def create_deployment(body: DeploymentCreate) -> dict[str, Any]:
+    """DEP-01"""
+    return get_service().create(body.model_dump())
+
+
+@router.get("/deployments")
+def list_deployments(
+    mode: str | None = None, state: str | None = None, limit: int = 50, cursor: str | None = None
+) -> dict[str, Any]:
+    """DEP-02"""
+    limit = max(1, min(limit, 200))
+    cur = decode_cursor(cursor)
+    after = (str(cur["c"]), str(cur["i"])) if cur.get("c") and cur.get("i") else None
+    items, has_more = get_service().list(mode=mode, state=state, limit=limit, after=after)
+    nxt = encode_cursor({"c": items[-1]["created_at"], "i": items[-1]["deployment_id"]}) if has_more and items else None
+    return page(items, nxt, has_more)
+
+
+@router.get("/deployments/{deployment_id}")
+def get_deployment(deployment_id: str) -> dict[str, Any]:
+    """DEP-03"""
+    return get_service().get(deployment_id)
+
+
+@router.post("/deployments/{deployment_id}/start")
+def start_deployment(
+    deployment_id: str,
+    body: dict[str, Any] | None = _BODY_NONE,
+    idempotency_key: str | None = Header(default=None),
+):
+    """DEP-04 — start (paper); also resumes a paused deployment."""
+    return idempotent(
+        idempotency_key, f"start:{deployment_id}", body or {}, lambda: get_service().start(deployment_id)
+    )
+
+
+@router.post("/deployments/{deployment_id}/pause")
+def pause_deployment(
+    deployment_id: str,
+    body: dict[str, Any] | None = _BODY_NONE,
+    idempotency_key: str | None = Header(default=None),
+):
+    """DEP-05 — pause new entries; open positions stay managed."""
+    return idempotent(
+        idempotency_key, f"pause:{deployment_id}", body or {}, lambda: get_service().pause(deployment_id)
+    )
+
+
+@router.post("/deployments/{deployment_id}/stop")
+def stop_deployment(
+    deployment_id: str,
+    body: dict[str, Any] | None = _BODY_NONE,
+    idempotency_key: str | None = Header(default=None),
+):
+    """DEP-06"""
+    payload = body or {}
+    return idempotent(
+        idempotency_key,
+        f"stop:{deployment_id}",
+        payload,
+        lambda: get_service().stop(deployment_id, square_off=bool(payload.get("square_off", True))),
+    )

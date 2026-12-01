@@ -300,6 +300,67 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        7,
+        "deployments",
+        """
+        CREATE TABLE IF NOT EXISTS deployments (
+            deployment_id TEXT PRIMARY KEY,
+            strategy_id TEXT NOT NULL,
+            mode TEXT NOT NULL CHECK(mode IN ('paper', 'live')),
+            state TEXT NOT NULL CHECK(state IN (
+                'created', 'preflight', 'running', 'pausing', 'paused',
+                'stopping', 'stopped', 'errored', 'failed'
+            )),
+            config_json TEXT NOT NULL,
+            params_json TEXT NOT NULL,
+            capital TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            stopped_at TEXT,
+            last_heartbeat_at TEXT,
+            updated_at TEXT NOT NULL,
+            error TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_deployments_created ON deployments(created_at, deployment_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_deployments_active
+            ON deployments(strategy_id, mode)
+            WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping');
+
+        CREATE TABLE IF NOT EXISTS kill_switch_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            layer INTEGER NOT NULL CHECK(layer IN (1, 2, 3)),
+            action TEXT NOT NULL CHECK(action IN ('engage', 'release')),
+            reason TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            ts_utc TEXT NOT NULL,
+            deployment_id TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_kill_switch_events_ts ON kill_switch_events(ts_utc DESC);
+
+        CREATE TABLE IF NOT EXISTS risk_limits (
+            scope TEXT NOT NULL CHECK(scope IN ('global', 'deployment')),
+            scope_id TEXT NOT NULL DEFAULT '',
+            max_daily_loss TEXT,
+            max_open_positions INTEGER,
+            max_orders_per_day INTEGER,
+            max_position_value TEXT,
+            updated_at TEXT NOT NULL,
+            updated_by TEXT,
+            PRIMARY KEY (scope, scope_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+            key TEXT NOT NULL,
+            route TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            status_code INTEGER NOT NULL,
+            response_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (key, route)
+        );
+        """,
+    ),
 ]
 
 
