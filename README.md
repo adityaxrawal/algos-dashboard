@@ -4,11 +4,9 @@ An NSE (India) algo trading platform: take a strategy and (1) backtest it,
 (2) paper trade it, (3) deploy it live — with every trading parameter
 selectable from the UI. Broker: **Dhan** (Trading API + Data API).
 
-> **Current status: platform reset in progress.** All previous strategies
-> and everything strategy-specific were removed so the
-> platform itself can be built right first. Strategies come back one at a time
-> as plugins, after the milestones in [docs/ROADMAP.md](docs/ROADMAP.md).
-> Anything not yet built is marked **Planned** in the docs.
+> **Status (2026-12-01):** backtest, paper and live paths are built and tested; live has only ever run against the
+> in-process fake Dhan. One reference plugin ships (`reference-sma`, not a trading recommendation). Read
+> [docs/STATUS.md](docs/STATUS.md) before trading real money — it lists what is verified and what is not.
 
 ## Quick start
 
@@ -75,19 +73,13 @@ Key properties the platform guarantees today:
 
 ## Docs
 
-| Document | What it answers |
-|---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is layered today (and the target layout) |
-| [docs/DASHBOARD_SPEC.md](docs/DASHBOARD_SPEC.md) | Every dashboard page: purpose, states, actions, API ids (Planned) |
-| [docs/API_SPEC.md](docs/API_SPEC.md) | REST + WebSocket contract for the platform (Planned) |
-| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Tables, keys, indexes, retention (Planned) |
-| [docs/STRATEGY_PLUGIN_CONTRACT.md](docs/STRATEGY_PLUGIN_CONTRACT.md) | What a strategy plugin must implement (Planned) |
-| [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | Coding, naming, error-handling and testing rules |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Ordered milestones: data → backtest → paper → live → strategies |
-| [docs/01-getting-started.md](docs/01-getting-started.md) | How retail algo trading works in India; pipeline & failure modes |
-| [docs/03-dhan-integration.md](docs/03-dhan-integration.md) | Dhan API endpoints, payloads, and how this codebase wraps them |
+Start at [docs/README.md](docs/README.md): [STATUS](docs/STATUS.md) · [ROADMAP](docs/ROADMAP.md) ·
+[ARCHITECTURE](docs/ARCHITECTURE.md) · [API_SPEC](docs/API_SPEC.md) · [DASHBOARD_SPEC](docs/DASHBOARD_SPEC.md) ·
+[DATA_MODEL](docs/DATA_MODEL.md) · [STRATEGY_PLUGIN_CONTRACT](docs/STRATEGY_PLUGIN_CONTRACT.md) ·
+[CONVENTIONS](docs/CONVENTIONS.md) · [01-getting-started](docs/01-getting-started.md) ·
+[03-dhan-integration](docs/03-dhan-integration.md).
 
-Work-in-progress reports from the strategy strip live in `docs/_work/`.
+Current status and open items: `docs/STATUS.md` (index: `docs/README.md`); history in `docs/_archive/`.
 
 ## Testing
 

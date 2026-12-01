@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### M6 + remaining spec items (built; live path verified on the fake Dhan only)
+
+- **Live trading**: `LiveWorker` (isolated thread + `DhanBroker` through the shared limiter); start requires
+  `LIVE_TRADING_ENABLED`, an all-green pre-flight (token, static IP, Dhan kill switch, funds, global limits, market
+  open, platform kill switch, fresh clean reconciliation, promotion gate) and a one-time 60 s `confirm_token`
+  (typed `<strategy> LIVE`, audited). Live minimum size: 1 lot / ₹50,000 notional until raised via
+  `max_position_value`.
+- **Reconciliation** at boot, every 15 s while live, stale after 5 min; mismatch blocks start; acknowledgements are
+  audited and invalidated by any new diff; unknown working broker orders cannot be acknowledged.
+- **Promotion gate**: 20 qualifying paper sessions + approved review per strategy (`STR-08/09`, `paper_sessions`).
+- **Kill switch layers 2/3** (typed `KILL`); release with live exposure needs typed `RELEASE` + clean reconciliation.
+  Broker auth failure now **pauses** the deployment (spec race table) instead of halting with the kill switch.
+- **Fixes found by new tests**: Dhan `correlationId` reused the strategy tag, so an exit was de-duplicated against its
+  entry (now unique per order); the limiter ran at exactly Dhan's limit and still drew 429s under jitter (now 90 %);
+  UI treated `204` as an error; stacked pages could not scroll; same-second promotion reviews ordered randomly.
+- **Costs**: equity exchange charge 0.0030699 % and DP ₹12.50 verified against dhan.co/pricing (2026-12-01); F&O exchange
+  charges and 2026 F&O STT still unverified (see `backtest/costs.py`).
+- **Endpoints completed**: presets `STR-04..07`, settings `SET-01/02`, alerts `SET-06..08` + `ALR-01` (event toggles,
+  daily summary, background outbox delivery), orders `ORD-01..04`; slippage on fills; `stop(square_off)`, session
+  settings and limit-breach events honoured.
+- **Plugin**: `reference-sma` (contract exemplar) + auto-discovery; `tests/test_plugin_contract.py` enforces the quality
+  bar for every registered plugin.
+- **UI**: live start flow, typed confirmations, orders drawer, settings tabs, presets/promotion, reconciliation panel,
+  alert history; single RT-01 socket; legacy deployment/settings code removed.
+- **Tooling/CI**: Vitest, Playwright (isolated seeded stack, fake Dhan only), OpenAPI-generated TS types, CI checks
+  (strategy-agnostic, OpenAPI drift, audits advisory). pytest still runs locally only (`/tests` untracked).
+- **Docs simplified**: new `docs/README.md` + `STATUS.md`; specs rewritten as-built; old specs and per-milestone reports
+  archived under `docs/_archive/`.
+
+Suite: 267 backend tests, 3 Vitest, 8 Playwright flows.
+
+## Unreleased — M5 (previous)
+
 ### M5 — backtest lab UI + paper trading (built; browser testing open)
 
 - **Backtests are risk-gated**: every order goes through `RiskManager` (neutral
