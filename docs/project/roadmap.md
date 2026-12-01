@@ -13,6 +13,25 @@ Evidence for "done" is a test name or a command, not a claim. See [status](statu
 | M6 | Live trading | start refused unless each gate holds; kill switch mid-order halts the order path; restart reconciliation; zero client-side 429s at the limit + DH-904 backoff; first plugin passes the quality bar | built + tested on the fake Dhan — `test_live_m6.py`, `test_dhan_rate_limit.py`, `test_plugin_*.py` |
 | M7 | Strategies, one at a time | per plugin: quality bar → golden → 20 paper sessions → promotion review → live at minimum size | gate enforced in code; elapsed sessions are external |
 
+## Platform-completeness track (M8–M15) — decided 2026-12-01
+
+Goal: the dashboard needs no new features once strategy work (M7) starts. Source of the gap list: audit of the engine
+against quant-desk needs. **Decisions (owner):** stops/targets/trailing are **strategy-managed** (platform supplies a
+toolkit, the engine fills stop orders gap-aware); real expired-options history via Dhan `/charts/rollingoption`;
+corporate actions: verify whether Dhan history is adjusted, else ingest NSE corporate-action files; one branch per
+milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, all branches re-synced to `dev` after.
+
+| # | Milestone | Scope (acceptance = a named test or command) | State |
+|---|---|---|---|
+| M8 | Sizing & execution realism | `SizingConfig` (fixed qty / fixed ₹ / % equity / vol-target / risk-per-trade) selectable in UI and exposed to strategies as `ctx.sizing`; stop toolkit for strategies (trailing, breakeven, time stop, bracket helper); fill model (fill price, latency bars, volume-participation cap, vol-scaled slippage, spread); request/API/UI/OpenAPI | in progress |
+| M9 | Research rigor | optimizer (grid/random, seeded, cancellable), walk-forward (rolling/anchored, purge/embargo), Deflated Sharpe, PBO, plateau score, hold-out, Monte Carlo (shuffle + block bootstrap); UI | planned |
+| M10 | Analytics & drift | rolling/benchmark-relative metrics, regime breakdown, MAE/MFE, gross-vs-net cost attribution, backtest-vs-paper-vs-live drift report | planned |
+| M11 | Data integrity | corporate-action adjustment (raw + adjusted kept), index constituents / survivorship, liquidity filters, universe scanner | planned |
+| M12 | F&O backtesting | futures/options/multi-leg in the backtest request; expiry + lot-size history; real expired-options ingest (`/charts/rollingoption`, modelled as fallback); leg resolver (ATM/offset/delta/absolute); Dhan `/margincalculator` margin; option chain, Greeks, IV, OI, payoff | planned |
+| M13 | Portfolio layer | portfolio-level risk across deployments (exposure, concentration, correlation, net beta), capital allocation between strategies, process-per-deployment isolation | planned |
+| M14 | Execution upgrades | target-position helper (never treat a failed position read as flat), partial-fill handling, Dhan Super Order / bracket where it fits | planned |
+| M15 | Tier 3 | strategy scaffold generator, research notebook mode, alt-data hooks (FII/DII flows), daily/weekly report | planned |
+
 ## Cross-cutting (all done unless noted)
 
 CI (lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright; audits advisory) ·
