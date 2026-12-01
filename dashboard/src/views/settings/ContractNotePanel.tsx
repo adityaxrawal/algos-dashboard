@@ -46,7 +46,7 @@ export function ContractNotePanel() {
       <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {/* Source: journal CSV or a backtest run's trades CSV (POST /api/reports/reconcile) */}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <label className="mono fs-micro">
             SOURCE
             <select
               className="select"
@@ -59,7 +59,7 @@ export function ContractNotePanel() {
             </select>
           </label>
           {reconSource === "backtest" && (
-            <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+            <label className="mono fs-micro">
               RUN
               <select
                 className="select"

@@ -14,7 +14,7 @@ export function SettingsView() {
   const [raw, setTab] = useUrlState("tab", "defaults");
   const tab: Tab = (TABS as readonly string[]).includes(raw) ? (raw as Tab) : "defaults";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <div className="panel">
         <div className="panel-head">
           <span>SETTINGS</span>

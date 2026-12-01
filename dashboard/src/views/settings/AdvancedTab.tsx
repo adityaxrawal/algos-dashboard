@@ -7,7 +7,7 @@ import { ContractNotePanel } from "./ContractNotePanel";
 export function AdvancedTab() {
   const q = useQuery({ queryKey: ["legacy", "audit"], queryFn: () => api.auditLog(100), refetchInterval: 30_000 });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <ContractNotePanel />
       <div className="panel">
         <div className="panel-head"><span>AUDIT LOG ({q.data?.length ?? 0})</span></div>

@@ -1,7 +1,7 @@
 import type { FillForm } from "./fillModel";
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
 /** Backtest fill realism: price, latency, spread, vol-scaled slippage, participation cap. */
 export function FillModelFields({ value, onChange }: { value: FillForm; onChange: (v: FillForm) => void }) {

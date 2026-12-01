@@ -8,7 +8,7 @@ import { parseSymbols } from "./universe";
 
 type Tab = "actions" | "universes" | "scan";
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const money = (v: number | null) => (v === null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
 
 function Actions() {
@@ -40,8 +40,8 @@ function Actions() {
   });
   const valid = symbol.trim() !== "" && /^\d{4}-\d{2}-\d{2}$/.test(exDate) && Number(factor) > 0 && Number(factor) !== 1;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="corp-actions">
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+    <div className="stack" data-testid="corp-actions">
+      <div className="mono muted fs-micro">
         Dhan prices are already split/bonus-adjusted, but DAILY volume is raw. Record each event so backtests re-base daily volume.
         Factor = new shares per old share: 10:1 split → 10, 1:1 bonus → 2, 1:2 bonus → 1.5.
       </div>
@@ -113,8 +113,8 @@ function Universes() {
   });
   const delM = useMutation({ mutationFn: (n: string) => v1.deleteUniverse(n), onSuccess: () => { setOpen(null); refresh(); }, onError: (e) => showToast(formatError(e), "err") });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="universes">
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+    <div className="stack" data-testid="universes">
+      <div className="mono muted fs-micro">
         A point-in-time universe is index membership with validity windows (CSV: symbol,valid_from,valid_to). Backtests restricted to one never
         trade a symbol outside its membership window — that is the survivorship-bias control. You maintain the file; the platform enforces it.
       </div>
@@ -159,8 +159,8 @@ function Scan() {
     mutationFn: () => v1.scanUniverse({ symbols: list.join(","), as_of: asOf || undefined, name: name || undefined, min_adv_inr: Number(adv), min_price: Number(price), window: Number(win) }),
   });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="scan">
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>Which candidates are liquid enough on a date, and why not. Uses stored daily bars (volume re-based for recorded actions).</div>
+    <div className="stack" data-testid="scan">
+      <div className="mono muted fs-micro">Which candidates are liquid enough on a date, and why not. Uses stored daily bars (volume re-based for recorded actions).</div>
       <label style={col}>{lbl("CANDIDATE SYMBOLS")}<input className="input" data-testid="scan-symbols" placeholder="RELIANCE, TCS, INFY" value={symbols} onChange={(e) => setSymbols(e.target.value)} /></label>
       <div className="config-form-grid">
         <label style={col}>{lbl("AS OF (blank = today)")}<input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>

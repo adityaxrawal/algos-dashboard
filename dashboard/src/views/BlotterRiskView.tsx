@@ -142,11 +142,11 @@ function RiskPanel() {
 
   const ks = limitsQ.data?.kill_switch;
   const events: RiskEvent[] = eventsQ.data?.items ?? [];
-  const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
   const dailyUnset = draft.max_daily_loss === "" && limitsQ.data?.limits.max_daily_loss;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <Headroom />
       <div className="panel">
         <div className="panel-head"><span>KILL SWITCH</span>
@@ -154,7 +154,7 @@ function RiskPanel() {
         </div>
         <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {limitsQ.isError && <ErrorCard err={limitsQ.error} onRetry={() => void limitsQ.refetch()} />}
-          {ks?.engaged && <div className="mono neg" style={{ fontSize: "var(--fs-chrome)" }}>since {ks.since} by {ks.actor}: {ks.reason}</div>}
+          {ks?.engaged && <div className="mono neg fs-chrome">since {ks.since} by {ks.actor}: {ks.reason}</div>}
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>{lbl("REASON (required, audited)")}
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="why?" />
           </label>
@@ -167,7 +167,7 @@ function RiskPanel() {
             <button className="btn btn-neg" disabled={!reason.trim() || Boolean(ks?.engaged) || engageM.isPending} onClick={() => setDialog("engage")}>ENGAGE</button>
             <button className="btn btn-amber" disabled={!reason.trim() || !ks?.engaged || releaseM.isPending} onClick={() => setDialog("release")}>RELEASE</button>
           </div>
-          <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <div className="muted mono fs-micro">
             Release only clears the flag; each deployment must be resumed manually (F1). With live exposure it also needs a clean broker reconciliation.
           </div>
         </div>
@@ -184,13 +184,13 @@ function RiskPanel() {
       )}
       {dialog === "release" && (
         <TypedConfirm title="RELEASE KILL SWITCH" phrase="RELEASE" actionLabel="RELEASE" danger={false} busy={releaseM.isPending} onConfirm={() => releaseM.mutate()} onCancel={() => setDialog(null)}>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>Deployments stay paused. Recorded in the audit log with this reason: {reason}</div>
+          <div className="mono fs-chrome">Deployments stay paused. Recorded in the audit log with this reason: {reason}</div>
         </TypedConfirm>
       )}
 
       <div className="panel">
         <div className="panel-head"><span>GLOBAL LIMITS</span>
-          <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{limitsQ.data?.usage.active_deployments ?? 0} active deployments · ₹{limitsQ.data?.usage.committed_capital ?? "0"} committed · updated {limitsQ.data?.updated_at ?? "never"}</span>
+          <span className="muted mono fs-micro">{limitsQ.data?.usage.active_deployments ?? 0} active deployments · ₹{limitsQ.data?.usage.committed_capital ?? "0"} committed · updated {limitsQ.data?.updated_at ?? "never"}</span>
         </div>
         <div className="panel-body">
           <div className="config-form-grid">
@@ -208,7 +208,7 @@ function RiskPanel() {
       </div>
       {limitsConfirm && (
         <TypedConfirm title="REMOVE DAILY LOSS LIMIT" phrase="REMOVE" actionLabel="SAVE WITHOUT LIMIT" busy={saveM.isPending} onConfirm={() => saveM.mutate()} onCancel={() => setLimitsConfirm(false)}>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>Live deployments cannot start without a global max daily loss.</div>
+          <div className="mono fs-chrome">Live deployments cannot start without a global max daily loss.</div>
         </TypedConfirm>
       )}
 
@@ -225,7 +225,7 @@ function RiskPanel() {
           {eventsQ.isError && <ErrorCard err={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
           {eventsQ.isSuccess && events.length === 0 && <div className="mono muted">NO RISK EVENTS — GOOD DAY.</div>}
           {events.map((e) => (
-            <div key={e.event_id} className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+            <div key={e.event_id} className="mono fs-micro">
               <span className="muted">{e.ts.slice(0, 19)}</span>{" "}
               <span className={e.type === "kill_switch" ? "neg" : "amber"}>{e.type === "kill_switch" ? `KILL ${e.action.toUpperCase()}` : e.type === "limit_breach" ? "LIMIT BREACH" : "RISK REJECT"}</span>{" "}
               {e.deployment_id ? `${e.deployment_id} ` : ""}{e.symbol ?? ""} — {e.reason} <span className="muted">({e.actor})</span>
@@ -239,7 +239,7 @@ function RiskPanel() {
 
 export function BlotterRiskView() {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <RiskPanel />
       <Blotter />
     </div>

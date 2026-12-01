@@ -41,17 +41,17 @@ export function AlertsTab() {
       </div>
       <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
-        {c && !c.smtp.configured && <div className="mono amber" style={{ fontSize: "var(--fs-chrome)" }}>Set SMTP_USER and SMTP_PASSWORD (a Gmail app password) in .env, then restart.</div>}
+        {c && !c.smtp.configured && <div className="mono amber fs-chrome">Set SMTP_USER and SMTP_PASSWORD (a Gmail app password) in .env, then restart.</div>}
         {Object.entries(EVENT_LABELS).map(([k, label]) => (
-          <label key={k} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+          <label key={k} className="mono fs-chrome">
             <input type="checkbox" checked={Boolean(events[k])} onChange={(e) => setEvents({ ...events, [k]: e.target.checked })} /> {label}
           </label>
         ))}
-        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>RECIPIENTS (comma-separated, ≤ 10; blank = SMTP_TO from .env)</span>
+        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span className="muted mono fs-micro">RECIPIENTS (comma-separated, ≤ 10; blank = SMTP_TO from .env)</span>
           <input className="input" value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="me@example.com" /></label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 3, width: 160 }}><span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>DAILY SUMMARY (IST)</span>
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, width: 160 }}><span className="muted mono fs-micro">DAILY SUMMARY (IST)</span>
           <input className="input" value={time} onChange={(e) => setTime(e.target.value)} /></label>
-        <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>Last sent: {c?.last_sent_at ?? "never"}</div>
+        <div className="muted mono fs-micro">Last sent: {c?.last_sent_at ?? "never"}</div>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn btn-amber" disabled={save.isPending} onClick={() => (c?.events.kill_switch && !events.kill_switch ? setWarn(true) : save.mutate())}>SAVE</button>
           <button className="btn" disabled={!c?.smtp.configured || test.isPending} onClick={() => test.mutate()}>SEND TEST EMAIL</button>
@@ -59,7 +59,7 @@ export function AlertsTab() {
       </div>
       {warn && (
         <TypedConfirm title="DISABLE KILL-SWITCH ALERTS" phrase="DISABLE" actionLabel="SAVE ANYWAY" onConfirm={() => save.mutate()} onCancel={() => setWarn(false)}>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>You will not be emailed when the kill switch trips.</div>
+          <div className="mono fs-chrome">You will not be emailed when the kill switch trips.</div>
         </TypedConfirm>
       )}
     </div>

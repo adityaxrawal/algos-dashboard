@@ -93,16 +93,16 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   });
 
   const noStrategies = strategiesQ.isSuccess && strategies.length === 0;
-  const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
   const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 
   return (
     <div className="panel">
       <div className="panel-head"><span>NEW DEPLOYMENT</span></div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div className="panel-body stack">
         {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
         {noStrategies && (
-          <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
+          <div className="mono muted fs-chrome">
             NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/guides/strategy-plugins.md).
           </div>
         )}
@@ -163,7 +163,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
               ))}
             </div>
           )}
-          <div style={{ marginTop: 10 }}>
+          <div className="mt-3">
             {lbl("RISK LIMITS FOR THIS DEPLOYMENT (blank = default; the tighter of these and the global limits applies)")}
             <div className="config-form-grid">
               {RISK_FIELDS.map((f) => (
@@ -174,16 +174,16 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
               ))}
             </div>
           </div>
-          <div style={{ marginTop: 10 }}>
+          <div className="mt-3">
             <SizingFields value={sizing} onChange={setSizing} />
           </div>
-          <div style={{ marginTop: 10 }}>
-            <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="mt-3">
+            <label className="mono row">
               <input type="checkbox" data-testid="allow-overnight" checked={allowOvernight} onChange={(e) => setAllowOvernight(e.target.checked)} />
               ALLOW OVERNIGHT POSITIONS (CNC / MARGIN product held past square-off; off = everything flattens intraday)
             </label>
           </div>
-          <div style={{ marginTop: 10 }} data-testid="deploy-fno">
+          <div className="mt-3" data-testid="deploy-fno">
             <FnoFields value={fno} onChange={setFno} live />
             {fno.enabled && (
               <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginTop: 4 }}>
@@ -193,7 +193,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
               </div>
             )}
           </div>
-          <div style={{ marginTop: 10 }}>
+          <div className="mt-3">
             {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}
             <div className="config-form-grid">
               {(["entry_start", "entry_end", "square_off"] as const).map((k) => (
@@ -209,7 +209,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
               LIVE: the deployment is only created here. Starting it requires an all-green pre-flight, a typed confirmation and the promotion gate (F2).
             </div>
           )}
-          <div style={{ marginTop: 10 }}>
+          <div className="mt-3">
             {lbl("STRATEGY PARAMETERS (from schema)")}
             {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
             {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
@@ -218,7 +218,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             <button className="btn btn-amber" disabled={Boolean(formError) || createM.isPending} onClick={() => createM.mutate()}>
               {createM.isPending ? "CREATING…" : mode === "live" ? "CREATE (LIVE)" : "CREATE (PAPER)"}
             </button>
-            {formError && <span className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>{formError}</span>}
+            {formError && <span className="mono muted fs-chrome">{formError}</span>}
           </div>
         </fieldset>
       </div>

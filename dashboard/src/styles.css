@@ -1239,3 +1239,76 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     height: 28px;
   }
 }
+
+/* ============================================================
+   UI primitives (components/ui) — redesign P0
+   ============================================================ */
+:root[data-density="compact"] {
+  --row-h: 20px;
+  --fs-base: 12.5px;
+  --fs-table: 12px;
+  --sp-3: 6px;
+  --sp-4: 9px;
+}
+
+/* utility classes replacing the most repeated inline styles */
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.stack-sm { display: flex; flex-direction: column; gap: 6px; }
+.stack-xs { display: flex; flex-direction: column; gap: 3px; }
+.row { display: flex; gap: 6px; align-items: center; }
+.row-wrap { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; min-width: 0; }
+.mt-3 { margin-top: 10px; }
+.mt-2 { margin-top: 6px; }
+
+.panel-live { border-color: var(--neg); }
+.panel-warn { border-color: var(--amber); }
+.panel-neg { border-color: var(--neg); }
+.panel-neg > .panel-head { color: var(--neg); }
+
+.kpi-edge-pos { border-left: 2px solid var(--pos); }
+.kpi-edge-neg { border-left: 2px solid var(--neg); }
+.kpi-edge-amber { border-left: 2px solid var(--amber); }
+.kpi-edge-cyan { border-left: 2px solid var(--cyan); }
+
+.stat { font-variant-numeric: tabular-nums; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.toolbar-left, .toolbar-right { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+
+.subtabs { border: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.subtab-n {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  border: 1px solid var(--border-bright);
+}
+.tab-btn.active .subtab-n { color: var(--amber); border-color: var(--amber); }
+.tab-btn:focus-visible, .btn:focus-visible, .rail-btn:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
+
+.gauge { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gauge-row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-micro); font-family: var(--font-mono); }
+.gauge-label { color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+.gauge-read { color: var(--text-primary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gauge-track { height: 5px; background: var(--bg-elevated); border: 1px solid var(--border); }
+.gauge-fill { height: 100%; }
+.gauge-ok { background: var(--pos); }
+.gauge-warn { background: var(--amber); }
+.gauge-crit { background: var(--neg); }
+.gauge-none { background: transparent; }
+
+/* utility font sizes re-declared last so they keep winning over component classes, as the inline styles they replace did */
+.fs-micro { font-size: var(--fs-micro); }
+.fs-chrome { font-size: var(--fs-chrome); }

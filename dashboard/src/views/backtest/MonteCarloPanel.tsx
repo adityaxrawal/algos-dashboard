@@ -16,7 +16,7 @@ export function MonteCarloPanel({ runId }: { runId: string }) {
   });
   const out: MonteCarloResult | undefined = m.data;
   const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-  const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
   const simsOk = Number(sims) >= 1 && Number(sims) <= 100000;
   return (
     <div data-testid="monte-carlo">

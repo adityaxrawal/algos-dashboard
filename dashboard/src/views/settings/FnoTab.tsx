@@ -6,7 +6,7 @@ import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const Badge = ({ ok }: { ok: boolean }) => <span className={`badge ${ok ? "badge-pos" : "badge-neg"}`}>{ok ? "VERIFIED" : "UNVERIFIED"}</span>;
 
@@ -138,7 +138,7 @@ function Expiries() {
             </tbody>
           </table>
         )}
-        <div style={{ marginTop: 10 }}>
+        <div className="mt-3">
           {lbl("PREVIEW GENERATED EXPIRY DATES (compare with NSE's calendar)")}
           <div className="config-form-grid">
             <label style={col}>{lbl("UNDERLYING")}<input className="input" value={prev.underlying} onChange={(e) => setPrev({ ...prev, underlying: e.target.value })} /></label>
@@ -191,7 +191,7 @@ function DhanVerify() {
 
 export function FnoTab() {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <Margins />
       <DhanVerify />
       <LotSizes />

@@ -21,8 +21,8 @@ export function StopDialog({ dep, onClose }: { dep: DeploymentV1; onClose: () =>
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-box" role="dialog" aria-label="Stop deployment" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
         <div className="panel-head"><span>STOP {dep.deployment_id}{dep.mode === "live" ? " (LIVE)" : ""}</span></div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+        <div className="panel-body stack">
+          <div className="mono fs-chrome">
             What should happen to open positions? {dep.mode === "live" ? "Held live positions stay open at the broker unmanaged." : "Held paper positions are restored if the deployment is started again."}
           </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

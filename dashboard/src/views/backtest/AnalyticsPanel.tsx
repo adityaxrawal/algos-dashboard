@@ -6,7 +6,7 @@ import { sparkPoints, zeroLineY } from "./spark";
 
 const n = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
 const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -44,9 +44,9 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
   });
   const a = q.data;
   return (
-    <div data-testid="analytics" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div data-testid="analytics" className="stack">
       <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
-        <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>ANALYTICS</div>
+        <div className="muted mono fs-micro">ANALYTICS</div>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>{lbl("ROLLING WINDOW (days)")}
           <input className="input" style={{ width: 90 }} inputMode="numeric" value={window} onChange={(e) => setWindow(e.target.value)} />
         </label>
@@ -72,7 +72,7 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
               <Tile label="UP / DOWN CAPTURE" value={`${n(a.benchmark.up_capture)} / ${n(a.benchmark.down_capture)}`} sub="below 1 down-capture = loses less than the market" />
             </div>
           ) : (
-            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>Benchmark-relative stats need a BENCHMARK symbol in the setup (bars must be in the store).</div>
+            <div className="mono muted fs-chrome">Benchmark-relative stats need a BENCHMARK symbol in the setup (bars must be in the store).</div>
           )}
 
           {a.regimes.length > 0 && (
@@ -105,7 +105,7 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
                 <tr><td className="mono"><b>NET P&amp;L</b></td><td className="mono r"><b>{money(a.costs.net_pnl)}</b></td></tr>
               </tbody>
             </table>
-            <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+            <div className="mono muted fs-micro">
               {a.costs.friction_pct_of_ideal !== null
                 ? `Friction ate ${n(a.costs.friction_pct_of_ideal, 1)}% of the ideal P&L over ${a.costs.n_fills} fills.`
                 : "Slippage unknown — this run predates reference-price recording; re-run it for the full waterfall."}

@@ -69,13 +69,13 @@ export function BrokerView() {
   const pf = preflightQ.data;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <ReconciliationPanel />
       {/* connection status */}
       <div className="panel">
         <div className="panel-head">
           <span>DX CONNECTION</span>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="row">
             {tokenBadge(st)}
             <button className="btn btn-xs" disabled={statusM.isPending} onClick={() => statusM.mutate()}>
               <RefreshCw size={11} /> REFRESH
@@ -118,7 +118,7 @@ export function BrokerView() {
               </div>
               <div className="kpi-box">
                 <div className="kpi-label">CHECKED</div>
-                <div className="kpi-val" style={{ fontSize: "var(--fs-chrome)" }}>{st.checked_at}</div>
+                <div className="kpi-val fs-chrome">{st.checked_at}</div>
               </div>
             </div>
           )}
@@ -129,12 +129,12 @@ export function BrokerView() {
       <div className="panel">
         <div className="panel-head">
           <span>CREDENTIALS (WRITE-ONLY)</span>
-          <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <span className="muted mono fs-micro">
             stored in .env · never displayed · Dhan has no renew API — paste a fresh token from web.dhan.co
           </span>
         </div>
         <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <label className="mono fs-micro">
             DHAN CLIENT ID
             <input
               className="input"
@@ -146,7 +146,7 @@ export function BrokerView() {
               style={{ display: "block", width: 220 }}
             />
           </label>
-          <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <label className="mono fs-micro">
             ACCESS TOKEN
             <input
               className="input"
@@ -186,10 +186,10 @@ export function BrokerView() {
                   </span>
                   <span className="mono">current: {ip.current_ip ?? "unknown"}</span>
                 </div>
-                <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
+                <div className="mono muted fs-chrome">
                   registered: {ip.registered_ips.length ? ip.registered_ips.join(", ") : "none"}
                 </div>
-                <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{ip.note}</div>
+                <div className="mono muted fs-micro">{ip.note}</div>
               </div>
             )}
           </div>
@@ -213,15 +213,15 @@ export function BrokerView() {
                   {pf.passed ? "READY FOR LIVE" : "NOT READY"}
                 </span>
                 {Object.entries(pf.checks as Record<string, boolean>).map(([k, ok]) => (
-                  <div key={k} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+                  <div key={k} className="mono fs-chrome">
                     <span className={ok ? "pos" : "neg"}>{ok ? "✓" : "✗"}</span> {k}
                   </div>
                 ))}
                 {(pf.blockers ?? []).map((b: string) => (
-                  <div key={b} className="mono neg" style={{ fontSize: "var(--fs-micro)" }}>BLOCKER: {b}</div>
+                  <div key={b} className="mono neg fs-micro">BLOCKER: {b}</div>
                 ))}
                 {(pf.warnings ?? []).map((w: string) => (
-                  <div key={w} className="mono amber" style={{ fontSize: "var(--fs-micro)" }}>WARN: {w}</div>
+                  <div key={w} className="mono amber fs-micro">WARN: {w}</div>
                 ))}
               </div>
             )}

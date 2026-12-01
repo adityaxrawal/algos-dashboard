@@ -1,7 +1,7 @@
 import { SIZING_MODES, type SizingForm, type SizingMode } from "./sizing";
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
 /** Position-sizing picker: mode, its value, per-position cap and (vol target only) lookback. */
 export function SizingFields({ value, onChange }: { value: SizingForm; onChange: (v: SizingForm) => void }) {

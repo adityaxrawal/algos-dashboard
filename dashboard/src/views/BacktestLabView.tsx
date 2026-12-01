@@ -58,9 +58,9 @@ function Bars({ title, data }: { title: string; data: Record<string, number> }) 
   const max = Math.max(...entries.map(([, v]) => Math.abs(v))) || 1;
   return (
     <div>
-      <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{title}</div>
+      <div className="muted mono fs-micro">{title}</div>
       {entries.map(([k, v]) => (
-        <div key={k} style={{ display: "flex", gap: 6, alignItems: "center" }} className="mono">
+        <div key={k} className="mono row">
           <span style={{ width: 70 }}>{k}</span>
           <span
             style={{
@@ -97,7 +97,7 @@ function Results({ runId }: { runId: string }) {
   const d = detailQ.data;
   if (d.status) {
     return (
-      <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+      <div className="mono fs-chrome">
         RUN {runId}: <span className="amber">{d.status.toUpperCase()}</span>
         {d.error && <span className="neg"> — {d.error}</span>}
       </div>
@@ -107,8 +107,8 @@ function Results({ runId }: { runId: string }) {
   const tradeCols = trades.length ? Object.keys(trades[0]).slice(0, 9) : [];
   const m = metricsQ.data;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+    <div className="stack">
+      <div className="mono muted fs-micro">
         {runId} · cfg {d.config_hash?.slice(0, 10)} · code {d.code_git_hash?.slice(0, 8)} · data {d.data_version_hash?.slice(0, 10)}
         {" · "}
         {(["trades", "equity", "metrics"] as const).map((w) => (
@@ -117,7 +117,7 @@ function Results({ runId }: { runId: string }) {
       </div>
       {(d.warnings ?? []).length > 0 && (
         <div data-testid="run-warnings" style={{ borderLeft: "3px solid #f5a524", paddingLeft: 8 }}>
-          {(d.warnings ?? []).map((w, i) => <div key={i} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>⚠ {w}</div>)}
+          {(d.warnings ?? []).map((w, i) => <div key={i} className="mono fs-chrome">⚠ {w}</div>)}
         </div>
       )}
       <div className="kpi-strip">
@@ -131,14 +131,14 @@ function Results({ runId }: { runId: string }) {
           ))}
       </div>
       {m && (m.rejected_count ?? 0) > 0 && (
-        <div className="mono amber" style={{ fontSize: "var(--fs-chrome)" }}>
+        <div className="mono amber fs-chrome">
           {m.rejected_count} orders rejected · {JSON.stringify(m.skipped_trades)}
         </div>
       )}
       {equityQ.data && <EquityChart points={equityQ.data.items} />}
       {m?.breakdowns.in_vs_out_of_sample && (
         <div>
-          <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <div className="muted mono fs-micro">
             IN-SAMPLE vs OUT-OF-SAMPLE — split {m.breakdowns.in_vs_out_of_sample.split_date} ({m.breakdowns.in_vs_out_of_sample.rule})
           </div>
           <div className="kpi-strip">
@@ -344,18 +344,18 @@ export function BacktestLabView() {
   };
 
   const noStrategies = strategiesQ.isSuccess && strategies.length === 0;
-  const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
   const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <div className="panel">
         <div className="panel-head"><span>BACKTEST LAB — SETUP</span><span className="muted">F4</span></div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="panel-body stack">
           {strategiesQ.isPending && <div className="mono muted">LOADING…</div>}
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
           {noStrategies && (
-            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
+            <div className="mono muted fs-chrome">
               NO STRATEGIES REGISTERED — strategies are plugins (docs/guides/strategy-plugins.md); the form is
               enabled as soon as one is registered. Past runs below remain viewable.
             </div>
@@ -394,7 +394,7 @@ export function BacktestLabView() {
                 <input type="checkbox" checked={squareoff} onChange={(e) => setSquareoff(e.target.checked)} />{lbl("FORCE INTRADAY SQUARE-OFF")}
               </label>
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               {lbl("RISK LIMITS (blank = not enforced; every order is still routed through the risk gate)")}
               <div className="config-form-grid">
                 {RISK_FIELDS.map((f) => (
@@ -404,19 +404,19 @@ export function BacktestLabView() {
                 ))}
               </div>
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               <SizingFields value={sizing} onChange={setSizing} />
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               <FillModelFields value={fill} onChange={setFill} />
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               <UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} />
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               <FnoFields value={fno} onChange={setFno} />
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               {lbl("STRATEGY PARAMETERS (from schema)")}
               {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
               {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
@@ -425,7 +425,7 @@ export function BacktestLabView() {
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
                 {runM.isPending ? "QUEUEING…" : "RUN BACKTEST"}
               </button>
-              {formError && <span className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>{formError}</span>}
+              {formError && <span className="mono muted fs-chrome">{formError}</span>}
             </div>
           </fieldset>
         </div>
@@ -439,7 +439,7 @@ export function BacktestLabView() {
       <div className="panel">
         <div className="panel-head">
           <span>RUN HISTORY</span>
-          <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>select 2–6 to compare</span>
+          <span className="muted mono fs-micro">select 2–6 to compare</span>
         </div>
         <div className="panel-body" style={{ overflow: "auto" }}>
           {historyQ.isPending && <div className="mono muted">LOADING…</div>}

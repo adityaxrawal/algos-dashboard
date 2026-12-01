@@ -23,7 +23,7 @@ const OBJECTIVES = [
 ] as const;
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const num = (v: unknown, d = 3): string =>
   typeof v === "number" && Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : "—";
 const paramText = (p: Record<string, unknown> | null | undefined) =>
@@ -50,7 +50,7 @@ function OptimizeResults({ r }: { r: ResearchResult }) {
   const ov = r.overfitting ?? null;
   const v = verdict(ov);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="optimize-results">
+    <div className="stack" data-testid="optimize-results">
       <div className="mono" data-testid="verdict" style={{ borderLeft: `3px solid ${LEVEL_COLOR[v.level]}`, paddingLeft: 8 }}>
         <b style={{ color: LEVEL_COLOR[v.level] }}>{v.level === "good" ? "PASSES SCREEN" : v.level === "bad" ? "LIKELY OVERFIT" : "UNPROVEN"}</b>{" "}
         — {v.text}
@@ -116,7 +116,7 @@ function WalkForwardResults({ r }: { r: ResearchResult }) {
   const s = r.summary;
   const points = (r.oos_equity ?? []).map(([ts, equity]) => ({ ts, equity }));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="wf-results">
+    <div className="stack" data-testid="wf-results">
       {s && (
         <div className="grid-4">
           <Tile label="OOS SHARPE" value={num(s.oos_sharpe, 2)} sub="stitched, excess of risk-free" />
@@ -125,7 +125,7 @@ function WalkForwardResults({ r }: { r: ResearchResult }) {
           <Tile label="PROFITABLE FOLDS" value={`${s.profitable_folds}/${s.n_folds}`} sub={`mean IS ${num(s.mean_is_objective, 2)} · OOS ${num(s.mean_oos_objective, 2)}`} />
         </div>
       )}
-      {points.length > 1 && <div><div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>STITCHED OUT-OF-SAMPLE EQUITY</div><EquityChart points={points} /></div>}
+      {points.length > 1 && <div><div className="muted mono fs-micro">STITCHED OUT-OF-SAMPLE EQUITY</div><EquityChart points={points} /></div>}
       <table className="term-table">
         <thead><tr><th>FOLD</th><th>TRAIN</th><th>TEST</th><th>CHOSEN PARAMS</th><th>IS</th><th>OOS</th><th>OOS TRADES</th></tr></thead>
         <tbody>
@@ -292,10 +292,10 @@ export function ResearchView() {
   const setRange = (name: string, patch: Partial<RangeRows[string]>) => setRanges({ ...ranges, [name]: { ...ranges[name], ...patch } });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <div className="panel">
         <div className="panel-head"><span>RESEARCH — OPTIMISER & WALK-FORWARD</span><span className="muted">F12</span></div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="panel-body stack">
           {strategiesQ.isPending && <div className="mono muted">LOADING…</div>}
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
           {noStrategies && <div className="mono muted">NO STRATEGIES REGISTERED — register a plugin first (docs/guides/strategy-plugins.md).</div>}
@@ -332,7 +332,7 @@ export function ResearchView() {
               </label>
             </div>
 
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               {lbl("SEARCH")}
               <div className="config-form-grid">
                 <label style={col}>{lbl("OBJECTIVE (maximise)")}
@@ -369,7 +369,7 @@ export function ResearchView() {
               </div>
             </div>
 
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               {lbl("PARAMETERS TO SEARCH — tick the ones to vary; the rest keep the fixed values below")}
               {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
               <table className="term-table" data-testid="ranges">
@@ -395,20 +395,20 @@ export function ResearchView() {
               </div>
             </div>
 
-            <div style={{ marginTop: 10 }}>
+            <div className="mt-3">
               {lbl("FIXED STRATEGY PARAMETERS (used for anything not searched)")}
               {schemaQ.data && <SchemaForm properties={props} value={params} onChange={setParams} />}
             </div>
-            <div style={{ marginTop: 10 }}><SizingFields value={sizing} onChange={setSizing} /></div>
-            <div style={{ marginTop: 10 }}><FillModelFields value={fill} onChange={setFill} /></div>
-            <div style={{ marginTop: 10 }}><UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} /></div>
-            <div style={{ marginTop: 10 }}><FnoFields value={fno} onChange={setFno} /></div>
+            <div className="mt-3"><SizingFields value={sizing} onChange={setSizing} /></div>
+            <div className="mt-3"><FillModelFields value={fill} onChange={setFill} /></div>
+            <div className="mt-3"><UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} /></div>
+            <div className="mt-3"><FnoFields value={fno} onChange={setFno} /></div>
 
             <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
                 {runM.isPending ? "QUEUEING…" : kind === "optimize" ? "RUN OPTIMISATION" : "RUN WALK-FORWARD"}
               </button>
-              {formError && <span className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>{formError}</span>}
+              {formError && <span className="mono muted fs-chrome">{formError}</span>}
             </div>
           </fieldset>
         </div>

@@ -34,10 +34,10 @@ export function TypedConfirm({
     <div className="modal-backdrop" onClick={onCancel}>
       <div className="modal-box" role="dialog" aria-label={title} style={{ maxWidth: 520, borderColor: danger ? "var(--neg)" : undefined }} onClick={(e) => e.stopPropagation()}>
         <div className="panel-head" style={{ color: danger ? "var(--neg)" : undefined }}><span>{title}</span></div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="panel-body stack">
           {children}
           <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>TYPE <b>{phrase}</b> TO CONFIRM</span>
+            <span className="muted mono fs-micro">TYPE <b>{phrase}</b> TO CONFIRM</span>
             <input className="input" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={phrase} />
           </label>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

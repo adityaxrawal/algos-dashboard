@@ -69,7 +69,7 @@ export function LiveStartDialog({ dep, onClose }: { dep: DeploymentV1; onClose: 
             {pf.isPending && <div className="mono muted">CHECKING BROKER…</div>}
             {pf.isError && <ErrorCard err={pf.error} onRetry={() => void pf.refetch()} />}
             {checks.map((c) => (
-              <div key={c.id} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+              <div key={c.id} className="mono fs-chrome">
                 <span className={c.passed ? "pos" : "neg"}>{c.passed ? "PASS" : "FAIL"}</span> {c.id} — <span className="muted">{c.detail}</span>
                 {!c.passed && REMEDIATION[c.id] && <div className="amber" style={{ marginLeft: 36 }}>→ {REMEDIATION[c.id]}</div>}
               </div>

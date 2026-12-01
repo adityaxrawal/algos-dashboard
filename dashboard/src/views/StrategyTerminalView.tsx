@@ -31,7 +31,7 @@ function Promotion({ strategyId }: { strategyId: string }) {
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {p && (
           <>
-            <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+            <div className="mono fs-chrome">
               Qualifying paper sessions: <b>{p.sessions}/{p.required_sessions}</b> (a trading day with the deployment running ≥ {p.min_session_minutes} min and no error).<br />
               Latest review: {p.review ? <><b className={p.review.decision === "approve" ? "pos" : "neg"}>{p.review.decision.toUpperCase()}</b> by {p.review.reviewer} ({p.review.created_at}) — {p.review.notes}</> : "none"}
             </div>
@@ -74,7 +74,7 @@ function Detail({ strategyId }: { strategyId: string }) {
     setWorkspace(ws);
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <div className="panel">
         <div className="panel-head"><span>{strategyId} — PARAMETERS &amp; PRESETS</span>
           <div style={{ display: "flex", gap: 6 }}>
@@ -107,7 +107,7 @@ export function StrategyTerminalView() {
   const q = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
   const [selected, setSelected] = useUrlState("lib");
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <div className="panel">
         <div className="panel-head"><span>STRATEGY LIBRARY</span><span className="muted">F2</span></div>
         <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>

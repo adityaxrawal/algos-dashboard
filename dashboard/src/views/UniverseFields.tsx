@@ -3,7 +3,7 @@ import { v1 } from "../api/v1";
 import type { UniverseForm } from "./universe";
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
 /** Tradable-universe controls: a stored point-in-time index and/or liquidity floors, plus the daily-volume rebase. */
 export function UniverseFields(

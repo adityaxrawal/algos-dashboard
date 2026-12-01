@@ -86,12 +86,12 @@ export function InstrumentsView() {
   const active = wlDetailQ.data;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       {/* search */}
       <div className="panel">
         <div className="panel-head">
           <span>INSTRUMENT SEARCH</span>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="row">
             <select className="select" value={segment} onChange={(e) => setSegment(e.target.value)}>
               {SEGMENTS.map((s) => <option key={s} value={s}>{s || "ALL SEGMENTS"}</option>)}
             </select>
@@ -187,7 +187,7 @@ export function InstrumentsView() {
                 onClick={() => setActiveWl(w.watchlist_id)}
               >
                 <span className="amber mono">{w.name}</span>
-                <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{w.item_count} items</span>
+                <span className="mono muted fs-micro">{w.item_count} items</span>
                 <span style={{ flex: 1 }} />
                 <button
                   className="btn btn-xs btn-neg"

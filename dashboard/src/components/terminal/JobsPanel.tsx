@@ -56,10 +56,10 @@ export function JobsPanel({ maxHeight = 320 }: { maxHeight?: number }) {
       {jobsQ.data?.items.map((j: JobV1) => (
         <div key={j.job_id} style={{ borderTop: "1px solid var(--border)", padding: "6px 0" }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="mono cyan" style={{ fontSize: "var(--fs-micro)" }}>{j.job_id}</span>
+            <span className="mono cyan fs-micro">{j.job_id}</span>
             <span className="mono">{j.kind}</span>
             {statusBadge(j.status)}
-            <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{j.created_at}</span>
+            <span className="mono muted fs-micro">{j.created_at}</span>
             <span style={{ flex: 1 }} />
             {ACTIVE.has(j.status) && (
               <button className="btn btn-xs btn-neg" disabled={cancelM.isPending} onClick={() => cancelM.mutate(j.job_id)}>
@@ -87,11 +87,11 @@ export function JobsPanel({ maxHeight = 320 }: { maxHeight?: number }) {
                 }}
               />
             </div>
-            <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{j.progress}%</span>
+            <span className="mono muted fs-micro">{j.progress}%</span>
           </div>
-          {j.error && <div className="mono neg" style={{ fontSize: "var(--fs-micro)" }}>{j.error}</div>}
+          {j.error && <div className="mono neg fs-micro">{j.error}</div>}
           {j.logs.length > 0 && (
-            <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{j.logs[j.logs.length - 1]}</div>
+            <div className="mono muted fs-micro">{j.logs[j.logs.length - 1]}</div>
           )}
         </div>
       ))}

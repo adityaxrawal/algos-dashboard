@@ -63,11 +63,11 @@ function Segment({ name, fields, data }: { name: string; fields: string[]; data:
 export function CostModelTab() {
   const q = useQuery({ queryKey: ["v1", "cost-model"], queryFn: v1.costModel });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
       {q.data && (
         <>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+          <div className="mono fs-chrome">
             Indicative modelled cost of a ₹10L intraday-equity round trip: <b>₹{preview(q.data.effective).toFixed(2)}</b>.
             Amber borders mark your overrides. Rates are verified against Dhan's pricing page for equity only; F&amp;O exchange charges and 2026 F&amp;O STT are still unverified (see backtest/costs.py).
           </div>

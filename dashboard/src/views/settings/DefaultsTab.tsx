@@ -25,13 +25,13 @@ export function DefaultsTab() {
     onSuccess: (s) => { qc.setQueryData(["v1", "settings"], s); showToast("Defaults saved", "ok"); },
     onError: (e) => showToast(formatError(e), "err"),
   });
-  const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
   const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
   const st = q.data?.settings as Record<string, unknown> | undefined;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       <div className="panel">
-        <div className="panel-head"><span>PLATFORM DEFAULTS</span><span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>updated {q.data?.defaults.updated_at ?? "never"}</span></div>
+        <div className="panel-head"><span>PLATFORM DEFAULTS</span><span className="muted mono fs-micro">updated {q.data?.defaults.updated_at ?? "never"}</span></div>
         <div className="panel-body">
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           <div className="config-form-grid">

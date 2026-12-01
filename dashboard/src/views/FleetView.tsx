@@ -55,10 +55,10 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
           {d.last_heartbeat_at ? `hb ${fmtAge(d.last_heartbeat_at)}${stale ? " STALE" : ""}` : "no heartbeat"}
         </span>
       </div>
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+      <div className="mono muted fs-micro">
         {d.deployment_id} · ₹{d.capital} · {d.instrument_ids.length} instr.
       </div>
-      {d.error && <div className="mono neg" style={{ fontSize: "var(--fs-micro)" }}>{d.error}</div>}
+      {d.error && <div className="mono neg fs-micro">{d.error}</div>}
       <div style={{ display: "flex", gap: 6, marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
         {STARTABLE.includes(d.state) && (
           <button className={`btn btn-xs ${live ? "btn-neg" : "btn-amber"}`} disabled={busy} onClick={() => (live ? setLiveOpen(true) : act.mutate("start"))}>
@@ -97,14 +97,14 @@ export function FleetView() {
   const recon = reconQ.data;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       {ks?.engaged && (
-        <div className="panel"><div className="panel-body mono neg" style={{ fontSize: "var(--fs-chrome)" }}>
+        <div className="panel"><div className="panel-body mono neg fs-chrome">
           KILL SWITCH ENGAGED since {ks.since} — {ks.reason}. Start/resume is blocked until it is released (F5).
         </div></div>
       )}
       {hasLive && recon && recon.status !== "match" && (
-        <div className="panel"><div className="panel-body mono neg" style={{ fontSize: "var(--fs-chrome)" }}>
+        <div className="panel"><div className="panel-body mono neg fs-chrome">
           RECONCILIATION {recon.status.toUpperCase()}{recon.stale ? " (STALE)" : ""} — broker vs local differ ({recon.diffs.length} position diff(s)). Resolve or acknowledge on F9 BROKER.
         </div></div>
       )}
@@ -113,7 +113,7 @@ export function FleetView() {
           <span>DEPLOYMENTS{hasLive ? " — LIVE ACTIVE" : " (PAPER)"}</span>
           <button className="btn btn-xs btn-amber" onClick={() => setShowCreate((v) => !v)}>{showCreate ? "CLOSE" : "+ NEW"}</button>
         </div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="panel-body stack">
           <div className="kpi-strip">
             <div className="kpi-box"><div className="kpi-label">RUNNING</div><div className="kpi-val">{running}/{items.length}</div></div>
             <div className="kpi-box"><div className="kpi-label">ACTIVE CAPITAL ₹</div><div className="kpi-val">{capital.toLocaleString("en-IN")}</div></div>
@@ -122,7 +122,7 @@ export function FleetView() {
           {listQ.isPending && <div className="mono muted">LOADING…</div>}
           {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
           {listQ.isSuccess && items.length === 0 && (
-            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>No deployments yet — create one with “+ NEW”.</div>
+            <div className="mono muted fs-chrome">No deployments yet — create one with “+ NEW”.</div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8 }}>
             {items.map((d) => (

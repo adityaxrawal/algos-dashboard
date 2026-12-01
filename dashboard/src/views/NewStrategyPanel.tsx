@@ -5,7 +5,7 @@ import { v1 } from "../api/v1";
 import { useTerminalStore } from "../store/terminalStore";
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /** Preview the files `algod new-strategy` would write. Code is only ever written by the CLI, never by the web app. */
@@ -19,7 +19,7 @@ export function NewStrategyPanel() {
     <div className="panel" data-testid="new-strategy">
       <div className="panel-head"><span>NEW STRATEGY</span></div>
       <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+        <div className="mono muted fs-micro">
           A strategy is a Python plugin. This previews what the generator writes (params model with the form schema, a HYPOTHESIS block to fill in, a golden-fixture
           test that skips until you verify it by hand). Run the command in your terminal — the web app never writes code to disk. You can also write a plugin by hand
           from docs/guides/strategy-plugins.md.

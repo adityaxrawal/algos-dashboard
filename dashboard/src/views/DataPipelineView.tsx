@@ -160,7 +160,7 @@ export function DataPipelineView() {
   const st = statusQ.data;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       {/* ---- status strip ---- */}
       <div className="panel">
         <div className="panel-head">
@@ -191,8 +191,8 @@ export function DataPipelineView() {
       <div className="panel">
         <div className="panel-head">
           <span>COVERAGE ({coverageSource === "table" ? "BOOKKEEPING" : "PARQUET SCAN"})</span>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <div className="row">
+            <span className="muted mono fs-micro">
               {coverageQ.data?.generated_at ?? ""}
             </span>
             <button
@@ -304,24 +304,24 @@ export function DataPipelineView() {
             )}
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-              <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+              <label className="mono fs-micro">
                 TIMEFRAME
                 <select className="select" style={{ display: "block", width: "100%" }} value={tf} onChange={(e) => setTf(e.target.value)}>
                   {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
-              <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+              <label className="mono fs-micro">
                 ON GAP
                 <select className="select" style={{ display: "block", width: "100%" }} value={onGap} onChange={(e) => setOnGap(e.target.value as "fill" | "skip")}>
                   <option value="fill">fill (merge)</option>
                   <option value="skip">skip</option>
                 </select>
               </label>
-              <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+              <label className="mono fs-micro">
                 FROM
                 <input className="input" type="date" style={{ display: "block", width: "100%" }} value={from} onChange={(e) => setFrom(e.target.value)} />
               </label>
-              <label className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+              <label className="mono fs-micro">
                 TO
                 <input className="input" type="date" style={{ display: "block", width: "100%" }} value={to} onChange={(e) => setTo(e.target.value)} />
               </label>
@@ -331,7 +331,7 @@ export function DataPipelineView() {
               <button className="btn btn-amber" disabled={!canSubmit} onClick={submitIngest}>
                 <Download size={11} /> {ingestM.isPending ? "QUEUEING…" : "START INGEST"}
               </button>
-              {from > to && <span className="mono neg" style={{ fontSize: "var(--fs-micro)" }}>from must be ≤ to</span>}
+              {from > to && <span className="mono neg fs-micro">from must be ≤ to</span>}
             </div>
           </div>
         </div>
@@ -439,7 +439,7 @@ export function DataPipelineView() {
       <div className="panel" style={{ minHeight: 360, display: "flex", flexDirection: "column" }}>
         <div className="panel-head">
           <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="row">
             <Search size={11} className="muted" />
             <input className="input" placeholder="symbol" style={{ width: 110 }} value={chSym}
               onChange={(e) => setChSym(e.target.value.toUpperCase())} />

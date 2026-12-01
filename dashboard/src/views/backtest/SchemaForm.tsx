@@ -46,7 +46,7 @@ export function SchemaForm({
         }
         return (
           <label key={key} title={p.description} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{label}</span>
+            <span className="muted mono fs-micro">{label}</span>
             {input}
           </label>
         );

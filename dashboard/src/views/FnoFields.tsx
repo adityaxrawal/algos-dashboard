@@ -1,7 +1,7 @@
 import { defaultKind, type FnoForm } from "./fno";
 
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
-const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
 /** F&O (index + stock) backtest block: underlyings, products, expiry, strike window, shorts and margin overrides. */
 export function FnoFields({ value, onChange, live = false }: { value: FnoForm; onChange: (v: FnoForm) => void; live?: boolean }) {

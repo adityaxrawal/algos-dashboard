@@ -45,7 +45,7 @@ export function ReconciliationPanel() {
           </table>
         )}
         {s?.unknown_open_orders && s.unknown_open_orders.length > 0 && (
-          <div className="mono neg" style={{ fontSize: "var(--fs-chrome)" }}>Unknown working broker orders: {s.unknown_open_orders.map((o) => o.order_id).join(", ")} — cancel them at the broker (they cannot be acknowledged).</div>
+          <div className="mono neg fs-chrome">Unknown working broker orders: {s.unknown_open_orders.map((o) => o.order_id).join(", ")} — cancel them at the broker (they cannot be acknowledged).</div>
         )}
         {s?.status === "mismatch" && !s.unknown_open_orders?.length && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

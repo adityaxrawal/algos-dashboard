@@ -54,10 +54,10 @@ function Overview({ dep }: { dep: DeploymentV1 }) {
         created {dep.created_at} · started {dep.started_at ?? "—"} · stopped {dep.stopped_at ?? "—"}
         {dep.error && <><br /><span className="neg">error: {dep.error}</span></>}
       </div>
-      <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>PRE-FLIGHT</div>
+      <div className="muted mono fs-micro">PRE-FLIGHT</div>
       {pfQ.isError && <ErrorCard err={pfQ.error} onRetry={() => void pfQ.refetch()} />}
       {pfQ.data?.checks.map((c) => (
-        <div key={c.id} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+        <div key={c.id} className="mono fs-chrome">
           <span className={c.passed ? "pos" : c.blocking ? "neg" : "amber"}>{c.passed ? "PASS" : c.blocking ? "FAIL" : "WARN"}</span>{" "}
           {c.id} — <span className="muted">{c.detail}</span>
         </div>
@@ -84,7 +84,7 @@ function Positions({ id, flattenable }: { id: string; flattenable: boolean }) {
       {target && (
         <TypedConfirm title={`FLATTEN ${target}`} phrase={target} actionLabel="FLATTEN AT MARKET" busy={flat.isPending}
           onConfirm={() => flat.mutate(target)} onCancel={() => setTarget(null)}>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>A market order closes the whole position through the risk gate.</div>
+          <div className="mono fs-chrome">A market order closes the whole position through the risk gate.</div>
         </TypedConfirm>
       )}
       <table className="term-table">
@@ -180,7 +180,7 @@ function Logs({ id }: { id: string }) {
       {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
       {q.data?.items.length === 0 && <div className="mono muted">NO LOG LINES.</div>}
       {q.data?.items.map((l) => (
-        <div key={l.id} className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+        <div key={l.id} className="mono fs-micro">
           <span className="muted">{l.ts.slice(11, 23)}</span>{" "}
           <span className={l.level === "ERROR" ? "neg" : l.level === "WARNING" ? "amber" : ""}>{l.level}</span> {l.message}
         </div>

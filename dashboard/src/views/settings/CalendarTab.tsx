@@ -12,7 +12,7 @@ export function CalendarTab() {
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {q.data?.calendar.upcoming_holidays.length === 0 && <div className="mono muted">NO HOLIDAYS IN THE WINDOW.</div>}
         {q.data?.calendar.upcoming_holidays.map((h) => (
-          <div key={h.date} className="mono" style={{ fontSize: "var(--fs-chrome)" }}><span className="amber">{h.date}</span> {h.name}</div>
+          <div key={h.date} className="mono fs-chrome"><span className="amber">{h.date}</span> {h.name}</div>
         ))}
       </div>
     </div>

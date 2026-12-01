@@ -10,6 +10,11 @@ watermark and a delta applies only if `seq` is beyond it (reconnect → resume f
 age; every failed query shows an error card with retry; every mutation surfaces `error.code` + `request_id`.
 Dangerous actions use a typed confirmation (`TypedConfirm`): the button stays disabled until the exact phrase is typed.
 
+**UI primitives** (`dashboard/src/components/ui/`): `Panel`, `Kpi`/`KpiStrip`, `Badge`, `Stat`, `Gauge`, `Toolbar`, `SubTabs`. New
+screens use these instead of ad-hoc markup. `Stat` and `utils/decimal.ts` format and sum money from decimal strings (BigInt, never
+float). Colour is semantic only: green/red = sign of a number, amber = warning/stale, red panel border = live. Density
+(`<html data-density="compact">`) is a CSS-variable switch. Repeated inline styles are utility classes (`stack`, `row`, `fs-micro`…).
+
 | Key | Page | Main API |
 |---|---|---|
 | F1 | Deployments (paper + live) | DEP-01..12, RT-01 |

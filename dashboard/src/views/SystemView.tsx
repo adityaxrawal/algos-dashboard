@@ -37,12 +37,12 @@ export function SystemView() {
   const st = statusQ.data;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       {/* health strip */}
       <div className="panel">
         <div className="panel-head">
           <span>SYSTEM HEALTH</span>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="row">
             <span className={`badge ${stream.connected ? "badge-pos" : stream.reconnecting ? "badge-amber" : "badge-neg"}`}>
               RT-01 {stream.connected ? `CONNECTED · SEQ ${stream.lastSeq}` : stream.reconnecting ? "RECONNECTING" : "DISCONNECTED"}
             </span>
@@ -82,7 +82,7 @@ export function SystemView() {
               </div>
               <div className="kpi-box">
                 <div className="kpi-label">VERSION</div>
-                <div className="kpi-val" style={{ fontSize: "var(--fs-chrome)" }}>{st.version}</div>
+                <div className="kpi-val fs-chrome">{st.version}</div>
               </div>
             </>
           )}
@@ -94,7 +94,7 @@ export function SystemView() {
         <div className="panel">
           <div className="panel-head">
             <span>SYSTEM ALERTS (RT-01)</span>
-            <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{stream.systemEvents.length}</span>
+            <span className="muted mono fs-micro">{stream.systemEvents.length}</span>
           </div>
           <div className="panel-body" style={{ maxHeight: 240, overflowY: "auto" }}>
             {stream.systemEvents.length === 0 && (
@@ -106,13 +106,13 @@ export function SystemView() {
               return (
                 <div key={`${f.seq}-${f.ts}`} style={{ borderTop: "1px solid var(--border)", padding: "5px 0" }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <span className="mono cyan" style={{ fontSize: "var(--fs-micro)" }}>#{f.seq}</span>
+                    <span className="mono cyan fs-micro">#{f.seq}</span>
                     <span className={`badge ${payload.level === "critical" ? "badge-neg" : "badge-amber"}`}>
                       {payload.code ?? "ALERT"}
                     </span>
-                    <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{f.ts}</span>
+                    <span className="mono muted fs-micro">{f.ts}</span>
                   </div>
-                  <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>{payload.message ?? ""}</div>
+                  <div className="mono fs-chrome">{payload.message ?? ""}</div>
                 </div>
               );
             })}
@@ -136,7 +136,7 @@ export function SystemView() {
                 <span className="mono amber">{d.strategy_id}</span>
                 <span className="badge">{d.mode.toUpperCase()}</span>
                 <span className={`badge ${d.state === "running" ? "badge-pos" : "badge"}`}>{d.state.toUpperCase()}</span>
-                <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{d.last_heartbeat_at ?? "no heartbeat"}</span>
+                <span className="mono muted fs-micro">{d.last_heartbeat_at ?? "no heartbeat"}</span>
               </div>
             ))}
           </div>

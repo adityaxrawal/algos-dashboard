@@ -136,12 +136,12 @@ export function AccountView() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack">
       {/* funds strip */}
       <div className="panel">
         <div className="panel-head">
           <span>ACCOUNT OVERVIEW</span>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="row">
             <span className={`mono ${ageClass(fundsQ.data?.synced_at)}`} style={{ fontSize: "var(--fs-micro)" }}>
               funds synced {fmtSynced(fundsQ.data?.synced_at)}
             </span>
@@ -187,7 +187,7 @@ export function AccountView() {
               </button>
             ))}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="row">
             <span className={`mono ${ageClass(list?.synced_at)}`} style={{ fontSize: "var(--fs-micro)" }}>
               synced {fmtSynced(list?.synced_at)}
             </span>
@@ -218,7 +218,7 @@ export function AccountView() {
               <span className={`badge ${recon.status === "match" ? "badge-pos" : recon.status === "mismatch" ? "badge-neg" : "badge"}`}>
                 {recon.status === "match" ? "RECONCILED · MATCH" : recon.status === "mismatch" ? "⚠ RECONCILIATION MISMATCH" : "NO LOCAL DEPLOYMENTS"}
               </span>
-              <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+              <span className="mono muted fs-micro">
                 local {recon.local_count} · broker {recon.broker_count} · {recon.checked_at}
               </span>
             </div>

@@ -23,20 +23,20 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: ()
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {o && (
           <>
-            <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+            <div className="mono fs-chrome">
               {o.mode?.toUpperCase()} · {o.strategy_id} · {o.symbol} {o.side} {o.filled_qty}/{o.qty} · {o.order_type} {o.product} · broker id {o.broker_order_id ?? "—"} · state <b>{o.state}</b>
               {o.reject_reason && <span className="neg"> — {o.reject_reason}</span>}
               {o.state === "submitted" && <> <button className="btn btn-xs" disabled={cancel.isPending} onClick={() => cancel.mutate()}>CANCEL ORDER</button></>}
             </div>
-            <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>TIMELINE</div>
+            <div className="muted mono fs-micro">TIMELINE</div>
             {o.transitions.map((t, i) => (
-              <div key={i} className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+              <div key={i} className="mono fs-micro">
                 <span className="muted">{t.ts_utc.slice(11, 23)}</span> {t.from_state ?? "∅"} → <b>{t.to_state}</b> {t.reason ?? ""}
               </div>
             ))}
-            {o.fills.length > 0 && <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>FILLS</div>}
+            {o.fills.length > 0 && <div className="muted mono fs-micro">FILLS</div>}
             {o.fills.map((f) => (
-              <div key={f.fill_id} className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+              <div key={f.fill_id} className="mono fs-micro">
                 {f.qty} @ {f.price}{f.slippage ? ` · slippage ${f.slippage} (${f.slippage_bps} bps vs ${f.ref_price})` : ""} ·{" "}
                 {Object.entries(f.costs).filter(([, v]) => Number(v) !== 0).map(([k, v]) => `${k} ${v}`).join(" · ") || "no costs"}
               </div>
