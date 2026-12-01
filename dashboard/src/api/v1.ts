@@ -1,5 +1,6 @@
 import type { FillPayload } from "../views/fillModel";
 import type { RangeSpec, Significance } from "../views/research/researchForm";
+import type { FnoPayload } from "../views/fno";
 import type { UniversePayload } from "../views/universe";
 import type { SizingPayload } from "../views/sizing";
 /**
@@ -91,6 +92,7 @@ export interface BacktestBody {
   sizing?: SizingPayload;
   adjust_volume?: boolean;
   universe?: UniversePayload;
+  fno?: FnoPayload;
   fill_model?: FillPayload;
 }
 
@@ -103,6 +105,7 @@ export interface BacktestDetail {
   config_hash: string | null;
   code_git_hash: string | null;
   data_version_hash: string | null;
+  warnings?: string[];
   metrics?: Record<string, unknown>;
   skipped_trades?: Record<string, number>;
   rejected_count?: number;
@@ -295,6 +298,9 @@ export interface VolumeAnomaly { date: string; ratio: number; direction: "up" | 
 export interface UniverseSummary { name: string; n_rows: number; n_symbols: number; from: string; to: string }
 export interface ScanRow { symbol: string; eligible: boolean; reason: string; adv_inr: number | null; last_close: number | null }
 
+export interface LotSizeRow { symbol: string; effective_from: string; lot_size: number; verified: boolean; source: string; note: string }
+export interface ExpiryRuleRow { underlying: string; kind: "weekly" | "monthly"; effective_from: string; weekday: number; verified: boolean; source: string }
+
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
 
@@ -370,6 +376,7 @@ export interface SettingsResp {
     default_capital: string;
     default_slippage_bps: number;
     session: { entry_start: string; entry_end: string; square_off: string };
+    fno: { short_option_margin_pct: number; futures_margin_pct: number; expiry_exit_days: number; index_expiry_exit_days: number };
     updated_at: string | null;
   };
   calendar: { timezone: string; upcoming_holidays: { date: string; name: string }[] };
@@ -763,6 +770,18 @@ export const v1 = {
     req<{ as_of: string; items: ScanRow[]; n_eligible: number }>(
       `/api/v1/universes/scan?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString()}`,
     ),
+  lotSizes: (symbol?: string) => req<{ items: LotSizeRow[] }>(`/api/v1/fno/lot-sizes${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`),
+  putLotSize: (b: { symbol: string; effective_from: string; lot_size: number; verified: boolean; note: string }) =>
+    req<LotSizeRow>("/api/v1/fno/lot-sizes", { method: "PUT", body: JSON.stringify(b) }),
+  deleteLotSize: (symbol: string, effective_from: string) =>
+    req<void>(`/api/v1/fno/lot-sizes?symbol=${encodeURIComponent(symbol)}&effective_from=${effective_from}`, { method: "DELETE" }),
+  expiryRules: () => req<{ items: ExpiryRuleRow[] }>("/api/v1/fno/expiry-rules"),
+  putExpiryRule: (b: { underlying: string; kind: string; effective_from: string; weekday: number; verified: boolean }) =>
+    req<ExpiryRuleRow>("/api/v1/fno/expiry-rules", { method: "PUT", body: JSON.stringify(b) }),
+  deleteExpiryRule: (underlying: string, kind: string, effective_from: string) =>
+    req<void>(`/api/v1/fno/expiry-rules?underlying=${encodeURIComponent(underlying)}&kind=${kind}&effective_from=${effective_from}`, { method: "DELETE" }),
+  expiries: (underlying: string, kind: string, start: string, end: string) =>
+    req<{ items: string[] }>(`/api/v1/fno/expiries?underlying=${encodeURIComponent(underlying)}&kind=${kind}&start=${start}&end=${end}`),
   runResearch: (body: ResearchBody) =>
     req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
   researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),

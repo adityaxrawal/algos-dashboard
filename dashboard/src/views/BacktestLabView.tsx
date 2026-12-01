@@ -19,7 +19,9 @@ import { SchemaForm } from "./backtest/SchemaForm";
 import { RISK_FIELDS } from "./riskFields";
 import { FillModelFields } from "./FillModelFields";
 import { SizingFields } from "./SizingFields";
+import { FnoFields } from "./FnoFields";
 import { UniverseFields } from "./UniverseFields";
+import { DEFAULT_FNO, fnoError, fromServerFno, toFnoPayload, type FnoForm } from "./fno";
 import { DEFAULT_UNIVERSE, fromServerUniverse, toUniversePayload, universeError, type UniverseForm } from "./universe";
 import { DEFAULT_FILL, fillError, fromServerFill, toFillPayload, type FillForm } from "./fillModel";
 import { DEFAULT_SIZING, fromServer, sizingError, toPayload, type SizingForm } from "./sizing";
@@ -113,6 +115,11 @@ function Results({ runId }: { runId: string }) {
           <a key={w} href={v1.backtestExportUrl(runId, w)} style={{ marginRight: 8 }}>CSV:{w}</a>
         ))}
       </div>
+      {(d.warnings ?? []).length > 0 && (
+        <div data-testid="run-warnings" style={{ borderLeft: "3px solid #f5a524", paddingLeft: 8 }}>
+          {(d.warnings ?? []).map((w, i) => <div key={i} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>⚠ {w}</div>)}
+        </div>
+      )}
       <div className="kpi-strip">
         {Object.entries(d.metrics ?? {})
           .filter(([, v]) => typeof v === "number" || typeof v === "string")
@@ -209,6 +216,7 @@ export function BacktestLabView() {
   const [fill, setFill] = useState<FillForm>(DEFAULT_FILL);
   const [universe, setUniverse] = useState<UniverseForm>(DEFAULT_UNIVERSE);
   const [adjustVolume, setAdjustVolume] = useState(true);
+  const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
@@ -251,14 +259,14 @@ export function BacktestLabView() {
 
   const formError = useMemo(() => {
     if (!strategyId) return "Select a strategy";
-    if (symbolList.length === 0) return "Enter at least one symbol";
+    if (symbolList.length === 0 && !fno.enabled) return "Enter at least one symbol (or enable F&O)";
     if (!from || !to) return "Choose a date range";
     if (from > to) return "'from' must be on/before 'to'";
     if (oosSplit && !(oosSplit > from && oosSplit <= to)) return "OOS split must be after 'from' and on/before 'to'";
     if (!(Number(capital) > 0)) return "Capital must be > 0";
     if (!(Number(slippage) >= 0 && Number(slippage) <= 1000)) return "Slippage must be 0–1000 bps";
-    return sizingError(sizing) ?? fillError(fill) ?? universeError(universe);
-  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing, fill, universe]);
+    return sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
+  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing, fill, universe, fno, timeframe]);
 
   const runM = useMutation({
     mutationFn: () => {
@@ -282,6 +290,7 @@ export function BacktestLabView() {
         fill_model: toFillPayload(fill),
         universe: toUniversePayload(universe),
         adjust_volume: adjustVolume,
+        fno: toFnoPayload(fno),
       };
       return v1.runBacktest(body);
     },
@@ -325,6 +334,7 @@ export function BacktestLabView() {
       setFill(fromServerFill(c.fill_model));
       setUniverse(fromServerUniverse(c.universe));
       setAdjustVolume(c.adjust_volume ?? true);
+      setFno(fromServerFno(c.fno));
       // params last, after the schema effect for this strategy has had its chance to reset defaults
       setTimeout(() => setParams({ ...(c.params ?? {}) }), 400);
       showToast(`Loaded ${row.run_id} into the form — change parameters and run`, "ok");
@@ -402,6 +412,9 @@ export function BacktestLabView() {
             </div>
             <div style={{ marginTop: 10 }}>
               <UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} />
+            </div>
+            <div style={{ marginTop: 10 }}>
+              <FnoFields value={fno} onChange={setFno} />
             </div>
             <div style={{ marginTop: 10 }}>
               {lbl("STRATEGY PARAMETERS (from schema)")}

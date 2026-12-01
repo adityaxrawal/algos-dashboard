@@ -4,9 +4,10 @@ import { AlertsTab } from "./settings/AlertsTab";
 import { CalendarTab } from "./settings/CalendarTab";
 import { CostModelTab } from "./settings/CostModelTab";
 import { DefaultsTab } from "./settings/DefaultsTab";
+import { FnoTab } from "./settings/FnoTab";
 
-/** Settings (F8) — DASHBOARD_SPEC §13 and §11: Defaults · Cost model · Calendar · Alerts · Advanced. */
-const TABS = ["defaults", "cost-model", "calendar", "alerts", "advanced"] as const;
+/** Settings (F8) — DASHBOARD_SPEC §13 and §11: Defaults · Cost model · Calendar · Alerts · F&O · Advanced. */
+const TABS = ["defaults", "cost-model", "calendar", "alerts", "fno", "advanced"] as const;
 type Tab = (typeof TABS)[number];
 
 export function SettingsView() {
@@ -26,6 +27,7 @@ export function SettingsView() {
       {tab === "cost-model" && <CostModelTab />}
       {tab === "calendar" && <CalendarTab />}
       {tab === "alerts" && <AlertsTab />}
+      {tab === "fno" && <FnoTab />}
       {tab === "advanced" && <AdvancedTab />}
     </div>
   );

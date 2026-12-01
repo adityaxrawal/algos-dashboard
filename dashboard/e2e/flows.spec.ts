@@ -88,7 +88,9 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await expect(page.getByTestId("drift")).toBeVisible();
   await page.getByRole("button", { name: "LOGS", exact: true }).click();
   await expect(page.getByText(/state -> running/).first()).toBeVisible();
-  await card.getByRole("button", { name: "STOP" }).click();
+  // STOP always asks what to do with open positions (hold or square off) - the user must choose
+  await card.getByRole("button", { name: "STOP", exact: true }).click();
+  await page.getByRole("dialog", { name: "Stop deployment" }).getByRole("button", { name: "STOP & SQUARE OFF" }).click();
   await expect(card.getByText("STOPPED")).toBeVisible({ timeout: 15_000 });
 });
 
@@ -235,4 +237,45 @@ test("F6: record a corporate action, store a universe, scan liquidity, and use i
   await page.keyboard.press("F4");
   await expect(page.getByTestId("universe-name").locator("option", { hasText: "e2e-idx" })).toHaveCount(1);
   await expect(page.getByTestId("adjust-volume")).toBeChecked();
+});
+
+test("F8: F&O margins, lot-size and expiry tables; F4 F&O block enforces a matching timeframe", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F8");
+  await page.getByRole("button", { name: "FNO", exact: true }).click();
+  await expect(page.getByTestId("fno-margins")).toBeVisible();
+
+  // margins persist (the inputs are disabled until the saved settings have loaded)
+  await expect(page.getByTestId("m-short")).toHaveValue("15");
+  await page.getByTestId("m-short").fill("20");
+  await page.getByTestId("m-save").click();
+  await page.reload();
+  await page.keyboard.press("F8");
+  await page.getByRole("button", { name: "FNO", exact: true }).click();
+  await expect(page.getByTestId("m-short")).toHaveValue("20");
+
+  // lot size entry
+  await page.getByTestId("lot-symbol").fill("TESTX");
+  await page.getByTestId("lot-date").fill("2024-01-01");
+  await page.getByTestId("lot-size").fill("25");
+  await page.getByTestId("lot-save").click();
+  await expect(page.getByTestId("fno-lots").getByRole("cell", { name: "TESTX" })).toBeVisible();
+
+  // generated expiry dates (seed rule: NIFTY weekly moves Thursday -> Tuesday from 2025-09-01)
+  await page.getByTestId("prev-start").fill("2025-09-01");
+  await page.getByTestId("prev-end").fill("2025-09-20");
+  await page.getByTestId("prev-run").click();
+  await expect(page.getByTestId("prev-out")).toContainText("2025-09-02 (Tue)");
+
+  // F4: the F&O block validates that the timeframe matches the option interval
+  await page.keyboard.press("F4");
+  const dates = page.locator('input[type="date"]');
+  await dates.nth(0).fill("2025-03-17");
+  await dates.nth(1).fill("2025-03-21");
+  await page.getByTestId("fno-enabled").check();
+  await page.getByTestId("fno-add").click();
+  await page.getByTestId("fno-sym-0").fill("NIFTY");
+  await page.getByTestId("fno-sid-0").fill("13");
+  await expect(page.getByText(/Timeframe must be 5m/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "RUN BACKTEST" })).toBeDisabled();
 });

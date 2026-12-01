@@ -9,7 +9,9 @@ import { EquityChart } from "../backtest/EquityChart";
 import { SchemaForm } from "../backtest/SchemaForm";
 import { FillModelFields } from "../FillModelFields";
 import { SizingFields } from "../SizingFields";
+import { FnoFields } from "../FnoFields";
 import { UniverseFields } from "../UniverseFields";
+import { DEFAULT_FNO, fnoError, toFnoPayload, type FnoForm } from "../fno";
 import { DEFAULT_UNIVERSE, toUniversePayload, universeError, type UniverseForm } from "../universe";
 import { DEFAULT_FILL, fillError, toFillPayload, type FillForm } from "../fillModel";
 import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
@@ -210,6 +212,7 @@ export function ResearchView() {
   const [fill, setFill] = useState<FillForm>(DEFAULT_FILL);
   const [universe, setUniverse] = useState<UniverseForm>(DEFAULT_UNIVERSE);
   const [adjustVolume, setAdjustVolume] = useState(true);
+  const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [ranges, setRanges] = useState<RangeRows>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -235,7 +238,7 @@ export function ResearchView() {
 
   const formError = useMemo(() => {
     if (!strategyId) return "Select a strategy";
-    if (symbolList.length === 0) return "Enter at least one symbol";
+    if (symbolList.length === 0 && !fno.enabled) return "Enter at least one symbol (or enable F&O)";
     if (!from || !to) return "Pick a date range";
     if (from > to) return "From must be on/before To";
     if (!(Number(capital) > 0)) return "Capital must be > 0";
@@ -245,8 +248,8 @@ export function ResearchView() {
       if (!(Number(windows) >= 2 && Number(windows) <= 20)) return "Windows must be 2–20";
       if (!(Number(trainRatio) >= 30 && Number(trainRatio) <= 90)) return "Train share must be 30–90 %";
     }
-    return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill) ?? universeError(universe);
-  }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill, universe]);
+    return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
+  }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill, universe, fno, timeframe]);
 
   const runM = useMutation({
     mutationFn: () => {
@@ -256,7 +259,7 @@ export function ResearchView() {
         timeframe, from, to, initial_capital: capital, slippage_bps: Number(slippage), params,
         allow_overnight: overnight, force_intraday_squareoff: squareoff, risk: {},
         sizing: toPayload(sizing), fill_model: toFillPayload(fill),
-        universe: toUniversePayload(universe), adjust_volume: adjustVolume,
+        universe: toUniversePayload(universe), adjust_volume: adjustVolume, fno: toFnoPayload(fno),
       };
       const body: ResearchBody = {
         kind, base, param_ranges: toRangesPayload(ranges, props), method, max_iterations: maxIterN,
@@ -399,6 +402,7 @@ export function ResearchView() {
             <div style={{ marginTop: 10 }}><SizingFields value={sizing} onChange={setSizing} /></div>
             <div style={{ marginTop: 10 }}><FillModelFields value={fill} onChange={setFill} /></div>
             <div style={{ marginTop: 10 }}><UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} /></div>
+            <div style={{ marginTop: 10 }}><FnoFields value={fno} onChange={setFno} /></div>
 
             <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>

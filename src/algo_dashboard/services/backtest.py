@@ -279,6 +279,13 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "fill_model"}) from exc
 
     universe = normalise_universe(body.get("universe"))
+    if fno:
+        if fno["options"] and fno["futures"]:
+            raise _fno_bad("run options and futures separately: expired options are intraday, expired futures are daily only")
+        if fno["futures"] and timeframe != "daily":
+            raise _fno_bad("expired futures are available as daily bars only - set the timeframe to daily")
+        if fno["options"] and timeframe != f"{fno['interval']}m":
+            raise _fno_bad(f"timeframe {timeframe!r} does not match the option interval ({fno['interval']}m) - expired options are intraday")
 
     return {
         "strategy_id": strategy_id,

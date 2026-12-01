@@ -93,6 +93,18 @@ Paper running count, Dhan connection, DB status, `RT LIVE/OFF`, `KILL ON` when t
 engages the global kill switch (layer 1); layers 2/3 are in the same modal with their own confirmations.
 Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).
 
+## F&O backtesting (F4 / F12 form block, F8 → FNO tab)
+- **Form:** tick *Trade F&O*, add underlyings with their Dhan security id (indices are cash-settled; stocks are treated as physically settled and closed
+  before expiry), choose options and/or futures (a run is **one or the other**: expired options are intraday at the chosen interval, which must equal the
+  timeframe; expired futures are **daily only**), weekly/monthly expiry, strikes either side of ATM, calls/puts, whether shorts are allowed, and optional margin
+  overrides. Equity symbols may be left empty.
+- **Strategies** read the chain through `ctx.contracts` (`spot`, `chain`, `atm`, `nearest_expiry`) and trade the returned contract symbols. Results show
+  **warnings**: unhedged short options (undefined risk), unverified lot sizes, days/strikes Dhan had no data for, stock positions closed before expiry.
+- **F8 → FNO** holds the editable margin approximation, the **lot-size history** and the **expiry rules**, each row marked verified/unverified, with an
+  expiry-date preview to compare against NSE's calendar. The seeds are unverified — fill them in before trusting F&O results.
+- **Live:** orders that open or grow F&O exposure are checked against Dhan's margin calculator first (risk-reducing orders are never blocked; if the calculator
+  is unreachable the entry is refused).
+
 ## F6 data integrity (MD-07..10, UNI-01..05)
 Below the market-data tables, F6 has a **Data integrity** panel:
 - **Corporate actions** — Dhan prices are split/bonus-adjusted but DAILY volume is raw, so record each event (factor = new

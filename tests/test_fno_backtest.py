@@ -106,6 +106,20 @@ def test_invalid_fno_blocks_are_rejected(bad):
     assert e.value.error_code == "INVALID_PARAMS"
 
 
+def test_timeframe_must_match_the_fno_data_that_exists():
+    ok_fut = bt.validate_request(_body(timeframe="daily", fno={**FNO, "options": False, "futures": True}))
+    assert ok_fut["fno"]["futures"] is True and ok_fut["fno"]["options"] is False
+    for kw, why in [
+        ({"timeframe": "daily"}, "options need an intraday timeframe"),
+        ({"timeframe": "15m"}, "timeframe must equal the option interval"),
+        ({"timeframe": "5m", "fno": {**FNO, "options": False, "futures": True}}, "futures are daily only"),
+        ({"timeframe": "daily", "fno": {**FNO, "futures": True}}, "options and futures cannot share a run"),
+    ]:
+        with pytest.raises(AppError) as e:
+            bt.validate_request(_body(**kw))
+        assert e.value.error_code == "INVALID_PARAMS", why
+
+
 def test_settings_carry_editable_fno_margins(fno_env):
     d = app_settings.get_defaults(fno_env["db"])["fno"]
     assert d == {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0}
