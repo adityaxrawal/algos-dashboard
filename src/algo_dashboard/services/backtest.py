@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -130,6 +132,18 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
                 details={str(k): "invalid"},
             )
 
+    oos_raw = body.get("oos_split_date")
+    oos_split: str | None = None
+    if oos_raw:
+        oos_d = _parse_date(oos_raw, "oos_split_date")
+        if not (from_d < oos_d <= to_d):
+            raise AppError(
+                "oos_split_date must be after 'from' and on/before 'to'",
+                error_code="INVALID_PARAMS",
+                http_status=400,
+            )
+        oos_split = oos_d.isoformat()
+
     risk_in = body.get("risk") or {}
     if not isinstance(risk_in, dict):
         raise AppError("risk must be an object", error_code="INVALID_PARAMS", http_status=400)
@@ -169,7 +183,31 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "benchmark": str(body["benchmark"]) if body.get("benchmark") else None,
         "cost_overrides": {str(k): float(v) for k, v in cost_overrides.items()},
         "risk": {str(k): float(v) for k, v in risk_in.items()},
+        "oos_split_date": oos_split,
     }
+
+
+# ---- concurrency limit -----------------------------------------------------
+
+_slots: threading.BoundedSemaphore | None = None
+_slot_limit: int | None = None
+_slots_lock = threading.Lock()
+
+
+@contextmanager
+def backtest_slot():
+    """Global cap on simultaneously running backtests (MAX_CONCURRENT_BACKTESTS)."""
+    global _slots
+    with _slots_lock:
+        if _slots is None:
+            limit = _slot_limit or Settings.load().max_concurrent_backtests
+            _slots = threading.BoundedSemaphore(limit)
+    sem = _slots
+    sem.acquire()
+    try:
+        yield
+    finally:
+        sem.release()
 
 
 # ---- risk gate -------------------------------------------------------------
@@ -342,6 +380,12 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
     instruments = _instruments_for(config)
     cost_model = build_cost_model(config)
 
+    log("Waiting for a backtest slot…", 25)
+    with backtest_slot():
+        return _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy)
+
+
+def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy):
     log(f"Running engine over {len(data)} symbol(s)…", 30)
     engine = BacktestEngine(
         instruments,
@@ -486,13 +530,28 @@ def delete_run(db, data_dir: Path, run_id: str) -> None:
         conn.execute("DELETE FROM backtest_runs WHERE run_id = ?", (run_id,))
 
 
-def trade_breakdowns(trades: list[dict[str, Any]]) -> dict[str, Any]:
-    """year / month / day-of-week net-PnL buckets from trade rows."""
+def _segment_stats(rows: list[float]) -> dict[str, Any]:
+    wins = [r for r in rows if r > 0]
+    losses = [r for r in rows if r < 0]
+    gross_loss = -sum(losses)
+    return {
+        "trades": len(rows),
+        "net_pnl": round(sum(rows), 2),
+        "win_rate": round(len(wins) / len(rows), 4) if rows else None,
+        "avg_pnl": round(sum(rows) / len(rows), 2) if rows else None,
+        "profit_factor": round(sum(wins) / gross_loss, 4) if gross_loss > 0 else None,
+    }
+
+
+def trade_breakdowns(trades: list[dict[str, Any]], oos_split_date: str | None = None) -> dict[str, Any]:
+    """year / month / day-of-week net-PnL buckets (+ IS/OOS by exit date) from trade rows."""
     from collections import defaultdict
 
     by_year: dict[str, float] = defaultdict(float)
     by_month: dict[str, float] = defaultdict(float)
     by_dow: dict[str, float] = defaultdict(float)
+    is_rows: list[float] = []
+    oos_rows: list[float] = []
     dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     for t in trades:
         exit_ts = str(t.get("exit_ts") or "")
@@ -506,8 +565,25 @@ def trade_breakdowns(trades: list[dict[str, Any]]) -> dict[str, Any]:
         by_year[d.strftime("%Y")] += net
         by_month[d.strftime("%Y-%m")] += net
         by_dow[dow_names[d.weekday()]] += net
+        if oos_split_date:
+            (oos_rows if d >= date.fromisoformat(oos_split_date) else is_rows).append(net)
 
     def _r(d: dict[str, float]) -> dict[str, float]:
         return {k: round(v, 2) for k, v in sorted(d.items())}
 
-    return {"by_year": _r(by_year), "by_month": _r(by_month), "by_day_of_week": _r(by_dow)}
+    ios = (
+        {
+            "split_date": oos_split_date,
+            "rule": "by exit date: OOS = exit on/after split_date",
+            "in_sample": _segment_stats(is_rows),
+            "out_of_sample": _segment_stats(oos_rows),
+        }
+        if oos_split_date
+        else None
+    )
+    return {
+        "by_year": _r(by_year),
+        "by_month": _r(by_month),
+        "by_day_of_week": _r(by_dow),
+        "in_vs_out_of_sample": ios,
+    }

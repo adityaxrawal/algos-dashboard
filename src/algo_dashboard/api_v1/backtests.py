@@ -161,7 +161,9 @@ def backtest_metrics(run_id: str) -> dict[str, Any]:
     return {
         "run_id": run_id,
         "metrics": manifest.get("metrics") or {},
-        "breakdowns": bt_svc.trade_breakdowns(trades),
+        "breakdowns": bt_svc.trade_breakdowns(
+            trades, (manifest.get("config") or {}).get("oos_split_date")
+        ),
         "skipped_trades": manifest.get("skipped_trades") or {},
         "rejected_count": manifest.get("rejected_count"),
     }

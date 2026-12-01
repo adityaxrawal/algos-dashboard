@@ -112,6 +112,7 @@ class Settings:
     smtp_password: str = ""
     smtp_recipients: list[str] = field(default_factory=list)
     api_token: str = ""
+    max_concurrent_backtests: int = 2
 
     @classmethod
     def load(cls, env_file: str | Path = ".env") -> Settings:
@@ -128,7 +129,15 @@ class Settings:
         smtp_port_raw = os.environ.get("SMTP_PORT", "587").strip() or "587"
         rec_raw = os.environ.get("SMTP_TO", os.environ.get("ALERT_EMAIL_TO", "")).strip()
         recipients = [r.strip() for r in rec_raw.split(",") if r.strip()]
+        mcb_raw = os.environ.get("MAX_CONCURRENT_BACKTESTS", "2").strip() or "2"
+        try:
+            max_bt = int(mcb_raw)
+        except ValueError as exc:
+            raise ValueError(f"invalid MAX_CONCURRENT_BACKTESTS={mcb_raw!r}") from exc
+        if max_bt < 1:
+            raise ValueError(f"MAX_CONCURRENT_BACKTESTS must be >= 1, got {max_bt}")
         return cls(
+            max_concurrent_backtests=max_bt,
             dhan_client_id=os.environ.get("DHAN_CLIENT_ID", ""),
             dhan_access_token=os.environ.get("DHAN_ACCESS_TOKEN", ""),
             paper_capital=paper_capital,

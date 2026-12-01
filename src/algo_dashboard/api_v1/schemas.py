@@ -89,6 +89,7 @@ class BacktestRequest(BaseModel):
     benchmark: str | None = None
     cost_overrides: dict[str, float] = {}
     risk: dict[str, float] = {}
+    oos_split_date: str | None = None
 
 
 class CostSegmentUpdate(BaseModel):
