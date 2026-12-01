@@ -18,7 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 live = ["dhanhq>=2.0.0"]
-dashboard = ["fastapi>=0.110", "uvicorn>=0.29"]
+dashboard = ["fastapi>=0.110", "uvicorn>=0.29", "websockets>=13.0"]
 dev = ["pytest>=7.0", "ruff>=0.4"]
 
 [project.scripts]
