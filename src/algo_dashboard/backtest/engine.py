@@ -87,6 +87,8 @@ class Context:
     skip_log: dict[str, dict[str, int]] = field(default_factory=dict)
     sizing: SizingConfig | None = None
     contracts: ContractBook | None = None  # option chain view; backtests with an F&O universe only
+    # False when the live loop could not read the broker's positions: strategies must not size trades off `positions`
+    positions_reliable: bool = True
 
     def daily_vol(self, symbol: str, lookback: int = 20) -> float | None:
         """Std-dev of the last `lookback` daily close-to-close returns (None until enough history)."""
@@ -189,6 +191,7 @@ class BacktestEngine:
         self.short_option_margin_pct = float(short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
         self.index_expiry_exit_days = int(index_expiry_exit_days)
+        self._brackets: dict[str, dict[str, float]] = {}  # symbol -> {stop, target, trail, anchor} (Super Order emulation)
         self._has_fno = any(i.expiry is not None for i in instruments.values())
         self._margin_override: dict[str, float] = {}  # short options: margin rate on the PREMIUM that equals pct x spot
         self.sizing = sizing
@@ -368,6 +371,7 @@ class BacktestEngine:
                 self.pending = [o for o in self.pending if o.intent.symbol in allowed]
 
             self._resolve_pending(ts, data, present_bars)
+            self._service_brackets(ts, data, present_bars)
             if self.risk is not None:
                 self._enforce_daily_loss_limit(ts, data, present_bars, last_prices)
             if self.force_intraday_squareoff and is_intraday:
@@ -620,6 +624,78 @@ class BacktestEngine:
             if not is_index:
                 self._diagnostics["physical_settlement_avoided"] = self._diagnostics.get("physical_settlement_avoided", 0) + 1
 
+    # ---- bracket (Super Order) emulation -----------------------------------------------------------------------------
+
+    @staticmethod
+    def _bracket_problem(intent: OrderIntent, ref_price: float) -> str | None:
+        """None when the intent has no bracket or a coherent one (long: stop < price < target; short mirrored)."""
+        br = (intent.meta or {}).get("bracket")
+        if not br:
+            return None
+        try:
+            stop, target, trail = float(br["stop"]), float(br["target"]), float(br.get("trail") or 0)
+        except (KeyError, TypeError, ValueError):
+            return "needs numeric stop and target"
+        if trail < 0:
+            return "trail must be >= 0"
+        px = ref_price or intent.limit_price or 0.0
+        if px <= 0:
+            return None  # no reference to judge against yet; re-checked when the entry fills
+        long = intent.side == Side.BUY
+        if (long and not stop < px < target) or (not long and not target < px < stop):
+            return "stop and target must sit on opposite sides of the entry price, in the trade's direction"
+        return None
+
+    def _register_bracket(self, sym: str, intent: OrderIntent, avg_price: float, new_qty: int, ts: pd.Timestamp) -> None:
+        br = (intent.meta or {}).get("bracket")
+        if not br or new_qty == 0:
+            return
+        long = new_qty > 0
+        stop, target = float(br["stop"]), float(br["target"])
+        if (long and not stop < avg_price < target) or (not long and not target < avg_price < stop):
+            self._bump_skip("invalid_bracket", ts)  # filled somewhere that makes the levels incoherent
+            return
+        self._brackets[sym] = {"stop": stop, "target": target, "trail": float(br.get("trail") or 0), "anchor": float(avg_price)}
+
+    def _service_brackets(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int]) -> None:
+        """Per bar: stop first (conservative), then target; gaps fill at the open; then ratchet the trailing stop in whole steps."""
+        for sym in list(self._brackets):
+            pos = self.positions.get(sym)
+            row = present_bars.get(sym)
+            if pos is None or not pos.is_open:
+                self._brackets.pop(sym, None)
+                continue
+            if row is None:
+                continue
+            bar = data[sym].iloc[row]
+            o, hi, lo = float(bar["open"]), float(bar["high"]), float(bar["low"])
+            b = self._brackets[sym]
+            long = pos.quantity > 0
+            hit_stop = lo <= b["stop"] if long else hi >= b["stop"]
+            hit_target = hi >= b["target"] if long else lo <= b["target"]
+            if hit_stop or hit_target:
+                if hit_stop:
+                    price = min(o, b["stop"]) if long else max(o, b["stop"])
+                    reason = "bracket stop"
+                else:
+                    price = max(o, b["target"]) if long else min(o, b["target"])
+                    reason = "bracket target"
+                intent = OrderIntent(
+                    symbol=sym, side=Side.SELL if long else Side.BUY, quantity=abs(pos.quantity), order_type=OrderType.MARKET,
+                    product=pos.product, tag=pos.tag or "bracket", reason=reason,
+                )
+                order = PendingOrder(intent=intent, emitted_at=ts, instrument=self.instruments[sym])
+                fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts)
+                self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+                self.pending = [o2 for o2 in self.pending if o2.intent.symbol != sym]
+                self._brackets.pop(sym, None)
+                continue
+            if b["trail"] > 0:
+                steps = int(((hi - b["anchor"]) if long else (b["anchor"] - lo)) // b["trail"])
+                if steps > 0:
+                    b["stop"] += steps * b["trail"] * (1 if long else -1)
+                    b["anchor"] += steps * b["trail"] * (1 if long else -1)
+
     def _enforce_intraday_squareoff(
         self,
         ts: pd.Timestamp,
@@ -773,9 +849,19 @@ class BacktestEngine:
     def _queue(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float = 0.0) -> None:
         if intent.quantity <= 0:
             return
+        if (intent.meta or {}).get("action") == "cancel_pending":
+            for o in [o for o in self.pending if o.intent.symbol == intent.symbol]:
+                self.order_log.append(_order_row(ts, o.intent, "cancelled", "cancelled by strategy"))
+            self.pending = [o for o in self.pending if o.intent.symbol != intent.symbol]
+            return  # nothing working is a quiet no-op
         inst = self.instruments[intent.symbol]
         pos = self.positions.get(intent.symbol)
         is_reducing = pos is not None and pos.is_open and (pos.quantity * intent.side.sign < 0)
+        if (bad := self._bracket_problem(intent, ref_price)) and not is_reducing:
+            self._bump_skip("invalid_bracket", ts)
+            self._rejected_count += 1
+            self.order_log.append(_order_row(ts, intent, "rejected", f"invalid bracket: {bad}"))
+            return
         if not self.allow_short_options and not is_reducing and inst.instrument_type.upper().startswith("OPT") and intent.side == Side.SELL:
             self._bump_skip("skipped_option_short", ts)
             self._rejected_count += 1
@@ -977,6 +1063,7 @@ class BacktestEngine:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
             self.cash += acc.cash_delta
+            self._register_bracket(sym, intent, acc.new_avg_price, acc.new_qty, ts)
             if opens_short_option:
                 self._note_short_option_entry(sym, inst, margin_rate)
             if prev_qty == 0:
@@ -1085,6 +1172,7 @@ class BacktestEngine:
 
         if not pos.is_open:
             self._margin_override.pop(sym, None)
+            self._brackets.pop(sym, None)
         self.fill_log.append(
             {
                 "ts": ts,

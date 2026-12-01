@@ -242,6 +242,7 @@ class TradingLoop:
         self._bar_watermarks: dict[str, str] = {}
         self._unknown_broker_positions: dict[str, dict] = {}
         self._last_reconcile_ts: pd.Timestamp | None = None
+        self._positions_reliable = True  # False after a failed broker position read, until the next successful one
         self._square_off_done = False
         self._started = False
         self._paused = False
@@ -841,7 +842,9 @@ class TradingLoop:
             broker_pos = {s: int(q) for s, q in self.broker.positions().items() if q != 0}
         except Exception as exc:  # noqa: BLE001
             logger.warning("periodic reconciliation fetch failed: %s", exc)
+            self._positions_reliable = False  # keep local state, but tell strategies not to size off it
             return
+        self._positions_reliable = True
         local_pos = {s: int(p.quantity) for s, p in self.portfolio.positions.items() if p.is_open}
         if broker_pos != local_pos:
             msg = f"CRITICAL [{self.cfg.strategy_name}] position mismatch local={local_pos} broker={broker_pos}"
@@ -918,7 +921,29 @@ class TradingLoop:
     def _has_pending(self, symbol: str) -> bool:
         return any(m["intent"].symbol == symbol for m in self._pending_orders.values())
 
+    def _cancel_pending(self, symbol: str, now_ts: pd.Timestamp) -> None:
+        """Strategy asked to drop its working order(s) for `symbol` (a partly filled order keeps what already filled)."""
+        for order_id, meta in list(self._pending_orders.items()):
+            intent: OrderIntent = meta["intent"]
+            if intent.symbol != symbol:
+                continue
+            try:
+                ok = bool(self.broker.cancel(order_id))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("cancel of %s failed: %s", order_id, exc)
+                ok = False
+            if not ok:
+                continue  # still working at the broker: keep tracking it rather than pretending it is gone
+            self._pending_orders.pop(order_id, None)
+            self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                "symbol": symbol, "side": intent.side.value, "quantity": intent.quantity, "order_type": intent.order_type.value,
+                "status": "cancelled", "order_id": order_id, "reason": "cancelled by strategy",
+            })
+
     def _execute(self, intent: OrderIntent, now_ts: pd.Timestamp) -> None:
+        if (intent.meta or {}).get("action") == "cancel_pending":
+            self._cancel_pending(intent.symbol, now_ts)
+            return
         if self._has_pending(intent.symbol):
             logger.warning("skipping %s %s: pending order already open", intent.side.value, intent.symbol)
             return
@@ -1145,4 +1170,5 @@ class TradingLoop:
             daily_history=self.daily_history,
             benchmark_history=self.benchmark_history,
             sizing=self._sizing,
+            positions_reliable=self._positions_reliable,
         )

@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..types import OrderIntent, OrderType, Position, Side
+from ..types import OrderIntent, OrderType, Position, ProductType, Side
 
 TRAIL_MODES = ("pct", "abs", "atr")
 
@@ -142,3 +142,34 @@ def bracket_exits(pos: Position, stop: float, target: float) -> tuple[OrderInten
         limit_price=float(target), product=pos.product, tag=pos.tag, reason="bracket target",
     )
     return stop_intent, target_intent
+
+
+def target_position_intent(
+    ctx: Any, symbol: str, target_qty: int, *, product: ProductType = ProductType.INTRADAY, tag: str = "", reason: str = "target position",
+) -> OrderIntent | None:
+    """One MARKET order that takes the position in `symbol` to `target_qty` (signed; a flip is a single order).
+
+    Returns None — and records why in the run's diagnostics — when it must NOT trade: the book is unknown (a failed broker read is
+    never treated as flat, which would buy the whole target on top of a real position), an order is already working for the symbol,
+    or the target is not a lot multiple. Already at target is a quiet None.
+    """
+    if not getattr(ctx, "positions_reliable", True):
+        ctx.record_skip("position_unknown")
+        return None
+    if ctx.has_pending(symbol):
+        return None
+    lot = max(int(ctx.instrument(symbol).lot_size or 1), 1) if symbol in ctx.instruments else 1
+    if target_qty % lot:
+        ctx.record_skip("target_not_lot_multiple")
+        return None
+    delta = int(target_qty) - int(ctx.position(symbol).quantity)
+    if delta == 0:
+        return None
+    return OrderIntent(symbol, Side.BUY if delta > 0 else Side.SELL, abs(delta), OrderType.MARKET, product=product, tag=tag, reason=reason)
+
+
+def cancel_pending_intent(symbol: str) -> OrderIntent:
+    """Ask the platform to drop this strategy's working (unfilled or partly filled) order(s) for `symbol`.
+
+    Whatever has already filled stays; only the remainder is cancelled. A quiet no-op when nothing is working."""
+    return OrderIntent(symbol, Side.BUY, 1, OrderType.MARKET, reason="cancel working order", meta={"action": "cancel_pending"})
