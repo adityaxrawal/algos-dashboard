@@ -141,7 +141,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -414,3 +414,18 @@ the engine. The strategy never sees which.
 | `risk_per_trade` | % of equity lost at `stop`, `0 < v <= 100` (strategy passes `stop`; no stop → 0) |
 
 Invalid objects return `400 INVALID_PARAMS` with `details.field = "sizing"`. The normalised object is part of `config_hash`.
+
+
+## Fill model object (`fill_model` on BT-01, backtest only)
+
+All fields optional; absent = the historical behaviour (next-bar open, no extra costs). Normalised object is part of `config_hash`.
+
+| field | meaning |
+|---|---|
+| `fill_price` | `open` (default) or `close` — market orders fill at the next bar's open/close |
+| `latency_bars` | 0–10 whole bars an order waits before it can fill (order TTL grows by the same amount) |
+| `spread_bps` | 0–1000, full spread; half is paid adversely on every fill |
+| `slippage_vol_mult` | 0–10, extra adverse slippage = mult × mean (high−low)/close of the **prior** 20 bars |
+| `max_participation` | 0–1 share of the fill bar's volume one order may take; excess dropped and counted as `capped_fills` |
+
+Invalid → `400 INVALID_PARAMS`, `details.field = "fill_model"`.

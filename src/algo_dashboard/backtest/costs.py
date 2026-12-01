@@ -181,10 +181,13 @@ class CostModel:
         dec = self.fill_cost_decimal(price, quantity, side, product, segment, instrument_type, charge_dp=charge_dp)
         return {k: float(v) for k, v in dec.items()}
 
-    def slippage_price(self, price: float, side: str, tick_size: float = 0.05) -> float:
-        """Adverse price adjustment applied to fills, snapped to `tick_size` using Decimal."""
+    def slippage_price(self, price: float, side: str, tick_size: float = 0.05, extra_pct: float = 0.0) -> float:
+        """Adverse price adjustment applied to fills, snapped to `tick_size` using Decimal.
+
+        `extra_pct` is an additional adverse fraction (half-spread, vol-scaled slippage) from the fill model.
+        """
         p_dec = _d(price)
-        slip = p_dec * _d(self.slippage_pct) + _d(self.slippage_ticks) * _d(tick_size)
+        slip = p_dec * (_d(self.slippage_pct) + _d(extra_pct)) + _d(self.slippage_ticks) * _d(tick_size)
         if slip == 0:
             return float(p_dec)
         raw = p_dec + slip if side == "BUY" else p_dec - slip

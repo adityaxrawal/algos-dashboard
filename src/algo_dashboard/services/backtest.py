@@ -20,6 +20,7 @@ from typing import Any
 
 from ..backtest.costs import CostModel
 from ..backtest.engine import BacktestEngine
+from ..backtest.fillmodel import FillModel, FillModelError
 from ..backtest.repro import save_backtest_run
 from ..config import Settings
 from ..data.calendar import NSECalendar
@@ -172,6 +173,11 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
     except SizingError as exc:
         raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "sizing"}) from exc
 
+    try:
+        fill_model = FillModel.from_dict(body.get("fill_model")).to_dict()
+    except FillModelError as exc:
+        raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "fill_model"}) from exc
+
     return {
         "strategy_id": strategy_id,
         "symbols": symbols,
@@ -193,6 +199,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "risk": {str(k): float(v) for k, v in risk_in.items()},
         "oos_split_date": oos_split,
         "sizing": sizing,
+        "fill_model": fill_model,
     }
 
 
@@ -410,6 +417,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         calendar=NSECalendar(),
         allow_overnight=config["allow_overnight"],
         sizing=SizingConfig.from_dict(config.get("sizing")),
+        fill_model=FillModel.from_dict(config.get("fill_model")),
     )
     benchmark = None
     if config["benchmark"]:

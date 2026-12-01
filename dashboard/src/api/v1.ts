@@ -1,3 +1,4 @@
+import type { FillPayload } from "../views/fillModel";
 import type { SizingPayload } from "../views/sizing";
 /**
  * Typed client for the versioned API surface (`/api/v1`, docs/api/reference.md).
@@ -85,6 +86,7 @@ export interface BacktestBody {
   oos_split_date?: string | null;
   risk: Record<string, number>;
   sizing?: SizingPayload;
+  fill_model?: FillPayload;
 }
 
 export interface BacktestDetail {

@@ -2008,6 +2008,13 @@ export interface components {
              */
             enforce_max_hold: boolean;
             /**
+             * Fill Model
+             * @default {}
+             */
+            fill_model: {
+                [key: string]: unknown;
+            };
+            /**
              * Force Intraday Squareoff
              * @default false
              */

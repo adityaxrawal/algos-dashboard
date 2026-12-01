@@ -15,6 +15,8 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   // M8: position sizing is chosen in the UI and travels with the run
   await page.getByTestId("sizing-mode").selectOption("pct_equity");
   await page.getByTestId("sizing-value").fill("5");
+  await page.getByTestId("fill-price").selectOption("close");
+  await page.getByTestId("fill-latency").fill("1");
   // strategy params come from the STR-03 schema
   await expect(page.getByText("FAST", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "RUN BACKTEST" }).click();
@@ -28,6 +30,8 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await page.getByRole("button", { name: "CLONE" }).first().click();
   await expect(page.getByTestId("sizing-mode")).toHaveValue("pct_equity");
   await expect(page.getByTestId("sizing-value")).toHaveValue("5");
+  await expect(page.getByTestId("fill-price")).toHaveValue("close");
+  await expect(page.getByTestId("fill-latency")).toHaveValue("1");
 });
 
 test("F1: create → start → pause → resume → stop a paper deployment", async ({ page }) => {

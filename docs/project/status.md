@@ -48,8 +48,8 @@ from secondary sources, flagged unverified.
 3. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
 4. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright (advisory
    pip-audit/npm-audit); it cannot run pytest. Track `tests/` to enable `make verify` in CI.
-5. Not built: process-per-deployment isolation, sizing modes / stops / trailing / walk-forward / F&O in the backtest
-   request, physical-delivery brokerage in the cost model.
+5. Not built: process-per-deployment isolation, walk-forward / optimizer / F&O in the backtest
+   request (sizing, fill model and the strategy stop toolkit exist since M8), physical-delivery brokerage in the cost model.
 
 ## Known caveats
 

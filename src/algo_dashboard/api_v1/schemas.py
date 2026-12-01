@@ -91,6 +91,7 @@ class BacktestRequest(BaseModel):
     risk: dict[str, float] = {}
     oos_split_date: str | None = None
     sizing: dict[str, Any] = {}
+    fill_model: dict[str, Any] = {}
 
 
 class CostSegmentUpdate(BaseModel):

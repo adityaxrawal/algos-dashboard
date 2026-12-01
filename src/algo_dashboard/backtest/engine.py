@@ -14,7 +14,7 @@ Capital model:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from typing import Protocol
 
@@ -32,6 +32,7 @@ from ..types import (
     Side,
 )
 from .costs import CostModel
+from .fillmodel import FillModel
 from .metrics import Metrics, compute_metrics
 
 logger = logging.getLogger(__name__)
@@ -174,8 +175,11 @@ class BacktestEngine:
         calendar=None,
         allow_overnight: bool = False,
         sizing: SizingConfig | None = None,
+        fill_model: FillModel | None = None,
     ) -> None:
         self.sizing = sizing
+        self.fill = fill_model or FillModel()
+        self._data: dict[str, pd.DataFrame] = {}
         self.instruments = instruments
         self.costs = cost_model or CostModel()
         self.starting_capital = starting_capital
@@ -228,6 +232,7 @@ class BacktestEngine:
         for sym in data:
             if sym not in self.instruments:
                 raise KeyError(f"{sym} missing from instruments map")
+        self._data = data
         timeline = sorted(set().union(*[set(df.index) for df in data.values()]))
         if not timeline:
             empty = pd.Series(dtype="float64", name="equity")
@@ -741,7 +746,12 @@ class BacktestEngine:
                     continue
                 bar = data[sym].loc[ts]
             order.bars_held += 1
+            if order.bars_held <= self.fill.latency_bars:
+                still.append(order)  # order is still "in flight"
+                continue
             fill_price = self._try_fill(order, bar, ts)
+            if fill_price is not None and not self._cap_participation(order, bar, ts):
+                fill_price = None
             if fill_price is not None:
                 pos_before = self.positions.get(sym)
                 was_reducing = (
@@ -753,11 +763,40 @@ class BacktestEngine:
                 pos_after = self.positions.get(sym)
                 if was_reducing and (pos_after is None or not pos_after.is_open):
                     closed_this_bar.add(sym)
-            elif order.bars_held > self.order_ttl_bars:
+            elif order.bars_held > self.order_ttl_bars + self.fill.latency_bars:
                 self.order_log.append(_order_row(ts, order.intent, "expired", ""))
             else:
                 still.append(order)
         self.pending = still
+
+    def _extra_slip_pct(self, symbol: str, bar: pd.Series) -> float:
+        """Half-spread + vol-scaled slippage (prior 20 bars only, so never uses the fill bar's range)."""
+        extra = self.fill.extra_pct_fixed
+        if self.fill.slippage_vol_mult > 0:
+            frame = self._data.get(symbol)
+            if frame is not None:
+                idx = frame.index.get_loc(bar.name)
+                if isinstance(idx, int) and idx > 0:
+                    prior = frame.iloc[max(0, idx - 20):idx]
+                    rng = ((prior["high"] - prior["low"]) / prior["close"]).replace([np.inf, -np.inf], np.nan).dropna()
+                    if len(rng):
+                        extra += self.fill.slippage_vol_mult * float(rng.mean())
+        return extra
+
+    def _cap_participation(self, order: PendingOrder, bar: pd.Series, ts: pd.Timestamp) -> bool:
+        """Apply max_participation: shrink the order to the allowed volume. False = nothing can fill this bar."""
+        frac = self.fill.max_participation
+        if frac <= 0:
+            return True
+        lot = max(int(order.instrument.lot_size or 1), 1)
+        allowed = (int(float(bar.get("volume", 0.0)) * frac) // lot) * lot
+        if allowed <= 0:
+            self._bump_skip("capped_fills", ts)
+            return False
+        if allowed < order.intent.quantity:
+            self._bump_skip("capped_fills", ts)
+            order.intent = replace(order.intent, quantity=allowed)
+        return True
 
     def _try_fill(self, order: PendingOrder, bar: pd.Series, ts: pd.Timestamp) -> float | None:
         intent = order.intent
@@ -771,15 +810,17 @@ class BacktestEngine:
             return None
         o, high, low = float(bar["open"]), float(bar["high"]), float(bar["low"])
 
+        extra = self._extra_slip_pct(order.instrument.symbol, bar)
         if intent.order_type == OrderType.MARKET:
-            return self.costs.slippage_price(o, side.value, tick_size=tick)
+            base = float(bar["close"]) if self.fill.fill_price == "close" else o
+            return self.costs.slippage_price(base, side.value, tick_size=tick, extra_pct=extra)
 
         if intent.order_type == OrderType.LIMIT and intent.limit_price is not None:
             lim = intent.limit_price
             if side == Side.BUY and low <= lim:
-                return self.costs.slippage_price(min(o, lim), side.value, tick_size=tick)
+                return self.costs.slippage_price(min(o, lim), side.value, tick_size=tick, extra_pct=extra)
             if side == Side.SELL and high >= lim:
-                return self.costs.slippage_price(max(o, lim), side.value, tick_size=tick)
+                return self.costs.slippage_price(max(o, lim), side.value, tick_size=tick, extra_pct=extra)
             return None
 
         if intent.order_type in (OrderType.STOP_MARKET, OrderType.STOP_LIMIT) and intent.stop_price is not None:
@@ -798,7 +839,7 @@ class BacktestEngine:
                     if high < lim:
                         return None  # bar never traded back up to limit
                     raw = lim
-            return self.costs.slippage_price(raw, side.value, tick_size=tick)
+            return self.costs.slippage_price(raw, side.value, tick_size=tick, extra_pct=extra)
         return None
 
     def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp) -> None:

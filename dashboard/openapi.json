@@ -33,6 +33,12 @@
             "title": "Enforce Max Hold",
             "type": "boolean"
           },
+          "fill_model": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Fill Model",
+            "type": "object"
+          },
           "force_intraday_squareoff": {
             "default": false,
             "title": "Force Intraday Squareoff",
