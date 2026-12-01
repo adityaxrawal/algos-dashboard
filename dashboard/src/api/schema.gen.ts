@@ -1368,6 +1368,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market-data/corporate-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Corporate Actions
+         * @description MD-08 — recorded actions, optionally for one symbol.
+         */
+        get: operations["list_corporate_actions_api_v1_market_data_corporate_actions_get"];
+        put?: never;
+        /**
+         * Add Corporate Action
+         * @description MD-07 — record a split/bonus (`factor` = new shares per old share) so daily volume is re-based in backtests.
+         */
+        post: operations["add_corporate_action_api_v1_market_data_corporate_actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market-data/corporate-actions/{action_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Corporate Action
+         * @description MD-09 — delete a recorded action.
+         */
+        delete: operations["delete_corporate_action_api_v1_market_data_corporate_actions__action_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market-data/coverage": {
         parameters: {
             query?: never;
@@ -1445,6 +1489,26 @@ export interface paths {
         };
         /** Quality */
         get: operations["quality_api_v1_market_data_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market-data/volume-anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Volume Anomalies
+         * @description MD-10 — suggestions: persistent steps in RAW daily volume that look like an un-recorded split/bonus.
+         */
+        get: operations["volume_anomalies_api_v1_market_data_volume_anomalies_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2097,6 +2161,11 @@ export interface components {
          */
         BacktestRequest: {
             /**
+             * Adjust Volume
+             * @default true
+             */
+            adjust_volume: boolean;
+            /**
              * Allow Overnight
              * @default false
              */
@@ -2208,6 +2277,25 @@ export interface components {
              * @default NSE_EQ
              */
             segment: string;
+            /** Symbol */
+            symbol: string;
+        };
+        /** CorporateActionBody */
+        CorporateActionBody: {
+            /** Ex Date */
+            ex_date: string;
+            /** Factor */
+            factor: number;
+            /**
+             * Kind
+             * @default split
+             */
+            kind: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
             /** Symbol */
             symbol: string;
         };
@@ -4960,6 +5048,103 @@ export interface operations {
             };
         };
     };
+    list_corporate_actions_api_v1_market_data_corporate_actions_get: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_corporate_action_api_v1_market_data_corporate_actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorporateActionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_corporate_action_api_v1_market_data_corporate_actions__action_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     coverage_api_v1_market_data_coverage_get: {
         parameters: {
             query?: {
@@ -5104,6 +5289,41 @@ export interface operations {
                 timeframe: string;
                 check?: string | null;
                 limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    volume_anomalies_api_v1_market_data_volume_anomalies_get: {
+        parameters: {
+            query: {
+                symbol: string;
+                window?: number;
+                min_ratio?: number;
             };
             header?: never;
             path?: never;

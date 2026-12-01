@@ -124,6 +124,10 @@ metadata; `ACC-06` refreshes the local cache.
 | MD-04 | GET `/api/v1/market-data/candles` | candles for chart/backtest input | `?instrument_id&timeframe&from&to&limit` → `CursorPage[Candle]` | `INVALID_PARAMS` | Sync |
 | MD-05 | GET `/api/v1/market-data/gaps` | detected gaps | `?instrument_id&timeframe` → `CursorPage[Gap]` | — | Sync |
 | MD-06 | GET `/api/v1/market-data/quality` | quality checks (zero-volume, OHLC violations, dup/out-of-order stamps) | `?check&severity` → `CursorPage[QualityFinding]` | — | Sync |
+| MD-07 | POST `/api/v1/market-data/corporate-actions` | record a split/bonus so DAILY volume is re-based in backtests (`factor` = new shares per old: 10:1 split = 10, 1:1 bonus = 2) | `{symbol, ex_date, kind: split\|bonus, factor, note?}` → `CorporateAction` (201) | `INVALID_PARAMS`, `CONFLICT` (same symbol/date/kind) | Sync |
+| MD-08 | GET `/api/v1/market-data/corporate-actions` | recorded actions `?symbol` | — → `{items:[CorporateAction]}` | — | Sync |
+| MD-09 | DELETE `/api/v1/market-data/corporate-actions/{id}` | delete a recorded action | — → `204` | `NOT_FOUND` | Sync |
+| MD-10 | GET `/api/v1/market-data/volume-anomalies` | suggestions: persistent steps in RAW daily volume that look like an unrecorded split/bonus `?symbol&window=10&min_ratio=1.8`; each item has `ratio`, `suggested_factor` (nearest common factor or null) and `already_recorded`. A step can also be genuine news/index inclusion — confirm before recording | — → `{symbol, items}` | `NOT_FOUND` (no daily bars) | Sync |
 
 ### Strategies (`STR-*`)
 
@@ -141,7 +145,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |

@@ -4,6 +4,11 @@
       "BacktestRequest": {
         "description": "BT-01 body — the engine-supported subset of the DASHBOARD_SPEC §6.1\ncatalogue (session/sizing/risk fields beyond this land with the plugin\nmilestone as engine capabilities are exposed).",
         "properties": {
+          "adjust_volume": {
+            "default": true,
+            "title": "Adjust Volume",
+            "type": "boolean"
+          },
           "allow_overnight": {
             "default": false,
             "title": "Allow Overnight",
@@ -165,6 +170,39 @@
           "symbol"
         ],
         "title": "BacktestSymbol",
+        "type": "object"
+      },
+      "CorporateActionBody": {
+        "properties": {
+          "ex_date": {
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "factor": {
+            "title": "Factor",
+            "type": "number"
+          },
+          "kind": {
+            "default": "split",
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "ex_date",
+          "factor"
+        ],
+        "title": "CorporateActionBody",
         "type": "object"
       },
       "CostSegmentUpdate": {
@@ -4379,6 +4417,127 @@
         "summary": "Candles"
       }
     },
+    "/api/v1/market-data/corporate-actions": {
+      "get": {
+        "description": "MD-08 — recorded actions, optionally for one symbol.",
+        "operationId": "list_corporate_actions_api_v1_market_data_corporate_actions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Corporate Actions Api V1 Market Data Corporate Actions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Corporate Actions"
+      },
+      "post": {
+        "description": "MD-07 — record a split/bonus (`factor` = new shares per old share) so daily volume is re-based in backtests.",
+        "operationId": "add_corporate_action_api_v1_market_data_corporate_actions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorporateActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Corporate Action Api V1 Market Data Corporate Actions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Corporate Action"
+      }
+    },
+    "/api/v1/market-data/corporate-actions/{action_id}": {
+      "delete": {
+        "description": "MD-09 — delete a recorded action.",
+        "operationId": "delete_corporate_action_api_v1_market_data_corporate_actions__action_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "title": "Action Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Corporate Action"
+      }
+    },
     "/api/v1/market-data/coverage": {
       "get": {
         "operationId": "coverage_api_v1_market_data_coverage_get",
@@ -4665,6 +4824,72 @@
           }
         },
         "summary": "Quality"
+      }
+    },
+    "/api/v1/market-data/volume-anomalies": {
+      "get": {
+        "description": "MD-10 — suggestions: persistent steps in RAW daily volume that look like an un-recorded split/bonus.",
+        "operationId": "volume_anomalies_api_v1_market_data_volume_anomalies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 60,
+              "minimum": 3,
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_ratio",
+            "required": false,
+            "schema": {
+              "default": 1.8,
+              "exclusiveMinimum": 1,
+              "maximum": 50,
+              "title": "Min Ratio",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Volume Anomalies Api V1 Market Data Volume Anomalies Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Volume Anomalies"
       }
     },
     "/api/v1/orders": {

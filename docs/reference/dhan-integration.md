@@ -145,3 +145,21 @@ this — **never hardcode security IDs or lot sizes.**
   verbatim in the trade journal.
 - **Market hours:** 09:15–15:30 NSE. The risk manager enforces entry/exit
   windows and a 15:00 square-off timer for intraday strategies.
+
+## Verified data facts (live Dhan, 2026-12-01)
+
+Checked with read-only history calls against real corporate actions (Tata Steel 10:1 split, ex 2022-07-28; Wipro 1:1
+bonus, ex 2024-12-03):
+
+| Series | Basis |
+|---|---|
+| Daily prices (OHLC) | **back-adjusted** for splits and bonuses (Tata Steel ~₹93 the day before its split, continuous with ~₹100 after; the unadjusted price was ~₹930) |
+| Intraday prices | adjusted on the same basis as daily |
+| **Daily volume** | **raw** — pre-event days are in old shares (Tata Steel 5.3M the day before the split) |
+| **Intraday volume** | **adjusted** to today's share count (the same day sums to 52.5M, exactly 10×) |
+| Dividends | not tested (consistent with split/bonus-only adjustment; do not assume dividend-adjusted) |
+
+Consequence: price-based logic needs no corporate-action handling, but anything reading **daily volume across an
+event** (liquidity filters, participation caps, volume signals) is off by the split factor. The platform records splits and
+bonuses (`MD-07..09`) and re-bases daily volume at load time (`adjust_volume`, default on); `MD-10` suggests events you
+have not recorded by looking for persistent steps in raw daily volume.

@@ -37,7 +37,7 @@ from ..backtest.repro import (
     get_code_git_hash,
 )
 from ..config import Settings, ensure_within
-from ..data.store import BarStore
+from ..db import Database
 from ..errors import AppError
 from ..research.optimizer import (
     MAX_COMBINATIONS,
@@ -349,11 +349,7 @@ def run_research(log, params: dict[str, Any]) -> dict[str, Any]:
     config = rc["base"]
     settings = Settings.load()
     log("Loading bars…", 5)
-    store = BarStore(settings.data_dir)
-    data = store.load_many([s["symbol"] for s in config["symbols"]], config["timeframe"], config["from"], config["to"])
-    if not data:
-        raise AppError("No bars in store for the requested range (run a market-data ingest first)",
-                       error_code="PRECONDITION_FAILED", http_status=412)
+    data = bt.load_run_data(config, settings, Database(settings.data_dir / "algo.db"))
     timeline = sorted(set().union(*[set(df.index) for df in data.values()]))
     if len(timeline) < 40:
         raise _bad(f"only {len(timeline)} bars in range; research needs at least 40")

@@ -92,6 +92,7 @@ class BacktestRequest(BaseModel):
     oos_split_date: str | None = None
     sizing: dict[str, Any] = {}
     fill_model: dict[str, Any] = {}
+    adjust_volume: bool = True
 
 
 class CostSegmentUpdate(BaseModel):
@@ -129,3 +130,13 @@ class MonteCarloRequest(BaseModel):
     horizon: int | None = None
     block: float | None = None
     dd_threshold: float = 0.2
+
+
+class CorporateActionBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    symbol: str
+    ex_date: str
+    kind: str = "split"
+    factor: float
+    note: str = ""

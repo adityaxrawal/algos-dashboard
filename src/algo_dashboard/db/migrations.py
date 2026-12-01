@@ -435,6 +435,24 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         CREATE INDEX IF NOT EXISTS idx_promotion_reviews_strategy ON promotion_reviews(strategy_id, created_at);
         """,
     ),
+    (
+        11,
+        "corporate_actions",
+        """
+        CREATE TABLE IF NOT EXISTS corporate_actions (
+            id TEXT PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            ex_date TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            factor REAL NOT NULL,
+            note TEXT,
+            source TEXT NOT NULL DEFAULT 'manual',
+            created_at TEXT NOT NULL,
+            UNIQUE (symbol, ex_date, kind)
+        );
+        CREATE INDEX IF NOT EXISTS idx_corporate_actions_symbol ON corporate_actions(symbol, ex_date);
+        """,
+    ),
 ]
 
 

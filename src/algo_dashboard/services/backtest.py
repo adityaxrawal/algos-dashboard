@@ -200,6 +200,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "oos_split_date": oos_split,
         "sizing": sizing,
         "fill_model": fill_model,
+        "adjust_volume": bool(body.get("adjust_volume", True)),
     }
 
 
@@ -370,6 +371,25 @@ def _build_strategy(config: dict[str, Any]):
 # ---- the job ---------------------------------------------------------------
 
 
+def load_run_data(config: dict[str, Any], settings: Settings, db: Database) -> dict[str, Any]:
+    """Bars for a run. Dhan daily VOLUME is raw across splits/bonuses (prices are adjusted), so daily volume is re-based
+    from the recorded corporate actions unless the request opts out (`adjust_volume: false`). Empty -> 412."""
+    store = BarStore(settings.data_dir)
+    data = store.load_many([s["symbol"] for s in config["symbols"]], config["timeframe"], config["from"], config["to"])
+    if not data:
+        raise AppError(
+            f"No bars in store for {config['from']}..{config['to']} (run a market-data ingest first)",
+            error_code="PRECONDITION_FAILED",
+            http_status=412,
+        )
+    if config.get("adjust_volume", True) and config["timeframe"] == "daily":
+        from ..data.corporate_actions import CorporateActionStore, adjust_daily_volume
+
+        actions = CorporateActionStore(db)
+        data = {sym: adjust_daily_volume(df, actions.actions_for(sym)) for sym, df in data.items()}
+    return data
+
+
 def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
     """Job fn: validate → load bars → engine → persist artifacts + hashes."""
     config = validate_request(params)
@@ -378,19 +398,7 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
 
     log("Loading bars…", 10)
     store = BarStore(settings.data_dir)
-    data = store.load_many(
-        [s["symbol"] for s in config["symbols"]],
-        config["timeframe"],
-        config["from"],
-        config["to"],
-    )
-    if not data:
-        raise AppError(
-            f"No bars in store for {config['from']}..{config['to']} "
-            "(run a market-data ingest first)",
-            error_code="PRECONDITION_FAILED",
-            http_status=412,
-        )
+    data = load_run_data(config, settings, db)
 
     strategy = _build_strategy(config)  # raises 412 when nothing registered
     instruments = _instruments_for(config)
