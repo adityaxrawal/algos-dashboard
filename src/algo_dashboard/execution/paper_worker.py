@@ -85,6 +85,12 @@ def _instrument_from_row(row: dict[str, Any]) -> Instrument:
     )
 
 
+def _series_loader(db: Database):
+    from ..data.series import SeriesStore
+
+    return lambda names: SeriesStore(db).load_many(list(names))
+
+
 class PaperWorker:
     def __init__(
         self,
@@ -140,6 +146,13 @@ class PaperWorker:
             {"id": "instruments", "passed": not missing,
              "detail": "all instruments known" if not missing else f"unknown instruments: {missing}"}
         )
+        wanted = list(self.d.get("series") or [])
+        if wanted:
+            from ..data.series import SeriesStore
+
+            have = {s["name"] for s in SeriesStore(self.db).list()}
+            gone = [n for n in wanted if n not in have]
+            checks.append({"id": "series", "passed": not gone, "detail": "alt-data series present" if not gone else f"missing series: {gone} (import them in F6)"})
         checks.append(
             {"id": "feed", "passed": self.feed is not None,
              "detail": (self.feed_label or "quote feed available") if self.feed is not None else "no quote feed (Dhan credentials missing)"}
@@ -179,6 +192,7 @@ class PaperWorker:
                 mode=self._mode,
                 poll_seconds=self.poll_seconds,
                 sizing=self.d.get("sizing") or None,
+                series=list(self.d.get("series") or []),
                 **self._session_cfg(),
             ),
             cost_model=CostModel(),
@@ -189,6 +203,7 @@ class PaperWorker:
             ),
             clock=self._clock,
             on_event=self._on_event,
+            series_loader=_series_loader(self.db),
         )
         name = self._thread_name()
         self._log_handler = _ThreadLogHandler(name, self._logs)

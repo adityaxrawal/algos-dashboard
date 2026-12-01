@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -116,6 +116,19 @@ def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]
     if not fno:
         return fno
     return {**fno, **{k: (defaults[k] if fno.get(k) is None else fno[k]) for k in defaults}}
+
+
+def normalise_series(raw: Any) -> list[str]:
+    """Names of alt-data series a run wants (`ctx.series(name)`); de-duplicated and sorted so the config hash is stable."""
+    from ..data.series import SeriesStore
+
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list) or len(raw) > 20 or not all(isinstance(n, str) for n in raw):
+        raise AppError("series must be a list of at most 20 series names", error_code="INVALID_PARAMS", http_status=400, details={"field": "series"})
+    for n in raw:
+        SeriesStore.check_name(n)
+    return sorted(set(raw))
 
 
 def normalise_universe(raw: Any) -> dict[str, Any]:
@@ -279,6 +292,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "fill_model"}) from exc
 
     universe = normalise_universe(body.get("universe"))
+    series_names = normalise_series(body.get("series"))
     if fno:
         if fno["options"] and fno["futures"]:
             raise _fno_bad("run options and futures separately: expired options are intraday, expired futures are daily only")
@@ -312,6 +326,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "adjust_volume": bool(body.get("adjust_volume", True)),
         "universe": universe,
         "fno": fno,
+        "series": series_names,
     }
 
 
@@ -513,6 +528,7 @@ class RunInputs:
     data: dict[str, Any]
     instruments: dict[str, Instrument]
     warnings: list[str]
+    series: dict[str, Any] = field(default_factory=dict)
 
 
 def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) -> RunInputs:
@@ -554,7 +570,12 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
                     warnings.append(f"{u['symbol']}: Dhan had no data for {len(days)} day(s) or offset(s), e.g. {days[0]} ({fd.missing[days[0]][0]}) - those bars are absent, not estimated")
     if not data:
         raise AppError("No bars to run on", error_code="PRECONDITION_FAILED", http_status=412)
-    return RunInputs(data, instruments, list(dict.fromkeys(warnings)))
+    series: dict[str, Any] = {}
+    if config.get("series"):
+        from ..data.series import SeriesStore
+
+        series = SeriesStore(db).load_many(config["series"])  # 412 naming any missing series
+    return RunInputs(data, instruments, list(dict.fromkeys(warnings)), series)
 
 
 def run_warnings(result, input_warnings: list[str]) -> list[str]:
@@ -588,10 +609,10 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
 
     log("Waiting for a backtest slot…", 25)
     with backtest_slot():
-        return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings)
+        return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings, inputs.series)
 
 
-def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None) -> BacktestEngine:
+def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None, series=None) -> BacktestEngine:
     """One engine per run, configured exactly as BT-01 specifies (shared by backtests and research runs)."""
     return BacktestEngine(
         instruments,
@@ -600,6 +621,7 @@ def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cos
         risk=build_risk_manager(config),
         order_ttl_bars=config["order_ttl_bars"],
         universe=universe,
+        series_data=series,
         enforce_max_hold=config["enforce_max_hold"],
         max_hold_trading_days=config["max_hold_trading_days"],
         max_hold_calendar_days=config["max_hold_calendar_days"],
@@ -624,9 +646,9 @@ def _fno_engine_kwargs(fno: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=()):
+def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=(), series=None):
     log(f"Running engine over {len(data)} symbol(s)…", 30)
-    engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir))
+    engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir), series=series)
     benchmark = None
     if config["benchmark"]:
         bench = store.load(config["benchmark"], config["timeframe"])
@@ -651,6 +673,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         db=db,
         run_id=run_id,
         warnings=run_warnings(result, list(input_warnings)),
+        series=series,
     )
     log("Backtest complete", 100)
     return {

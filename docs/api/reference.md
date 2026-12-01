@@ -145,7 +145,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` is present) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` is present; `series`: names of alt-data series the strategy reads with `ctx.series(name)`) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -492,4 +492,19 @@ expiry_exit_days?, index_expiry_exit_days?}`. Unset margin/exit fields come from
 | FNO-05 | PUT `/api/v1/fno/expiry-rules` | create/replace a rule (weekday 0=Mon … 6=Sun) | `{underlying, kind: weekly\|monthly, effective_from, weekday, verified?}` → rule | `INVALID_PARAMS` | Sync |
 | FNO-06 | DELETE `/api/v1/fno/expiry-rules` | delete `?underlying&kind&effective_from` | — → `204` | `NOT_FOUND` | Sync |
 | FNO-07 | GET `/api/v1/fno/expiries` | dates the rules generate `?underlying&kind&start&end` (≤ 800 days) — check them against NSE | — → `{items:[date]}` | `INVALID_PARAMS` | Sync |
+
+## Alternative data series (`SER-*`)
+
+Daily numbers you own — FII/DII net flows, India VIX, anything `date,value` — stored by name (`[a-z0-9_]`, ≤ 64 chars) and read by strategies through
+`ctx.series(name)` / `ctx.series_last(name)`. **Point-in-time:** a strategy running on date D sees only values dated **before** D (flows are published after
+the close), and reading a series the run did not request is a `KeyError`, never an empty result. A run's `data_version_hash` includes the series values, so a revised
+number changes it. Dhan's API has **no** market-wide FII/DII flows; the platform deliberately ships no scraper of exchange websites — import your own export (CSV or the
+inbox folder `<data_dir>/series_inbox/<name>.csv`). Deployments take `series` too (`DEP-01`); a missing series fails pre-flight.
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| SER-01 | GET `/api/v1/data-series` | stored series | — → `{items:[{name, rows, first, last, source, updated_at}]}` | — | Sync |
+| SER-02 | PUT `/api/v1/data-series/{name}` | create / upsert-by-date from CSV text (`date,value`, ISO dates, finite numbers, no duplicate dates) | `{csv}` → `{name, rows, first, last, source}` | `INVALID_PARAMS` | Sync |
+| SER-03 | DELETE `/api/v1/data-series/{name}` | delete | — → `204` | `NOT_FOUND` | Sync |
+| SER-04 | POST `/api/v1/data-series/inbox/import` | import every `*.csv` in the inbox (successes move to `done/`, failures stay with their error) | — → `{imported, failed}` | — | Sync |
 

@@ -69,6 +69,7 @@ class LoopConfig:
     reconcile_interval_s: float = 15.0  # continuous periodic broker position/order sync
     enable_protective_stops: bool = False  # exchange-side SL / SL-L placement after fills
     sizing: dict | None = None             # SizingConfig.to_dict(): what ctx.size() returns (UI-selected)
+    series: list[str] = field(default_factory=list)  # alt-data series names the strategy reads via ctx.series()
 
 
 class LiveBarBuilder:
@@ -215,7 +216,11 @@ class TradingLoop:
         stop_manager=None,
         calendar=None,
         db_repo=None,
+        series_loader=None,
     ) -> None:
+        self._series_loader = series_loader  # callable(names) -> {name: pd.Series}; reloaded once per new day
+        self._series_data: dict[str, pd.Series] = {}
+        self._series_day: object = None
         self.strategy = strategy
         self.broker = broker
         self.feed = feed
@@ -325,6 +330,7 @@ class TradingLoop:
             if b_frame is not None and not b_frame.empty:
                 self.benchmark_history[bench_sym] = validate_ohlcv(b_frame)
         self.reconcile_startup()
+        self._refresh_series(pd.Timestamp(self._clock()))
         self.strategy.on_start(self._context())
         self._started = True
         self._write_heartbeat("warmed")
@@ -548,6 +554,7 @@ class TradingLoop:
     def _run_once_locked(self, now_ts: pd.Timestamp) -> None:
         if self.auth_failed:
             return  # idle until resume(): do not hammer the broker with a dead token
+        self._refresh_series(now_ts)
         settled = self._reconcile_pending(now_ts)
         if not settled:
             self._reconcile_periodic(now_ts)
@@ -825,6 +832,19 @@ class TradingLoop:
             frame = frame.drop(index=bar_ts)
         max_rows = max(self.cfg.warmup_days * 100, self.cfg.daily_warmup_days, 2000)
         self.history[sym] = pd.concat([frame, row]).iloc[-max_rows:]
+
+    def _refresh_series(self, now_ts: pd.Timestamp) -> None:
+        """Load the requested alt-data series, and again on each new day (the feeder/inbox may have added yesterday's number)."""
+        if not self.cfg.series or self._series_loader is None:
+            return
+        day = pd.Timestamp(now_ts).date()
+        if day == self._series_day:
+            return
+        try:
+            self._series_data = dict(self._series_loader(list(self.cfg.series)))
+            self._series_day = day
+        except Exception as exc:  # noqa: BLE001 - keep yesterday's data rather than drop it; retry on the next tick
+            logger.warning("alt-data reload failed (%s); keeping the previous values", exc)
 
     def _reconcile_periodic(self, now_ts: pd.Timestamp) -> None:
         """Periodic live broker-vs-local position check; halt new entries on drift."""
@@ -1233,4 +1253,5 @@ class TradingLoop:
             benchmark_history=self.benchmark_history,
             sizing=self._sizing,
             positions_reliable=self._positions_reliable,
+            series_data=self._series_data,
         )

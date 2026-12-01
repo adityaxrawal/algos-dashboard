@@ -95,6 +95,7 @@ class BacktestRequest(BaseModel):
     adjust_volume: bool = True
     universe: dict[str, Any] = {}
     fno: dict[str, Any] = {}
+    series: list[str] = []
 
 
 class CostSegmentUpdate(BaseModel):

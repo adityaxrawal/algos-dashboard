@@ -1039,6 +1039,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Series
+         * @description SER-01 — stored series with row counts and date range.
+         */
+        get: operations["list_series_api_v1_data_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-series/inbox/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Inbox
+         * @description SER-04 — import every `<name>.csv` in `<data_dir>/series_inbox/` (successes move to `done/`, failures stay).
+         */
+        post: operations["import_inbox_api_v1_data_series_inbox_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-series/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Series
+         * @description SER-02 — create or upsert-by-date from CSV text `date,value`.
+         */
+        put: operations["put_series_api_v1_data_series__name__put"];
+        post?: never;
+        /**
+         * Delete Series
+         * @description SER-03 — delete a series.
+         */
+        delete: operations["delete_series_api_v1_data_series__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deployments": {
         parameters: {
             query?: never;
@@ -2391,6 +2455,11 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Series
+             * @default []
+             */
+            series: string[];
+            /**
              * Sizing
              * @default {}
              */
@@ -2502,6 +2571,11 @@ export interface components {
             risk: {
                 [key: string]: unknown;
             };
+            /**
+             * Series
+             * @default []
+             */
+            series: string[];
             /**
              * Session
              * @default {}
@@ -2696,6 +2770,11 @@ export interface components {
              * @default rolling
              */
             wf_mode: string;
+        };
+        /** SeriesCsv */
+        SeriesCsv: {
+            /** Csv */
+            csv: string;
         };
         /** UniverseBody */
         UniverseBody: {
@@ -4611,6 +4690,116 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_series_api_v1_data_series_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    import_inbox_api_v1_data_series_inbox_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    put_series_api_v1_data_series__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesCsv"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_series_api_v1_data_series__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -109,6 +109,14 @@
             "title": "Risk",
             "type": "object"
           },
+          "series": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Series",
+            "type": "array"
+          },
           "sizing": {
             "additionalProperties": true,
             "default": {},
@@ -281,6 +289,14 @@
             "default": {},
             "title": "Risk",
             "type": "object"
+          },
+          "series": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Series",
+            "type": "array"
           },
           "session": {
             "additionalProperties": true,
@@ -600,6 +616,19 @@
           "param_ranges"
         ],
         "title": "ResearchRequest",
+        "type": "object"
+      },
+      "SeriesCsv": {
+        "properties": {
+          "csv": {
+            "title": "Csv",
+            "type": "string"
+          }
+        },
+        "required": [
+          "csv"
+        ],
+        "title": "SeriesCsv",
         "type": "object"
       },
       "UniverseBody": {
@@ -3405,6 +3434,131 @@
           }
         },
         "summary": "Token Renew"
+      }
+    },
+    "/api/v1/data-series": {
+      "get": {
+        "description": "SER-01 — stored series with row counts and date range.",
+        "operationId": "list_series_api_v1_data_series_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Series Api V1 Data Series Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Series"
+      }
+    },
+    "/api/v1/data-series/inbox/import": {
+      "post": {
+        "description": "SER-04 — import every `<name>.csv` in `<data_dir>/series_inbox/` (successes move to `done/`, failures stay).",
+        "operationId": "import_inbox_api_v1_data_series_inbox_import_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Import Inbox Api V1 Data Series Inbox Import Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Import Inbox"
+      }
+    },
+    "/api/v1/data-series/{name}": {
+      "delete": {
+        "description": "SER-03 — delete a series.",
+        "operationId": "delete_series_api_v1_data_series__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Series"
+      },
+      "put": {
+        "description": "SER-02 — create or upsert-by-date from CSV text `date,value`.",
+        "operationId": "put_series_api_v1_data_series__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesCsv"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Series Api V1 Data Series  Name  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Series"
       }
     },
     "/api/v1/deployments": {

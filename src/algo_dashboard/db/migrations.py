@@ -495,6 +495,20 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE risk_limits ADD COLUMN max_symbol_concentration_pct TEXT;
         """,
     ),
+    (
+        14,
+        "data_series",
+        """
+        CREATE TABLE IF NOT EXISTS data_series (
+            name TEXT NOT NULL,
+            date TEXT NOT NULL,
+            value REAL NOT NULL,
+            source TEXT NOT NULL DEFAULT 'manual',
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (name, date)
+        );
+        """,
+    ),
 ]
 
 
