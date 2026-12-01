@@ -27,7 +27,14 @@ def _default_factory(deployment: dict[str, Any]):
 
     settings = Settings.load()
     feed = None
-    if settings.has_dhan_credentials:
+    label = None
+    clock = None
+    if settings.simulated_feed:
+        from ..execution.feed import SimulatedQuoteFeed
+
+        feed = lambda instruments: SimulatedQuoteFeed(instruments)
+        label = SimulatedQuoteFeed.LABEL
+    elif settings.has_dhan_credentials:
         client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
         feed = lambda instruments: DhanQuoteFeed(client, instruments)
     return PaperWorker(
@@ -35,7 +42,20 @@ def _default_factory(deployment: dict[str, Any]):
         db=db(),
         feed=feed,
         journal_root=data_dir() / "deployments" / deployment["deployment_id"] / "journal",
+        feed_label=label,
+        clock=clock,
     )
+
+
+def _simulated_session_clock():
+    """Demo/e2e only: an always-in-session IST clock (11:00 today + elapsed) so the loop never idles or closes."""
+    import time
+
+    import pandas as pd
+
+    start = time.monotonic()
+    base = pd.Timestamp.now(tz="Asia/Kolkata").normalize() + pd.Timedelta(hours=11)
+    return lambda: base + pd.Timedelta(seconds=time.monotonic() - start)
 
 
 def get_service() -> DeploymentService:

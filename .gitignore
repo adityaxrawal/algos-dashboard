@@ -24,3 +24,6 @@ dashboard/dist/
 /tests/
 AGENTS.md
 CLAUDE.md
+
+dashboard/test-results/
+dashboard/playwright-report/

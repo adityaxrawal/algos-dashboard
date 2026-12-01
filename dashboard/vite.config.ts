@@ -26,18 +26,23 @@ function configureProxy(proxy: Parameters<NonNullable<ProxyOptions["configure"]>
   });
 }
 
+const API_TARGET = process.env.VITE_API_TARGET ?? "http://127.0.0.1:8000";
+const WS_TARGET = API_TARGET.replace(/^http/, "ws");
+const DEV_PORT = Number(process.env.VITE_DEV_PORT ?? 5173);
+
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    port: DEV_PORT,
+    strictPort: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        target: API_TARGET,
         ws: true, // RT-01 lives at /api/v1/ws/stream
         configure: configureProxy,
       },
       "/ws": {
-        target: "ws://127.0.0.1:8000",
+        target: WS_TARGET,
         ws: true,
         configure: configureProxy,
       },

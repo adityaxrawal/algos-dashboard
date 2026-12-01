@@ -113,6 +113,7 @@ class Settings:
     smtp_recipients: list[str] = field(default_factory=list)
     api_token: str = ""
     max_concurrent_backtests: int = 2
+    simulated_feed: bool = False
 
     @classmethod
     def load(cls, env_file: str | Path = ".env") -> Settings:
@@ -138,6 +139,7 @@ class Settings:
             raise ValueError(f"MAX_CONCURRENT_BACKTESTS must be >= 1, got {max_bt}")
         return cls(
             max_concurrent_backtests=max_bt,
+            simulated_feed=os.environ.get("SIMULATED_FEED", "").strip().lower() in ("1", "true", "yes", "on"),
             dhan_client_id=os.environ.get("DHAN_CLIENT_ID", ""),
             dhan_access_token=os.environ.get("DHAN_ACCESS_TOKEN", ""),
             paper_capital=paper_capital,

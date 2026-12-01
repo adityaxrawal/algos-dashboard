@@ -84,6 +84,7 @@ class PaperWorker:
         journal_root: Path,
         poll_seconds: float = 5.0,
         clock: Any = None,
+        feed_label: str | None = None,
     ) -> None:
         self.d = deployment
         self.db = db
@@ -91,6 +92,7 @@ class PaperWorker:
         self.journal_root = Path(journal_root)
         self.poll_seconds = poll_seconds
         self._clock = clock
+        self.feed_label = feed_label
         self._thread: threading.Thread | None = None
         self._loop: TradingLoop | None = None
         self._stopping = False
@@ -127,7 +129,7 @@ class PaperWorker:
         )
         checks.append(
             {"id": "feed", "passed": self.feed is not None,
-             "detail": "quote feed available" if self.feed is not None else "no quote feed (Dhan credentials missing)"}
+             "detail": (self.feed_label or "quote feed available") if self.feed is not None else "no quote feed (Dhan credentials missing)"}
         )
         return checks
 

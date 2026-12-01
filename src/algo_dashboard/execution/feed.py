@@ -184,3 +184,34 @@ class FakeQuoteFeed:
 
     def daily_history(self, symbol: str, from_date: str, to_date: str) -> pd.DataFrame:
         return self.history_frames.get(symbol, pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
+
+
+class SimulatedQuoteFeed:
+    """Seeded random-walk quotes for demos and end-to-end UI tests (opt-in: ``SIMULATED_FEED=true``).
+
+    Never used implicitly: with no Dhan credentials and the flag off, paper pre-flight fails instead.
+    """
+
+    LABEL = "SIMULATED quote feed (not market data)"
+
+    def __init__(self, instruments: dict[str, Instrument], base_price: float = 100.0, seed: int = 7) -> None:
+        import random
+
+        self._rng = random.Random(seed)
+        self._px = {s: base_price for s in instruments}
+
+    def fetch(self, symbols: list[str]) -> dict[str, Quote]:
+        now = pd.Timestamp.now(tz="Asia/Kolkata")
+        out: dict[str, Quote] = {}
+        for s in symbols:
+            if s not in self._px:
+                continue
+            self._px[s] = max(1.0, self._px[s] * (1 + self._rng.gauss(0, 0.002)))
+            out[s] = Quote(symbol=s, ltp=round(self._px[s], 2), volume=100.0, ts=now)
+        return out
+
+    def history(self, symbol: str, interval_min: int, from_date: str, to_date: str) -> pd.DataFrame:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+
+    def daily_history(self, symbol: str, from_date: str, to_date: str) -> pd.DataFrame:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])

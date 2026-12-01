@@ -74,6 +74,10 @@ function Results({ runId }: { runId: string }) {
     refetchInterval: (q) => (q.state.data?.status && ACTIVE.has(q.state.data.status) ? 1_000 : false),
   });
   const done = Boolean(detailQ.data && !detailQ.data.status);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (done) void qc.invalidateQueries({ queryKey: ["v1", "backtests"] }); // finished run → show it in history now
+  }, [done, qc]);
   const metricsQ = useQuery({ queryKey: ["v1", "bt", runId, "m"], queryFn: () => v1.backtestMetrics(runId), enabled: done });
   const equityQ = useQuery({ queryKey: ["v1", "bt", runId, "e"], queryFn: () => v1.backtestEquity(runId), enabled: done });
   const tradesQ = useQuery({ queryKey: ["v1", "bt", runId, "t"], queryFn: () => v1.backtestTrades(runId), enabled: done });
