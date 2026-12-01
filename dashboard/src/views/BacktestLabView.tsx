@@ -20,8 +20,6 @@ import { RISK_FIELDS } from "./riskFields";
 import { FillModelFields } from "./FillModelFields";
 import { SizingFields } from "./SizingFields";
 import { FnoFields } from "./FnoFields";
-import { SeriesField } from "./SeriesField";
-import { parseSeriesNames, seriesError } from "./series";
 import { UniverseFields } from "./UniverseFields";
 import { DEFAULT_FNO, fnoError, fromServerFno, toFnoPayload, type FnoForm } from "./fno";
 import { DEFAULT_UNIVERSE, fromServerUniverse, toUniversePayload, universeError, type UniverseForm } from "./universe";
@@ -219,7 +217,6 @@ export function BacktestLabView() {
   const [universe, setUniverse] = useState<UniverseForm>(DEFAULT_UNIVERSE);
   const [adjustVolume, setAdjustVolume] = useState(true);
   const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
-  const [seriesText, setSeriesText] = useState("");
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
@@ -268,8 +265,8 @@ export function BacktestLabView() {
     if (oosSplit && !(oosSplit > from && oosSplit <= to)) return "OOS split must be after 'from' and on/before 'to'";
     if (!(Number(capital) > 0)) return "Capital must be > 0";
     if (!(Number(slippage) >= 0 && Number(slippage) <= 1000)) return "Slippage must be 0–1000 bps";
-    return sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe) ?? seriesError(parseSeriesNames(seriesText));
-  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing, fill, universe, fno, timeframe, seriesText]);
+    return sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
+  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing, fill, universe, fno, timeframe]);
 
   const runM = useMutation({
     mutationFn: () => {
@@ -294,7 +291,6 @@ export function BacktestLabView() {
         universe: toUniversePayload(universe),
         adjust_volume: adjustVolume,
         fno: toFnoPayload(fno),
-        series: parseSeriesNames(seriesText),
       };
       return v1.runBacktest(body);
     },
@@ -339,7 +335,6 @@ export function BacktestLabView() {
       setUniverse(fromServerUniverse(c.universe));
       setAdjustVolume(c.adjust_volume ?? true);
       setFno(fromServerFno(c.fno));
-      setSeriesText((c.series ?? []).join(", "));
       // params last, after the schema effect for this strategy has had its chance to reset defaults
       setTimeout(() => setParams({ ...(c.params ?? {}) }), 400);
       showToast(`Loaded ${row.run_id} into the form — change parameters and run`, "ok");
@@ -420,9 +415,6 @@ export function BacktestLabView() {
             </div>
             <div style={{ marginTop: 10 }}>
               <FnoFields value={fno} onChange={setFno} />
-            </div>
-            <div style={{ marginTop: 10 }}>
-              <SeriesField value={seriesText} onChange={setSeriesText} />
             </div>
             <div style={{ marginTop: 10 }}>
               {lbl("STRATEGY PARAMETERS (from schema)")}

@@ -298,26 +298,6 @@ test("F5: portfolio limits (total capital, one-symbol concentration) save and pe
 });
 
 
-test("F6: alt-data series are imported, listed, and suggested in the backtest form", async ({ page }) => {
-  await page.goto("/");
-  await page.keyboard.press("F6");
-  await page.getByRole("button", { name: "ALT DATA", exact: true }).click();
-  await expect(page.getByTestId("series-tab")).toBeVisible();
-  await page.getByTestId("series-name").fill("fii_net");
-  await page.getByTestId("series-csv").fill("date,value\n2025-03-03,-1200.5\n2025-03-04,850\n");
-  await page.getByTestId("series-save").click();
-  await expect(page.getByTestId("series-tab").getByRole("cell", { name: "fii_net" })).toBeVisible();
-  await expect(page.getByTestId("series-tab").getByRole("cell", { name: "2025-03-04" })).toBeVisible();
-
-  // the backtest form flags a series that has not been imported, and accepts the stored one
-  await page.keyboard.press("F4");
-  await page.getByTestId("series-input").fill("fii_net, ghost_series");
-  await expect(page.getByText(/Not imported yet: ghost_series/)).toBeVisible();
-  await page.getByTestId("series-input").fill("fii_net");
-  await expect(page.getByText(/Not imported yet/)).toHaveCount(0);
-});
-
-
 test("F2: previewing a new strategy shows the CLI command and generated files, and writes nothing", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("F2");

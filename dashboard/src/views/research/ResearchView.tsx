@@ -10,8 +10,6 @@ import { SchemaForm } from "../backtest/SchemaForm";
 import { FillModelFields } from "../FillModelFields";
 import { SizingFields } from "../SizingFields";
 import { FnoFields } from "../FnoFields";
-import { SeriesField } from "../SeriesField";
-import { parseSeriesNames, seriesError } from "../series";
 import { UniverseFields } from "../UniverseFields";
 import { DEFAULT_FNO, fnoError, toFnoPayload, type FnoForm } from "../fno";
 import { DEFAULT_UNIVERSE, toUniversePayload, universeError, type UniverseForm } from "../universe";
@@ -215,7 +213,6 @@ export function ResearchView() {
   const [universe, setUniverse] = useState<UniverseForm>(DEFAULT_UNIVERSE);
   const [adjustVolume, setAdjustVolume] = useState(true);
   const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
-  const [seriesText, setSeriesText] = useState("");
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [ranges, setRanges] = useState<RangeRows>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -251,8 +248,8 @@ export function ResearchView() {
       if (!(Number(windows) >= 2 && Number(windows) <= 20)) return "Windows must be 2–20";
       if (!(Number(trainRatio) >= 30 && Number(trainRatio) <= 90)) return "Train share must be 30–90 %";
     }
-    return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe) ?? seriesError(parseSeriesNames(seriesText));
-  }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill, universe, fno, timeframe, seriesText]);
+    return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
+  }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill, universe, fno, timeframe]);
 
   const runM = useMutation({
     mutationFn: () => {
@@ -263,7 +260,6 @@ export function ResearchView() {
         allow_overnight: overnight, force_intraday_squareoff: squareoff, risk: {},
         sizing: toPayload(sizing), fill_model: toFillPayload(fill),
         universe: toUniversePayload(universe), adjust_volume: adjustVolume, fno: toFnoPayload(fno),
-        series: parseSeriesNames(seriesText),
       };
       const body: ResearchBody = {
         kind, base, param_ranges: toRangesPayload(ranges, props), method, max_iterations: maxIterN,
@@ -407,7 +403,6 @@ export function ResearchView() {
             <div style={{ marginTop: 10 }}><FillModelFields value={fill} onChange={setFill} /></div>
             <div style={{ marginTop: 10 }}><UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} /></div>
             <div style={{ marginTop: 10 }}><FnoFields value={fno} onChange={setFno} /></div>
-            <div style={{ marginTop: 10 }}><SeriesField value={seriesText} onChange={setSeriesText} /></div>
 
             <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
