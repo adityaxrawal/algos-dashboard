@@ -133,4 +133,23 @@ class DbJournal(TradeJournal):
                 )
         if state != "rejected":  # rejected orders never receive fills
             self._last_uid[symbol] = uid
+        self._emit_order(uid, row, state, qty, filled, reason, now)
         return uid
+
+    def _emit_order(self, uid: str, row: dict[str, Any], state: str, qty: int, filled: int, reason: str | None, now: str) -> None:
+        try:
+            from ..data.ws_feed import TELEMETRY_BUS
+
+            TELEMETRY_BUS.emit(
+                "orders",
+                {
+                    "deployment_id": self.deployment_id,
+                    "order": {
+                        "order_id": uid, "symbol": str(row.get("symbol") or ""), "side": str(row.get("side") or ""),
+                        "qty": qty, "filled_qty": filled, "state": state, "reject_reason": reason, "updated_at": now,
+                    },
+                },
+                worker=f"deployment:{self.deployment_id}",
+            )
+        except Exception:
+            logger.debug("order telemetry emit failed", exc_info=True)

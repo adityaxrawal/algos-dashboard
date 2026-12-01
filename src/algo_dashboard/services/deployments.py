@@ -66,6 +66,9 @@ class DeploymentService:
         self._monitors: dict[str, threading.Thread] = {}
         self._halt = threading.Event()
         self._lock = threading.RLock()
+        self._last_positions: dict[str, str] = {}
+        self._last_pnl: dict[str, tuple[str, str, str]] = {}
+        self._last_pnl_row: dict[str, float] = {}
 
     # ---- helpers ----------------------------------------------------------
 
@@ -94,6 +97,16 @@ class DeploymentService:
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, ?, ?, ?, ?)",
             (actor, action, target, json.dumps(details, default=str), _now()),
         )
+
+    @staticmethod
+    def _emit(kind: str, deployment_id: str, payload: dict[str, Any]) -> None:
+        """RT-01 delta via the telemetry bus; never lets a listener break the service."""
+        try:
+            from ..data.ws_feed import TELEMETRY_BUS
+
+            TELEMETRY_BUS.emit(kind, {"deployment_id": deployment_id, **payload}, worker=f"deployment:{deployment_id}")
+        except Exception:
+            logger.debug("telemetry emit failed", exc_info=True)
 
     @staticmethod
     def _log(conn: sqlite3.Connection, deployment_id: str, level: str, message: str) -> None:
@@ -164,7 +177,9 @@ class DeploymentService:
                 http_status=409,
             ) from exc
         if changed:  # read after commit (a separate connection must see the new state)
-            return self.get(deployment_id)
+            out = self.get(deployment_id)
+            self._emit("deployment", deployment_id, {"deployment": out})
+            return out
         current = self.get(deployment_id)  # raises NOT_FOUND when missing
         raise AppError(
             f"cannot {action} a deployment in state {current['state']!r}",
@@ -385,6 +400,8 @@ class DeploymentService:
                     self._log(conn, deployment_id, level, message)
 
     def _persist_snapshot(self, deployment_id: str, worker: Worker) -> None:
+        """Persist + publish positions/P&L. Positions are state-based deltas (the full list), so a
+        replayed or duplicated frame can never corrupt a client's view."""
         snap_fn = getattr(worker, "snapshot", None)
         if snap_fn is None:
             return
@@ -392,22 +409,61 @@ class DeploymentService:
         if not snap:
             return
         now = _now()
+        positions = snap.get("positions", [])
+        pos_key = json.dumps(positions, sort_keys=True, default=str)
+        pos_changed = self._last_positions.get(deployment_id) != pos_key
         with self.db.transaction() as conn:
             realized = conn.execute(
                 "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
             ).fetchone()["r"]
-            conn.execute("DELETE FROM positions WHERE run_id = ?", (deployment_id,))
-            for p in snap.get("positions", []):
+            if pos_changed:
+                conn.execute("DELETE FROM positions WHERE run_id = ?", (deployment_id,))
+                for p in positions:
+                    conn.execute(
+                        "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, 0.0, ?, ?)",
+                        (deployment_id, p["symbol"], p.get("security_id", ""), p.get("product", ""), int(p["qty"]),
+                         float(p["avg_price"]), p.get("opened_at"), now),
+                    )
+            pnl = (_money(realized), _money(snap.get("unrealized", 0)), _money(snap.get("equity", 0)))
+            if time.monotonic() - self._last_pnl_row.get(deployment_id, -1e9) >= self._snapshot_every_s:
+                self._last_pnl_row[deployment_id] = time.monotonic()
                 conn.execute(
-                    "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, 0.0, ?, ?)",
-                    (deployment_id, p["symbol"], p.get("security_id", ""), p.get("product", ""), int(p["qty"]),
-                     float(p["avg_price"]), p.get("opened_at"), now),
+                    "INSERT OR REPLACE INTO deployment_pnl (deployment_id, ts, realized, unrealized, equity) VALUES (?, ?, ?, ?, ?)",
+                    (deployment_id, now, *pnl),
                 )
-            conn.execute(
-                "INSERT OR REPLACE INTO deployment_pnl (deployment_id, ts, realized, unrealized, equity) VALUES (?, ?, ?, ?, ?)",
-                (deployment_id, now, _money(realized), _money(snap.get("unrealized", 0)), _money(snap.get("equity", 0))),
-            )
+        # publish after commit so a client that reacts by reading the REST API sees the same data
+        if pos_changed:
+            self._last_positions[deployment_id] = pos_key
+            self._emit("positions", deployment_id, {"positions": self.positions(deployment_id)})
+        if self._last_pnl.get(deployment_id) != pnl:
+            self._last_pnl[deployment_id] = pnl
+            self._emit("pnl", deployment_id, {"realized": pnl[0], "unrealized": pnl[1], "equity": pnl[2], "ts": now})
+
+    # ---- RT-01 snapshot providers ----------------------------------------------------
+
+    def stream_snapshot(self, channel: str) -> dict[str, Any]:
+        """State as-of-now for a channel (sent on connect / resume-too-old)."""
+        if channel == "deployment":
+            items, _ = self.list(limit=50)
+            return {"items": items}
+        marks = ",".join("?" for _ in ACTIVE_STATES)
+        with self.db.connection() as conn:
+            ids = [r["deployment_id"] for r in conn.execute(
+                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", ACTIVE_STATES)]
+        if channel == "positions":
+            return {"by_deployment": {i: self.positions(i) for i in ids}}
+        if channel == "pnl":
+            return {"by_deployment": {i: {k: v for k, v in self.pnl(i).items() if k != "series"} for i in ids}}
+        if channel == "orders":
+            with self.db.connection() as conn:
+                rows = conn.execute(
+                    "SELECT order_uid, run_id, symbol, side, qty, filled_qty, state, reject_reason, updated_at "
+                    "FROM orders ORDER BY created_at DESC, order_uid DESC LIMIT 50").fetchall()
+            return {"items": [{"deployment_id": r["run_id"], "order_id": r["order_uid"], "symbol": r["symbol"],
+                               "side": r["side"], "qty": r["qty"], "filled_qty": r["filled_qty"], "state": r["state"],
+                               "reject_reason": r["reject_reason"], "updated_at": r["updated_at"]} for r in rows]}
+        return {}
 
     # ---- kill switch (RSK-03/04) ------------------------------------------------
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from .account import router as account_router
 from .backtests import router as backtests_router
 from .broker import router as broker_router
+from .deployments import get_service
 from .deployments import router as deployments_router
 from .instruments import router as instruments_router
 from .market_data import router as market_data_router
@@ -36,5 +37,7 @@ router.include_router(realtime_router)
 # RT-01 snapshot providers (state as-of-current-seq on connect/resume)
 hub.set_snapshot_provider("jobs", list_jobs)
 hub.set_snapshot_provider("system", system_status)
+for _channel in ("deployment", "positions", "pnl", "orders"):
+    hub.set_snapshot_provider(_channel, lambda c=_channel: get_service().stream_snapshot(c))
 
 __all__ = ["router"]

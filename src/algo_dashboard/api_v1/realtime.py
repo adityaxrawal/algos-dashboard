@@ -47,7 +47,9 @@ def channel_for(msg: dict[str, Any]) -> str | None:
         return "jobs"
     if kind == "alert":
         return "system"
-    return None  # positions/orders/market channels arrive with their milestones
+    if kind in ("deployment", "positions", "pnl", "orders"):
+        return kind
+    return None  # market channel arrives with its milestone
 
 
 class StreamHub:
