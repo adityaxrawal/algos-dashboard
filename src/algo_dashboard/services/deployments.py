@@ -99,7 +99,6 @@ class DeploymentService:
             "session": cfg.get("session", {}),
             "risk": cfg.get("risk", {}),
             "sizing": cfg.get("sizing") or SizingConfig().to_dict(),
-            "series": cfg.get("series") or [],
             "capital": row["capital"],
             "created_at": row["created_at"],
             "started_at": row["started_at"],
@@ -274,9 +273,6 @@ class DeploymentService:
         except SizingError as exc:
             raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "sizing"}) from exc
 
-        from .backtest import normalise_series
-
-        series = normalise_series(body.get("series"))
         deployment_id = f"dep-{uuid.uuid4().hex[:12]}"
         now = _now()
         with self.db.transaction() as conn:
@@ -287,7 +283,7 @@ class DeploymentService:
                     deployment_id,
                     strategy_id,
                     mode,
-                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "series": series}),
+                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing}),
                     json.dumps(params),
                     str(capital),
                     now,

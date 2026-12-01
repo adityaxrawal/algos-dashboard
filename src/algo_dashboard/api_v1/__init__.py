@@ -20,7 +20,6 @@ from .realtime import router as realtime_router
 from .reports import router as reports_router
 from .research import router as research_router
 from .risk import router as risk_router
-from .series import router as series_router
 from .settings import router as settings_router
 from .strategies import router as strategies_router
 from .system import list_jobs, system_status
@@ -37,7 +36,6 @@ router.include_router(backtests_router)
 router.include_router(research_router)
 router.include_router(universes_router)
 router.include_router(fno_router)
-router.include_router(series_router)
 router.include_router(reports_router)
 router.include_router(strategies_router)
 router.include_router(deployments_router)

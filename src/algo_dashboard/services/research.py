@@ -172,9 +172,8 @@ def _slice(data: dict[str, pd.DataFrame], lo: pd.Timestamp | None, hi: pd.Timest
 
 
 class _Evaluator:
-    def __init__(self, config: dict[str, Any], instruments, cost_model, objective: str, series=None) -> None:
+    def __init__(self, config: dict[str, Any], instruments, cost_model, objective: str) -> None:
         self.config, self.instruments, self.cost_model, self.objective = config, instruments, cost_model, objective
-        self.series = series or {}
         self.capital = float(Decimal(config["initial_capital"]))
         self.data_dir = Settings.load().data_dir
 
@@ -184,7 +183,7 @@ class _Evaluator:
         try:
             cfg = {**self.config, "params": {**(self.config.get("params") or {}), **combo}}
             strategy = bt._build_strategy(cfg)
-            engine = bt.build_engine(cfg, self.instruments, self.cost_model, universe=bt.build_universe(cfg, data, self.data_dir), series=self.series)
+            engine = bt.build_engine(cfg, self.instruments, self.cost_model, universe=bt.build_universe(cfg, data, self.data_dir))
             result = engine.run(strategy, data, trade_start=trade_start)
         except AppError as exc:
             trial["error"] = str(exc.message if hasattr(exc, "message") else exc)
@@ -362,7 +361,7 @@ def run_research(log, params: dict[str, Any]) -> dict[str, Any]:
     if len(timeline) < 40:
         raise _bad(f"only {len(timeline)} bars in range; research needs at least 40")
 
-    ev = _Evaluator(config, inputs.instruments, bt.build_cost_model(config), rc["objective"], inputs.series)
+    ev = _Evaluator(config, inputs.instruments, bt.build_cost_model(config), rc["objective"])
     with bt.backtest_slot():
         body = (_run_optimize if rc["kind"] == "optimize" else _run_walk_forward)(ev, rc, data, timeline, log)
 
@@ -370,7 +369,7 @@ def run_research(log, params: dict[str, Any]) -> dict[str, Any]:
     result = {
         "run_id": run_id, "kind": rc["kind"], "objective": rc["objective"], "request": rc,
         "config_hash": compute_config_hash(rc), "code_git_hash": get_code_git_hash(),
-        "data_version_hash": compute_data_version_hash(data, inputs.series),
+        "data_version_hash": compute_data_version_hash(data),
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **body,
     }
     path = ensure_within(_research_dir(settings.data_dir) / f"{run_id}.json", _research_dir(settings.data_dir))

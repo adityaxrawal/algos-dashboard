@@ -89,7 +89,6 @@ class Context:
     contracts: ContractBook | None = None  # option chain view; backtests with an F&O universe only
     # False when the live loop could not read the broker's positions: strategies must not size trades off `positions`
     positions_reliable: bool = True
-    series_data: dict[str, pd.Series] = field(default_factory=dict)  # alt-data requested by the run (data/series.py)
 
     def daily_vol(self, symbol: str, lookback: int = 20) -> float | None:
         """Std-dev of the last `lookback` daily close-to-close returns (None until enough history)."""
@@ -123,17 +122,6 @@ class Context:
             stop=stop,
             daily_vol=self.daily_vol(symbol, cfg.vol_lookback) if cfg.mode == "vol_target" else None,
         )
-
-    def series(self, name: str) -> pd.Series:
-        """A requested alt-data series, point-in-time: only values dated BEFORE today (flows are published after the close)."""
-        if name not in self.series_data:
-            raise KeyError(f"series {name!r} was not requested for this run (requested: {sorted(self.series_data)})")
-        s = self.series_data[name]
-        return s[s.index.normalize() < pd.Timestamp(self.now.date())]
-
-    def series_last(self, name: str) -> float | None:
-        s = self.series(name)
-        return None if s.empty else float(s.iloc[-1])
 
     def record_skip(self, reason: str, count: int = 1) -> None:
         self.diagnostics[reason] = self.diagnostics.get(reason, 0) + count
@@ -198,9 +186,7 @@ class BacktestEngine:
         short_option_margin_pct: float = 0.15,
         expiry_exit_days: int = 1,
         index_expiry_exit_days: int = 0,
-        series_data: dict[str, pd.Series] | None = None,
     ) -> None:
-        self.series_data = series_data or {}
         self.allow_short_options = allow_short_options
         self.short_option_margin_pct = float(short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
@@ -850,7 +836,6 @@ class BacktestEngine:
             skip_log=self._skip_log,
             sizing=self.sizing,
             contracts=ContractBook(self.instruments, seen, ts) if self._has_fno else None,
-            series_data=self.series_data,
         )
 
     def _bump_skip(self, reason: str, ts, count: int = 1) -> None:
