@@ -40,3 +40,26 @@ test("P1: trading strip, index strip and status bar are on every workspace; ? op
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
 });
+
+test("P3: four modes with numbered screens; digits switch screen, F-keys still work, typing is not hijacked", async ({ page }) => {
+  await page.goto("/");
+  const tab = (name: string) => page.getByRole("tab", { name, exact: false });
+  await expect(page.getByRole("tab", { name: "MONITOR", exact: true })).toHaveAttribute("aria-selected", "true");
+  // mode click opens that mode's first screen
+  await page.getByRole("tab", { name: "BUILD", exact: true }).click();
+  await expect(tab("STRATEGIES")).toHaveAttribute("aria-selected", "true");
+  // digits pick the screen inside the mode: 2 = Backtest lab
+  await page.keyboard.press("2");
+  await expect(page.locator(".panel-head", { hasText: "BACKTEST LAB" }).first()).toBeVisible();
+  await expect(tab("BACKTEST LAB")).toHaveAttribute("aria-selected", "true");
+  // F-keys are aliases that also switch the mode: F5 = Blotter, inside MONITOR
+  await page.keyboard.press("F5");
+  await expect(page.getByRole("tab", { name: "MONITOR", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(tab("BLOTTER & RISK")).toHaveAttribute("aria-selected", "true");
+  // a digit typed into a form control must not switch screen
+  await page.getByLabel("symbol", { exact: true }).fill("12");
+  await expect(page.getByLabel("symbol", { exact: true })).toHaveValue("12");
+  await expect(tab("BLOTTER & RISK")).toHaveAttribute("aria-selected", "true");
+  // screen titles follow the screen
+  await expect(page).toHaveTitle(/BLOTTER & RISK · ALGOD/);
+});

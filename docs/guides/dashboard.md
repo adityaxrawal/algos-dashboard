@@ -23,6 +23,21 @@ engine reports it, summed per mode from decimal strings across active deployment
 it is not a since-open "day P&L". The footer shows real-time frame age (amber > 20 s, red > 45 s), API latency (median of the last 20
 calls), session phase and the status line. `?` opens the keyboard help.
 
+**Navigation.** Four modes, each with numbered screens (`dashboard/src/nav.ts` is the single model; a unit test asserts every
+workspace sits in exactly one mode):
+
+| Mode | Screens (digit · F-key) |
+|---|---|
+| MONITOR | 1 Cockpit (`` ` ``) · 2 Fleet (F1) · 3 Blotter & risk (F5) · 4 Account (F11) · 5 Broker (F9) |
+| BUILD | 1 Strategies (F2) · 2 Backtest lab (F4) · 3 Research (F12) |
+| DATA | 1 Instruments (F3) · 2 Market data (F6) |
+| SYSTEM | 1 Logs & alerts (F7) · 2 System health (F10) · 3 Settings (F8) |
+
+Clicking a mode opens its first screen; digits 1..n switch screen inside the current mode (ignored while typing in a form
+control); every F-key and the backtick still open the same screen as before and switch the mode with it. ⌘K / `/` is the command
+palette, `?` the key help. The browser tab title follows the screen. The old left rail and mobile bottom bar are gone; the mode
+and screen tabs scroll on narrow screens.
+
 | Key | Page | Main API |
 |---|---|---|
 | ` | Monitor cockpit (landing page) | DEP-01/10, ORD-01, RSK-01/05, BRK reconciliation, MKT-01 |

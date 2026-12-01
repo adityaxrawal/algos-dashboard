@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { IndexStrip } from "./IndexStrip";
 import { LiveBanner } from "./LiveBanner";
+import { NavBar } from "./NavBar";
 import { TopBar } from "./TopBar";
 
 /** Stacked top chrome (live banner · trading strip · index strip). Publishes its height as --chrome-h for the fixed mobile rail. */
@@ -20,6 +21,7 @@ export function Chrome() {
       <LiveBanner />
       <TopBar />
       <IndexStrip />
+      <NavBar />
     </div>
   );
 }

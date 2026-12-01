@@ -4,6 +4,8 @@ import { isTypingTarget, nextTabIndex, subTabIndexForKey } from "./subTabKeys";
 export interface SubTab<Id extends string = string> {
   id: Id;
   label: string;
+  /** Small muted tag after the label, e.g. the F-key. */
+  hint?: string;
 }
 
 interface SubTabsProps<Id extends string> {
@@ -57,6 +59,7 @@ export function SubTabs<Id extends string>({ tabs, active, onChange, hotkeys = t
         >
           {hotkeys && <span className="subtab-n">{i + 1}</span>}
           {t.label}
+          {t.hint && <span className="subtab-hint">{t.hint}</span>}
         </button>
       ))}
     </div>

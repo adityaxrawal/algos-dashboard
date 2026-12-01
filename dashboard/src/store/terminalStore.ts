@@ -20,7 +20,6 @@ interface TerminalStore {
   commandOpen: boolean;
   helpOpen: boolean;
   killModalOpen: boolean;
-  railOpen: boolean;
 
   health: HealthDTO | null;
   dhanStatus: DhanStatus | null;
@@ -47,7 +46,6 @@ interface TerminalStore {
   setCommandOpen: (v: boolean) => void;
   setHelpOpen: (v: boolean) => void;
   setKillModalOpen: (v: boolean) => void;
-  setRailOpen: (v: boolean) => void;
   setWsConnected: (v: boolean) => void;
   setStreamConnected: (v: boolean) => void;
   pushSystemEvent: (f: StreamFrame) => void;
@@ -70,7 +68,6 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   commandOpen: false,
   helpOpen: false,
   killModalOpen: false,
-  railOpen: false,
 
   health: null,
   dhanStatus: null,
@@ -86,13 +83,12 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   wsConnected: false,
   streamConnected: false,
 
-  setWorkspace: (workspace) => set({ workspace, railOpen: false }),
-  focusDeployment: (id) => set({ workspace: "F1_FLEET", focusDeploymentId: id, railOpen: false }),
+  setWorkspace: (workspace) => set({ workspace }),
+  focusDeployment: (id) => set({ workspace: "F1_FLEET", focusDeploymentId: id }),
   clearFocusDeployment: () => set({ focusDeploymentId: null }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
   setKillModalOpen: (killModalOpen) => set({ killModalOpen }),
-  setRailOpen: (railOpen) => set({ railOpen }),
   setWsConnected: (wsConnected) => set({ wsConnected }),
   setStreamConnected: (streamConnected) => set({ streamConnected }),
   pushSystemEvent: (f) => set((st) => ({ systemEvents: [f, ...st.systemEvents].slice(0, 50) })),

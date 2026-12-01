@@ -2,14 +2,13 @@ import { useEffect, useState } from "react";
 import { connectTerminalWS } from "./api/ws";
 import { CommandPalette } from "./components/terminal/CommandPalette";
 import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
-import { SideRail } from "./components/terminal/SideRail";
 import { Chrome } from "./components/terminal/Chrome";
 import { HelpOverlay } from "./components/terminal/HelpOverlay";
 import { StatusBar } from "./components/terminal/StatusBar";
 import { useDeploymentStream } from "./hooks/useDeploymentStream";
 import { useTerminalStore } from "./store/terminalStore";
-import { WORKSPACES } from "./workspaces";
-import type { TelemetryEvent, WorkspaceId } from "./types/terminal";
+import { keyToWorkspace } from "./nav";
+import type { TelemetryEvent } from "./types/terminal";
 import { BacktestLabView } from "./views/BacktestLabView";
 import { BlotterRiskView } from "./views/BlotterRiskView";
 import { BrokerView } from "./views/BrokerView";
@@ -24,22 +23,6 @@ import { SettingsView } from "./views/SettingsView";
 import { SystemView } from "./views/SystemView";
 import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
-const FKEY_MAP: Record<string, WorkspaceId> = {
-  "`": "MONITOR",
-  F1: "F1_FLEET",
-  F2: "F2_STRATEGY",
-  F3: "F3_INSTRUMENTS",
-  F4: "F4_BACKTEST",
-  F5: "F5_BLOTTER",
-  F6: "F6_DATA",
-  F7: "F7_LOGS",
-  F8: "F8_SETTINGS",
-  F9: "F9_BROKER",
-  F10: "F10_SYSTEM",
-  F11: "F11_ACCOUNT",
-  F12: "F12_RESEARCH",
-};
-
 function App() {
   useDeploymentStream(); // RT-01: deployment/positions/pnl/orders → query caches
   const workspace = useTerminalStore((s) => s.workspace);
@@ -47,8 +30,6 @@ function App() {
   const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
   const killModalOpen = useTerminalStore((s) => s.killModalOpen);
   const setKillModalOpen = useTerminalStore((s) => s.setKillModalOpen);
-  const railOpen = useTerminalStore((s) => s.railOpen);
-  const setRailOpen = useTerminalStore((s) => s.setRailOpen);
   const killAll = useTerminalStore((s) => s.killAll);
   const killLayer2 = useTerminalStore((s) => s.killLayer2);
   const killLayer3 = useTerminalStore((s) => s.killLayer3);
@@ -117,9 +98,10 @@ function App() {
         useTerminalStore.getState().setHelpOpen(true);
         return;
       }
-      if (FKEY_MAP[e.key]) {
+      const target = keyToWorkspace(e.key);
+      if (target) {
         e.preventDefault();
-        setWorkspace(FKEY_MAP[e.key]);
+        setWorkspace(target);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -127,10 +109,8 @@ function App() {
   }, []);
 
   return (
-    <div className={`term-shell${railOpen ? " rail-open" : ""}`}>
+    <div className="term-shell">
       <Chrome />
-      <SideRail />
-      <div className="rail-scrim" onClick={() => setRailOpen(false)} />
       <main className="term-main">
         <ErrorBoundary key={workspace} label={workspace}>
           {workspace === "MONITOR" && <MonitorView />}
@@ -148,19 +128,6 @@ function App() {
           {workspace === "F12_RESEARCH" && <ResearchView />}
         </ErrorBoundary>
       </main>
-
-      {/* Mobile workspace tab bar (visible <768px) */}
-      <nav className="bottom-tabs">
-        {WORKSPACES.map((w) => (
-          <button
-            key={w.id}
-            className={workspace === w.id ? "active" : ""}
-            onClick={() => setWorkspace(w.id)}
-          >
-            {w.fkey} {w.label}
-          </button>
-        ))}
-      </nav>
 
       <StatusBar />
 

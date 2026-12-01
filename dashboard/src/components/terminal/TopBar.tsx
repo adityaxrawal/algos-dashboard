@@ -50,7 +50,7 @@ function SystemPopover() {
 }
 
 export function TopBar() {
-  const { health, dhanStatus, railOpen, setRailOpen, setCommandOpen, setKillModalOpen, setWorkspace } = useTerminalStore();
+  const { health, dhanStatus, setCommandOpen, setKillModalOpen, setWorkspace } = useTerminalStore();
   const { portfolio } = usePortfolio();
   const risk = useRiskHeadroom();
 
@@ -75,7 +75,6 @@ export function TopBar() {
   return (
     <header className="term-topbar">
       <div className="topbar-left">
-        <button className="rail-toggle" onClick={() => setRailOpen(!railOpen)} title="Toggle navigation rail" aria-label="Toggle navigation rail">☰</button>
         <div className="brand-tag"><Terminal size={14} /><span>ALGOD // TERMINAL</span></div>
         <button className="cmd-trigger" onClick={() => setCommandOpen(true)}>
           <span className="row"><Search size={12} /><span className="cmd-label">GO TO…</span></span>
