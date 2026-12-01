@@ -151,7 +151,9 @@ class DhanBroker(Broker):
         instruments: dict[str, Instrument] | None = None,
         _client=None,
         fsm=None,
+        margin_client=None,
     ) -> None:
+        self._margin = margin_client  # a DhanClient (margin_calculator); None disables the pre-entry margin check
         if _client is not None:
             self._dhan = _client
         else:
@@ -191,6 +193,7 @@ class DhanBroker(Broker):
             instruments=instruments,
             _client=DhanHttpAdapter(client),
             fsm=fsm,
+            margin_client=client,
         )
 
     # ---- Broker interface -------------------------------------------------
@@ -228,6 +231,8 @@ class DhanBroker(Broker):
                 "",
                 "SL-M (STOP_LOSS_MARKET) is disallowed on NSE options; use STOP_LOSS (STOP_LIMIT) with limit band",
             )
+        if (blocked := self._margin_gate(intent, instrument, ref_price, segment)) is not None:
+            return OrderResult(False, "", blocked)
         # Dhan de-duplicates on correlationId, so it must be unique per ORDER (strategy tags repeat across an
         # entry and its exit — reusing the tag made the exit a silent no-op that echoed the entry). It stays
         # stable across the retries/reconcile lookups inside this one place() call, which is what makes
@@ -286,6 +291,31 @@ class DhanBroker(Broker):
         if fill is not None:
             return OrderResult(True, order_id, "filled", fill=fill)
         return OrderResult(True, order_id, "submitted, fill pending")
+
+    def _margin_gate(self, intent: OrderIntent, instrument: Instrument, ref_price: float, segment: str) -> str | None:
+        """For F&O orders that open or grow exposure, ask Dhan's margin calculator and refuse when the account is short.
+        Risk-reducing orders are never blocked; if the calculator cannot be reached the ENTRY is refused (fail closed)."""
+        if self._margin is None or segment != "NSE_FNO":
+            return None
+        try:
+            held = self.positions().get(intent.symbol, 0)
+        except Exception:  # noqa: BLE001 - unknown position: treat as no position, so the check still runs
+            held = 0
+        if held and held * intent.side.sign < 0 and abs(held) >= intent.quantity:
+            return None
+        try:
+            m = self._margin.margin_calculator(
+                security_id=str(instrument.security_id), exchange_segment=segment, transaction_type=intent.side.value,
+                quantity=int(intent.quantity), product_type=intent.product.value,
+                price=float(intent.limit_price or ref_price), trigger_price=float(intent.stop_price or 0),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("margin calculator failed for %s: %s", intent.symbol, exc)
+            return f"margin check unavailable ({exc}); entry refused"
+        if m.insufficientBalance > 0:
+            return (f"Insufficient margin: need ₹{m.totalMargin:,.0f}, available ₹{m.availableBalance:,.0f} "
+                    f"(short by ₹{m.insufficientBalance:,.0f})")
+        return None
 
     def cancel(self, order_id: str) -> bool:
         raw = self._dhan.cancel_order(order_id)

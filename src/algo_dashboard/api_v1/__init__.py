@@ -12,6 +12,7 @@ from .backtests import router as backtests_router
 from .broker import router as broker_router
 from .deployments import get_service
 from .deployments import router as deployments_router
+from .fno import router as fno_router
 from .instruments import router as instruments_router
 from .market_data import router as market_data_router
 from .realtime import hub
@@ -33,6 +34,7 @@ router.include_router(account_router)
 router.include_router(backtests_router)
 router.include_router(research_router)
 router.include_router(universes_router)
+router.include_router(fno_router)
 router.include_router(strategies_router)
 router.include_router(deployments_router)
 router.include_router(risk_router)

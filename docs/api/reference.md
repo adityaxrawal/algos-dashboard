@@ -145,7 +145,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` is present) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -463,4 +463,33 @@ for corporate actions), **price** = previous close. Eligibility is refreshed onc
 | UNI-03 | GET `/api/v1/universes/{name}` | rows | — → `{name, rows}` | `NOT_FOUND` | Sync |
 | UNI-04 | DELETE `/api/v1/universes/{name}` | delete | — → `204` | `NOT_FOUND` | Sync |
 | UNI-05 | GET `/api/v1/universes/scan` | which candidates pass on a date and why not: `?symbols=A,B&as_of&name&min_adv_inr&min_price&window` | — → `{as_of, items:[{symbol, eligible, reason, adv_inr, last_close}], n_eligible}` | `INVALID_PARAMS` | Sync |
+
+## F&O backtests (`fno` block, FNO-*)
+
+`fno` on BT-01/RES-01: `{underlyings:[{symbol, security_id, kind: index|stock}], options: true, futures: false, expiry_kind: weekly|monthly,
+expiry_code: 1-3, offsets: 0-10, types: [CE,PE], interval: 1|5|15|25|60, allow_shorts: true, short_option_margin_pct?, futures_margin_pct?,
+expiry_exit_days?, index_expiry_exit_days?}`. Unset margin/exit fields come from Settings (`fno` defaults, edit in F8) and the run records the
+**effective** values (so they are part of `config_hash`). Unknown underlyings default to `kind: stock` (the safer settlement assumption).
+
+- **Data** is fetched on demand from Dhan and cached per day. Options: expired rolling series regrouped into fixed-strike contracts
+  `UNDERLYING-DDMMMYYYY-STRIKE-CE|PE`; only strikes inside the fetched ATM±`offsets` window have bars (Dhan: ±10 near-expiry index options, ±3 otherwise).
+  **Futures are daily only** (Dhan's expired intraday endpoint takes no expiry code): `UNDERLYING-FUT-DDMMMYYYY`, near-month series split at each expiry.
+- **Strategies** use `ctx.contracts` (`spot`, `chain`, `atm(underlying, 'CE'|'PE', expiry?, offset?)`, `nearest_expiry`) and trade the returned symbols.
+- **Margin (backtest):** an editable approximation — short options tie up `short_option_margin_pct` × the *underlying's* value, futures `futures_margin_pct` × notional;
+  long options pay the premium. Hedged spreads are NOT given a margin benefit (so margin is overstated for spreads). **Live/paper entries** are checked against Dhan's
+  margin calculator before the order is sent (risk-reducing orders are never blocked; if the calculator is unreachable the entry is refused).
+- **Expiry:** index F&O cash-settles at the last bar of expiry day (`index_expiry_exit_days` = 0); stock F&O is closed `expiry_exit_days` trading days before expiry and
+  reported (`physical_settlement_avoided`) — physical settlement is not modelled. Warnings in the run manifest list unhedged shorts, unverified lot sizes and missing data.
+- **Reference tables** are editable and every row has `verified`: lot sizes and expiry-weekday rules are seeds from memory/constants and **unverified**. Holiday-shifting of
+  expiries uses the 2024–2026 NSE holiday list only.
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| FNO-01 | GET `/api/v1/fno/lot-sizes` | lot-size history `?symbol` | — → `{items:[{symbol, effective_from, lot_size, verified, source, note}]}` | — | Sync |
+| FNO-02 | PUT `/api/v1/fno/lot-sizes` | create/replace an entry | `{symbol, effective_from, lot_size, verified?, note?}` → entry | `INVALID_PARAMS` | Sync |
+| FNO-03 | DELETE `/api/v1/fno/lot-sizes` | delete `?symbol&effective_from` | — → `204` | `NOT_FOUND` | Sync |
+| FNO-04 | GET `/api/v1/fno/expiry-rules` | expiry weekday rules `?underlying` (`*` = stock default) | — → `{items}` | — | Sync |
+| FNO-05 | PUT `/api/v1/fno/expiry-rules` | create/replace a rule (weekday 0=Mon … 6=Sun) | `{underlying, kind: weekly\|monthly, effective_from, weekday, verified?}` → rule | `INVALID_PARAMS` | Sync |
+| FNO-06 | DELETE `/api/v1/fno/expiry-rules` | delete `?underlying&kind&effective_from` | — → `204` | `NOT_FOUND` | Sync |
+| FNO-07 | GET `/api/v1/fno/expiries` | dates the rules generate `?underlying&kind&start&end` (≤ 800 days) — check them against NSE | — → `{items:[date]}` | `INVALID_PARAMS` | Sync |
 

@@ -1283,6 +1283,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fno/expiries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Expiries
+         * @description FNO-07 — the expiry dates the rules generate for a range (check them against the NSE calendar).
+         */
+        get: operations["list_expiries_api_v1_fno_expiries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fno/expiry-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Expiry Rules
+         * @description FNO-04 — weekday rules by underlying and kind (`*` = stock default).
+         */
+        get: operations["list_expiry_rules_api_v1_fno_expiry_rules_get"];
+        /**
+         * Put Expiry Rule
+         * @description FNO-05 — create/replace one rule (key: underlying + kind + effective_from).
+         */
+        put: operations["put_expiry_rule_api_v1_fno_expiry_rules_put"];
+        post?: never;
+        /**
+         * Delete Expiry Rule
+         * @description FNO-06 — delete one rule.
+         */
+        delete: operations["delete_expiry_rule_api_v1_fno_expiry_rules_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fno/lot-sizes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Lot Sizes
+         * @description FNO-01 — lot-size history (`verified` marks entries you have checked against an NSE circular).
+         */
+        get: operations["list_lot_sizes_api_v1_fno_lot_sizes_get"];
+        /**
+         * Put Lot Size
+         * @description FNO-02 — create/replace one entry (key: symbol + effective_from).
+         */
+        put: operations["put_lot_size_api_v1_fno_lot_sizes_put"];
+        post?: never;
+        /**
+         * Delete Lot Size
+         * @description FNO-03 — delete one entry.
+         */
+        delete: operations["delete_lot_size_api_v1_fno_lot_sizes_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -2260,6 +2336,13 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Fno
+             * @default {}
+             */
+            fno: {
+                [key: string]: unknown;
+            };
+            /**
              * Force Intraday Squareoff
              * @default false
              */
@@ -2321,7 +2404,10 @@ export interface components {
             slippage_bps: number;
             /** Strategy Id */
             strategy_id: string;
-            /** Symbols */
+            /**
+             * Symbols
+             * @default []
+             */
             symbols: components["schemas"]["BacktestSymbol"][];
             /** Timeframe */
             timeframe: string;
@@ -2433,6 +2519,22 @@ export interface components {
             /** Strategy Id */
             strategy_id: string;
         };
+        /** ExpiryRuleBody */
+        ExpiryRuleBody: {
+            /** Effective From */
+            effective_from: string;
+            /** Kind */
+            kind: string;
+            /** Underlying */
+            underlying: string;
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
+            /** Weekday */
+            weekday: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2477,6 +2579,25 @@ export interface components {
             refresh: boolean;
             /** Segments */
             segments?: string[] | null;
+        };
+        /** LotSizeBody */
+        LotSizeBody: {
+            /** Effective From */
+            effective_from: string;
+            /** Lot Size */
+            lot_size: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
         };
         /** MonteCarloRequest */
         MonteCarloRequest: {
@@ -4952,6 +5073,239 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_expiries_api_v1_fno_expiries_get: {
+        parameters: {
+            query: {
+                underlying: string;
+                kind?: string;
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_expiry_rules_api_v1_fno_expiry_rules_get: {
+        parameters: {
+            query?: {
+                underlying?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_expiry_rule_api_v1_fno_expiry_rules_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpiryRuleBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_expiry_rule_api_v1_fno_expiry_rules_delete: {
+        parameters: {
+            query: {
+                underlying: string;
+                kind: string;
+                effective_from: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_lot_sizes_api_v1_fno_lot_sizes_get: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_lot_size_api_v1_fno_lot_sizes_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LotSizeBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_lot_size_api_v1_fno_lot_sizes_delete: {
+        parameters: {
+            query: {
+                symbol: string;
+                effective_from: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

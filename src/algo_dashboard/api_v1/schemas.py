@@ -72,7 +72,7 @@ class BacktestRequest(BaseModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     strategy_id: str
-    symbols: list[BacktestSymbol]
+    symbols: list[BacktestSymbol] = []
     timeframe: str
     from_: str = Field(alias="from")
     to: str
@@ -94,6 +94,7 @@ class BacktestRequest(BaseModel):
     fill_model: dict[str, Any] = {}
     adjust_volume: bool = True
     universe: dict[str, Any] = {}
+    fno: dict[str, Any] = {}
 
 
 class CostSegmentUpdate(BaseModel):
@@ -141,3 +142,23 @@ class CorporateActionBody(BaseModel):
     kind: str = "split"
     factor: float
     note: str = ""
+
+
+class LotSizeBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    symbol: str
+    effective_from: str
+    lot_size: int
+    verified: bool = False
+    note: str = ""
+
+
+class ExpiryRuleBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    underlying: str
+    kind: str
+    effective_from: str
+    weekday: int
+    verified: bool = False

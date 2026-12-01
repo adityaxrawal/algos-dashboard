@@ -44,6 +44,12 @@
             "title": "Fill Model",
             "type": "object"
           },
+          "fno": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Fno",
+            "type": "object"
+          },
           "force_intraday_squareoff": {
             "default": false,
             "title": "Force Intraday Squareoff",
@@ -119,6 +125,7 @@
             "type": "string"
           },
           "symbols": {
+            "default": [],
             "items": {
               "$ref": "#/components/schemas/BacktestSymbol"
             },
@@ -142,7 +149,6 @@
         },
         "required": [
           "strategy_id",
-          "symbols",
           "timeframe",
           "from",
           "to"
@@ -301,6 +307,39 @@
         "title": "DeploymentCreate",
         "type": "object"
       },
+      "ExpiryRuleBody": {
+        "properties": {
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "underlying": {
+            "title": "Underlying",
+            "type": "string"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "underlying",
+          "kind",
+          "effective_from",
+          "weekday"
+        ],
+        "title": "ExpiryRuleBody",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -401,6 +440,39 @@
           }
         },
         "title": "InstrumentSyncRequest",
+        "type": "object"
+      },
+      "LotSizeBody": {
+        "properties": {
+          "effective_from": {
+            "title": "Effective From",
+            "type": "string"
+          },
+          "lot_size": {
+            "title": "Lot Size",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "symbol",
+          "effective_from",
+          "lot_size"
+        ],
+        "title": "LotSizeBody",
         "type": "object"
       },
       "MonteCarloRequest": {
@@ -4134,6 +4206,341 @@
           }
         },
         "summary": "Stop Deployment"
+      }
+    },
+    "/api/v1/fno/expiries": {
+      "get": {
+        "description": "FNO-07 — the expiry dates the rules generate for a range (check them against the NSE calendar).",
+        "operationId": "list_expiries_api_v1_fno_expiries_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "underlying",
+            "required": true,
+            "schema": {
+              "title": "Underlying",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "weekly",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Expiries Api V1 Fno Expiries Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Expiries"
+      }
+    },
+    "/api/v1/fno/expiry-rules": {
+      "delete": {
+        "description": "FNO-06 — delete one rule.",
+        "operationId": "delete_expiry_rule_api_v1_fno_expiry_rules_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "underlying",
+            "required": true,
+            "schema": {
+              "title": "Underlying",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "effective_from",
+            "required": true,
+            "schema": {
+              "title": "Effective From",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Expiry Rule"
+      },
+      "get": {
+        "description": "FNO-04 — weekday rules by underlying and kind (`*` = stock default).",
+        "operationId": "list_expiry_rules_api_v1_fno_expiry_rules_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "underlying",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Underlying"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Expiry Rules Api V1 Fno Expiry Rules Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Expiry Rules"
+      },
+      "put": {
+        "description": "FNO-05 — create/replace one rule (key: underlying + kind + effective_from).",
+        "operationId": "put_expiry_rule_api_v1_fno_expiry_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpiryRuleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Expiry Rule Api V1 Fno Expiry Rules Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Expiry Rule"
+      }
+    },
+    "/api/v1/fno/lot-sizes": {
+      "delete": {
+        "description": "FNO-03 — delete one entry.",
+        "operationId": "delete_lot_size_api_v1_fno_lot_sizes_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "effective_from",
+            "required": true,
+            "schema": {
+              "title": "Effective From",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Lot Size"
+      },
+      "get": {
+        "description": "FNO-01 — lot-size history (`verified` marks entries you have checked against an NSE circular).",
+        "operationId": "list_lot_sizes_api_v1_fno_lot_sizes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Lot Sizes Api V1 Fno Lot Sizes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Lot Sizes"
+      },
+      "put": {
+        "description": "FNO-02 — create/replace one entry (key: symbol + effective_from).",
+        "operationId": "put_lot_size_api_v1_fno_lot_sizes_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LotSizeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Lot Size Api V1 Fno Lot Sizes Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Lot Size"
       }
     },
     "/api/v1/health": {
