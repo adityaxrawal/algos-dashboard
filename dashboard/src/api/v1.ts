@@ -305,6 +305,8 @@ export interface ExpiryRuleRow { underlying: string; kind: "weekly" | "monthly";
 
 export interface SeriesInfo { name: string; rows: number; first: string; last: string; source: string; updated_at: string }
 
+export interface ScaffoldPreview { name: string; kind: string; command: string; files: { path: string; content: string }[] }
+
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
 
@@ -793,6 +795,8 @@ export const v1 = {
   putSeries: (name: string, csv: string) => req<SeriesInfo>(`/api/v1/data-series/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ csv }) }),
   deleteSeries: (name: string) => req<void>(`/api/v1/data-series/${encodeURIComponent(name)}`, { method: "DELETE" }),
   importSeriesInbox: () => req<{ imported: SeriesInfo[]; failed: { file: string; error: string }[] }>("/api/v1/data-series/inbox/import", { method: "POST" }),
+  scaffoldPreview: (name: string, kind: string) =>
+    req<ScaffoldPreview>("/api/v1/strategies/scaffold", { method: "POST", body: JSON.stringify({ name, kind }) }),
   runResearch: (body: ResearchBody) =>
     req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
   researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),

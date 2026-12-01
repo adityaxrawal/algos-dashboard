@@ -6533,6 +6533,49 @@
         "summary": "List Strategies"
       }
     },
+    "/api/v1/strategies/scaffold": {
+      "post": {
+        "description": "STR-10 — PREVIEW the plugin files `algod new-strategy` would write. Never writes: code is created from the CLI only.",
+        "operationId": "scaffold_preview_api_v1_strategies_scaffold_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Scaffold Preview Api V1 Strategies Scaffold Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scaffold Preview"
+      }
+    },
     "/api/v1/strategies/{strategy_id}": {
       "get": {
         "description": "STR-02 — detail incl. parameter schema (JSON Schema, draft 2020-12).",

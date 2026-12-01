@@ -42,6 +42,14 @@ def _detail(sid: str) -> dict[str, Any]:
     }
 
 
+@router.post("/strategies/scaffold")
+def scaffold_preview(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """STR-10 — PREVIEW the plugin files `algod new-strategy` would write. Never writes: code is created from the CLI only."""
+    from .. import scaffold
+
+    return scaffold.preview(str(body.get("name") or "").strip(), str(body.get("kind") or "blank"))
+
+
 @router.get("/strategies/{strategy_id}")
 def strategy_detail(strategy_id: str) -> dict[str, Any]:
     """STR-02 — detail incl. parameter schema (JSON Schema, draft 2020-12)."""

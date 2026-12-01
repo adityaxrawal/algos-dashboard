@@ -188,6 +188,23 @@ def cmd_backup(args, settings: Settings) -> None:
         sys.exit(1)
 
 
+def cmd_new_strategy(args, settings: Settings | None) -> None:
+    from pathlib import Path
+
+    from . import scaffold
+
+    written = scaffold.write_files(args.name, args.kind, root=Path(args.root) if args.root else None, dry_run=args.dry_run)
+    verb = "Would write" if args.dry_run else "Wrote"
+    print(f"{verb} {len(written)} files for strategy '{args.name}' ({args.kind}):")
+    for path in written:
+        print(f"  {path}")
+    if not args.dry_run:
+        mod = scaffold.module_name(args.name)
+        print(f"\nNext: 1) write the HYPOTHESIS in strategies/{mod}/strategy.py  2) implement/tune the rules"
+              f"  3) hand-verify tests/fixtures/golden_{mod}_expected.json and set hand_verified=true"
+              f"  4) `make verify`  — then backtest in F4 and research in F12.")
+
+
 def cmd_eod_report(args, settings: Settings) -> None:
     from .ops import run_daily_maintenance
 
@@ -265,6 +282,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--retention", type=int, default=30)
     p.add_argument("--restore-check", action="store_true", help="verify SHA256 checksums and SQLite integrity")
     p.set_defaults(func=cmd_backup)
+
+    p = sub.add_parser("new-strategy", help="generate a strategy plugin (params model, hypothesis block, golden-fixture test)")
+    p.add_argument("name", help="strategy id, e.g. vwap-fade (lowercase, hyphens)")
+    p.add_argument("--kind", default="blank", choices=["blank", "mean-reversion", "momentum"])
+    p.add_argument("--root", default=None, help="repository root to write into (default: this checkout)")
+    p.add_argument("--dry-run", action="store_true", help="list the files without writing them")
+    p.set_defaults(func=cmd_new_strategy)
 
     p = sub.add_parser("eod-report", help="run EOD summary report, backup, log rotation, and optional outbox flush")
     p.add_argument("--flush-alerts", action="store_true", help="deliver pending SMTP alerts in SQLite outbox")

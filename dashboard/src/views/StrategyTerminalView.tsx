@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../api/client";
 import { v1, type PresetRow } from "../api/v1";
+import { NewStrategyPanel } from "./NewStrategyPanel";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useUrlState } from "../hooks/useUrlState";
 import { useTerminalStore } from "../store/terminalStore";
@@ -133,6 +134,7 @@ export function StrategyTerminalView() {
         </div>
       </div>
       {selected && <Detail key={selected} strategyId={selected} />}
+      <NewStrategyPanel />
     </div>
   );
 }

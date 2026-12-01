@@ -316,3 +316,17 @@ test("F6: alt-data series are imported, listed, and suggested in the backtest fo
   await page.getByTestId("series-input").fill("fii_net");
   await expect(page.getByText(/Not imported yet/)).toHaveCount(0);
 });
+
+
+test("F2: previewing a new strategy shows the CLI command and generated files, and writes nothing", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F2");
+  await expect(page.getByTestId("new-strategy")).toBeVisible();
+  await expect(page.getByTestId("ns-preview")).toBeDisabled();
+  await page.getByTestId("ns-name").fill("e2e-demo");
+  await page.getByTestId("ns-kind").selectOption("momentum");
+  await page.getByTestId("ns-preview").click();
+  await expect(page.getByTestId("ns-command")).toHaveText("algod new-strategy e2e-demo --kind momentum");
+  await expect(page.getByText("src/algo_dashboard/strategies/e2e_demo/strategy.py", { exact: true })).toBeVisible();
+  await expect(page.getByText("tests/fixtures/golden_e2e_demo_expected.json", { exact: true })).toBeVisible();
+});
