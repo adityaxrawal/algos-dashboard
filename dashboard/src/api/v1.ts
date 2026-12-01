@@ -1,4 +1,5 @@
 import type { FillPayload } from "../views/fillModel";
+import type { RangeSpec, Significance } from "../views/research/researchForm";
 import type { SizingPayload } from "../views/sizing";
 /**
  * Typed client for the versioned API surface (`/api/v1`, docs/api/reference.md).
@@ -159,6 +160,93 @@ export interface DeploymentCreateBody {
   capital: string;
   risk: Record<string, number>;
   sizing?: SizingPayload;
+}
+
+export interface ResearchBody {
+  kind: "optimize" | "walk_forward";
+  base: BacktestBody;
+  param_ranges: Record<string, RangeSpec>;
+  method: "grid" | "random";
+  max_iterations: number;
+  objective: string;
+  seed: number;
+  holdout_pct?: number;
+  n_windows?: number;
+  train_ratio?: number;
+  wf_mode?: "rolling" | "anchored";
+  purge_bars?: number;
+}
+
+export interface ResearchTrial {
+  params: Record<string, unknown>;
+  objective: number | null;
+  n_trades: number;
+  metrics: Record<string, number | null>;
+  error: string | null;
+}
+
+export interface ResearchFold {
+  index: number;
+  train_start: string;
+  train_end: string;
+  test_start: string;
+  test_end: string;
+  best_params: Record<string, unknown> | null;
+  is_objective: number | null;
+  oos_objective: number | null;
+  oos_metrics: Record<string, number | null>;
+  oos_trades: number;
+}
+
+export interface ResearchResult {
+  run_id: string;
+  kind: "optimize" | "walk_forward";
+  objective: string;
+  created_at: string;
+  config_hash: string;
+  code_git_hash: string;
+  data_version_hash: string;
+  request: Record<string, unknown>;
+  // optimize
+  info?: { method: string; grid_size: number; n: number; sampled: boolean; seed: number };
+  trials?: ResearchTrial[];
+  best?: ResearchTrial | null;
+  overfitting?: (Significance & { psr_vs_zero: number; expected_max_sharpe: number; n_trials: number; sharpe_std: number }) | null;
+  sensitivity?: Record<string, { value: unknown; mean_objective: number; n: number }[]>;
+  holdout?: { start: string; end: string; params: Record<string, unknown>; objective: number | null; n_trades: number; in_sample_objective: number | null } | null;
+  period?: { start: string; train_start: string; train_end: string; end: string };
+  // walk-forward
+  folds?: ResearchFold[];
+  summary?: {
+    n_folds: number; mean_is_objective: number | null; mean_oos_objective: number | null; degradation_ratio: number | null;
+    oos_total_return_pct: number | null; oos_sharpe: number | null; profitable_folds: number;
+  };
+  param_stability?: Record<string, { values: unknown[]; distinct: number; mode: unknown; mode_share: number | null }>;
+  oos_equity?: [string, number][];
+}
+
+export interface ResearchRow {
+  run_id: string;
+  kind: string;
+  objective: string;
+  strategy_id: string | null;
+  symbols: string[];
+  created_at: string;
+  best_objective: number | null;
+  oos_sharpe: number | null;
+}
+
+export interface MonteCarloResult {
+  run_id: string;
+  source: string;
+  method: string;
+  n_sims: number;
+  n_obs: number;
+  final_return: Record<string, number>;
+  max_drawdown: Record<string, number>;
+  prob_loss: number;
+  dd_threshold: number;
+  prob_drawdown_exceeds: number;
 }
 
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
@@ -609,6 +697,13 @@ export const v1 = {
   backtests: (params: { strategy?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<BacktestRunRow>>(`/api/v1/backtests${qs(params)}`),
   backtest: (id: string) => req<BacktestDetail>(`/api/v1/backtests/${encodeURIComponent(id)}`),
+  runResearch: (body: ResearchBody) =>
+    req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
+  researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),
+  research: (id: string) => req<ResearchResult>(`/api/v1/research/${encodeURIComponent(id)}`),
+  deleteResearch: (id: string) => req<void>(`/api/v1/research/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  monteCarlo: (id: string, body: { method: string; source: string; n_sims: number; seed?: number }) =>
+    req<MonteCarloResult>(`/api/v1/backtests/${encodeURIComponent(id)}/monte-carlo`, { method: "POST", body: JSON.stringify(body) }),
   backtestMetrics: (id: string) => req<BacktestMetricsResp>(`/api/v1/backtests/${encodeURIComponent(id)}/metrics`),
   backtestEquity: (id: string) =>
     req<Page<{ ts: string; equity: number }>>(`/api/v1/backtests/${encodeURIComponent(id)}/equity?limit=5000`),

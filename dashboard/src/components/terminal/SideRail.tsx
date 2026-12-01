@@ -10,6 +10,7 @@ import {
   Landmark,
   Layers,
   Settings as SettingsIcon,
+  Sigma,
 } from "lucide-react";
 import { useTerminalStore } from "../../store/terminalStore";
 import type { WorkspaceId } from "../../types/terminal";
@@ -26,6 +27,7 @@ const NAV_ITEMS: { id: WorkspaceId; fkey: string; label: string; icon: typeof La
   { id: "F9_BROKER", fkey: "F9", label: "BROKER", icon: Landmark },
   { id: "F10_SYSTEM", fkey: "F10", label: "SYSTEM", icon: Activity },
   { id: "F11_ACCOUNT", fkey: "F11", label: "ACCOUNT", icon: Wallet },
+  { id: "F12_RESEARCH", fkey: "F12", label: "RESEARCH", icon: Sigma },
 ];
 
 export function SideRail() {

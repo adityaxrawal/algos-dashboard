@@ -13,6 +13,7 @@ import { JobsPanel } from "../components/terminal/JobsPanel";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { EquityChart } from "./backtest/EquityChart";
+import { MonteCarloPanel } from "./backtest/MonteCarloPanel";
 import { SchemaForm } from "./backtest/SchemaForm";
 import { RISK_FIELDS } from "./riskFields";
 import { FillModelFields } from "./FillModelFields";
@@ -143,6 +144,7 @@ function Results({ runId }: { runId: string }) {
           <Bars title="BY MONTH" data={m.breakdowns.by_month} />
         </div>
       )}
+      <MonteCarloPanel runId={runId} />
       {trades.length === 0 && tradesQ.data && <div className="mono muted">NO TRADES.</div>}
       {trades.length > 0 && (
         <div style={{ overflow: "auto", maxHeight: 280 }}>

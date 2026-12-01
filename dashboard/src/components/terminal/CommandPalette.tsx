@@ -13,6 +13,7 @@ const WORKSPACE_MNEMONICS = [
   { cmd: "BROKER", desc: "F9: Dhan connection, token, static IP, pre-flight" },
   { cmd: "SYSTEM", desc: "F10: Health, RT-01 alerts, jobs, workers, logs" },
   { cmd: "ACCOUNT", desc: "F11: Funds, holdings, positions, orders, trades" },
+  { cmd: "RESEARCH", desc: "F12: Optimiser, walk-forward & overfitting statistics" },
   { cmd: "KILL ALL", desc: "EMERGENCY: engage the global kill switch (pause all deployments)" },
 ];
 
@@ -57,6 +58,7 @@ export function CommandPalette() {
     if (clean === "BROKER" || clean === "F9") return setWorkspace("F9_BROKER");
     if (clean === "SYSTEM" || clean === "F10") return setWorkspace("F10_SYSTEM");
     if (clean === "ACCOUNT" || clean === "F11") return setWorkspace("F11_ACCOUNT");
+    if (clean === "RESEARCH" || clean === "RS" || clean === "F12") return setWorkspace("F12_RESEARCH");
   };
 
   return (

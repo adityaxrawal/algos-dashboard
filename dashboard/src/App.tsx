@@ -13,6 +13,7 @@ import { BlotterRiskView } from "./views/BlotterRiskView";
 import { BrokerView } from "./views/BrokerView";
 import { DataPipelineView } from "./views/DataPipelineView";
 import { AccountView } from "./views/AccountView";
+import { ResearchView } from "./views/research/ResearchView";
 import { FleetView } from "./views/FleetView";
 import { InstrumentsView } from "./views/InstrumentsView";
 import { LogsView } from "./views/LogsView";
@@ -32,6 +33,7 @@ const FKEY_MAP: Record<string, WorkspaceId> = {
   F9: "F9_BROKER",
   F10: "F10_SYSTEM",
   F11: "F11_ACCOUNT",
+  F12: "F12_RESEARCH",
 };
 
 function App() {
@@ -158,6 +160,7 @@ function App() {
           {workspace === "F9_BROKER" && <BrokerView />}
           {workspace === "F10_SYSTEM" && <SystemView />}
           {workspace === "F11_ACCOUNT" && <AccountView />}
+          {workspace === "F12_RESEARCH" && <ResearchView />}
         </ErrorBoundary>
       </main>
 
@@ -175,7 +178,7 @@ function App() {
       </nav>
 
       <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F3:INSTRUMENTS · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · F9:BROKER · F10:SYSTEM · F11:ACCOUNT · ⌘K:COMMAND</span>
+        <span>F1:FLEET · F2:STRATEGY · F3:INSTRUMENTS · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · F9:BROKER · F10:SYSTEM · F11:ACCOUNT · F12:RESEARCH · ⌘K:COMMAND</span>
         <span
           className={statusLevel === "err" ? "neg" : statusLevel === "ok" ? "pos" : statusLevel === "info" ? "amber" : "muted"}
         >

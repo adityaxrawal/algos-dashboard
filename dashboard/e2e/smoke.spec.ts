@@ -4,6 +4,7 @@ const PAGES: { key: string; label: string }[] = [
   { key: "F1", label: "DEPLOYMENTS" }, { key: "F2", label: "STRATEGY LIBRARY" }, { key: "F3", label: "INSTRUMENT" },
   { key: "F4", label: "BACKTEST LAB" }, { key: "F5", label: "KILL SWITCH" }, { key: "F6", label: "" }, { key: "F7", label: "" },
   { key: "F8", label: "" }, { key: "F9", label: "" }, { key: "F10", label: "" }, { key: "F11", label: "" },
+  { key: "F12", label: "RESEARCH" },
 ];
 
 test("every workspace renders without console/page errors", async ({ page }) => {

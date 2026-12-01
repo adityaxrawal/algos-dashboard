@@ -9,7 +9,8 @@ export type WorkspaceId =
   | "F8_SETTINGS"
   | "F9_BROKER"
   | "F10_SYSTEM"
-  | "F11_ACCOUNT";
+  | "F11_ACCOUNT"
+  | "F12_RESEARCH";
 
 
 

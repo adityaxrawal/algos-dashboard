@@ -24,7 +24,7 @@ milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, al
 | # | Milestone | Scope (acceptance = a named test or command) | State |
 |---|---|---|---|
 | M8 | Sizing & execution realism | `SizingConfig` (fixed qty / fixed ₹ / % equity / vol-target / risk-per-trade) selectable in UI and exposed to strategies as `ctx.sizing`; stop toolkit for strategies (trailing, breakeven, time stop, bracket helper); fill model (fill price, latency bars, volume-participation cap, vol-scaled slippage, spread); request/API/UI/OpenAPI | done — `test_sizing*.py`, `test_stop_toolkit.py`, `test_fill_model.py`, Vitest, Playwright F4/F1 |
-| M9 | Research rigor | optimizer (grid/random, seeded, cancellable), walk-forward (rolling/anchored, purge/embargo), Deflated Sharpe, PBO, plateau score, hold-out, Monte Carlo (shuffle + block bootstrap); UI | planned |
+| M9 | Research rigor | optimizer (grid/random, seeded, cancellable), walk-forward (rolling/anchored, purge/embargo), Deflated Sharpe, PBO, plateau score, hold-out, Monte Carlo (shuffle + bootstrap + block); UI (F12) | done — `test_research_*.py`, Vitest, Playwright F12 |
 | M10 | Analytics & drift | rolling/benchmark-relative metrics, regime breakdown, MAE/MFE, gross-vs-net cost attribution, backtest-vs-paper-vs-live drift report | planned |
 | M11 | Data integrity | corporate-action adjustment (raw + adjusted kept), index constituents / survivorship, liquidity filters, universe scanner | planned |
 | M12 | F&O backtesting | futures/options/multi-leg in the backtest request; expiry + lot-size history; real expired-options ingest (`/charts/rollingoption`, modelled as fallback); leg resolver (ATM/offset/delta/absolute); Dhan `/margincalculator` margin; option chain, Greeks, IV, OI, payoff | planned |

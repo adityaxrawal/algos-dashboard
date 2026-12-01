@@ -25,6 +25,10 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await expect(page.locator(".kpi-label").first()).toBeVisible();
   // history lists the run and compare/clone controls exist
   await expect(page.getByRole("button", { name: "CLONE" }).first()).toBeVisible();
+  // Monte Carlo on the finished run (daily returns: a short fixture run may have < 2 trades)
+  await page.getByTestId("monte-carlo").locator("select").nth(1).selectOption("daily");
+  await page.getByRole("button", { name: "RUN MONTE CARLO" }).click();
+  await expect(page.getByTestId("monte-carlo").getByText(/sims of/)).toBeVisible({ timeout: 20_000 });
   // clone restores the stored sizing config into the form
   await page.getByTestId("sizing-mode").selectOption("fixed_qty");
   await page.getByRole("button", { name: "CLONE" }).first().click();
@@ -32,6 +36,24 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await expect(page.getByTestId("sizing-value")).toHaveValue("5");
   await expect(page.getByTestId("fill-price")).toHaveValue("close");
   await expect(page.getByTestId("fill-latency")).toHaveValue("1");
+});
+
+test("F12: optimise a parameter, get overfitting statistics and a verdict", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F12");
+  await expect(page.locator(".panel-head", { hasText: "RESEARCH" }).first()).toBeVisible();
+  await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
+  const dates = page.locator('input[type="date"]');
+  await dates.nth(0).fill("2025-01-01");
+  await dates.nth(1).fill("2025-03-24");
+  await page.getByText("ALLOW OVERNIGHT").locator("..").locator("input").check();
+  await expect(page.getByRole("button", { name: "RUN OPTIMISATION" })).toBeDisabled(); // nothing selected to search yet
+  await page.getByLabel("search fast").check();
+  await expect(page.getByTestId("combos")).toContainText("combinations");
+  await page.getByRole("button", { name: "RUN OPTIMISATION" }).click();
+  await expect(page.getByTestId("optimize-results")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("verdict")).toBeVisible();
+  await expect(page.getByText("DEFLATED SHARPE", { exact: true })).toBeVisible();
 });
 
 test("F1: create → start → pause → resume → stop a paper deployment", async ({ page }) => {

@@ -23,6 +23,7 @@ Dangerous actions use a typed confirmation (`TypedConfirm`): the button stays di
 | F9 | Broker connection + live reconciliation | BRK-01..04, REC-01..03 |
 | F10 | System health, jobs, stream | SYS-01..07, RT-01 |
 | F11 | Account (funds, holdings, positions, orders, trades) | ACC-01..06 |
+| F12 | Research: optimiser, walk-forward, overfitting statistics | RES-01..04, STR-03 |
 
 ## F1 Deployments
 Create (mode paper/live, strategy + params from the STR-03 schema, preset loader, instruments, capital pre-filled from
@@ -91,3 +92,18 @@ red reconciliation banner on mismatch.
 Paper running count, Dhan connection, DB status, `RT LIVE/OFF`, `KILL ON` when the switch is engaged. **KILL ALL**
 engages the global kill switch (layer 1); layers 2/3 are in the same modal with their own confirmations.
 Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).
+
+## F12 Research
+Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).
+- **Parameters to search:** tick the numeric/enum/boolean parameters to vary (min/max/step or a value list); the rest keep
+  the fixed values. A live counter shows the grid size and that a seeded sample of `max iterations` will run if it is larger.
+- **Optimise:** results show the best parameters, **Deflated Sharpe** (is the winner still significant after N tries?),
+  **PBO** (how often the in-sample winner loses out-of-sample), **plateau score** (broad peak vs lone spike), per-parameter
+  sensitivity, the trial table, and — with a hold-out % — the winner scored on the unseen tail. A banner translates these into
+  PASSES SCREEN / UNPROVEN / LIKELY OVERFIT. Statistics use returns in excess of the 6.5 % risk-free proxy, like the Sharpe objective.
+- **Walk-forward:** per fold the strategy is optimised on the training window and run on the next unseen window; the page shows
+  the stitched out-of-sample equity, OOS Sharpe/return, IS→OOS degradation, profitable folds and parameter stability.
+- **Monte Carlo** (bootstrap, shuffle or block) is on every finished backtest in F4: percentiles of final return and max
+  drawdown plus P(loss) and P(drawdown > 20 %).
+- Same seed ⇒ same sample ⇒ identical results; artifacts carry config/code/data hashes (`data/research/<run_id>.json`).
+
