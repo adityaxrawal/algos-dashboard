@@ -3,18 +3,30 @@
 Rates mirror the DhanHQ schedule and post-April 1, 2026 Union Budget STT
 schedules.
 
-VERIFICATION STATUS (2026-11-30): **UNVERIFIED**. No authoritative source was
-reachable from the build environment (web fetch/search failed; the vendored
-docs/dhan-api-docs.md documents API fields only, not the charge schedule).
-Before trusting backtest PnL, verify each rate below against Dhan's pricing
-page, NSE/SEBI circulars and a real contract note (`POST /api/reports/reconcile`
-compares modelled vs actual charges), then replace this paragraph with
-`VERIFIED <date> <source URLs>`. Tracked as an open M4 acceptance item.
+VERIFICATION STATUS (2026-12-01): **PARTIALLY VERIFIED**.
+
+VERIFIED against Dhan's published pricing page (https://dhan.co/pricing, read 2026-12-01; calculator
+https://dhan.co/calculators/brokerage-calculator.md last updated 2026-11-12):
+  brokerage (delivery ₹0; intraday/MTF min(₹20, 0.03%); F&O ₹20 per executed order), STT equity
+  (delivery 0.1% buy+sell, intraday 0.025% sell), NSE equity transaction charge 0.0030699%, SEBI 0.0001%,
+  stamp duty (delivery 0.015% buy, intraday 0.003% buy), IPFT 0.0000001%, GST 18%, DP charge ₹12.50 + GST.
+  Dhan also charges 0.10% brokerage on derivative contracts that go to physical delivery and ₹20 on
+  expired/exercised/assigned options — NOT modelled (the engine never holds to expiry).
+
+UNVERIFIED (primary source unreadable from the build environment on 2026-12-01 — NSE PDFs timed out):
+  - F&O exchange transaction charges (futures 0.00173%, options 0.03503%). Secondary summaries of NSE
+    circular FA73061 (27 Feb 2026) suggest ~0.00183% (futures) and ~0.03553% (options on premium) from
+    1 Mar 2026; conflicting aggregators exist.
+  - STT futures 0.05% sell / options 0.15% sell (Finance Act 2026, NSE circular FATAX73524, effective
+    1 Apr 2026): consistent across news summaries, primary text not read.
+  - Stamp duty on F&O buys (0.002% futures, 0.003% options).
+Verify these against the NSE circulars and a real contract note (`POST /api/reports/reconcile` compares
+modelled vs actual charges), then update this paragraph with the source and date.
 
 - Brokerage: Equity delivery ₹0; Equity intraday min(₹20, 0.03%); F&O flat ₹20/order.
 - STT: Delivery 0.1% buy & sell; Intraday eq 0.025% sell; Futures 0.05% sell;
        Options 0.15% sell (on premium).
-- NSE Txn: Equity 0.00297%; Futures 0.00173%; Options 0.03503%.
+- NSE Txn: Equity 0.0030699%; Futures 0.00173%; Options 0.03503%.
 - SEBI: 0.0001% (₹10/Cr); Stamp (buy only): 0.015% CNC, 0.003% MIS/OPT, 0.002% FUT.
 - GST: 18% on brokerage + exchange txn + SEBI + IPFT + DP charge.
 """
@@ -55,7 +67,7 @@ class CostModel:
     stt_futures_sell_pct: float = 0.0005     # 0.05% on sell (futures, Budget 2026)
     stt_options_sell_pct: float = 0.0015     # 0.15% on sell of premium (options, Budget 2026)
 
-    txn_nse_equity_pct: float = 0.0000297    # 0.00297% (₹2.97/lakh)
+    txn_nse_equity_pct: float = 0.000030699  # 0.0030699% (₹3.07/lakh) — Dhan pricing page, verified 2026-12-01
     txn_nse_futures_pct: float = 0.0000173   # 0.00173% (₹1.73/lakh)
     txn_nse_options_pct: float = 0.0003503   # 0.03503% on premium
 
@@ -67,7 +79,7 @@ class CostModel:
     stamp_deriv_buy_pct: float = 0.00002     # 0.002% on buy
     stamp_options_buy_pct: float = 0.00003   # 0.003% on buy (options)
 
-    dp_charge_delivery_sell: float = 16.0    # DP charge per delivery SELL (before 18% GST; configurable)
+    dp_charge_delivery_sell: float = 12.5    # DP charge per delivery SELL instruction (before 18% GST) — Dhan pricing page, 2026-12-01
     gst_pct: float = 0.18                    # 18% on brokerage + txn + sebi + ipft + dp_charge
 
     # Slippage: fraction of price per side (set per-strategy via engine config)
