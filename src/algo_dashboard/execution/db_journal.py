@@ -1,0 +1,136 @@
+"""DbJournal: TradeJournal that also mirrors orders/fills/trades into SQLite.
+
+The loop only knows the journal interface, so subclassing keeps TradingLoop
+untouched. Rows are keyed by ``run_id = deployment_id`` (DATA_MODEL: orders.run_id
+→ deployment). DB failures never break trading: they are logged and the CSV
+journal (the source of truth for post-session review) still gets the row.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import logging
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from ..db import Database
+from ..types import Fill, Instrument
+from .journal import TradeJournal
+
+logger = logging.getLogger(__name__)
+
+_STATE = {"filled": "filled", "pending": "submitted", "rejected": "rejected", "error": "rejected"}
+
+
+def _ts() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+class DbJournal(TradeJournal):
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        db: Database,
+        deployment_id: str,
+        instruments: dict[str, Instrument],
+    ) -> None:
+        super().__init__(root)
+        self.db = db
+        self.deployment_id = deployment_id
+        self.instruments = instruments
+        self._seq = itertools.count(1)
+        self._last_uid: dict[str, str] = {}
+
+    # ---- mirrors ----------------------------------------------------------
+
+    def log_order(self, strategy: str, mode: str, row: dict[str, Any]) -> None:
+        super().log_order(strategy, mode, row)
+        try:
+            self._mirror_order(row)
+        except Exception:
+            logger.exception("db mirror of order failed")
+
+    def log_fill(self, strategy: str, mode: str, fill: Fill, reason: str = "") -> None:
+        super().log_fill(strategy, mode, fill, reason=reason)
+        try:
+            uid = self._last_uid.get(fill.symbol)
+            if uid is None:
+                uid = self._mirror_order(
+                    {"symbol": fill.symbol, "side": fill.side.value, "quantity": fill.quantity, "status": "filled"}
+                )
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO fills (fill_id, order_uid, run_id, symbol, side, qty, price, costs_json, "
+                    "broker_trade_id, ts_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+                    (
+                        f"fill-{uuid.uuid4().hex[:12]}", uid, self.deployment_id, fill.symbol, fill.side.value,
+                        int(fill.quantity), float(fill.price), json.dumps(fill.costs or {}), str(fill.timestamp.isoformat()),
+                    ),
+                )
+        except Exception:
+            logger.exception("db mirror of fill failed")
+
+    def log_trade(self, strategy: str, mode: str, trade: dict[str, Any]) -> None:
+        super().log_trade(strategy, mode, trade)
+        try:
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO trades (trade_id, run_id, symbol, side, qty, entry_price, exit_price, entry_ts, "
+                    "exit_ts, gross_pnl, costs, net_pnl, branch, tag, reason) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+                    (
+                        f"tr-{uuid.uuid4().hex[:12]}", self.deployment_id, trade.get("symbol"), str(trade.get("side")),
+                        int(trade.get("quantity") or 0), float(trade.get("entry_price") or 0), float(trade.get("exit_price") or 0),
+                        str(trade.get("entry_ts")), str(trade.get("exit_ts")), float(trade.get("gross_pnl") or 0),
+                        float(trade.get("costs") or 0), float(trade.get("net_pnl") or 0), trade.get("tag"), trade.get("reason"),
+                    ),
+                )
+        except Exception:
+            logger.exception("db mirror of trade failed")
+
+    # ---- internals ----------------------------------------------------------
+
+    def _mirror_order(self, row: dict[str, Any]) -> str:
+        oid = str(row.get("order_id") or "")
+        uid = f"{self.deployment_id}:{oid}" if oid else f"{self.deployment_id}:r{next(self._seq)}"
+        symbol = str(row.get("symbol") or "")
+        inst = self.instruments.get(symbol)
+        state = _STATE.get(str(row.get("status")), "submitted")
+        qty = int(row.get("quantity") or 0)
+        filled = qty if state == "filled" else 0
+        reason = (row.get("reason") or None) if state == "rejected" else None
+        now = _ts()
+        with self.db.transaction() as conn:
+            prev = conn.execute("SELECT state FROM orders WHERE order_uid = ?", (uid,)).fetchone()
+            if prev is None:
+                conn.execute(
+                    "INSERT INTO orders (order_uid, run_id, correlation_id, broker_order_id, symbol, security_id, segment, "
+                    "side, order_type, product, qty, filled_qty, remaining_qty, state, reject_reason, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '-', ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        uid, self.deployment_id, uid, oid or None, symbol,
+                        inst.security_id if inst else "", inst.segment.value if inst else "",
+                        str(row.get("side") or ""), str(row.get("order_type") or "MARKET"),
+                        qty, filled, qty - filled, state, reason, now, now,
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO order_transitions (order_uid, from_state, to_state, reason, ts_utc) VALUES (?, NULL, ?, ?, ?)",
+                    (uid, state, reason, now),
+                )
+            elif prev["state"] != state:
+                conn.execute(
+                    "UPDATE orders SET state=?, filled_qty=?, remaining_qty=?, reject_reason=?, updated_at=? WHERE order_uid=?",
+                    (state, filled, qty - filled, reason, now, uid),
+                )
+                conn.execute(
+                    "INSERT INTO order_transitions (order_uid, from_state, to_state, reason, ts_utc) VALUES (?, ?, ?, ?, ?)",
+                    (uid, prev["state"], state, reason, now),
+                )
+        if state != "rejected":  # rejected orders never receive fills
+            self._last_uid[symbol] = uid
+        return uid

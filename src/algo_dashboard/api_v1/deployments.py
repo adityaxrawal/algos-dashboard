@@ -129,3 +129,41 @@ def stop_deployment(
         payload,
         lambda: get_service().stop(deployment_id, square_off=bool(payload.get("square_off", True))),
     )
+
+
+@router.get("/deployments/{deployment_id}/preflight")
+def deployment_preflight(deployment_id: str) -> dict[str, Any]:
+    """DEP-07"""
+    return get_service().preflight(deployment_id)
+
+
+@router.get("/deployments/{deployment_id}/orders")
+def deployment_orders(deployment_id: str, limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
+    """DEP-08"""
+    limit = max(1, min(limit, 200))
+    cur = decode_cursor(cursor)
+    after = (str(cur["c"]), str(cur["i"])) if cur.get("c") and cur.get("i") else None
+    items, more = get_service().orders(deployment_id, limit, after)
+    nxt = encode_cursor({"c": items[-1]["created_at"], "i": items[-1]["order_id"]}) if more and items else None
+    return page(items, nxt, more)
+
+
+@router.get("/deployments/{deployment_id}/positions")
+def deployment_positions(deployment_id: str) -> dict[str, Any]:
+    """DEP-09"""
+    return page(get_service().positions(deployment_id), None, False)
+
+
+@router.get("/deployments/{deployment_id}/pnl")
+def deployment_pnl(deployment_id: str, since: str | None = None) -> dict[str, Any]:
+    """DEP-10"""
+    return get_service().pnl(deployment_id, since)
+
+
+@router.get("/deployments/{deployment_id}/logs")
+def deployment_logs(deployment_id: str, level: str | None = None, limit: int = 100, cursor: str | None = None) -> dict[str, Any]:
+    """DEP-11 — newest first; cursor = last seen id."""
+    limit = max(1, min(limit, 500))
+    after_id = int(decode_cursor(cursor).get("id", 0) or 0) or None
+    items, more = get_service().logs(deployment_id, level, limit, after_id)
+    return page(items, encode_cursor({"id": items[-1]["id"]}) if more and items else None, more)

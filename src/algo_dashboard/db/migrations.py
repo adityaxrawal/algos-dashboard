@@ -361,6 +361,29 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        8,
+        "deployment_pnl_logs",
+        """
+        CREATE TABLE IF NOT EXISTS deployment_pnl (
+            deployment_id TEXT NOT NULL,
+            ts TEXT NOT NULL,
+            realized TEXT NOT NULL,
+            unrealized TEXT NOT NULL,
+            equity TEXT NOT NULL,
+            PRIMARY KEY (deployment_id, ts)
+        );
+
+        CREATE TABLE IF NOT EXISTS deployment_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            deployment_id TEXT NOT NULL,
+            ts TEXT NOT NULL,
+            level TEXT NOT NULL,
+            message TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_deployment_logs_dep ON deployment_logs(deployment_id, id);
+        """,
+    ),
 ]
 
 

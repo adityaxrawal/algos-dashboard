@@ -14,6 +14,7 @@ from .instruments import router as instruments_router
 from .market_data import router as market_data_router
 from .realtime import hub
 from .realtime import router as realtime_router
+from .risk import router as risk_router
 from .settings import router as settings_router
 from .strategies import router as strategies_router
 from .system import list_jobs, system_status
@@ -28,6 +29,7 @@ router.include_router(account_router)
 router.include_router(backtests_router)
 router.include_router(strategies_router)
 router.include_router(deployments_router)
+router.include_router(risk_router)
 router.include_router(settings_router)
 router.include_router(realtime_router)
 

@@ -13,6 +13,7 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -43,6 +44,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
 
 
+def _money(value: Any, places: int = 2) -> str:
+    return f"{Decimal(str(value)):.{places}f}"
+
+
 def _risk_fields() -> frozenset[str]:
     from .backtest import RISK_FIELDS
 
@@ -50,10 +55,13 @@ def _risk_fields() -> frozenset[str]:
 
 
 class DeploymentService:
-    def __init__(self, db: Database, worker_factory: WorkerFactory, *, heartbeat_s: float = 2.0) -> None:
+    def __init__(
+        self, db: Database, worker_factory: WorkerFactory, *, heartbeat_s: float = 2.0, snapshot_every_s: float = 30.0
+    ) -> None:
         self.db = db
         self._factory = worker_factory
         self._heartbeat_s = heartbeat_s
+        self._snapshot_every_s = snapshot_every_s
         self._workers: dict[str, Worker] = {}
         self._monitors: dict[str, threading.Thread] = {}
         self._halt = threading.Event()
@@ -85,6 +93,13 @@ class DeploymentService:
         conn.execute(
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, ?, ?, ?, ?)",
             (actor, action, target, json.dumps(details, default=str), _now()),
+        )
+
+    @staticmethod
+    def _log(conn: sqlite3.Connection, deployment_id: str, level: str, message: str) -> None:
+        conn.execute(
+            "INSERT INTO deployment_logs (deployment_id, ts, level, message) VALUES (?, ?, ?, ?)",
+            (deployment_id, _now(), level, message),
         )
 
     def get(self, deployment_id: str) -> dict[str, Any]:
@@ -136,6 +151,11 @@ class DeploymentService:
                 )
                 if cur.rowcount == 1:
                     self._audit(conn, f"deployment.{action}", deployment_id, {"to": to, **(details or {})}, actor)
+                    err = fields.get("error")
+                    self._log(
+                        conn, deployment_id, "ERROR" if to in ("errored", "failed") else "INFO",
+                        f"state -> {to}" + (f": {err}" if err else ""),
+                    )
                     changed = True
         except sqlite3.IntegrityError as exc:
             raise AppError(
@@ -224,16 +244,23 @@ class DeploymentService:
 
     def start(self, deployment_id: str) -> dict[str, Any]:
         dep = self.get(deployment_id)
+        ks = self.kill_switch_state()
+        if ks["engaged"]:
+            raise AppError(
+                f"kill switch is engaged ({ks['reason']}); release it before starting or resuming",
+                error_code="PRECONDITION_FAILED",
+                http_status=412,
+            )
         if dep["state"] == "paused":
             self._transition(deployment_id, ("paused",), "running", action="resume")
             self._workers[deployment_id].resume()
             return self.get(deployment_id)
 
         self._transition(
-            deployment_id, ("created", "stopped"), "preflight", action="start", error=None, stopped_at=None
+            deployment_id, ("created", "stopped", "failed"), "preflight", action="start", error=None, stopped_at=None
         )
         try:
-            worker = self._factory(self.get(deployment_id))
+            worker = self._factory({**self.get(deployment_id), "global_risk": self._global_risk()})
             checks = worker.preflight()
             failed = [c for c in checks if not c.get("passed")]
             if failed:
@@ -309,6 +336,7 @@ class DeploymentService:
     # ---- heartbeat / liveness -----------------------------------------------
 
     def _monitor(self, deployment_id: str) -> None:
+        last_snap = 0.0
         while not self._halt.wait(self._heartbeat_s):
             try:
                 dep = self.get(deployment_id)
@@ -322,6 +350,10 @@ class DeploymentService:
                             "AND state IN ('running','pausing','paused')",
                             (_now(), deployment_id),
                         )
+                    self._drain_logs(deployment_id, worker)
+                    if time.monotonic() - last_snap >= self._snapshot_every_s:
+                        last_snap = time.monotonic()
+                        self._persist_snapshot(deployment_id, worker)
                     continue
                 # worker thread is gone
                 clean = bool(getattr(worker, "exited_normally", False))
@@ -341,6 +373,297 @@ class DeploymentService:
                 return  # state changed under us (stop/recovery) — nothing to do
             except Exception:
                 logger.exception("deployment monitor error for %s", deployment_id)
+
+    def _drain_logs(self, deployment_id: str, worker: Worker) -> None:
+        drain = getattr(worker, "drain_logs", None)
+        if drain is None:
+            return
+        lines = drain()
+        if lines:
+            with self.db.transaction() as conn:
+                for level, message in lines:
+                    self._log(conn, deployment_id, level, message)
+
+    def _persist_snapshot(self, deployment_id: str, worker: Worker) -> None:
+        snap_fn = getattr(worker, "snapshot", None)
+        if snap_fn is None:
+            return
+        snap = snap_fn() or {}
+        if not snap:
+            return
+        now = _now()
+        with self.db.transaction() as conn:
+            realized = conn.execute(
+                "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
+            ).fetchone()["r"]
+            conn.execute("DELETE FROM positions WHERE run_id = ?", (deployment_id,))
+            for p in snap.get("positions", []):
+                conn.execute(
+                    "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 0.0, ?, ?)",
+                    (deployment_id, p["symbol"], p.get("security_id", ""), p.get("product", ""), int(p["qty"]),
+                     float(p["avg_price"]), p.get("opened_at"), now),
+                )
+            conn.execute(
+                "INSERT OR REPLACE INTO deployment_pnl (deployment_id, ts, realized, unrealized, equity) VALUES (?, ?, ?, ?, ?)",
+                (deployment_id, now, _money(realized), _money(snap.get("unrealized", 0)), _money(snap.get("equity", 0))),
+            )
+
+    # ---- kill switch (RSK-03/04) ------------------------------------------------
+
+    def kill_switch_state(self) -> dict[str, Any]:
+        with self.db.connection() as conn:
+            row = conn.execute("SELECT * FROM kill_switch_events ORDER BY event_id DESC LIMIT 1").fetchone()
+        if row is None or row["action"] != "engage":
+            return {"engaged": False, "since": None, "reason": None, "actor": None}
+        return {"engaged": True, "since": row["ts_utc"], "reason": row["reason"], "actor": row["actor"]}
+
+    def _kill_event(self, action: str, reason: str, actor: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO kill_switch_events (layer, action, reason, actor, ts_utc, deployment_id) VALUES (1, ?, ?, ?, ?, NULL)",
+                (action, reason, actor, _now()),
+            )
+            self._audit(conn, f"risk.kill_switch.{action}", "global", {"reason": reason}, actor)
+
+    def engage_kill_switch(self, reason: str, actor: str = "api") -> dict[str, Any]:
+        reason = (reason or "").strip()
+        if not reason:
+            raise AppError("reason is required", error_code="INVALID_PARAMS", http_status=400)
+        if not self.kill_switch_state()["engaged"]:
+            self._kill_event("engage", reason, actor)
+        with self._lock:
+            workers = dict(self._workers)
+        for dep_id, worker in workers.items():
+            try:
+                state = self.get(dep_id)["state"]
+                if state == "running":
+                    self._transition(dep_id, ("running",), "pausing", action="kill_switch", actor=actor, details={"reason": reason})
+                kill = getattr(worker, "kill", None)
+                (kill or worker.pause)()
+                if state == "running":
+                    self._transition(dep_id, ("pausing",), "paused", action="paused", actor=actor)
+            except Exception as exc:
+                logger.exception("kill switch failed on %s", dep_id)
+                try:
+                    self._transition(dep_id, ("running", "pausing", "paused"), "errored", action="kill_failed",
+                                     actor="system", error=sanitize_text(str(exc)))
+                except AppError:
+                    pass
+        return self.kill_switch_state()
+
+    def release_kill_switch(self, reason: str, actor: str = "api") -> dict[str, Any]:
+        reason = (reason or "").strip()
+        if not reason:
+            raise AppError("reason is required", error_code="INVALID_PARAMS", http_status=400)
+        if self.kill_switch_state()["engaged"]:
+            self._kill_event("release", reason, actor)
+        with self._lock:
+            workers = list(self._workers.values())
+        for worker in workers:
+            fn = getattr(worker, "release_kill", None)
+            if fn is not None:
+                try:
+                    fn()
+                except Exception:
+                    logger.exception("release_kill failed")
+        return self.kill_switch_state()
+
+    # ---- global limits (RSK-01/02) ----------------------------------------------
+
+    _LIMIT_FIELDS = ("max_daily_loss", "max_open_positions", "max_orders_per_day", "max_position_value")
+
+    def get_limits(self) -> dict[str, Any]:
+        with self.db.connection() as conn:
+            row = conn.execute("SELECT * FROM risk_limits WHERE scope='global' AND scope_id=''").fetchone()
+            active = conn.execute(
+                f"SELECT COUNT(*) AS n FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
+            ).fetchone()["n"]
+        limits = {k: (str(row[k]) if row is not None and row[k] is not None else None) for k in self._LIMIT_FIELDS}
+        return {
+            "limits": limits,
+            "updated_at": row["updated_at"] if row else None,
+            "usage": {"active_deployments": int(active)},
+            "kill_switch": self.kill_switch_state(),
+        }
+
+    def put_limits(self, body: dict[str, Any], actor: str = "api") -> dict[str, Any]:
+        unknown = sorted(set(body) - set(self._LIMIT_FIELDS))
+        if unknown:
+            raise AppError(f"Unknown limit {unknown[0]!r}", error_code="INVALID_PARAMS", http_status=400)
+        cur = self.get_limits()["limits"]
+        new = dict(cur)
+        for k, v in body.items():
+            if v is None:
+                new[k] = None
+                continue
+            try:
+                num = Decimal(str(v))
+            except InvalidOperation as exc:
+                raise AppError(f"{k} must be numeric", error_code="INVALID_PARAMS", http_status=400) from exc
+            if num < 0 or (k in ("max_open_positions", "max_orders_per_day") and num != num.to_integral_value()):
+                raise AppError(f"{k} must be a non-negative {'integer' if 'max_o' in k else 'number'}",
+                               error_code="INVALID_PARAMS", http_status=400)
+            new[k] = str(int(num)) if k in ("max_open_positions", "max_orders_per_day") else str(num)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO risk_limits (scope, scope_id, max_daily_loss, max_open_positions, max_orders_per_day, "
+                "max_position_value, updated_at, updated_by) VALUES ('global', '', ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(scope, scope_id) DO UPDATE SET max_daily_loss=excluded.max_daily_loss, "
+                "max_open_positions=excluded.max_open_positions, max_orders_per_day=excluded.max_orders_per_day, "
+                "max_position_value=excluded.max_position_value, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                (new["max_daily_loss"], new["max_open_positions"], new["max_orders_per_day"], new["max_position_value"], _now(), actor),
+            )
+            self._audit(conn, "risk.limits.update", "global", {"before": cur, "after": new}, actor)
+        return self.get_limits()
+
+    def _global_risk(self) -> dict[str, float]:
+        lim = self.get_limits()["limits"]
+        out: dict[str, float] = {}
+        if lim["max_daily_loss"] is not None:
+            out["max_loss_per_day_inr"] = float(lim["max_daily_loss"])
+        if lim["max_open_positions"] is not None:
+            out["max_positions"] = int(lim["max_open_positions"])
+        if lim["max_orders_per_day"] is not None:
+            out["max_orders_per_day"] = int(lim["max_orders_per_day"])
+        if lim["max_position_value"] is not None:
+            out["phase1_live_max_eq_notional"] = float(lim["max_position_value"])
+        return out
+
+    # ---- DEP-07 pre-flight ---------------------------------------------------------
+
+    def preflight(self, deployment_id: str) -> dict[str, Any]:
+        dep = self.get(deployment_id)
+        checks: list[dict[str, Any]] = []
+        try:
+            worker = self._factory({**dep, "global_risk": self._global_risk()})
+            checks.extend(dict(c, blocking=c.get("blocking", True)) for c in worker.preflight())
+        except Exception as exc:  # noqa: BLE001
+            checks.append({"id": "worker", "passed": False, "blocking": True, "detail": sanitize_text(str(exc))})
+        ks = self.kill_switch_state()
+        checks.append({"id": "kill_switch", "passed": not ks["engaged"], "blocking": True,
+                       "detail": "released" if not ks["engaged"] else f"engaged: {ks['reason']}"})
+        checks.append({"id": "mode", "passed": dep["mode"] == "paper", "blocking": True,
+                       "detail": "paper (simulated fills)" if dep["mode"] == "paper" else "live not available until M6"})
+        from ..data.calendar import NSECalendar  # lazy: calendar import is heavy
+
+        try:
+            import pandas as pd
+
+            now = pd.Timestamp.now(tz="Asia/Kolkata")
+            open_now = NSECalendar().is_trading_day(now.date()) and (9, 15) <= (now.hour, now.minute) < (15, 30)
+        except Exception:  # noqa: BLE001
+            open_now = False
+        checks.append({"id": "market_open", "passed": bool(open_now), "blocking": False,
+                       "detail": "market open" if open_now else "market closed (paper loop idles until open)"})
+        return {
+            "deployment_id": deployment_id,
+            "ready": all(c["passed"] for c in checks if c["blocking"]),
+            "checks": checks,
+        }
+
+    # ---- DEP-08..11 reads ------------------------------------------------------------
+
+    def orders(self, deployment_id: str, limit: int = 50, after: tuple[str, str] | None = None) -> tuple[list[dict[str, Any]], bool]:
+        self.get(deployment_id)
+        where, args = ["run_id = ?"], [deployment_id]
+        if after:
+            where.append("(created_at < ? OR (created_at = ? AND order_uid < ?))")
+            args += [after[0], after[0], after[1]]
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY created_at DESC, order_uid DESC LIMIT ?",
+                [*args, limit + 1],
+            ).fetchall()
+            out = []
+            for r in rows[:limit]:
+                fills = conn.execute(
+                    "SELECT price, qty, costs_json, ts_utc FROM fills WHERE order_uid = ? ORDER BY ts_utc", (r["order_uid"],)
+                ).fetchall()
+                out.append(
+                    {
+                        "order_id": r["order_uid"], "broker_order_id": r["broker_order_id"], "symbol": r["symbol"],
+                        "side": r["side"], "order_type": r["order_type"], "qty": r["qty"], "filled_qty": r["filled_qty"],
+                        "state": r["state"], "reject_reason": r["reject_reason"],
+                        "created_at": r["created_at"], "updated_at": r["updated_at"],
+                        "fills": [
+                            {"price": _money(f["price"], 4), "qty": f["qty"], "ts": f["ts_utc"],
+                             "costs": {k: _money(v, 4) for k, v in json.loads(f["costs_json"] or "{}").items()}}
+                            for f in fills
+                        ],
+                    }
+                )
+        return out, len(rows) > limit
+
+    def positions(self, deployment_id: str) -> list[dict[str, Any]]:
+        self.get(deployment_id)
+        with self.db.connection() as conn:
+            rows = conn.execute("SELECT * FROM positions WHERE run_id = ? ORDER BY symbol", (deployment_id,)).fetchall()
+        return [
+            {"symbol": r["symbol"], "security_id": r["security_id"], "product": r["product"], "qty": r["qty"],
+             "avg_price": _money(r["avg_price"], 4), "opened_at": r["opened_at"], "updated_at": r["updated_at"]}
+            for r in rows
+        ]
+
+    def pnl(self, deployment_id: str, since: str | None = None) -> dict[str, Any]:
+        self.get(deployment_id)
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "
+                + ("AND ts > ? " if since else "") + "ORDER BY ts",
+                [deployment_id, since] if since else [deployment_id],
+            ).fetchall()
+            realized = conn.execute(
+                "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
+            ).fetchone()["r"]
+        series = [dict(r) for r in rows]
+        last = series[-1] if series else None
+        return {
+            "deployment_id": deployment_id,
+            "realized": _money(realized),
+            "unrealized": last["unrealized"] if last else "0.00",
+            "equity": last["equity"] if last else None,
+            "series": series,
+        }
+
+    def logs(self, deployment_id: str, level: str | None = None, limit: int = 100, after_id: int | None = None) -> tuple[list[dict[str, Any]], bool]:
+        self.get(deployment_id)
+        where, args = ["deployment_id = ?"], [deployment_id]
+        if level:
+            where.append("level = ?")
+            args.append(level.upper())
+        if after_id:
+            where.append("id < ?")
+            args.append(after_id)
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                f"SELECT id, ts, level, message FROM deployment_logs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",
+                [*args, limit + 1],
+            ).fetchall()
+        return [dict(r) for r in rows[:limit]], len(rows) > limit
+
+    # ---- RSK-05 ---------------------------------------------------------------------------
+
+    def risk_events(self, type_: str | None = None, limit: int = 50, after: tuple[str, str] | None = None) -> tuple[list[dict[str, Any]], bool]:
+        events: list[dict[str, Any]] = []
+        with self.db.connection() as conn:
+            if type_ in (None, "kill_switch"):
+                for r in conn.execute("SELECT * FROM kill_switch_events ORDER BY event_id DESC LIMIT ?", (limit + 50,)):
+                    events.append({"event_id": f"ks-{r['event_id']:012d}", "type": "kill_switch", "ts": r["ts_utc"],
+                                   "action": r["action"], "reason": r["reason"], "actor": r["actor"],
+                                   "deployment_id": r["deployment_id"]})
+            if type_ in (None, "risk_reject"):
+                for r in conn.execute(
+                    "SELECT order_uid, run_id, symbol, reject_reason, created_at FROM orders "
+                    "WHERE state = 'rejected' AND reject_reason IS NOT NULL ORDER BY created_at DESC LIMIT ?", (limit + 50,)
+                ):
+                    events.append({"event_id": f"rj-{r['order_uid']}", "type": "risk_reject", "ts": r["created_at"],
+                                   "action": "reject", "reason": r["reject_reason"], "actor": "risk",
+                                   "deployment_id": r["run_id"], "symbol": r["symbol"]})
+        events.sort(key=lambda e: (e["ts"], e["event_id"]), reverse=True)
+        if after:
+            events = [e for e in events if (e["ts"], e["event_id"]) < after]
+        return events[:limit], len(events) > limit
 
     # ---- recovery / shutdown --------------------------------------------------
 

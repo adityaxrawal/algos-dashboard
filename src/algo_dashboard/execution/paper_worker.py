@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +18,46 @@ from ..db import Database
 from ..errors import AppError
 from ..strategies import registry as strategy_registry
 from ..types import Instrument, Segment
-from .journal import TradeJournal
+from .db_journal import DbJournal
 from .paper import PaperBroker
 from .risk import RiskLimits, RiskManager
 from .runner import LoopConfig, TradingLoop
 
 logger = logging.getLogger(__name__)
+
+
+_CAP_KEYS = (
+    "max_loss_per_day_inr", "max_loss_per_week_inr", "max_loss_per_trade_inr",
+    "max_positions", "max_orders_per_min", "max_orders_per_day", "phase1_live_max_eq_notional",
+)
+
+
+def effective_limits(deployment: dict[str, Any]) -> RiskLimits:
+    """Global limits and the deployment's own limits merged; the tighter cap wins."""
+    limits = RiskLimits()
+    merged: dict[str, float] = {}
+    for src in (deployment.get("global_risk") or {}, deployment.get("risk") or {}):
+        for k, v in src.items():
+            if k not in _CAP_KEYS:
+                continue
+            merged[k] = min(float(v), merged[k]) if k in merged else float(v)
+    for k, v in merged.items():
+        cur = getattr(limits, k)
+        setattr(limits, k, int(v) if isinstance(cur, int) and not isinstance(cur, bool) else float(v))
+    return limits
+
+
+class _ThreadLogHandler(logging.Handler):
+    """Captures log records emitted by one worker thread into a bounded buffer."""
+
+    def __init__(self, thread_name: str, buf: deque) -> None:
+        super().__init__(level=logging.INFO)
+        self._thread_name = thread_name
+        self._buf = buf
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.threadName == self._thread_name:
+            self._buf.append((record.levelname, record.getMessage()[:500]))
 
 
 def _instrument_from_row(row: dict[str, Any]) -> Instrument:
@@ -60,6 +95,8 @@ class PaperWorker:
         self._loop: TradingLoop | None = None
         self._stopping = False
         self.exited_normally = False
+        self._logs: deque[tuple[str, str]] = deque(maxlen=1000)
+        self._log_handler: _ThreadLogHandler | None = None
 
     # ---- resolution ---------------------------------------------------------
 
@@ -110,12 +147,7 @@ class PaperWorker:
             raise AppError("no quote feed available", error_code="PRECONDITION_FAILED", http_status=412)
 
         capital = float(self.d["capital"])
-        risk_over = {k: v for k, v in (self.d.get("risk") or {}).items()}
-        limits = RiskLimits()
-        for k, v in risk_over.items():
-            cur = getattr(limits, k)
-            setattr(limits, k, int(v) if isinstance(cur, int) else float(v))
-        risk = RiskManager(limits=limits)
+        risk = RiskManager(limits=effective_limits(self.d))
         broker = PaperBroker(starting_capital=capital, cost_model=CostModel())
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(
@@ -127,11 +159,21 @@ class PaperWorker:
             cost_model=CostModel(),
             starting_capital=capital,
             risk=risk,
-            journal=TradeJournal(self.journal_root),
+            journal=DbJournal(
+                self.journal_root, db=self.db, deployment_id=self.d["deployment_id"], instruments=instruments
+            ),
             clock=self._clock,
+            on_event=self._on_event,
         )
-        self._thread = threading.Thread(target=self._run, daemon=True, name=f"paper-{self.d['deployment_id']}")
+        name = f"paper-{self.d['deployment_id']}"
+        self._log_handler = _ThreadLogHandler(name, self._logs)
+        logging.getLogger("algo_dashboard").addHandler(self._log_handler)
+        self._thread = threading.Thread(target=self._run, daemon=True, name=name)
         self._thread.start()
+
+    def _on_event(self, kind: str, payload: dict[str, Any], *_: Any) -> None:
+        if kind == "alert":
+            self._logs.append(("WARNING", str(payload.get("msg", payload))[:500]))
 
     def _run(self) -> None:
         try:
@@ -141,6 +183,46 @@ class PaperWorker:
             self.exited_normally = not self._stopping and not getattr(self._loop.risk, "kill_switch", False)
         except Exception:
             logger.exception("paper worker %s crashed", self.d["deployment_id"])
+
+    def kill(self) -> None:
+        """Global kill switch: block entries, flatten, pause (loop keeps managing the session)."""
+        if self._loop:
+            loop = self._loop
+            with loop._state_lock:
+                loop.risk.engage_kill_switch()
+                loop.square_off()
+                loop._square_off_done = False  # keep the EOD square-off armed for after a release/resume
+                loop.pause()
+
+    def release_kill(self) -> None:
+        if self._loop:
+            self._loop.reset_kill_switch()
+            self._loop.pause()  # reset_kill_switch keeps pause state; stay paused until resumed
+
+    def snapshot(self) -> dict[str, Any]:
+        loop = self._loop
+        if loop is None:
+            return {}
+        with loop._state_lock:
+            prices = dict(loop.prices)
+            margins = {s: i.margin_pct for s, i in loop.instruments.items()}
+            positions = [
+                {
+                    "symbol": sym, "security_id": loop.instruments[sym].security_id if sym in loop.instruments else "",
+                    "product": p.product.value, "qty": int(p.quantity), "avg_price": float(p.avg_price),
+                    "opened_at": str(p.opened_at) if p.opened_at is not None else None,
+                }
+                for sym, p in loop.portfolio.positions.items() if p.is_open
+            ]
+            unrealized = sum(p.unrealized(prices[sym]) for sym, p in loop.portfolio.positions.items() if p.is_open and sym in prices)
+            equity = loop.portfolio.equity(prices, margins)
+        return {"equity": float(equity), "unrealized": float(unrealized), "positions": positions}
+
+    def drain_logs(self) -> list[tuple[str, str]]:
+        out = []
+        while self._logs:
+            out.append(self._logs.popleft())
+        return out
 
     def pause(self) -> None:
         if self._loop:
@@ -156,6 +238,9 @@ class PaperWorker:
             self._loop.request_stop()
         if self._thread:
             self._thread.join(timeout=10)
+        if self._log_handler is not None:
+            logging.getLogger("algo_dashboard").removeHandler(self._log_handler)
+            self._log_handler = None
 
     def alive(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
