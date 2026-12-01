@@ -7,6 +7,8 @@ import { ErrorCard } from "../components/terminal/QueryStates";
 import { useUrlState } from "../hooks/useUrlState";
 import { useTerminalStore } from "../store/terminalStore";
 import { SchemaForm } from "./backtest/SchemaForm";
+import { PipelinePanel } from "./strategy/PipelinePanel";
+import type { WorkspaceId } from "../types/terminal";
 
 /** Strategy library (F2) — STR-01..07 + the promotion gate (20 paper sessions + approved review before live). */
 
@@ -66,7 +68,7 @@ function Detail({ strategyId }: { strategyId: string }) {
   const overwrite = useMutation({ mutationFn: () => v1.updatePreset(strategyId, presetId, { params }), onSuccess: () => done("Preset updated"), onError: fail });
   const rename = useMutation({ mutationFn: () => v1.updatePreset(strategyId, presetId, { name: name.trim() }), onSuccess: () => { setName(""); done("Preset renamed"); }, onError: fail });
   const del = useMutation({ mutationFn: () => v1.deletePreset(strategyId, presetId), onSuccess: () => { setPresetId(""); done("Preset deleted"); }, onError: fail });
-  const goto = (ws: "F4_BACKTEST" | "F1_FLEET") => {
+  const goto = (ws: WorkspaceId) => {
     const url = new URL(window.location.href);
     url.searchParams.set("strategy", strategyId);
     if (presetId) url.searchParams.set("preset", presetId); else url.searchParams.delete("preset");
@@ -75,6 +77,7 @@ function Detail({ strategyId }: { strategyId: string }) {
   };
   return (
     <div className="stack">
+      <PipelinePanel strategyId={strategyId} onGo={(ws) => (ws === "F2_STRATEGY" ? document.querySelector("[aria-label='Promotion gate']")?.scrollIntoView({ block: "center" }) : goto(ws))} />
       <div className="panel">
         <div className="panel-head"><span>{strategyId} — PARAMETERS &amp; PRESETS</span>
           <div style={{ display: "flex", gap: 6 }}>

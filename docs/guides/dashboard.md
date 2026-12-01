@@ -81,6 +81,12 @@ load), "use in backtest" / "deploy" (pre-fills F4/F1 via the URL), and the **pro
 sessions `n/20`, latest review, approve (disabled until 20 sessions) / reject with reviewer + notes. Badge `LIVE ALLOWED`
 only when sessions ≥ 20 and the latest review is an approval.
 
+**Pipeline** panel (top of the selected strategy): BACKTEST → RESEARCH (recommended, never gates) → PAPER (`n/20` qualifying
+sessions) → REVIEW → LIVE, each with state (done / next / todo / blocked / loading), a GO button to the screen where the work
+happens (strategy and preset pre-filled via the URL), and a one-line "NEXT" hint. It only presents what the API already serves
+(completed backtest runs, research history, promotion status); the live gate itself is the server's `promotion.passed` and is never
+recomputed in the UI. A rejected review shows as blocked; a missing/loading answer shows `…`, never a false "done".
+
 **New strategy** panel (below the library): pick an id and a template and it shows the exact `algod new-strategy` command plus every file
 it would generate. The web app never writes code; run the command in a terminal (STR-10).
 

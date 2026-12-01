@@ -1237,3 +1237,21 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 .subtab-hint { margin-left: 6px; font-size: var(--fs-micro); color: var(--text-dim); font-weight: 400; }
 .tab-btn.active .subtab-hint { color: var(--amber); opacity: 0.7; }
 @media (max-width: 768px) { .navbar { flex-direction: column; } .mode-tabs { border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; } .subtab-hint { display: none; } }
+
+/* ============================================================
+   Strategy pipeline — redesign P4
+   ============================================================ */
+.pipe { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
+.pipe-step { position: relative; padding: var(--sp-3); border: 1px solid var(--border); margin-left: -1px; display: flex; flex-direction: column; gap: 6px; min-width: 0; background: var(--bg-panel); }
+.pipe-step:first-child { margin-left: 0; }
+.pipe-head { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: var(--fs-chrome); font-weight: 700; letter-spacing: 0.06em; }
+.pipe-mark { width: 14px; text-align: center; }
+.pipe-detail { font-size: var(--fs-micro); color: var(--text-muted); min-height: 2.4em; }
+.pipe-opt { font-size: var(--fs-micro); color: var(--cyan); border: 1px solid var(--cyan); padding: 0 3px; font-weight: 400; }
+.pipe-done { border-color: var(--pos); } .pipe-done .pipe-mark, .pipe-done .pipe-label { color: var(--pos); }
+.pipe-active .pipe-mark, .pipe-active .pipe-label { color: var(--amber); }
+.pipe-next { border-color: var(--amber); background: var(--amber-dim); z-index: 1; }
+.pipe-blocked { border-color: var(--neg); } .pipe-blocked .pipe-mark, .pipe-blocked .pipe-label { color: var(--neg); }
+.pipe-todo .pipe-label, .pipe-unknown .pipe-label { color: var(--text-muted); }
+.pipe-step .btn { align-self: flex-start; }
+@media (max-width: 900px) { .pipe { grid-template-columns: minmax(0, 1fr); } .pipe-step { margin-left: 0; margin-top: -1px; } .pipe-detail { min-height: 0; } }

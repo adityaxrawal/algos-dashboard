@@ -171,6 +171,16 @@ test("F2: presets CRUD and the promotion gate", async ({ page }) => {
   await page.getByText("reference-sma", { exact: true }).first().click();
   await expect(page.getByText(/Qualifying paper sessions: 20\/20/)).toBeVisible();
   await expect(page.getByText("LIVE ALLOWED")).toBeVisible();
+  // P4: the pipeline panel shows the five steps and mirrors the server's gate (seeded: 20/20 sessions + approved review)
+  const pipe = page.getByLabel("Strategy pipeline");
+  await expect(pipe.getByRole("listitem")).toHaveCount(5);
+  await expect(pipe.getByLabel("PAPER: done")).toContainText("20/20 qualifying sessions");
+  await expect(pipe.getByLabel("LIVE: done")).toBeVisible();
+  await expect(pipe.getByText(/Gate passed/)).toBeVisible();
+  await pipe.getByLabel("BACKTEST", { exact: false }).getByRole("button").click(); // GO/OPEN → Backtest lab, strategy pre-filled
+  await expect(page.locator(".panel-head", { hasText: "BACKTEST LAB" }).first()).toBeVisible();
+  await page.keyboard.press("F2");
+  await page.getByText("reference-sma", { exact: true }).first().click();
   await page.getByLabel("preset name").fill("e2e-fast");
   await page.getByRole("button", { name: "SAVE AS" }).click();
   await expect(page.getByRole("option", { name: "e2e-fast" })).toHaveCount(1);
