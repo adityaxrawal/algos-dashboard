@@ -26,6 +26,7 @@ from ..data.calendar import NSECalendar
 from ..data.store import BarStore
 from ..db import Database
 from ..errors import AppError
+from ..sizing import SizingConfig
 from ..strategies import registry as strategy_registry
 from ..types import Instrument, Segment
 
@@ -164,6 +165,13 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
                 details={k: "invalid"},
             )
 
+    from ..sizing import SizingError
+
+    try:
+        sizing = SizingConfig.from_dict(body.get("sizing")).to_dict()
+    except SizingError as exc:
+        raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "sizing"}) from exc
+
     return {
         "strategy_id": strategy_id,
         "symbols": symbols,
@@ -184,6 +192,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "cost_overrides": {str(k): float(v) for k, v in cost_overrides.items()},
         "risk": {str(k): float(v) for k, v in risk_in.items()},
         "oos_split_date": oos_split,
+        "sizing": sizing,
     }
 
 
@@ -400,6 +409,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         force_intraday_squareoff=config["force_intraday_squareoff"],
         calendar=NSECalendar(),
         allow_overnight=config["allow_overnight"],
+        sizing=SizingConfig.from_dict(config.get("sizing")),
     )
     benchmark = None
     if config["benchmark"]:

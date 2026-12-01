@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from ..accounting import apply_fill_accounting, mark_to_market_equity
+from ..sizing import SizingConfig, compute_qty
 from ..types import (
     Instrument,
     OrderIntent,
@@ -80,6 +81,40 @@ class Context:
     benchmark_history: dict[str, pd.DataFrame] = field(default_factory=dict)
     diagnostics: dict[str, int] = field(default_factory=dict)
     skip_log: dict[str, dict[str, int]] = field(default_factory=dict)
+    sizing: SizingConfig | None = None
+
+    def daily_vol(self, symbol: str, lookback: int = 20) -> float | None:
+        """Std-dev of the last `lookback` daily close-to-close returns (None until enough history)."""
+        frame = self.daily_history.get(symbol)
+        if frame is None or len(frame) < lookback + 1:
+            return None
+        closes = frame["close"].iloc[-(lookback + 1):].to_numpy(dtype=float)
+        if (closes <= 0).any():
+            return None
+        returns = np.diff(np.log(closes))
+        return float(returns.std(ddof=1)) if len(returns) > 1 else None
+
+    def size(self, symbol: str, stop: float | None = None, price: float | None = None) -> int:
+        """Quantity for a new entry per the run's sizing config (UI-selected); 0 = cannot size.
+
+        Without a config this is one lot, the old fallback. `stop` is required by `risk_per_trade`.
+        """
+        inst = self.instruments.get(symbol)
+        lot = max(int((inst.lot_size if inst is not None else 1) or 1), 1)
+        cfg = self.sizing
+        if cfg is None:
+            return lot
+        px = float(price if price is not None else self.last_prices.get(symbol, 0.0))
+        return compute_qty(
+            cfg,
+            price=px,
+            equity=self.equity,
+            cash=self.cash,
+            lot_size=lot,
+            margin_rate=float((inst.margin_pct if inst is not None else 1.0) or 1.0),
+            stop=stop,
+            daily_vol=self.daily_vol(symbol, cfg.vol_lookback) if cfg.mode == "vol_target" else None,
+        )
 
     def record_skip(self, reason: str, count: int = 1) -> None:
         self.diagnostics[reason] = self.diagnostics.get(reason, 0) + count
@@ -138,7 +173,9 @@ class BacktestEngine:
         fno_squareoff_time: time = time(15, 10),
         calendar=None,
         allow_overnight: bool = False,
+        sizing: SizingConfig | None = None,
     ) -> None:
+        self.sizing = sizing
         self.instruments = instruments
         self.costs = cost_model or CostModel()
         self.starting_capital = starting_capital
@@ -622,6 +659,7 @@ class BacktestEngine:
             daily_history=daily_history or {},
             diagnostics=self._diagnostics,
             skip_log=self._skip_log,
+            sizing=self.sizing,
         )
 
     def _bump_skip(self, reason: str, ts, count: int = 1) -> None:

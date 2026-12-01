@@ -21,6 +21,7 @@ from typing import Any, Protocol
 
 from ..db import Database
 from ..errors import AppError, sanitize_text
+from ..sizing import SizingConfig, SizingError
 from ..strategies import registry as strategy_registry
 from .orders import split_fill_costs
 
@@ -97,6 +98,7 @@ class DeploymentService:
             "instrument_ids": cfg.get("instrument_ids", []),
             "session": cfg.get("session", {}),
             "risk": cfg.get("risk", {}),
+            "sizing": cfg.get("sizing") or SizingConfig().to_dict(),
             "capital": row["capital"],
             "created_at": row["created_at"],
             "started_at": row["started_at"],
@@ -266,6 +268,11 @@ class DeploymentService:
             if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) < 0:
                 raise AppError("risk values must be numbers >= 0", error_code="INVALID_PARAMS", http_status=400, details={k: "invalid"})
 
+        try:
+            sizing = SizingConfig.from_dict(body.get("sizing")).to_dict()
+        except SizingError as exc:
+            raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "sizing"}) from exc
+
         deployment_id = f"dep-{uuid.uuid4().hex[:12]}"
         now = _now()
         with self.db.transaction() as conn:
@@ -276,7 +283,7 @@ class DeploymentService:
                     deployment_id,
                     strategy_id,
                     mode,
-                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk}),
+                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing}),
                     json.dumps(params),
                     str(capital),
                     now,

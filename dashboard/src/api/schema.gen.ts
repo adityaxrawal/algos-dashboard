@@ -2056,6 +2056,13 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Sizing
+             * @default {}
+             */
+            sizing: {
+                [key: string]: unknown;
+            };
+            /**
              * Slippage Bps
              * @default 5
              */
@@ -2136,6 +2143,13 @@ export interface components {
              * @default {}
              */
             session: {
+                [key: string]: unknown;
+            };
+            /**
+             * Sizing
+             * @default {}
+             */
+            sizing: {
                 [key: string]: unknown;
             };
             /** Strategy Id */

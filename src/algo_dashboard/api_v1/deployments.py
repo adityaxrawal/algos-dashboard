@@ -95,6 +95,7 @@ class DeploymentCreate(BaseModel):
     capital: str
     session: dict[str, Any] = {}
     risk: dict[str, Any] = {}
+    sizing: dict[str, Any] = {}
 
 
 @router.post("/deployments", status_code=201)

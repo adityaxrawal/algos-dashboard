@@ -34,6 +34,7 @@ from ..errors import (
     atomic_write_json as _atomic_write_json,
 )
 from ..logging_setup import log_context
+from ..sizing import SizingConfig
 from ..types import Instrument, OrderIntent, OrderType, Position, ProductType, Side
 from .broker import Broker
 from .feed import QuoteFeed
@@ -66,6 +67,7 @@ class LoopConfig:
     order_wait_s: float = 0.5           # bounded synchronous wait before async reconciliation
     reconcile_interval_s: float = 15.0  # continuous periodic broker position/order sync
     enable_protective_stops: bool = False  # exchange-side SL / SL-L placement after fills
+    sizing: dict | None = None             # SizingConfig.to_dict(): what ctx.size() returns (UI-selected)
 
 
 class LiveBarBuilder:
@@ -218,6 +220,7 @@ class TradingLoop:
         self.feed = feed
         self.instruments = instruments
         self.cfg = config or LoopConfig()
+        self._sizing = SizingConfig.from_dict(self.cfg.sizing) if self.cfg.sizing else None
         self.costs = cost_model or CostModel()
         self._clock = clock or (lambda: pd.Timestamp.now(tz="Asia/Kolkata"))
         self.risk = risk or RiskManager(
@@ -1141,4 +1144,5 @@ class TradingLoop:
             pending_symbols=pending,
             daily_history=self.daily_history,
             benchmark_history=self.benchmark_history,
+            sizing=self._sizing,
         )

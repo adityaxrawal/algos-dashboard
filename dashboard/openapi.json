@@ -92,6 +92,12 @@
             "title": "Risk",
             "type": "object"
           },
+          "sizing": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Sizing",
+            "type": "object"
+          },
           "slippage_bps": {
             "default": 5,
             "title": "Slippage Bps",
@@ -224,6 +230,12 @@
             "additionalProperties": true,
             "default": {},
             "title": "Session",
+            "type": "object"
+          },
+          "sizing": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Sizing",
             "type": "object"
           },
           "strategy_id": {
