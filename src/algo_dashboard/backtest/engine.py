@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from datetime import time
+from datetime import date, time, timedelta
 from typing import Protocol
 
 import numpy as np
 import pandas as pd
 
 from ..accounting import apply_fill_accounting, mark_to_market_equity
+from ..data.fno_reference import parse_contract_symbol
 from ..sizing import SizingConfig, compute_qty
 from ..types import (
     Instrument,
@@ -177,7 +178,16 @@ class BacktestEngine:
         allow_overnight: bool = False,
         sizing: SizingConfig | None = None,
         fill_model: FillModel | None = None,
+        allow_short_options: bool = False,
+        short_option_margin_pct: float = 0.15,
+        expiry_exit_days: int = 1,
+        index_expiry_exit_days: int = 0,
     ) -> None:
+        self.allow_short_options = allow_short_options
+        self.short_option_margin_pct = float(short_option_margin_pct)
+        self.expiry_exit_days = int(expiry_exit_days)
+        self.index_expiry_exit_days = int(index_expiry_exit_days)
+        self._margin_override: dict[str, float] = {}  # short options: margin rate on the PREMIUM that equals pct x spot
         self.sizing = sizing
         self.fill = fill_model or FillModel()
         self._data: dict[str, pd.DataFrame] = {}
@@ -361,6 +371,7 @@ class BacktestEngine:
                 self._enforce_intraday_squareoff(ts, data, present_bars, last_prices)
             if self.enforce_max_hold:
                 self._enforce_max_hold(ts, data, present_bars, last_prices)
+            self._enforce_expiry(ts, data, present_bars, last_prices)
 
             visible_prices = (
                 {s: p for s, p in last_prices.items() if s in allowed}
@@ -418,7 +429,7 @@ class BacktestEngine:
 
     def _invested_capital(self) -> float:
         return sum(
-            abs(pos.quantity) * pos.avg_price * self.instruments[sym].margin_pct
+            abs(pos.quantity) * pos.avg_price * self._margin_override.get(sym, self.instruments[sym].margin_pct)
             for sym, pos in self.positions.items()
             if pos.is_open and sym in self.instruments
         )
@@ -526,6 +537,85 @@ class BacktestEngine:
                 self._apply_fill(order, fill_price if fill_price is not None else price, ts)
                 self.pending = [o for o in self.pending if o.intent.symbol != sym]
                 self._hold_bars.pop(sym, None)
+
+    # ---- F&O: short-option margin, uncovered flag, expiry ------------------------------------------
+
+    def _spot_at(self, sym: str, ts: pd.Timestamp) -> float | None:
+        frame = self._data.get(sym)
+        if frame is None or "spot" not in frame.columns:
+            return None
+        pos = frame.index.searchsorted(ts, side="right") - 1
+        if pos < 0:
+            return None
+        v = float(frame["spot"].iloc[pos])
+        return v if v > 0 else None
+
+    def _margin_for_fill(self, sym: str, inst: Instrument, intent: OrderIntent, prev_qty: int, price: float, ts: pd.Timestamp) -> tuple[float, bool]:
+        """(margin rate on the traded price, whether this fill OPENS a short option). A short option ties up
+        `short_option_margin_pct` of the UNDERLYING's value, expressed as a rate on the (small) premium."""
+        is_opt = inst.instrument_type.upper().startswith("OPT")
+        if is_opt and (prev_qty < 0 or (prev_qty == 0 and intent.side == Side.SELL)):
+            if sym in self._margin_override:
+                return self._margin_override[sym], False
+            spot = self._spot_at(sym, ts)
+            if spot and price > 0:
+                return self.short_option_margin_pct * spot / price, prev_qty == 0
+            return inst.margin_pct, prev_qty == 0
+        return self._margin_override.get(sym, inst.margin_pct), False
+
+    def _note_short_option_entry(self, sym: str, inst: Instrument, rate: float) -> None:
+        self._margin_override[sym] = rate
+        info = parse_contract_symbol(sym) or {"underlying": inst.underlying, "expiry": inst.expiry}
+        hedged = False
+        for other, p in self.positions.items():
+            if other == sym or p.quantity <= 0:
+                continue
+            o = parse_contract_symbol(other)
+            if o and o["kind"] == "OPT" and o["underlying"] == info["underlying"] and o["expiry"] == info["expiry"]:
+                hedged = True
+                break
+        if not hedged:
+            self._diagnostics["uncovered_short_option_entries"] = self._diagnostics.get("uncovered_short_option_entries", 0) + 1
+
+    def _exit_date(self, expiry: date, days: int) -> date:
+        d = expiry
+        for _ in range(days):
+            d = self.calendar.prev_trading_day(d) if self.calendar is not None else d - timedelta(days=1)
+        return d
+
+    def _enforce_expiry(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int], last_prices: dict[str, float]) -> None:
+        """Index F&O cash-settles at the last bar of expiry day; stock F&O is closed `expiry_exit_days` trading days
+        before expiry (no physical settlement is modelled — it is counted as `physical_settlement_avoided`)."""
+        today = ts.date()
+        for sym, pos in list(self.positions.items()):
+            inst = self.instruments.get(sym)
+            if not pos.is_open or inst is None or inst.expiry is None:
+                continue
+            is_index = inst.instrument_type.upper().endswith("IDX")
+            days = self.index_expiry_exit_days if is_index else self.expiry_exit_days
+            row = present_bars.get(sym)
+            if is_index and days == 0:
+                last_bar = row is not None and (row + 1 >= len(data[sym]) or data[sym].index[row + 1].date() != today)
+                due = today > inst.expiry or (today == inst.expiry and last_bar)
+                reason = "expiry settlement"
+                price = float(data[sym]["close"].iloc[row]) if row is not None else last_prices.get(sym)
+            else:
+                due = today >= self._exit_date(inst.expiry, days)
+                reason = "expiry exit"
+                price = float(data[sym]["open"].iloc[row]) if row is not None else last_prices.get(sym)
+            if not due or price is None:
+                continue
+            intent = OrderIntent(
+                symbol=sym, side=Side.SELL if pos.quantity > 0 else Side.BUY, quantity=abs(pos.quantity),
+                order_type=OrderType.MARKET, product=pos.product, tag=pos.tag or "expiry", reason=reason,
+            )
+            order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
+            fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts)
+            self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+            self.pending = [o for o in self.pending if o.intent.symbol != sym]
+            self._diagnostics["expiry_forced_close"] = self._diagnostics.get("expiry_forced_close", 0) + 1
+            if not is_index:
+                self._diagnostics["physical_settlement_avoided"] = self._diagnostics.get("physical_settlement_avoided", 0) + 1
 
     def _enforce_intraday_squareoff(
         self,
@@ -673,7 +763,7 @@ class BacktestEngine:
         _bump_day(self._skip_log, ts, reason, count)
 
     def _equity(self, last_prices: dict[str, float]) -> float:
-        margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        margin_rates = {s: self._margin_override.get(s, i.margin_pct) for s, i in self.instruments.items()}
         return mark_to_market_equity(self.cash, self.positions, last_prices, margin_rates)
 
     def _queue(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float = 0.0) -> None:
@@ -682,7 +772,7 @@ class BacktestEngine:
         inst = self.instruments[intent.symbol]
         pos = self.positions.get(intent.symbol)
         is_reducing = pos is not None and pos.is_open and (pos.quantity * intent.side.sign < 0)
-        if not is_reducing and inst.instrument_type.upper().startswith("OPT") and intent.side == Side.SELL:
+        if not self.allow_short_options and not is_reducing and inst.instrument_type.upper().startswith("OPT") and intent.side == Side.SELL:
             self._bump_skip("skipped_option_short", ts)
             self._rejected_count += 1
             self.order_log.append(_order_row(ts, intent, "rejected", "short options disallowed"))
@@ -865,6 +955,7 @@ class BacktestEngine:
 
         pos = self.positions.setdefault(sym, Position(symbol=sym))
         prev_qty = pos.quantity
+        margin_rate, opens_short_option = self._margin_for_fill(sym, inst, intent, prev_qty, price, ts)
         acc = apply_fill_accounting(
             prev_qty=prev_qty,
             prev_avg=pos.avg_price,
@@ -872,7 +963,7 @@ class BacktestEngine:
             side_sign=intent.side.sign,
             price=price,
             total_cost=total_cost,
-            margin_rate=inst.margin_pct,
+            margin_rate=margin_rate,
         )
 
         if acc.opened_or_scaled:
@@ -882,6 +973,8 @@ class BacktestEngine:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
             self.cash += acc.cash_delta
+            if opens_short_option:
+                self._note_short_option_entry(sym, inst, margin_rate)
             if prev_qty == 0:
                 self._hold_bars[sym] = 0
                 self._hold_last_date.pop(sym, None)
@@ -986,6 +1079,8 @@ class BacktestEngine:
             else:
                 pos.quantity = acc.new_qty
 
+        if not pos.is_open:
+            self._margin_override.pop(sym, None)
         self.fill_log.append(
             {
                 "ts": ts,

@@ -112,7 +112,7 @@ def test_migration_fresh_and_upgrade(tmp_path):
     fresh = tmp_path / "fresh.db"
     conn = sqlite3.connect(fresh)
     conn.row_factory = sqlite3.Row
-    assert apply_migrations(conn) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert apply_migrations(conn) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"instruments", "candle_coverage"} <= tables
     assert "configs" not in tables
@@ -146,7 +146,7 @@ def test_migration_fresh_and_upgrade(tmp_path):
         "VALUES ('bt_x', 'legacy-strategy', 'h', 'g', 'd', '2026-01-01', '2026-02-01', '5m', 'completed', 'x')"
     )
     conn.commit()
-    assert apply_migrations(conn) == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert apply_migrations(conn) == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     assert conn.execute("SELECT COUNT(*) FROM backtest_runs").fetchone()[0] == 0
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"instruments", "candle_coverage", "watchlists", "settings"} <= tables

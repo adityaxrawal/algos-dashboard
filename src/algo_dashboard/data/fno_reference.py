@@ -1,0 +1,214 @@
+"""F&O reference data for backtests: lot-size history, expiry rules, expiry generation, contract symbols.
+
+Both tables are EDITABLE and every row carries `verified`. The seeds are deliberately thin and flagged unverified:
+lot sizes are the current values applied to all dates, and expiry rules are best-recall weekday rules (Thursday until
+2025-08-31, Tuesday from 2025-09-01). A backtest that touches an unverified lot size says so in its warnings — enter
+the real history in F8 (or import a CSV) and mark it verified.
+
+Limits: holiday shifting uses `NSECalendar`, which only knows 2024–2026 holidays; earlier expiries that fell on a
+holiday are not shifted. Rule weekday: 0=Mon … 6=Sun. `*` is the wildcard underlying (used for stock F&O).
+"""
+
+from __future__ import annotations
+
+import calendar as _cal
+import re
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from ..db import Database
+from ..errors import AppError
+from .calendar import NSECalendar
+
+KINDS = ("weekly", "monthly")
+MAX_LOT = 1_000_000
+
+
+def _bad(msg: str) -> AppError:
+    return AppError(msg, error_code="INVALID_PARAMS", http_status=400)
+
+
+def _iso(d: str) -> str:
+    try:
+        return date.fromisoformat(str(d).strip()).isoformat()
+    except ValueError as exc:
+        raise _bad("dates must be YYYY-MM-DD") from exc
+
+
+# ---- expiry generation -------------------------------------------------------------------------------------
+
+
+def _rule_at(rules: list[dict[str, Any]], d: date) -> dict[str, Any] | None:
+    best = None
+    for r in sorted(rules, key=lambda r: r["effective_from"]):
+        if r["effective_from"] <= d.isoformat():
+            best = r
+    return best
+
+
+def _shift_back(d: date, cal: NSECalendar) -> date:
+    while not cal.is_trading_day(d):
+        d -= timedelta(days=1)
+    return d
+
+
+def generate_expiries(rules: list[dict[str, Any]], kind: str, start: date, end: date, cal: NSECalendar) -> list[date]:
+    """Expiry dates in [start, end] (weekday rule, shifted back over holidays). No applicable rule -> none."""
+    out: set[date] = set()
+    if kind == "weekly":
+        d = start
+        while d <= end + timedelta(days=7):
+            r = _rule_at(rules, d)
+            if r is not None and d.weekday() == r["weekday"]:
+                out.add(_shift_back(d, cal))
+            d += timedelta(days=1)
+    else:
+        y, m = start.year, start.month
+        while (y, m) <= (end.year, end.month):
+            first = date(y, m, 1)
+            r = _rule_at(rules, first)
+            if r is not None:
+                last = date(y, m, _cal.monthrange(y, m)[1])
+                while last.weekday() != r["weekday"]:
+                    last -= timedelta(days=1)
+                out.add(_shift_back(last, cal))
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return sorted(x for x in out if start <= x <= end)
+
+
+# ---- contract symbols ----------------------------------------------------------------------------------------
+
+_OPT = re.compile(r"^([A-Z0-9&]+)-(\d{2}[A-Z]{3}\d{4})-(\d+(?:\.\d+)?)-(CE|PE)$")
+_FUT = re.compile(r"^([A-Z0-9&]+)-FUT-(\d{2}[A-Z]{3}\d{4})$")
+
+
+def _fmt_date(d: date) -> str:
+    return d.strftime("%d%b%Y").upper()
+
+
+def _parse_date(s: str) -> date | None:
+    try:
+        return datetime.strptime(s.title(), "%d%b%Y").date()
+    except ValueError:
+        return None
+
+
+def format_option_symbol(underlying: str, expiry: date, strike: float, option_type: str) -> str:
+    k = f"{strike:.2f}".rstrip("0").rstrip(".") if float(strike) != int(strike) else str(int(strike))
+    return f"{underlying.upper()}-{_fmt_date(expiry)}-{k}-{option_type.upper()}"
+
+
+def format_future_symbol(underlying: str, expiry: date) -> str:
+    return f"{underlying.upper()}-FUT-{_fmt_date(expiry)}"
+
+
+def parse_contract_symbol(symbol: str) -> dict[str, Any] | None:
+    if m := _OPT.match(symbol):
+        exp = _parse_date(m.group(2))
+        return None if exp is None else {"underlying": m.group(1), "kind": "OPT", "expiry": exp, "strike": float(m.group(3)), "option_type": m.group(4)}
+    if m := _FUT.match(symbol):
+        exp = _parse_date(m.group(2))
+        return None if exp is None else {"underlying": m.group(1), "kind": "FUT", "expiry": exp, "strike": None, "option_type": None}
+    return None
+
+
+# ---- store ---------------------------------------------------------------------------------------------------------
+
+
+class FnoReference:
+    def __init__(self, db: Database, calendar: NSECalendar | None = None) -> None:
+        self.db, self.cal = db, calendar or NSECalendar()
+
+    # lot sizes
+    def lot_sizes(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        sql, args = "SELECT * FROM lot_sizes", ()
+        if symbol:
+            sql, args = sql + " WHERE symbol = ?", (symbol.strip().upper(),)
+        with self.db.connection() as conn:
+            return [{**dict(r), "verified": bool(r["verified"])} for r in conn.execute(sql + " ORDER BY symbol, effective_from", args)]
+
+    def set_lot_size(self, symbol: str, effective_from: str, lot_size: int, verified: bool = False, note: str = "", source: str = "manual") -> dict[str, Any]:
+        sym = str(symbol or "").strip().upper()
+        if not sym:
+            raise _bad("symbol is required")
+        eff = _iso(effective_from)
+        if not (isinstance(lot_size, int) and not isinstance(lot_size, bool) and 1 <= lot_size <= MAX_LOT):
+            raise _bad(f"lot_size must be a whole number in [1, {MAX_LOT}]")
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO lot_sizes (symbol, effective_from, lot_size, verified, source, note) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(symbol, effective_from) DO UPDATE SET lot_size=excluded.lot_size, verified=excluded.verified, "
+                "source=excluded.source, note=excluded.note",
+                (sym, eff, lot_size, int(verified), source, note or ""),
+            )
+        return {"symbol": sym, "effective_from": eff, "lot_size": lot_size, "verified": bool(verified), "source": source, "note": note or ""}
+
+    def delete_lot_size(self, symbol: str, effective_from: str) -> None:
+        with self.db.transaction() as conn:
+            n = conn.execute("DELETE FROM lot_sizes WHERE symbol = ? AND effective_from = ?", (symbol.strip().upper(), effective_from)).rowcount
+        if n == 0:
+            raise AppError("Unknown lot-size entry", error_code="NOT_FOUND", http_status=404)
+
+    def lot_size_on(self, symbol: str, when: date) -> tuple[int, bool] | None:
+        with self.db.connection() as conn:
+            r = conn.execute(
+                "SELECT lot_size, verified FROM lot_sizes WHERE symbol = ? AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1",
+                (symbol.strip().upper(), when.isoformat()),
+            ).fetchone()
+        return None if r is None else (int(r["lot_size"]), bool(r["verified"]))
+
+    def unverified_lot_symbols(self, symbol: str, start: date, end: date) -> list[str]:
+        """[symbol] when any lot-size entry in force during [start, end] is unverified, or none covers `start`."""
+        sym = symbol.strip().upper()
+        entries = self.lot_sizes(sym)
+        in_force = [e for e in entries if e["effective_from"] <= start.isoformat()][-1:]
+        within = [e for e in entries if start.isoformat() < e["effective_from"] <= end.isoformat()]
+        covering = in_force + within
+        if not in_force or any(not e["verified"] for e in covering):
+            return [sym]
+        return []
+
+    # expiry rules
+    def expiry_rules(self, underlying: str | None = None) -> list[dict[str, Any]]:
+        sql, args = "SELECT * FROM expiry_rules", ()
+        if underlying:
+            sql, args = sql + " WHERE underlying = ?", (underlying.strip().upper() if underlying != "*" else "*",)
+        with self.db.connection() as conn:
+            return [{**dict(r), "verified": bool(r["verified"])} for r in conn.execute(sql + " ORDER BY underlying, kind, effective_from", args)]
+
+    def set_expiry_rule(self, underlying: str, kind: str, effective_from: str, weekday: int, verified: bool = False, source: str = "manual") -> dict[str, Any]:
+        und = str(underlying or "").strip().upper()
+        if not und:
+            raise _bad("underlying is required (use * for the stock default)")
+        if kind not in KINDS:
+            raise _bad(f"kind must be one of {', '.join(KINDS)}")
+        eff = _iso(effective_from)
+        if not (isinstance(weekday, int) and not isinstance(weekday, bool) and 0 <= weekday <= 6):
+            raise _bad("weekday must be 0 (Mon) to 6 (Sun)")
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO expiry_rules (underlying, kind, effective_from, weekday, verified, source) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(underlying, kind, effective_from) DO UPDATE SET weekday=excluded.weekday, verified=excluded.verified, source=excluded.source",
+                (und, kind, eff, weekday, int(verified), source),
+            )
+        return {"underlying": und, "kind": kind, "effective_from": eff, "weekday": weekday, "verified": bool(verified), "source": source}
+
+    def delete_expiry_rule(self, underlying: str, kind: str, effective_from: str) -> None:
+        with self.db.transaction() as conn:
+            n = conn.execute("DELETE FROM expiry_rules WHERE underlying = ? AND kind = ? AND effective_from = ?",
+                             (underlying.strip().upper() if underlying != "*" else "*", kind, effective_from)).rowcount
+        if n == 0:
+            raise AppError("Unknown expiry rule", error_code="NOT_FOUND", http_status=404)
+
+    def _rules_for(self, underlying: str, kind: str) -> list[dict[str, Any]]:
+        own = [r for r in self.expiry_rules(underlying) if r["kind"] == kind]
+        return own or [r for r in self.expiry_rules("*") if r["kind"] == kind]
+
+    def expiries(self, underlying: str, kind: str, start: date, end: date) -> list[date]:
+        return generate_expiries(self._rules_for(underlying, kind), kind, start, end, self.cal)
+
+    def expiry_for(self, underlying: str, kind: str, on_date: date, code: int = 1) -> date | None:
+        """The `code`-th expiry on/after `on_date` (code 1 = nearest, including today if it is an expiry day)."""
+        span = (10 if kind == "weekly" else 40) * max(code, 1) + 10
+        found = self.expiries(underlying, kind, on_date, on_date + timedelta(days=span))
+        return found[code - 1] if 0 < code <= len(found) else None

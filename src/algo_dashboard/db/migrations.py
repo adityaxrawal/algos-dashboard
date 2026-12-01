@@ -453,6 +453,40 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         CREATE INDEX IF NOT EXISTS idx_corporate_actions_symbol ON corporate_actions(symbol, ex_date);
         """,
     ),
+    (
+        12,
+        "fno_reference",
+        """
+        CREATE TABLE IF NOT EXISTS lot_sizes (
+            symbol TEXT NOT NULL,
+            effective_from TEXT NOT NULL,
+            lot_size INTEGER NOT NULL,
+            verified INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL DEFAULT 'manual',
+            note TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (symbol, effective_from)
+        );
+        CREATE TABLE IF NOT EXISTS expiry_rules (
+            underlying TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            effective_from TEXT NOT NULL,
+            weekday INTEGER NOT NULL,
+            verified INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL DEFAULT 'manual',
+            PRIMARY KEY (underlying, kind, effective_from)
+        );
+        INSERT OR IGNORE INTO lot_sizes (symbol, effective_from, lot_size, verified, source, note) VALUES
+            ('NIFTY', '2000-01-01', 65, 0, 'seed', 'current value from the repo instrument constants - applied to ALL dates until you add history'),
+            ('BANKNIFTY', '2000-01-01', 30, 0, 'seed', 'current value from the repo instrument constants - applied to ALL dates until you add history'),
+            ('FINNIFTY', '2000-01-01', 60, 0, 'seed', 'current value from the repo instrument constants - applied to ALL dates until you add history'),
+            ('MIDCPNIFTY', '2000-01-01', 120, 0, 'seed', 'current value from the repo instrument constants - applied to ALL dates until you add history');
+        INSERT OR IGNORE INTO expiry_rules (underlying, kind, effective_from, weekday, verified, source) VALUES
+            ('NIFTY', 'weekly', '2000-01-01', 3, 0, 'seed from memory - verify against NSE circulars'),
+            ('NIFTY', 'weekly', '2025-09-01', 1, 0, 'seed from memory - verify against NSE circulars'),
+            ('*', 'monthly', '2000-01-01', 3, 0, 'seed from memory - last Thursday, verify'),
+            ('*', 'monthly', '2025-09-01', 1, 0, 'seed from memory - last Tuesday, verify');
+        """,
+    ),
 ]
 
 
