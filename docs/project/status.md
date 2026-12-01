@@ -13,7 +13,7 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M5 backtest lab + paper trading | done, browser-tested |
 | M6 live trading, kill switch, first plugin | built and tested against the **fake Dhan only** |
 | M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
-| M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, alt data, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
+| M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 

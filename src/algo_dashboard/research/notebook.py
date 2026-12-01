@@ -85,7 +85,7 @@ def backtest(strategy_id: str, symbols: list[str], start: str, end: str, params:
     settings, db = _env()
     inputs = bt.load_run_inputs(config, settings, db)
     strategy = bt._build_strategy(config)
-    engine = bt.build_engine(config, inputs.instruments, bt.build_cost_model(config), universe=bt.build_universe(config, inputs.data, settings.data_dir), series=inputs.series)
+    engine = bt.build_engine(config, inputs.instruments, bt.build_cost_model(config), universe=bt.build_universe(config, inputs.data, settings.data_dir))
     result = engine.run(strategy, inputs.data)
     return NotebookRun(result, config, bt.run_warnings(result, list(inputs.warnings)))
 

@@ -123,11 +123,6 @@ Below the market-data tables, F6 has a **Data integrity** panel:
 - **Liquidity scan** — which candidates pass a minimum turnover/price on a date, and why the others do not. F4/F12 apply the
   same floors per run; eligibility refreshes weekly from data before that week, so there is no lookahead and no flicker.
 
-- **Alt data** — your own daily series (FII/DII net flows, India VIX, …): paste a `date,value` CSV under a lowercase name, or drop
-  `<name>.csv` into `data/series_inbox/` and press IMPORT INBOX. Strategies read them with `ctx.series(name)` and only ever see values
-  dated BEFORE the current day. Dhan has no market-wide FII/DII feed and the platform does not scrape exchange sites. Name the series
-  in the F4 / F12 / deployment forms; a name that has not been imported is flagged. Series values are part of the data-version hash.
-
 ## F4 analytics (BT-12) and F1 drift (DEP-13)
 Every finished backtest in F4 shows an **Analytics** panel: rolling Sharpe/volatility (window selectable), benchmark-relative
 stats when a BENCHMARK symbol is set (beta, alpha, correlation, tracking error, information ratio, up/down capture), regime
