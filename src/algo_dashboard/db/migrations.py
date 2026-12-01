@@ -487,6 +487,14 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             ('*', 'monthly', '2025-09-01', 1, 0, 'seed from memory - last Tuesday, verify');
         """,
     ),
+    (
+        13,
+        "portfolio_limits",
+        """
+        ALTER TABLE risk_limits ADD COLUMN max_total_capital TEXT;
+        ALTER TABLE risk_limits ADD COLUMN max_symbol_concentration_pct TEXT;
+        """,
+    ),
 ]
 
 

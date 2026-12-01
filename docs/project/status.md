@@ -48,8 +48,8 @@ from secondary sources, flagged unverified.
 4. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
 5. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright and pytest (advisory
    pip-audit/npm-audit). `tests/` and `docs/` are tracked since 2026-12-01.
-6. Not built: process-per-deployment isolation, F&O in PAPER/LIVE (dynamic option chain + contract-symbol mapping to Dhan's instrument master; the margin pre-check exists), Greeks/payoff screens. F&O reference data (lot sizes, expiry rules) is seeded UNVERIFIED and must be confirmed against NSE circulars
-   request (sizing, fill model, strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9), physical-delivery brokerage in the cost model.
+6. Not built: process-per-deployment isolation, F&O in PAPER/LIVE (dynamic option chain + contract-symbol mapping to Dhan's instrument master; the margin pre-check exists), Greeks/payoff screens. F&O reference data (lot sizes, expiry rules) is seeded UNVERIFIED and must be confirmed against NSE circulars.
+   (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
 
 ## Known caveats
 

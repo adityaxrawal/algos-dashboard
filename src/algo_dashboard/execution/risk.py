@@ -58,6 +58,8 @@ class RiskManager:
     # per-date F&O ban lookup (e.g. FnOBanList.load_for_date) — consulted for derivatives
     ban_loader: Callable[[date], set[str]] | None = None
     circuit_breaker_tripped: bool = False
+    # (intent, price, held_qty) -> reason|None; set by the worker for cross-deployment caps (execution/portfolio_guard.py)
+    portfolio_check: Callable[[OrderIntent, float, int], str | None] | None = None
     _consecutive_rejects: int = 0
     _order_timestamps: deque[datetime] = field(default_factory=deque)
     _daily_orders: int = 0
@@ -162,6 +164,11 @@ class RiskManager:
                 f"Phase-1 live equity cap: notional {est_notional:.0f} > "
                 f"{self.limits.phase1_live_max_eq_notional:.0f}"
             )
+
+        if self.portfolio_check is not None:
+            blocked = self.portfolio_check(intent, price, held)
+            if blocked:
+                return blocked
 
         risk_stop = intent.stop_price or (getattr(intent, "meta", None) or {}).get("risk_stop")
         if risk_stop and ref_price > 0 and self.limits.max_loss_per_trade_inr > 0:

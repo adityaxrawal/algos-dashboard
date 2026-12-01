@@ -20,6 +20,7 @@ from ..strategies import registry as strategy_registry
 from ..types import Instrument, Segment
 from .db_journal import DbJournal
 from .paper import PaperBroker
+from .portfolio_guard import build_portfolio_check
 from .risk import RiskLimits, RiskManager
 from .runner import LoopConfig, TradingLoop
 
@@ -165,6 +166,7 @@ class PaperWorker:
         sess = self._session_cfg()
         limits.entry_start, limits.entry_end, limits.square_off = sess["entry_start"], sess["entry_end"], sess["square_off"]
         risk = RiskManager(limits=limits, clock=self._clock)
+        risk.portfolio_check = build_portfolio_check(self.db, self.d)  # cross-deployment concentration cap (None = no cap)
         broker = self._make_broker(capital, instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(

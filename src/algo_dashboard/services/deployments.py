@@ -48,7 +48,7 @@ def _now() -> str:
 
 # RiskManager rejection reasons that mean a configured limit was hit (vs a validity/session reject)
 _BREACH_PREFIXES = ("daily loss limit", "weekly loss limit", "daily order cap", "max positions", "rate limit",
-                    "per-trade risk", "phase-1 live")
+                    "per-trade risk", "phase-1 live", "symbol concentration")
 
 
 def _money(value: Any, places: int = 2) -> str:
@@ -311,11 +311,22 @@ class DeploymentService:
             self._workers[deployment_id].resume()
             return self.get(deployment_id)
 
+        cap = self.get_limits()["limits"]["max_total_capital"]
+        if cap is not None:
+            with self.db.connection() as conn:
+                committed = self._committed_capital(conn, exclude=deployment_id)
+            need = Decimal(str(dep["capital"]))
+            if committed + need > Decimal(cap):
+                raise AppError(
+                    f"global capital cap exceeded: ₹{committed:,.0f} is already committed to active deployments and this one needs "
+                    f"₹{need:,.0f}, above the ₹{Decimal(cap):,.0f} cap — stop another deployment, lower this one's capital, or raise the cap",
+                    error_code="PRECONDITION_FAILED", http_status=412,
+                )
         self._transition(
             deployment_id, ("created", "stopped", "failed"), "preflight", action="start", error=None, stopped_at=None
         )
         try:
-            worker = self._factory({**self.get(deployment_id), "global_risk": self._global_risk()})
+            worker = self._factory({**self.get(deployment_id), "global_risk": self._global_risk(), "portfolio_limits": self._portfolio_limits()})
             checks = worker.preflight()
             failed = [c for c in checks if not c.get("passed")]
             if failed:
@@ -716,7 +727,8 @@ class DeploymentService:
 
     # ---- global limits (RSK-01/02) ----------------------------------------------
 
-    _LIMIT_FIELDS = ("max_daily_loss", "max_open_positions", "max_orders_per_day", "max_position_value")
+    _LIMIT_FIELDS = ("max_daily_loss", "max_open_positions", "max_orders_per_day", "max_position_value",
+                     "max_total_capital", "max_symbol_concentration_pct")
 
     def get_limits(self) -> dict[str, Any]:
         with self.db.connection() as conn:
@@ -724,11 +736,12 @@ class DeploymentService:
             active = conn.execute(
                 f"SELECT COUNT(*) AS n FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
             ).fetchone()["n"]
+            committed = self._committed_capital(conn)
         limits = {k: (str(row[k]) if row is not None and row[k] is not None else None) for k in self._LIMIT_FIELDS}
         return {
             "limits": limits,
             "updated_at": row["updated_at"] if row else None,
-            "usage": {"active_deployments": int(active)},
+            "usage": {"active_deployments": int(active), "committed_capital": _money(committed, 0)},
             "kill_switch": self.kill_switch_state(),
         }
 
@@ -746,6 +759,10 @@ class DeploymentService:
                 num = Decimal(str(v))
             except InvalidOperation as exc:
                 raise AppError(f"{k} must be numeric", error_code="INVALID_PARAMS", http_status=400) from exc
+            if k in ("max_total_capital", "max_symbol_concentration_pct") and num <= 0:
+                raise AppError(f"{k} must be > 0 (clear it to remove the cap)", error_code="INVALID_PARAMS", http_status=400)
+            if k == "max_symbol_concentration_pct" and num > 100:
+                raise AppError("max_symbol_concentration_pct must be at most 100", error_code="INVALID_PARAMS", http_status=400)
             if num < 0 or (k in ("max_open_positions", "max_orders_per_day") and num != num.to_integral_value()):
                 raise AppError(f"{k} must be a non-negative {'integer' if 'max_o' in k else 'number'}",
                                error_code="INVALID_PARAMS", http_status=400)
@@ -753,14 +770,30 @@ class DeploymentService:
         with self.db.transaction() as conn:
             conn.execute(
                 "INSERT INTO risk_limits (scope, scope_id, max_daily_loss, max_open_positions, max_orders_per_day, "
-                "max_position_value, updated_at, updated_by) VALUES ('global', '', ?, ?, ?, ?, ?, ?) "
+                "max_position_value, max_total_capital, max_symbol_concentration_pct, updated_at, updated_by) "
+                "VALUES ('global', '', ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(scope, scope_id) DO UPDATE SET max_daily_loss=excluded.max_daily_loss, "
                 "max_open_positions=excluded.max_open_positions, max_orders_per_day=excluded.max_orders_per_day, "
-                "max_position_value=excluded.max_position_value, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
-                (new["max_daily_loss"], new["max_open_positions"], new["max_orders_per_day"], new["max_position_value"], _now(), actor),
+                "max_position_value=excluded.max_position_value, max_total_capital=excluded.max_total_capital, "
+                "max_symbol_concentration_pct=excluded.max_symbol_concentration_pct, "
+                "updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                (new["max_daily_loss"], new["max_open_positions"], new["max_orders_per_day"], new["max_position_value"],
+                 new["max_total_capital"], new["max_symbol_concentration_pct"], _now(), actor),
             )
             self._audit(conn, "risk.limits.update", "global", {"before": cur, "after": new}, actor)
         return self.get_limits()
+
+    @staticmethod
+    def _committed_capital(conn: sqlite3.Connection, exclude: str | None = None) -> Decimal:
+        rows = conn.execute(
+            f"SELECT deployment_id, capital FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
+        ).fetchall()
+        return sum((Decimal(str(r["capital"])) for r in rows if r["deployment_id"] != exclude), Decimal(0))
+
+    def _portfolio_limits(self) -> dict[str, float]:
+        """Cross-deployment caps a worker's RiskManager enforces through the DB (execution/portfolio_guard.py)."""
+        pct = self.get_limits()["limits"]["max_symbol_concentration_pct"]
+        return {"max_symbol_concentration_pct": float(pct)} if pct is not None else {}
 
     def _global_risk(self) -> dict[str, float]:
         lim = self.get_limits()["limits"]
@@ -781,7 +814,7 @@ class DeploymentService:
         dep = self.get(deployment_id)
         checks: list[dict[str, Any]] = []
         try:
-            worker = self._factory({**dep, "global_risk": self._global_risk()})
+            worker = self._factory({**dep, "global_risk": self._global_risk(), "portfolio_limits": self._portfolio_limits()})
             checks.extend(dict(c, blocking=c.get("blocking", True)) for c in worker.preflight())
         except Exception as exc:  # noqa: BLE001
             checks.append({"id": "worker", "passed": False, "blocking": True, "detail": sanitize_text(str(exc))})
