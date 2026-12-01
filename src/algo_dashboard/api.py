@@ -82,6 +82,24 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("deployment recovery skipped", exc_info=True)
 
+    # Live: reconcile broker vs local state at boot so a restart with open positions is checked before
+    # anything may start (live start also re-runs it; this just surfaces a mismatch early on the Broker page).
+    def _boot_reconcile() -> None:
+        try:
+            from .config import Settings as _S
+
+            cfg = _S.load()
+            if cfg.live_trading_enabled and cfg.has_dhan_credentials:
+                from .services import broker as _b
+                from .services import reconciliation as _r
+
+                c = _b.live_client()
+                _r.reconcile(Database(_data_dir() / "algo.db"), c.positions(), c.order_list())
+        except Exception:
+            logger.warning("boot reconciliation failed", exc_info=True)
+
+    threading.Thread(target=_boot_reconcile, daemon=True, name="boot-reconcile").start()
+
     # RT-01: telemetry bus -> sequenced stream hub.
     from .api_v1.realtime import hub as stream_hub
 

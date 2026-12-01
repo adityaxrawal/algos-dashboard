@@ -82,3 +82,23 @@ def delete_preset(strategy_id: str, preset_id: str) -> Response:
     """STR-07"""
     preset_svc.delete_preset(db(), strategy_id, preset_id)
     return Response(status_code=204)
+
+
+@router.get("/strategies/{strategy_id}/promotion")
+def promotion_status(strategy_id: str) -> dict[str, Any]:
+    """Promotion gate for live: qualifying paper sessions + latest review."""
+    from ..services import promotion
+
+    if strategy_registry.get(strategy_id) is None:
+        raise AppError(f"Unknown strategy {strategy_id!r}", error_code="NOT_FOUND", http_status=404)
+    return promotion.gate_status(db(), strategy_id)
+
+
+@router.post("/strategies/{strategy_id}/promotion/review", status_code=201)
+def promotion_review(strategy_id: str, body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """Record an approve/reject review (approve needs the required qualifying paper sessions)."""
+    from ..services import promotion
+
+    if strategy_registry.get(strategy_id) is None:
+        raise AppError(f"Unknown strategy {strategy_id!r}", error_code="NOT_FOUND", http_status=404)
+    return promotion.submit_review(db(), strategy_id, body.get("decision"), body.get("reviewer"), body.get("notes"))

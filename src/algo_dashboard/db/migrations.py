@@ -400,6 +400,41 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             ON strategy_presets(strategy_id, lower(name));
         """,
     ),
+    (
+        10,
+        "live_gates",
+        """
+        CREATE TABLE IF NOT EXISTS live_confirmations (
+            token_hash TEXT PRIMARY KEY,
+            deployment_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_at TEXT,
+            actor TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS paper_sessions (
+            strategy_id TEXT NOT NULL,
+            session_date TEXT NOT NULL,
+            deployment_id TEXT NOT NULL,
+            first_seen TEXT NOT NULL,
+            last_seen TEXT NOT NULL,
+            errored INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (strategy_id, session_date, deployment_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS promotion_reviews (
+            review_id TEXT PRIMARY KEY,
+            strategy_id TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK(decision IN ('approve', 'reject')),
+            reviewer TEXT NOT NULL,
+            notes TEXT NOT NULL,
+            sessions_counted INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_promotion_reviews_strategy ON promotion_reviews(strategy_id, created_at);
+        """,
+    ),
 ]
 
 

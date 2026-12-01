@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 
 import pandas as pd
 
@@ -227,7 +228,11 @@ class DhanBroker(Broker):
                 "",
                 "SL-M (STOP_LOSS_MARKET) is disallowed on NSE options; use STOP_LOSS (STOP_LIMIT) with limit band",
             )
-        corr_id = (intent.tag or "")[:30] or None
+        # Dhan de-duplicates on correlationId, so it must be unique per ORDER (strategy tags repeat across an
+        # entry and its exit — reusing the tag made the exit a silent no-op that echoed the entry). It stays
+        # stable across the retries/reconcile lookups inside this one place() call, which is what makes
+        # a timed-out submit safe to recover.
+        corr_id = f"{(intent.tag or 'o')[:17]}-{uuid.uuid4().hex[:12]}"
         order_type = _ORDER_TYPE.get(intent.order_type, "MARKET")
         # Dhan requires price=0 for MARKET and STOP_LOSS_MARKET (SL-M) orders.
         price = (

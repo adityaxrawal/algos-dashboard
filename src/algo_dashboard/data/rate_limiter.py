@@ -40,6 +40,10 @@ class DhanRateLimiter:
         "non_trading": (20.0, 20.0, None),
     }
 
+    # Run just under the published rate: a client that sends exactly N/s is still rejected by the server
+    # whenever network jitter bunches two requests together (found by the fake-server enforcement test).
+    SAFETY_FACTOR: ClassVar[float] = 0.9
+
     def __init__(self, clock: Clock | None = None, *, enabled: bool = True) -> None:
         self.clock = clock or RealClock()
         self.enabled = enabled
@@ -48,7 +52,7 @@ class DhanRateLimiter:
         today = self.clock.today_ist().isoformat()
         self._buckets: dict[str, _Bucket] = {
             cat: _Bucket(
-                rate_per_sec=rate,
+                rate_per_sec=rate * self.SAFETY_FACTOR,
                 capacity=cap,
                 daily_cap=dcap,
                 tokens=cap,

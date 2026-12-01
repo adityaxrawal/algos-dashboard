@@ -11,6 +11,11 @@ from ..db import StateRepository
 logger = logging.getLogger(__name__)
 
 
+def _f(item: Any, key: str, default: Any = "") -> Any:
+    """Read a field from a Dhan payload that may be a dict (DhanClient) or a model object."""
+    return item.get(key, default) if isinstance(item, dict) else getattr(item, key, default)
+
+
 class KillSwitchCoordinator:
     """Coordinates 3 escalating emergency stop layers."""
 
@@ -71,8 +76,8 @@ class KillSwitchCoordinator:
         positions_closed = False
         if dhan_client is not None:
             for ord_item in dhan_client.get_orders():
-                status = str(getattr(ord_item, "orderStatus", "")).upper()
-                oid = str(getattr(ord_item, "orderId", ""))
+                status = str(_f(ord_item, "orderStatus")).upper()
+                oid = str(_f(ord_item, "orderId"))
                 if oid and status in ("PENDING", "TRANSIT", "PART_TRADED", "TRIGGER_PENDING", "OPEN"):
                     dhan_client.cancel_order(oid)
                     cancelled += 1
@@ -113,11 +118,11 @@ class KillSwitchCoordinator:
                 "Layer 3 Dhan account kill switch disables trading for the rest of the day; pass confirmed=True"
             )
         if verify_flat:
-            open_pos = [p for p in dhan_client.get_positions() if int(getattr(p, "netQty", 0) or 0) != 0]
+            open_pos = [p for p in dhan_client.get_positions() if int(float(_f(p, "netQty", 0) or 0)) != 0]
             open_ord = [
                 o
                 for o in dhan_client.get_orders()
-                if str(getattr(o, "orderStatus", "")).upper()
+                if str(_f(o, "orderStatus")).upper()
                 in ("PENDING", "TRANSIT", "PART_TRADED", "TRIGGER_PENDING", "OPEN")
             ]
             if open_pos or open_ord:

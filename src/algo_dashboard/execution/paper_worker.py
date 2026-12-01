@@ -33,10 +33,20 @@ _CAP_KEYS = (
 
 
 def effective_limits(deployment: dict[str, Any]) -> RiskLimits:
-    """Global limits and the deployment's own limits merged; the tighter cap wins."""
+    """Global limits and the deployment's own limits merged; the tighter cap wins.
+
+    Live deployments always start from the minimum-size caps (1 lot for derivatives, ₹50,000 notional); an
+    explicit global `max_position_value` *replaces* the notional default (audited when changed via RSK-02)."""
     limits = RiskLimits()
     merged: dict[str, float] = {}
-    for src in (deployment.get("global_risk") or {}, deployment.get("risk") or {}):
+    sources: list[dict[str, Any]] = [deployment.get("global_risk") or {}, deployment.get("risk") or {}]
+    if deployment.get("mode") == "live":
+        from ..services.live import PHASE1_MAX_LOTS, PHASE1_MAX_NOTIONAL
+
+        limits.phase1_live_max_lots = PHASE1_MAX_LOTS
+        limits.phase1_live_max_eq_notional = float((deployment.get("global_risk") or {}).get("phase1_live_max_eq_notional", PHASE1_MAX_NOTIONAL))
+        sources = [{k: v for k, v in sources[0].items() if k != "phase1_live_max_eq_notional"}, sources[1]]
+    for src in sources:
         for k, v in src.items():
             if k not in _CAP_KEYS:
                 continue
@@ -85,6 +95,7 @@ class PaperWorker:
         poll_seconds: float = 5.0,
         clock: Any = None,
         feed_label: str | None = None,
+        mode: str = "paper",
     ) -> None:
         self.d = deployment
         self.db = db
@@ -93,6 +104,7 @@ class PaperWorker:
         self.poll_seconds = poll_seconds
         self._clock = clock
         self.feed_label = feed_label
+        self._mode = mode
         self._thread: threading.Thread | None = None
         self._loop: TradingLoop | None = None
         self._stopping = False
@@ -150,14 +162,14 @@ class PaperWorker:
 
         capital = float(self.d["capital"])
         risk = RiskManager(limits=effective_limits(self.d))
-        broker = PaperBroker(starting_capital=capital, cost_model=CostModel())
+        broker = self._make_broker(capital, instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(
             strategy,
             broker,
             feed,
             instruments,
-            config=LoopConfig(strategy_name=self.d["deployment_id"], mode="paper", poll_seconds=self.poll_seconds),
+            config=LoopConfig(strategy_name=self.d["deployment_id"], mode=self._mode, poll_seconds=self.poll_seconds),
             cost_model=CostModel(),
             starting_capital=capital,
             risk=risk,
@@ -167,11 +179,21 @@ class PaperWorker:
             clock=self._clock,
             on_event=self._on_event,
         )
-        name = f"paper-{self.d['deployment_id']}"
+        name = self._thread_name()
         self._log_handler = _ThreadLogHandler(name, self._logs)
         logging.getLogger("algo_dashboard").addHandler(self._log_handler)
         self._thread = threading.Thread(target=self._run, daemon=True, name=name)
         self._thread.start()
+
+    def _thread_name(self) -> str:
+        return f"paper-{self.d['deployment_id']}"
+
+    def _make_broker(self, capital: float, instruments: dict[str, Instrument]):
+        return PaperBroker(starting_capital=capital, cost_model=CostModel())
+
+    @property
+    def auth_failed(self) -> bool:
+        return bool(self._loop and getattr(self._loop, "auth_failed", False))
 
     def _on_event(self, kind: str, payload: dict[str, Any], *_: Any) -> None:
         if kind == "alert":

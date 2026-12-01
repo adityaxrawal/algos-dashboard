@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import uvicorn
 from fastapi import (
@@ -45,6 +45,9 @@ class FaultConfig:
     duplicate_ws_events: bool = False
     out_of_order_ws_events: bool = False
     corrupt_schema_path: str = ""
+    force_dh904_remaining: int = 0  # Dhan "rate limit exceeded" (HTTP 429, errorCode DH-904)
+    enforce_rate_limits: bool = False  # server-side token buckets with Dhan's published limits
+    place_order_delay_s: float = 0.0  # slow order ack (kill-switch-mid-order fault injection)
 
 
 class FakeDhanState:
@@ -52,11 +55,14 @@ class FakeDhanState:
         self.client_id = client_id
         self.access_token = access_token
         self.available_balance: float = 300_000.0
+        self.token_validity: str | None = None  # dd/mm/yyyy HH:MM; None = the legacy fixed value
         self.utilized_amount: float = 0.0
         self.kill_switch_status: str = "INACTIVE"
         self.primary_ip: str = "127.0.0.1"
         self.secondary_ip: str = ""
         self.faults = FaultConfig()
+        self.rate_limited_responses = 0  # 429s this server actually returned
+        self._buckets: dict[str, tuple[float, float]] = {}  # category -> (tokens, last_monotonic)
 
         self._lock = threading.RLock()
         self._order_seq = 1000
@@ -90,6 +96,27 @@ class FakeDhanState:
         }
         self._order_ws_subscribers: set[WebSocket] = set()
         self._ws_loop: asyncio.AbstractEventLoop | None = None
+
+    # Dhan v2.6 published limits (docs/dhan-api-docs.md): orders 10/s, data 5/s, others 20/s
+    _LIMITS: ClassVar[dict[str, float]] = {"orders": 10.0, "data": 5.0, "non_trading": 20.0}
+
+    def over_limit(self, path: str, method: str) -> bool:
+        if path.startswith("/v2/orders") and method in ("POST", "PUT", "DELETE"):
+            cat = "orders"
+        elif path.startswith("/v2/charts"):
+            cat = "data"
+        else:
+            cat = "non_trading"
+        rate = self._LIMITS[cat]
+        now = time.monotonic()
+        with self._lock:
+            tokens, last = self._buckets.get(cat, (rate, now))
+            tokens = min(rate, tokens + (now - last) * rate)
+            if tokens < 1.0:
+                self._buckets[cat] = (tokens, now)
+                return True
+            self._buckets[cat] = (tokens - 1.0, now)
+            return False
 
     def next_order_id(self) -> str:
         with self._lock:
@@ -221,6 +248,19 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
             return await call_next(request)
         if st.faults.corrupt_schema_path and path.endswith(st.faults.corrupt_schema_path):
             return JSONResponse({"unexpected_field": True}, status_code=200)
+        if st.faults.enforce_rate_limits and st.over_limit(path, request.method):
+            st.rate_limited_responses += 1
+            return JSONResponse(
+                {"status": "failure", "errorType": "Rate_Limit", "errorCode": "DH-904", "errorMessage": "Too many requests"},
+                status_code=429,
+            )
+        if st.faults.force_dh904_remaining > 0:
+            st.faults.force_dh904_remaining -= 1
+            st.rate_limited_responses += 1
+            return JSONResponse(
+                {"status": "failure", "errorType": "Rate_Limit", "errorCode": "DH-904", "errorMessage": "Too many requests"},
+                status_code=429,
+            )
         if st.faults.force_401:
             return JSONResponse(
                 {"errorType": "Invalid Authentication", "errorCode": "DH-901", "errorMessage": "Access token expired"},
@@ -249,7 +289,7 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
         _require_auth(access_token)
         return {
             "dhanClientId": st.client_id,
-            "tokenValidity": "28/11/2026 23:59",
+            "tokenValidity": st.token_validity or "28/11/2026 23:59",
             "activeSegment": "E, D, C, M, ",
             "ddpi": "Deactive",
             "mtf": "Deactive",
@@ -330,6 +370,8 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
     @app.post("/v2/orders")
     async def place_order(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
         _require_auth(access_token)
+        if st.faults.place_order_delay_s:
+            await asyncio.sleep(st.faults.place_order_delay_s)
         if st.faults.ip_mismatch:
             return JSONResponse({"errorType": "Input_Exception", "errorCode": "DH-905", "errorMessage": "Invalid IP"}, status_code=400)
         if st.kill_switch_status == "ACTIVE":

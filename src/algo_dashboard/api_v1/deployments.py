@@ -21,7 +21,17 @@ _LOCK = threading.Lock()
 
 
 def _default_factory(deployment: dict[str, Any]):
-    """Paper worker with the live Dhan quote feed (None when credentials are missing)."""
+    """Worker for a deployment: LiveWorker (Dhan broker) for live, PaperWorker otherwise."""
+    if deployment["mode"] == "live":
+        from ..execution.live_worker import LiveWorker
+        from ..services import broker as broker_svc
+
+        return LiveWorker(
+            deployment,
+            db=db(),
+            client=broker_svc.live_client(),
+            journal_root=data_dir() / "deployments" / deployment["deployment_id"] / "journal",
+        )
     from ..data.dhan_client import DhanClient
     from ..execution.feed import DhanQuoteFeed
     from ..execution.paper_worker import PaperWorker
@@ -119,8 +129,21 @@ def start_deployment(
     idempotency_key: str | None = Header(default=None),
 ):
     """DEP-04 — start (paper); also resumes a paused deployment."""
+    payload = body or {}
     return idempotent(
-        idempotency_key, f"start:{deployment_id}", body or {}, lambda: get_service().start(deployment_id)
+        idempotency_key, f"start:{deployment_id}", payload,
+        lambda: get_service().start(deployment_id, confirm_token=payload.get("confirm_token")),
+    )
+
+
+@router.post("/deployments/{deployment_id}/confirmations")
+def live_confirmation(
+    deployment_id: str, body: dict[str, Any] = _BODY_REQ, idempotency_key: str | None = Header(default=None)
+):
+    """Step 2 of the live start flow: typed "<strategy_id> LIVE" → one-time `confirm_token` (TTL 60 s, audited)."""
+    return idempotent(
+        idempotency_key, f"confirm:{deployment_id}", body,
+        lambda: get_service().issue_confirmation(deployment_id, body.get("typed")),
     )
 
 

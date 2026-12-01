@@ -32,7 +32,13 @@ def engage(body: dict[str, Any] | None = _BODY, idempotency_key: str | None = He
     payload = body or {}
     return idempotent(
         idempotency_key, "risk:engage", payload,
-        lambda: {"kill_switch": get_service().engage_kill_switch(str(payload.get("reason") or ""))},
+        lambda: {
+            "kill_switch": get_service().engage_kill_switch(
+                str(payload.get("reason") or ""),
+                layers=tuple(int(x) for x in (payload.get("layers") or [1])),
+                confirm=payload.get("confirm"),
+            )
+        },
     )
 
 
@@ -42,7 +48,7 @@ def release(body: dict[str, Any] | None = _BODY, idempotency_key: str | None = H
     payload = body or {}
     return idempotent(
         idempotency_key, "risk:release", payload,
-        lambda: {"kill_switch": get_service().release_kill_switch(str(payload.get("reason") or ""))},
+        lambda: {"kill_switch": get_service().release_kill_switch(str(payload.get("reason") or ""), confirm=payload.get("confirm"))},
     )
 
 

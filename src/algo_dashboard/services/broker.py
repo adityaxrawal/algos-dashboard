@@ -342,3 +342,8 @@ class TokenExpiryWatcher:
         while not stop.is_set():
             self.check_once()
             stop.wait(self._interval_s)
+
+
+def live_client() -> DhanClient:
+    """Dhan client for live-path services (monkeypatchable `DhanClient` keeps tests on the fake server)."""
+    return _client(Settings.load())

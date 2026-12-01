@@ -2880,6 +2880,91 @@
         "summary": "Broker Ip Status"
       }
     },
+    "/api/v1/broker/reconciliation": {
+      "get": {
+        "description": "Live reconciliation state: match | mismatch | acknowledged | pending (+ staleness).",
+        "operationId": "get_reconciliation_api_v1_broker_reconciliation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Reconciliation Api V1 Broker Reconciliation Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Reconciliation"
+      }
+    },
+    "/api/v1/broker/reconciliation/acknowledge": {
+      "post": {
+        "description": "Accept the *current* diff set (audited). Any change in the diffs invalidates the acknowledgement.",
+        "operationId": "acknowledge_reconciliation_api_v1_broker_reconciliation_acknowledge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Acknowledge Reconciliation Api V1 Broker Reconciliation Acknowledge Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge Reconciliation"
+      }
+    },
+    "/api/v1/broker/reconciliation/run": {
+      "post": {
+        "description": "Pull broker positions/orders now and diff them against local live deployments.",
+        "operationId": "run_reconciliation_api_v1_broker_reconciliation_run_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Run Reconciliation Api V1 Broker Reconciliation Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Reconciliation"
+      }
+    },
     "/api/v1/broker/status": {
       "get": {
         "description": "BRK-01 — masked client id, token validity/expiry, data plan, API health.",
@@ -3114,6 +3199,72 @@
           }
         },
         "summary": "Get Deployment"
+      }
+    },
+    "/api/v1/deployments/{deployment_id}/confirmations": {
+      "post": {
+        "description": "Step 2 of the live start flow: typed \"<strategy_id> LIVE\" → one-time `confirm_token` (TTL 60 s, audited).",
+        "operationId": "live_confirmation_api_v1_deployments__deployment_id__confirmations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live Confirmation"
       }
     },
     "/api/v1/deployments/{deployment_id}/logs": {
@@ -5379,6 +5530,102 @@
           }
         },
         "summary": "Update Preset"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/promotion": {
+      "get": {
+        "description": "Promotion gate for live: qualifying paper sessions + latest review.",
+        "operationId": "promotion_status_api_v1_strategies__strategy_id__promotion_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Promotion Status Api V1 Strategies  Strategy Id  Promotion Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Promotion Status"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/promotion/review": {
+      "post": {
+        "description": "Record an approve/reject review (approve needs the required qualifying paper sessions).",
+        "operationId": "promotion_review_api_v1_strategies__strategy_id__promotion_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Promotion Review Api V1 Strategies  Strategy Id  Promotion Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Promotion Review"
       }
     },
     "/api/v1/strategies/{strategy_id}/schema": {

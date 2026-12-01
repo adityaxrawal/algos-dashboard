@@ -48,6 +48,12 @@ def _money(value: Any, places: int = 2) -> str:
     return f"{Decimal(str(value)):.{places}f}"
 
 
+def _live_enabled() -> bool:
+    from ..config import Settings
+
+    return Settings.load().live_trading_enabled
+
+
 def _risk_fields() -> frozenset[str]:
     from .backtest import RISK_FIELDS
 
@@ -69,6 +75,7 @@ class DeploymentService:
         self._last_positions: dict[str, str] = {}
         self._last_pnl: dict[str, tuple[str, str, str]] = {}
         self._last_pnl_row: dict[str, float] = {}
+        self.live_reconcile_every_s = 15.0
 
     # ---- helpers ----------------------------------------------------------
 
@@ -206,14 +213,14 @@ class DeploymentService:
         strategy_id = str(body.get("strategy_id") or "").strip()
         cls = strategy_registry.require(strategy_id)
         mode = str(body.get("mode") or "paper")
-        if mode == "live":
+        if mode == "live" and not _live_enabled():
             raise AppError(
-                "live deployments are not available until the live-trading milestone (M6)",
+                "live deployments are blocked: set LIVE_TRADING_ENABLED=true in .env",
                 error_code="PRECONDITION_FAILED",
                 http_status=412,
             )
-        if mode != "paper":
-            raise AppError("mode must be 'paper'", error_code="INVALID_PARAMS", http_status=400)
+        if mode not in ("paper", "live"):
+            raise AppError("mode must be 'paper' or 'live'", error_code="INVALID_PARAMS", http_status=400)
 
         params = body.get("params") or {}
         if not isinstance(params, dict):
@@ -269,7 +276,7 @@ class DeploymentService:
 
     # ---- DEP-04 start (also resumes a paused deployment) -------------------
 
-    def start(self, deployment_id: str) -> dict[str, Any]:
+    def start(self, deployment_id: str, confirm_token: str | None = None, actor: str = "api") -> dict[str, Any]:
         dep = self.get(deployment_id)
         ks = self.kill_switch_state()
         if ks["engaged"]:
@@ -278,6 +285,8 @@ class DeploymentService:
                 error_code="PRECONDITION_FAILED",
                 http_status=412,
             )
+        if dep["mode"] == "live":
+            self._live_start_gates(dep, confirm_token, resume=dep["state"] == "paused", actor=actor)
         if dep["state"] == "paused":
             self._transition(deployment_id, ("paused",), "running", action="resume")
             self._workers[deployment_id].resume()
@@ -321,6 +330,44 @@ class DeploymentService:
         mon.start()
         return out
 
+    def _live_start_gates(self, dep: dict[str, Any], confirm_token: str | None, *, resume: bool, actor: str) -> None:
+        """Everything that must hold before a live deployment may trade. Raises before any state change."""
+        from . import live
+
+        if dep["state"] not in ("created", "stopped", "failed", "paused"):
+            raise AppError(f"cannot start a deployment in state {dep['state']!r}", error_code="CONFLICT", http_status=409)
+        if not _live_enabled():
+            raise AppError("live trading is disabled (LIVE_TRADING_ENABLED is not set)", error_code="FORBIDDEN", http_status=403)
+        checks = live.live_checks(self.db, dep, kill_state=self.kill_switch_state(), global_limits=self.get_limits())
+        failed = [c for c in checks if c["blocking"] and not c["passed"]]
+        if failed:
+            raise AppError(
+                "live pre-flight failed: " + "; ".join(f"{c['id']}: {c['detail']}" for c in failed),
+                error_code="PRECONDITION_FAILED", http_status=412, details={"checks": checks},
+            )
+        if not resume:  # a paused deployment already holds an earlier confirmation
+            live.consume_token(self.db, dep["deployment_id"], confirm_token)
+            with self.db.transaction() as conn:
+                self._audit(conn, "live.start_authorised", dep["deployment_id"], {"checks": [c["id"] for c in checks]}, actor)
+
+    def issue_confirmation(self, deployment_id: str, typed: Any, actor: str = "api") -> dict[str, Any]:
+        """Step 2 of the live start flow: after a clean pre-flight, a typed phrase buys a 60 s one-time token."""
+        from . import live
+
+        dep = self.get(deployment_id)
+        if dep["mode"] != "live":
+            raise AppError("confirmations are only for live deployments", error_code="INVALID_PARAMS", http_status=400)
+        if not _live_enabled():
+            raise AppError("live trading is disabled (LIVE_TRADING_ENABLED is not set)", error_code="FORBIDDEN", http_status=403)
+        report = self.preflight(deployment_id)
+        if not report["ready"]:
+            failed = [c for c in report["checks"] if c["blocking"] and not c["passed"]]
+            raise AppError(
+                "pre-flight must be all-green before confirming: " + "; ".join(c["id"] for c in failed),
+                error_code="PRECONDITION_FAILED", http_status=412, details={"checks": report["checks"]},
+            )
+        return live.issue_token(self.db, dep, typed, actor)
+
     # ---- DEP-05 / DEP-06 ----------------------------------------------------
 
     def pause(self, deployment_id: str) -> dict[str, Any]:
@@ -362,14 +409,41 @@ class DeploymentService:
 
     # ---- heartbeat / liveness -----------------------------------------------
 
+    def _live_reconcile_check(self, deployment_id: str) -> None:
+        """Live workers re-check broker vs local state; a *new* mismatch pauses the deployment."""
+        from . import broker as broker_svc
+        from . import reconciliation
+
+        client = broker_svc.live_client()
+        state = reconciliation.reconcile(self.db, client.positions(), client.order_list())
+        if state["status"] == "mismatch":
+            worker = self._workers.get(deployment_id)
+            if worker is not None:
+                worker.pause()
+            self._transition(deployment_id, ("running",), "pausing", action="reconcile_mismatch", actor="system")
+            self._transition(deployment_id, ("pausing",), "paused", action="paused", actor="system",
+                             error=f"reconciliation mismatch: {len(state['diffs'])} position diff(s) — review on F9")
+            self._alert("error", "error", f"Deployment {deployment_id} paused: reconciliation mismatch",
+                        json.dumps(state["diffs"]), dedupe_key=f"recon-{deployment_id}-{state['signature']}")
+
     def _monitor(self, deployment_id: str) -> None:
         last_snap = 0.0
+        last_recon = time.monotonic()
         while not self._halt.wait(self._heartbeat_s):
             try:
                 dep = self.get(deployment_id)
                 if dep["state"] not in ("running", "pausing", "paused"):
                     return
                 worker = self._workers.get(deployment_id)
+                if worker is not None and worker.alive() and getattr(worker, "auth_failed", False) and dep["state"] == "running":
+                    # Broker rejected our token: pause (never retry-loop, never trade) until renewed + resumed.
+                    self._transition(deployment_id, ("running",), "pausing", action="auth_failed", actor="system")
+                    self._transition(deployment_id, ("pausing",), "paused", action="paused", actor="system",
+                                     error="broker auth failed: renew the token (F9) and resume")
+                    self._alert("token_expiry", "error", f"Deployment {deployment_id} paused: broker auth failed",
+                                "The broker rejected the access token. Orders are blocked until you renew it and resume.",
+                                dedupe_key=f"authfail-{deployment_id}")
+                    continue
                 if worker is not None and worker.alive():
                     with self.db.transaction() as conn:
                         conn.execute(
@@ -377,7 +451,19 @@ class DeploymentService:
                             "AND state IN ('running','pausing','paused')",
                             (_now(), deployment_id),
                         )
+                    if dep["mode"] == "paper":
+                        from . import promotion
+
+                        promotion.record_heartbeat(self.db, strategy_id=dep["strategy_id"], deployment_id=deployment_id)
                     self._drain_logs(deployment_id, worker)
+                    if dep["mode"] == "live" and dep["state"] == "running" and time.monotonic() - last_recon >= self.live_reconcile_every_s:
+                        last_recon = time.monotonic()
+                        try:
+                            self._live_reconcile_check(deployment_id)
+                        except AppError:
+                            raise
+                        except Exception:
+                            logger.exception("live reconciliation check failed for %s", deployment_id)
                     if time.monotonic() - last_snap >= self._snapshot_every_s:
                         last_snap = time.monotonic()
                         self._persist_snapshot(deployment_id, worker)
@@ -394,6 +480,10 @@ class DeploymentService:
                         deployment_id, ("running", "pausing", "paused"), "errored", action="worker_died",
                         actor="system", error="worker exited unexpectedly",
                     )
+                    if dep["mode"] == "paper":
+                        from . import promotion
+
+                        promotion.record_heartbeat(self.db, strategy_id=dep["strategy_id"], deployment_id=deployment_id, errored=True)
                     self._alert("error", "error", f"Deployment {deployment_id} errored",
                                 "Worker exited unexpectedly; the deployment is `errored` and needs attention.",
                                 dedupe_key=f"errored-{deployment_id}")
@@ -489,18 +579,27 @@ class DeploymentService:
             return {"engaged": False, "since": None, "reason": None, "actor": None}
         return {"engaged": True, "since": row["ts_utc"], "reason": row["reason"], "actor": row["actor"]}
 
-    def _kill_event(self, action: str, reason: str, actor: str) -> None:
+    def _kill_event(self, action: str, reason: str, actor: str, layer: int = 1) -> None:
         with self.db.transaction() as conn:
             conn.execute(
-                "INSERT INTO kill_switch_events (layer, action, reason, actor, ts_utc, deployment_id) VALUES (1, ?, ?, ?, ?, NULL)",
-                (action, reason, actor, _now()),
+                "INSERT INTO kill_switch_events (layer, action, reason, actor, ts_utc, deployment_id) VALUES (?, ?, ?, ?, ?, NULL)",
+                (layer, action, reason, actor, _now()),
             )
-            self._audit(conn, f"risk.kill_switch.{action}", "global", {"reason": reason}, actor)
+            self._audit(conn, f"risk.kill_switch.{action}", "global", {"reason": reason, "layer": layer}, actor)
 
-    def engage_kill_switch(self, reason: str, actor: str = "api") -> dict[str, Any]:
+    def engage_kill_switch(
+        self, reason: str, actor: str = "api", layers: tuple[int, ...] = (1,), confirm: str | None = None
+    ) -> dict[str, Any]:
+        """Layer 1: engine (pause everything, flatten intraday). Layer 2: direct broker API cancel + close-all.
+        Layer 3: Dhan account kill switch (disables the account for the day). Layers 2/3 need confirm == "KILL"."""
         reason = (reason or "").strip()
         if not reason:
             raise AppError("reason is required", error_code="INVALID_PARAMS", http_status=400)
+        layers = tuple(sorted(set(layers) | {1}))
+        if not set(layers) <= {1, 2, 3}:
+            raise AppError("layers must be a subset of 1, 2, 3", error_code="INVALID_PARAMS", http_status=400)
+        if len(layers) > 1 and confirm != "KILL":
+            raise AppError('layers 2/3 require confirm == "KILL"', error_code="INVALID_PARAMS", http_status=400)
         if not self.kill_switch_state()["engaged"]:
             self._kill_event("engage", reason, actor)
             self._alert("kill_switch", "error", "KILL SWITCH ENGAGED", f"Global kill switch engaged by {actor}: {reason}")
@@ -522,12 +621,67 @@ class DeploymentService:
                                      actor="system", error=sanitize_text(str(exc)))
                 except AppError:
                     pass
+        self._engage_broker_layers(layers, reason, actor)
         return self.kill_switch_state()
 
-    def release_kill_switch(self, reason: str, actor: str = "api") -> dict[str, Any]:
+    def _engage_broker_layers(self, layers: tuple[int, ...], reason: str, actor: str) -> None:
+        if 2 not in layers and 3 not in layers:
+            return
+        from ..execution.killswitch import KillSwitchCoordinator
+        from . import broker as broker_svc
+
+        client = broker_svc.live_client()
+        coord = KillSwitchCoordinator()
+        if 2 in layers:
+            res = coord.trigger_layer2(dhan_client=client, ack_timeout_s=0.0)
+            self._kill_event("engage", f"layer 2: {reason}", actor, layer=2)
+            with self.db.transaction() as conn:
+                self._audit(conn, "risk.kill_switch.layer2", "dhan_account", res, actor)
+        if 3 in layers:
+            res = coord.trigger_layer3(client, confirmed=True, verify_flat=True)
+            self._kill_event("engage", f"layer 3: {reason}", actor, layer=3)
+            with self.db.transaction() as conn:
+                self._audit(conn, "risk.kill_switch.layer3", "dhan_account", res, actor)
+
+    def _live_context_active(self) -> bool:
+        marks = ",".join("?" for _ in ACTIVE_STATES)
+        with self.db.connection() as conn:
+            live_active = conn.execute(
+                f"SELECT COUNT(*) AS n FROM deployments WHERE mode='live' AND state IN ({marks})", ACTIVE_STATES
+            ).fetchone()["n"]
+            broker_layers = conn.execute(
+                "SELECT COUNT(*) AS n FROM kill_switch_events WHERE layer > 1 AND action='engage' AND event_id > "
+                "COALESCE((SELECT MAX(event_id) FROM kill_switch_events WHERE action='release'), 0)"
+            ).fetchone()["n"]
+        return bool(live_active or broker_layers)
+
+    def release_kill_switch(self, reason: str, actor: str = "api", confirm: str | None = None) -> dict[str, Any]:
         reason = (reason or "").strip()
         if not reason:
             raise AppError("reason is required", error_code="INVALID_PARAMS", http_status=400)
+        if self.kill_switch_state()["engaged"] and self._live_context_active():
+            # live: never release blind — typed confirmation + a fresh broker reconciliation must be clean
+            if confirm != "RELEASE":
+                raise AppError('releasing with live exposure requires confirm == "RELEASE"', error_code="INVALID_PARAMS", http_status=400)
+            from . import broker as broker_svc
+            from . import reconciliation
+
+            client = broker_svc.live_client()
+            try:
+                reconciliation.reconcile(self.db, client.positions(), client.order_list())
+            except Exception as exc:
+                raise AppError(f"cannot release: broker re-check failed: {sanitize_text(str(exc))}",
+                               error_code="PRECONDITION_FAILED", http_status=412) from exc
+            ok, why = reconciliation.is_clear(self.db)
+            if not ok:
+                raise AppError(f"cannot release: {why}", error_code="PRECONDITION_FAILED", http_status=412)
+            with self.db.connection() as conn:
+                l3 = conn.execute(
+                    "SELECT COUNT(*) AS n FROM kill_switch_events WHERE layer = 3 AND action='engage' AND event_id > "
+                    "COALESCE((SELECT MAX(event_id) FROM kill_switch_events WHERE action='release'), 0)"
+                ).fetchone()["n"]
+            if l3:
+                client.set_kill_switch("DEACTIVATE")
         if self.kill_switch_state()["engaged"]:
             self._kill_event("release", reason, actor)
         with self._lock:
@@ -612,11 +766,15 @@ class DeploymentService:
             checks.extend(dict(c, blocking=c.get("blocking", True)) for c in worker.preflight())
         except Exception as exc:  # noqa: BLE001
             checks.append({"id": "worker", "passed": False, "blocking": True, "detail": sanitize_text(str(exc))})
+        if dep["mode"] == "live":
+            from . import live
+
+            checks.extend(live.live_checks(self.db, dep, kill_state=self.kill_switch_state(), global_limits=self.get_limits()))
+            return {"deployment_id": deployment_id, "ready": all(c["passed"] for c in checks if c["blocking"]), "checks": checks}
         ks = self.kill_switch_state()
         checks.append({"id": "kill_switch", "passed": not ks["engaged"], "blocking": True,
                        "detail": "released" if not ks["engaged"] else f"engaged: {ks['reason']}"})
-        checks.append({"id": "mode", "passed": dep["mode"] == "paper", "blocking": True,
-                       "detail": "paper (simulated fills)" if dep["mode"] == "paper" else "live not available until M6"})
+        checks.append({"id": "mode", "passed": True, "blocking": True, "detail": "paper (simulated fills)"})
         from ..data.calendar import NSECalendar  # lazy: calendar import is heavy
 
         try:

@@ -25,12 +25,13 @@ from ..accounting import apply_fill_accounting, mark_to_market_equity
 from ..backtest.costs import CostModel
 from ..backtest.engine import Context
 from ..errors import (
-    atomic_write_json as _atomic_write_json,
-)
-from ..errors import (
+    AuthError,
     classify_exception,
     is_retryable_error,
     report_critical_error,
+)
+from ..errors import (
+    atomic_write_json as _atomic_write_json,
 )
 from ..logging_setup import log_context
 from ..types import Instrument, OrderIntent, OrderType, Position, ProductType, Side
@@ -241,6 +242,7 @@ class TradingLoop:
         self._square_off_done = False
         self._started = False
         self._paused = False
+        self.auth_failed = False  # broker rejected our credentials: paused, waiting for a token renewal + resume
         self._stop_event = stop_event or threading.Event()
         self._on_event = on_event
         self._feed_failures = 0
@@ -269,6 +271,7 @@ class TradingLoop:
     def resume(self) -> None:
         with self._state_lock:
             self._paused = False
+            self.auth_failed = False  # retry with whatever token is configured now
             self._write_heartbeat("running")
 
     def request_stop(self) -> None:
@@ -457,6 +460,22 @@ class TradingLoop:
         """
         app_err = classify_exception(exc)
         self._last_error = f"[{app_err.error_code}] {app_err.message}"
+        if isinstance(exc, AuthError):
+            # Token expiry mid-session: pause (never retry-loop, never trade) until the operator renews and resumes.
+            with self._state_lock:
+                self.auth_failed = True
+                self._paused = True
+                self._write_heartbeat("paused")
+            self.notifier.send(f"[{self.cfg.strategy_name}] broker auth failed — PAUSED: {app_err.message}", level="error")
+            logger.error("broker auth failure in %s; pausing: %s", worker_id, app_err.message)
+            report_critical_error(
+                source=f"trading_loop:{worker_id}",
+                exc=app_err,
+                data_dir=self.journal.root.parent if self.journal is not None else None,
+                worker=worker_id,
+                dedupe_key=f"loop-auth-{worker_id}",
+            )
+            return False
         retryable = is_retryable_error(exc)
         data_dir = self.journal.root.parent if self.journal is not None else None
 
@@ -520,6 +539,8 @@ class TradingLoop:
             self._run_once_locked(now_ts)
 
     def _run_once_locked(self, now_ts: pd.Timestamp) -> None:
+        if self.auth_failed:
+            return  # idle until resume(): do not hammer the broker with a dead token
         settled = self._reconcile_pending(now_ts)
         if not settled:
             self._reconcile_periodic(now_ts)
