@@ -15,6 +15,17 @@ _SELECT = (
 )
 
 
+def split_fill_costs(price: float, side: str, costs_json: str | None) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Charges (without the private `_ref_price` marker) and the slippage vs the price at send time."""
+    raw = json.loads(costs_json or "{}")
+    ref = raw.pop("_ref_price", None)
+    costs = {k: f"{v:.4f}" for k, v in raw.items()}
+    if not ref:
+        return costs, {"ref_price": None, "slippage": None, "slippage_bps": None}
+    adverse = (price - ref) if side.upper() == "BUY" else (ref - price)  # positive = worse than the reference
+    return costs, {"ref_price": f"{ref:.4f}", "slippage": f"{adverse:.4f}", "slippage_bps": f"{adverse / ref * 10000:.2f}"}
+
+
 def _order(r) -> dict[str, Any]:
     return {
         "order_id": r["order_uid"], "deployment_id": r["run_id"], "mode": r["mode"], "strategy_id": r["strategy_id"],
@@ -71,9 +82,8 @@ def get_order(db, order_id: str) -> dict[str, Any]:
         ).fetchall()
     out = _order(r)
     out["transitions"] = [dict(t) for t in trans]
-    out["fills"] = [
-        {"fill_id": f["fill_id"], "qty": f["qty"], "price": f"{f['price']:.4f}", "ts": f["ts_utc"],
-         "costs": {k: f"{v:.4f}" for k, v in json.loads(f["costs_json"] or "{}").items()}}
-        for f in fills
-    ]
+    out["fills"] = []
+    for f in fills:
+        costs, slip = split_fill_costs(f["price"], out["side"], f["costs_json"])
+        out["fills"].append({"fill_id": f["fill_id"], "qty": f["qty"], "price": f"{f['price']:.4f}", "ts": f["ts_utc"], "costs": costs, **slip})
     return out

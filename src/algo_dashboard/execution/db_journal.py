@@ -68,7 +68,7 @@ class DbJournal(TradeJournal):
                     "broker_trade_id, ts_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                     (
                         f"fill-{uuid.uuid4().hex[:12]}", uid, self.deployment_id, fill.symbol, fill.side.value,
-                        int(fill.quantity), float(fill.price), json.dumps(fill.costs or {}), str(fill.timestamp.isoformat()),
+                        int(fill.quantity), float(fill.price), json.dumps({**(fill.costs or {}), **({'_ref_price': fill.ref_price} if fill.ref_price else {})}), str(fill.timestamp.isoformat()),
                     ),
                 )
         except Exception:

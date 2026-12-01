@@ -87,6 +87,7 @@ class Fill:
     timestamp: pd.Timestamp
     costs: dict[str, float] = field(default_factory=dict)
     tag: str = ""
+    ref_price: float | None = None  # market price when the order was sent (slippage = fill price vs this)
 
     @property
     def notional(self) -> float:

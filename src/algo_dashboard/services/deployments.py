@@ -22,6 +22,7 @@ from typing import Any, Protocol
 from ..db import Database
 from ..errors import AppError, sanitize_text
 from ..strategies import registry as strategy_registry
+from .orders import split_fill_costs
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,11 @@ WorkerFactory = Any  # Callable[[dict], Worker]
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
+
+
+# RiskManager rejection reasons that mean a configured limit was hit (vs a validity/session reject)
+_BREACH_PREFIXES = ("daily loss limit", "weekly loss limit", "daily order cap", "max positions", "rate limit",
+                    "per-trade risk", "phase-1 live")
 
 
 def _money(value: Any, places: int = 2) -> str:
@@ -247,6 +253,12 @@ class DeploymentService:
         session = body.get("session") or {}
         if not isinstance(risk, dict) or not isinstance(session, dict):
             raise AppError("risk and session must be objects", error_code="INVALID_PARAMS", http_status=400)
+        if session:
+            from .app_settings import _hhmm
+
+            if set(session) - {"entry_start", "entry_end", "square_off"}:
+                raise AppError("session accepts entry_start, entry_end, square_off", error_code="INVALID_PARAMS", http_status=400)
+            session = {k: _hhmm(v, k) for k, v in session.items()}
         unknown = sorted(set(risk) - _risk_fields())
         if unknown:
             raise AppError(f"Unknown risk field {unknown[0]!r}", error_code="INVALID_PARAMS", http_status=400)
@@ -810,17 +822,17 @@ class DeploymentService:
                 fills = conn.execute(
                     "SELECT price, qty, costs_json, ts_utc FROM fills WHERE order_uid = ? ORDER BY ts_utc", (r["order_uid"],)
                 ).fetchall()
+                fill_rows = []
+                for f in fills:
+                    costs, slip = split_fill_costs(f["price"], r["side"], f["costs_json"])
+                    fill_rows.append({"price": _money(f["price"], 4), "qty": f["qty"], "ts": f["ts_utc"], "costs": costs, **slip})
                 out.append(
                     {
                         "order_id": r["order_uid"], "broker_order_id": r["broker_order_id"], "symbol": r["symbol"],
                         "side": r["side"], "order_type": r["order_type"], "qty": r["qty"], "filled_qty": r["filled_qty"],
                         "state": r["state"], "reject_reason": r["reject_reason"],
                         "created_at": r["created_at"], "updated_at": r["updated_at"],
-                        "fills": [
-                            {"price": _money(f["price"], 4), "qty": f["qty"], "ts": f["ts_utc"],
-                             "costs": {k: _money(v, 4) for k, v in json.loads(f["costs_json"] or "{}").items()}}
-                            for f in fills
-                        ],
+                        "fills": fill_rows,
                     }
                 )
         return out, len(rows) > limit
@@ -950,14 +962,17 @@ class DeploymentService:
                     events.append({"event_id": f"ks-{r['event_id']:012d}", "type": "kill_switch", "ts": r["ts_utc"],
                                    "action": r["action"], "reason": r["reason"], "actor": r["actor"],
                                    "deployment_id": r["deployment_id"]})
-            if type_ in (None, "risk_reject"):
+            if type_ in (None, "risk_reject", "limit_breach"):
                 for r in conn.execute(
                     "SELECT order_uid, run_id, symbol, reject_reason, created_at FROM orders "
                     "WHERE state = 'rejected' AND reject_reason IS NOT NULL ORDER BY created_at DESC LIMIT ?", (limit + 50,)
                 ):
-                    events.append({"event_id": f"rj-{r['order_uid']}", "type": "risk_reject", "ts": r["created_at"],
-                                   "action": "reject", "reason": r["reject_reason"], "actor": "risk",
-                                   "deployment_id": r["run_id"], "symbol": r["symbol"]})
+                    kind = "limit_breach" if str(r["reject_reason"]).lower().startswith(_BREACH_PREFIXES) else "risk_reject"
+                    if type_ not in (None, kind):
+                        continue
+                    events.append({"event_id": f"rj-{r['order_uid']}", "type": kind, "ts": r["created_at"],
+                                   "action": "breach" if kind == "limit_breach" else "reject", "reason": r["reject_reason"],
+                                   "actor": "risk", "deployment_id": r["run_id"], "symbol": r["symbol"]})
         events.sort(key=lambda e: (e["ts"], e["event_id"]), reverse=True)
         if after:
             events = [e for e in events if (e["ts"], e["event_id"]) < after]

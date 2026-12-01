@@ -161,7 +161,10 @@ class PaperWorker:
             raise AppError("no quote feed available", error_code="PRECONDITION_FAILED", http_status=412)
 
         capital = float(self.d["capital"])
-        risk = RiskManager(limits=effective_limits(self.d))
+        limits = effective_limits(self.d)
+        sess = self._session_cfg()
+        limits.entry_start, limits.entry_end, limits.square_off = sess["entry_start"], sess["entry_end"], sess["square_off"]
+        risk = RiskManager(limits=limits, clock=self._clock)
         broker = self._make_broker(capital, instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(
@@ -169,7 +172,7 @@ class PaperWorker:
             broker,
             feed,
             instruments,
-            config=LoopConfig(strategy_name=self.d["deployment_id"], mode=self._mode, poll_seconds=self.poll_seconds),
+            config=LoopConfig(strategy_name=self.d["deployment_id"], mode=self._mode, poll_seconds=self.poll_seconds, **self._session_cfg()),
             cost_model=CostModel(),
             starting_capital=capital,
             risk=risk,
@@ -184,6 +187,19 @@ class PaperWorker:
         logging.getLogger("algo_dashboard").addHandler(self._log_handler)
         self._thread = threading.Thread(target=self._run, daemon=True, name=name)
         self._thread.start()
+
+    def _session_cfg(self) -> dict[str, Any]:
+        """entry_start / entry_end / square_off from SET-02 defaults overridden by the deployment's `session`."""
+        from datetime import time as dtime
+
+        from ..services.app_settings import get_defaults
+
+        merged = {**get_defaults(self.db)["session"], **{k: v for k, v in (self.d.get("session") or {}).items() if v}}
+        out: dict[str, Any] = {}
+        for k in ("entry_start", "entry_end", "square_off"):
+            hh, mm = str(merged[k]).split(":")
+            out[k] = dtime(int(hh), int(mm))
+        return out
 
     def _thread_name(self) -> str:
         return f"paper-{self.d['deployment_id']}"
@@ -271,6 +287,7 @@ class PaperWorker:
     def stop(self, square_off: bool = True) -> None:
         self._stopping = True
         if self._loop:
+            self._loop.skip_shutdown_square_off = not square_off
             self._loop.request_stop()
         if self._thread:
             self._thread.join(timeout=10)

@@ -242,6 +242,7 @@ class TradingLoop:
         self._square_off_done = False
         self._started = False
         self._paused = False
+        self.skip_shutdown_square_off = False  # operator stop with square_off=False: leave positions open
         self.auth_failed = False  # broker rejected our credentials: paused, waiting for a token renewal + resume
         self._stop_event = stop_event or threading.Event()
         self._on_event = on_event
@@ -770,7 +771,7 @@ class TradingLoop:
         """Ensure state persistence & heartbeat even if square_off/on_end fail during a crash."""
         with self._state_lock:
             try:
-                if not self._square_off_done:
+                if not self._square_off_done and not self.skip_shutdown_square_off:
                     self.square_off()
             except Exception:
                 logger.exception("square_off during shutdown failed")
@@ -993,6 +994,8 @@ class TradingLoop:
             )
             return
 
+        if result.fill.ref_price is None:
+            result.fill.ref_price = ref_price or None
         self._record_fill(intent, result.order_id, result.fill, margin_rate, now_ts)
 
     def _record_fill(self, intent: OrderIntent, order_id: str, fill, margin_rate: float, now_ts: pd.Timestamp) -> None:
