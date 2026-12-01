@@ -7,9 +7,10 @@ import { v1, type DeploymentV1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { EquityChart } from "../backtest/EquityChart";
+import { DriftTab } from "./DriftTab";
 
-type Tab = "overview" | "positions" | "orders" | "pnl" | "logs";
-const TABS: Tab[] = ["overview", "positions", "orders", "pnl", "logs"];
+type Tab = "overview" | "positions" | "orders" | "pnl" | "drift" | "logs";
+const TABS: Tab[] = ["overview", "positions", "orders", "pnl", "drift", "logs"];
 const pnlClass = (s: string | null | undefined) => (Number(s) > 0 ? "pos" : Number(s) < 0 ? "neg" : "");
 
 export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
@@ -32,6 +33,7 @@ export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
         {tab === "positions" && <Positions id={id} flattenable={active} />}
         {tab === "orders" && <Orders id={id} />}
         {tab === "pnl" && <Pnl id={id} live={active} />}
+        {tab === "drift" && <DriftTab dep={dep} />}
         {tab === "logs" && <Logs id={id} />}
       </div>
     </div>

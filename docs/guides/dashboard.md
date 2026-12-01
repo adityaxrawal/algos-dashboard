@@ -93,6 +93,17 @@ Paper running count, Dhan connection, DB status, `RT LIVE/OFF`, `KILL ON` when t
 engages the global kill switch (layer 1); layers 2/3 are in the same modal with their own confirmations.
 Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).
 
+## F4 analytics (BT-12) and F1 drift (DEP-13)
+Every finished backtest in F4 shows an **Analytics** panel: rolling Sharpe/volatility (window selectable), benchmark-relative
+stats when a BENCHMARK symbol is set (beta, alpha, correlation, tracking error, information ratio, up/down capture), regime
+attribution (bull/bear and high/low-vol days, read from the benchmark or the first traded symbol), a **cost waterfall**
+(ideal P&L → slippage → each charge → net) and **MAE/MFE** with the P90 adverse excursion of winners (a stop tighter than that
+would have cut 90 % of them). Runs made before M10 lack reference prices, so their slippage reads "unknown" until re-run.
+
+The F1 deployment detail has a **DRIFT** tab: pick a finished backtest of the same strategy and it compares the deployment's
+own trading days with the backtest's trades in that window — slippage bps, charges per trade, trade count (missed signals),
+win rate, expectancy. Fewer than 5 trades is reported as "not enough to judge", never as a verdict.
+
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).
 - **Parameters to search:** tick the numeric/enum/boolean parameters to vary (min/max/step or a value list); the rest keep

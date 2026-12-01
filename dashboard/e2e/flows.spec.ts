@@ -25,6 +25,9 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await expect(page.locator(".kpi-label").first()).toBeVisible();
   // history lists the run and compare/clone controls exist
   await expect(page.getByRole("button", { name: "CLONE" }).first()).toBeVisible();
+  // M10 analytics: cost waterfall and rolling charts render for the finished run
+  await expect(page.getByTestId("analytics")).toBeVisible();
+  await expect(page.getByTestId("cost-table")).toBeVisible({ timeout: 20_000 });
   // Monte Carlo on the finished run (daily returns: a short fixture run may have < 2 trades)
   await page.getByTestId("monte-carlo").locator("select").nth(1).selectOption("daily");
   await page.getByRole("button", { name: "RUN MONTE CARLO" }).click();
@@ -78,9 +81,11 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await expect(card.getByText("RUNNING")).toBeVisible();
   // detail tabs render with live data paths
   await card.click();
-  for (const t of ["POSITIONS", "ORDERS", "PNL", "LOGS", "OVERVIEW"]) {
+  for (const t of ["POSITIONS", "ORDERS", "PNL", "DRIFT", "LOGS", "OVERVIEW"]) {
     await page.getByRole("button", { name: t, exact: true }).click();
   }
+  await page.getByRole("button", { name: "DRIFT", exact: true }).click();
+  await expect(page.getByTestId("drift")).toBeVisible();
   await page.getByRole("button", { name: "LOGS", exact: true }).click();
   await expect(page.getByText(/state -> running/).first()).toBeVisible();
   await card.getByRole("button", { name: "STOP" }).click();

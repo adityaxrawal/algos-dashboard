@@ -13,6 +13,7 @@ import { JobsPanel } from "../components/terminal/JobsPanel";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { EquityChart } from "./backtest/EquityChart";
+import { AnalyticsPanel } from "./backtest/AnalyticsPanel";
 import { MonteCarloPanel } from "./backtest/MonteCarloPanel";
 import { SchemaForm } from "./backtest/SchemaForm";
 import { RISK_FIELDS } from "./riskFields";
@@ -144,6 +145,7 @@ function Results({ runId }: { runId: string }) {
           <Bars title="BY MONTH" data={m.breakdowns.by_month} />
         </div>
       )}
+      <AnalyticsPanel runId={runId} />
       <MonteCarloPanel runId={runId} />
       {trades.length === 0 && tradesQ.data && <div className="mono muted">NO TRADES.</div>}
       {trades.length > 0 && (
@@ -197,6 +199,7 @@ export function BacktestLabView() {
   const [capital, setCapital] = useState("1000000");
   const [slippage, setSlippage] = useState("5");
   const [oosSplit, setOosSplit] = useState("");
+  const [benchmark, setBenchmark] = useState("");
   const [overnight, setOvernight] = useState(false);
   const [squareoff, setSquareoff] = useState(false);
   const [risk, setRisk] = useState<Record<string, string>>({});
@@ -269,6 +272,7 @@ export function BacktestLabView() {
         allow_overnight: overnight,
         force_intraday_squareoff: squareoff,
         oos_split_date: oosSplit || null,
+        benchmark: benchmark.trim().toUpperCase() || null,
         risk: riskNum,
         sizing: toPayload(sizing),
         fill_model: toFillPayload(fill),
@@ -307,6 +311,7 @@ export function BacktestLabView() {
       setCapital(String(c.initial_capital ?? "1000000"));
       setSlippage(String(c.slippage_bps ?? 5));
       setOosSplit(String(c.oos_split_date ?? ""));
+      setBenchmark(String(c.benchmark ?? ""));
       setOvernight(Boolean(c.allow_overnight));
       setSquareoff(Boolean(c.force_intraday_squareoff));
       setRisk(Object.fromEntries(Object.entries(c.risk ?? {}).map(([k, v]) => [k, String(v)])));
@@ -360,6 +365,7 @@ export function BacktestLabView() {
               </label>
               <label style={col}>{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
               <label style={col}>{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label style={col}>{lbl("BENCHMARK SYMBOL (optional, bars must be ingested)")}<input className="input" data-testid="benchmark" placeholder="NIFTY" value={benchmark} onChange={(e) => setBenchmark(e.target.value)} /></label>
               <label style={col}>{lbl("OOS SPLIT DATE (optional)")}<input className="input" type="date" value={oosSplit} onChange={(e) => setOosSplit(e.target.value)} /></label>
               <label style={col}>{lbl("INITIAL CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
               <label style={col}>{lbl("SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>

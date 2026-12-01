@@ -85,6 +85,7 @@ export interface BacktestBody {
   allow_overnight: boolean;
   force_intraday_squareoff: boolean;
   oos_split_date?: string | null;
+  benchmark?: string | null;
   risk: Record<string, number>;
   sizing?: SizingPayload;
   fill_model?: FillPayload;
@@ -247,6 +248,43 @@ export interface MonteCarloResult {
   prob_loss: number;
   dd_threshold: number;
   prob_drawdown_exceeds: number;
+}
+
+export interface BacktestAnalytics {
+  run_id: string;
+  window: number;
+  rolling: { ts: string; sharpe: number; vol_pct: number }[];
+  benchmark: {
+    n_days: number; beta: number | null; alpha_annual_pct: number | null; correlation: number | null;
+    tracking_error_pct: number; information_ratio: number | null; up_capture: number | null; down_capture: number | null;
+  } | null;
+  regime_source: string | null;
+  regimes: { dimension: string; regime: string; days: number; mean_daily_pct: number; ann_sharpe: number | null; total_return_pct: number; win_day_pct: number }[];
+  excursions: {
+    summary: { n_trades: number; median_mae_pct: number | null; median_mfe_pct: number | null; median_capture_pct: number | null; winners_mae_p90_pct: number | null };
+    trades: { symbol: string; side: string; entry_ts: string; exit_ts: string; net_pnl: number; mae_pct: number | null; mfe_pct: number | null; capture_pct: number | null }[];
+  };
+  costs: {
+    gross_pnl: number; net_pnl: number; charges_total: number; charges_by_type: Record<string, number>;
+    slippage_cost: number | null; ideal_pnl: number | null; friction_pct_of_ideal: number | null; n_fills: number;
+  };
+}
+
+export interface DriftSide {
+  n_trades: number; win_rate_pct: number | null; avg_net_pnl: number | null; avg_gross_pnl: number | null; avg_cost: number | null;
+  trading_days: number; trades_per_day: number | null; avg_slippage_bps: number | null; n_fills: number;
+}
+
+export interface DriftReport {
+  run_id: string;
+  deployment: { deployment_id: string; strategy_id: string; mode: string; state: string };
+  comparable: boolean;
+  reason: string | null;
+  window: { from: string; to: string } | null;
+  live: DriftSide | null;
+  backtest: DriftSide | null;
+  strategy_matches: boolean;
+  flags: { id: string; level: "info" | "warn" | "bad"; text: string }[];
 }
 
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
@@ -697,6 +735,10 @@ export const v1 = {
   backtests: (params: { strategy?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<BacktestRunRow>>(`/api/v1/backtests${qs(params)}`),
   backtest: (id: string) => req<BacktestDetail>(`/api/v1/backtests/${encodeURIComponent(id)}`),
+  backtestAnalytics: (id: string, window = 63) =>
+    req<BacktestAnalytics>(`/api/v1/backtests/${encodeURIComponent(id)}/analytics?window=${window}`),
+  deploymentDrift: (id: string, runId: string) =>
+    req<DriftReport>(`/api/v1/deployments/${encodeURIComponent(id)}/drift?run_id=${encodeURIComponent(runId)}`),
   runResearch: (body: ResearchBody) =>
     req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
   researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),
