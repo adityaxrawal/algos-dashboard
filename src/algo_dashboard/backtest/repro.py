@@ -123,6 +123,7 @@ def save_backtest_run(
     run_id: str | None = None,
     repo_dir: Path | None = None,
     metrics: dict[str, Any] | None = None,
+    warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     """Persist immutable backtest artifacts (files + SQLite `backtest_runs` row).
 
@@ -163,6 +164,7 @@ def save_backtest_run(
         "rejected_count": int(result.rejected_count),
         "gate_passed": gate_passed,
         "gate_reasons": list(gate_reasons or []),
+        "warnings": list(warnings or []),
         "created_at": created_at,
     }
     (out_dir / f"{rid}-summary.json").write_text(json.dumps(manifest, indent=2, default=str))

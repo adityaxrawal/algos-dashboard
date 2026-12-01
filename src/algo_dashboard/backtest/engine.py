@@ -32,6 +32,7 @@ from ..types import (
     ProductType,
     Side,
 )
+from .contracts import ContractBook
 from .costs import CostModel
 from .fillmodel import FillModel
 from .metrics import Metrics, compute_metrics
@@ -85,6 +86,7 @@ class Context:
     diagnostics: dict[str, int] = field(default_factory=dict)
     skip_log: dict[str, dict[str, int]] = field(default_factory=dict)
     sizing: SizingConfig | None = None
+    contracts: ContractBook | None = None  # option chain view; backtests with an F&O universe only
 
     def daily_vol(self, symbol: str, lookback: int = 20) -> float | None:
         """Std-dev of the last `lookback` daily close-to-close returns (None until enough history)."""
@@ -187,6 +189,7 @@ class BacktestEngine:
         self.short_option_margin_pct = float(short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
         self.index_expiry_exit_days = int(index_expiry_exit_days)
+        self._has_fno = any(i.expiry is not None for i in instruments.values())
         self._margin_override: dict[str, float] = {}  # short options: margin rate on the PREMIUM that equals pct x spot
         self.sizing = sizing
         self.fill = fill_model or FillModel()
@@ -756,6 +759,7 @@ class BacktestEngine:
             diagnostics=self._diagnostics,
             skip_log=self._skip_log,
             sizing=self.sizing,
+            contracts=ContractBook(self.instruments, seen, ts) if self._has_fno else None,
         )
 
     def _bump_skip(self, reason: str, ts, count: int = 1) -> None:

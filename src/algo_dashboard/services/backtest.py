@@ -13,6 +13,7 @@ import json
 import logging
 import threading
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -54,6 +55,67 @@ def _parse_date(value: str, field: str) -> date:
             http_status=400,
             details={field: "invalid"},
         ) from exc
+
+
+INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
+_FNO_KEYS = {"underlyings", "options", "futures", "expiry_kind", "expiry_code", "offsets", "types", "interval", "allow_shorts",
+             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days"}
+
+
+def _fno_bad(msg: str) -> AppError:
+    return AppError(msg, error_code="INVALID_PARAMS", http_status=400, details={"field": "fno"})
+
+
+def normalise_fno(raw: Any) -> dict[str, Any]:
+    """`fno` request block -> normalised dict, or {} when absent. Margin/exit-day fields stay None (= use Settings at run time)."""
+    if raw in (None, {}):
+        return {}
+    if not isinstance(raw, dict):
+        raise _fno_bad("fno must be an object")
+    unknown = set(raw) - _FNO_KEYS
+    if unknown:
+        raise _fno_bad(f"Unknown fno field {min(unknown)!r}")
+    ul_in = raw.get("underlyings")
+    if not isinstance(ul_in, list) or not ul_in or len(ul_in) > 20:
+        raise _fno_bad("fno.underlyings must be a list of 1-20 {symbol, security_id[, kind]} objects")
+    uls = []
+    for u in ul_in:
+        if not isinstance(u, dict) or not str(u.get("symbol") or "").strip() or not str(u.get("security_id") or "").strip():
+            raise _fno_bad("each underlying needs a symbol and a security_id")
+        sym = str(u["symbol"]).strip().upper()
+        kind = str(u.get("kind") or ("index" if sym in INDEX_UNDERLYINGS else "stock"))
+        if kind not in ("index", "stock"):
+            raise _fno_bad("underlying kind must be 'index' or 'stock'")
+        uls.append({"symbol": sym, "security_id": str(u["security_id"]).strip(), "kind": kind})
+    options, futures = bool(raw.get("options", True)), bool(raw.get("futures", False))
+    if not (options or futures):
+        raise _fno_bad("enable options and/or futures")
+    expiry_kind = str(raw.get("expiry_kind") or "weekly")
+    if expiry_kind not in ("weekly", "monthly"):
+        raise _fno_bad("expiry_kind must be weekly or monthly")
+    try:
+        code, offsets, interval = int(raw.get("expiry_code", 1)), int(raw.get("offsets", 3)), int(raw.get("interval", 5))
+        margins = {k: (None if raw.get(k) is None else float(raw[k])) for k in ("short_option_margin_pct", "futures_margin_pct")}
+        exits = {k: (None if raw.get(k) is None else int(raw[k])) for k in ("expiry_exit_days", "index_expiry_exit_days")}
+    except (TypeError, ValueError) as exc:
+        raise _fno_bad("fno numeric fields must be numbers") from exc
+    types = raw.get("types") or ["CE", "PE"]
+    if not (1 <= code <= 3) or not (0 <= offsets <= 10) or interval not in (1, 5, 15, 25, 60):
+        raise _fno_bad("expiry_code 1-3, offsets 0-10, interval one of 1/5/15/25/60")
+    if not isinstance(types, list) or not types or set(types) - {"CE", "PE"}:
+        raise _fno_bad("types must be a non-empty subset of CE, PE")
+    if any(v is not None and not (0 < v <= 1) for v in margins.values()) or any(v is not None and not (0 <= v <= 10) for v in exits.values()):
+        raise _fno_bad("margins must be fractions in (0, 1] and exit days 0-10")
+    return {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
+            "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
+            **margins, **exits}
+
+
+def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
+    """Fill the unset margin/exit fields from Settings so the run's config (and hash) records the EFFECTIVE values."""
+    if not fno:
+        return fno
+    return {**fno, **{k: (defaults[k] if fno.get(k) is None else fno[k]) for k in defaults}}
 
 
 def normalise_universe(raw: Any) -> dict[str, Any]:
@@ -101,9 +163,12 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
 
     timeframe = validate_timeframe(str(body.get("timeframe") or ""))
 
+    fno = normalise_fno(body.get("fno"))
     raw_symbols = body.get("symbols")
-    if not isinstance(raw_symbols, list) or not raw_symbols:
-        raise AppError("symbols must be a non-empty list", error_code="INVALID_PARAMS", http_status=400)
+    if raw_symbols in (None, []) and fno:
+        raw_symbols = []
+    if not isinstance(raw_symbols, list) or (not raw_symbols and not fno):
+        raise AppError("symbols must be a non-empty list (or provide an fno block)", error_code="INVALID_PARAMS", http_status=400)
     if len(raw_symbols) > MAX_SYMBOLS:
         raise AppError(f"at most {MAX_SYMBOLS} symbols per run", error_code="INVALID_PARAMS", http_status=400)
     symbols: list[dict[str, str]] = []
@@ -123,7 +188,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
                 "security_id": str(item.get("security_id") or ""),
             }
         )
-    if not symbols:
+    if not symbols and not fno:
         raise AppError("no valid symbols", error_code="INVALID_PARAMS", http_status=400)
 
     from_d = _parse_date(body.get("from"), "from")
@@ -239,6 +304,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "fill_model": fill_model,
         "adjust_volume": bool(body.get("adjust_volume", True)),
         "universe": universe,
+        "fno": fno,
     }
 
 
@@ -428,23 +494,94 @@ def load_run_data(config: dict[str, Any], settings: Settings, db: Database) -> d
     return data
 
 
+def make_dhan_client(settings: Settings):
+    """The Dhan client used for on-demand F&O history (patched in tests)."""
+    from ..data.dhan_client import DhanClient
+
+    return DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
+
+
+@dataclass
+class RunInputs:
+    data: dict[str, Any]
+    instruments: dict[str, Instrument]
+    warnings: list[str]
+
+
+def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) -> RunInputs:
+    """Equity bars + (optionally) on-demand F&O contracts, with the instruments and data warnings for a run."""
+    from ..data.fno_data import FnoDataService
+    from ..data.fno_reference import FnoReference
+
+    data = load_run_data(config, settings, db) if config["symbols"] else {}
+    instruments = _instruments_for(config) if config["symbols"] else {}
+    warnings: list[str] = []
+    fno = config.get("fno") or {}
+    if fno:
+        ref = FnoReference(db)
+        svc = FnoDataService(make_dhan_client(settings), settings.data_dir, ref, futures_margin=fno["futures_margin_pct"])
+        start, end = date.fromisoformat(config["from"]), date.fromisoformat(config["to"])
+        for u in fno["underlyings"]:
+            idx = u["kind"] == "index"
+            parts = []
+            if fno["options"]:
+                parts.append(svc.option_contracts(
+                    underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="OPTIDX" if idx else "OPTSTK",
+                    start=start, end=end, expiry_flag="WEEK" if fno["expiry_kind"] == "weekly" else "MONTH",
+                    expiry_code=fno["expiry_code"], offsets=list(range(-fno["offsets"], fno["offsets"] + 1)), types=fno["types"],
+                    interval=fno["interval"]))
+            if fno["futures"]:
+                parts.append(svc.future_contracts(
+                    underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="FUTIDX" if idx else "FUTSTK",
+                    start=start, end=end))
+            for fd in parts:
+                if not fd.frames:
+                    first = next(iter(fd.missing.values()), ["no data returned"])
+                    raise AppError(f"No F&O data for {u['symbol']} {start}..{end}: {first[0]} (check the expiry rules and your Dhan Data API access)",
+                                   error_code="PRECONDITION_FAILED", http_status=412)
+                data.update(fd.frames)
+                instruments.update(svc.instruments(fd))
+                warnings += svc.instruments_warnings(fd)
+                if fd.missing:
+                    days = sorted(fd.missing)
+                    warnings.append(f"{u['symbol']}: Dhan had no data for {len(days)} day(s) or offset(s), e.g. {days[0]} ({fd.missing[days[0]][0]}) - those bars are absent, not estimated")
+    if not data:
+        raise AppError("No bars to run on", error_code="PRECONDITION_FAILED", http_status=412)
+    return RunInputs(data, instruments, list(dict.fromkeys(warnings)))
+
+
+def run_warnings(result, input_warnings: list[str]) -> list[str]:
+    """Plain-language notes a reader of the run needs (F&O approximations and flagged events)."""
+    w = list(input_warnings)
+    sk = result.skipped_trades
+    if n := sk.get("uncovered_short_option_entries"):
+        w.append(f"{n} short option entr{'y was' if n == 1 else 'ies were'} not hedged by a long option of the same underlying and expiry "
+                 "(undefined risk; the margin shown is an approximation and may understate the real requirement)")
+    if n := sk.get("physical_settlement_avoided"):
+        w.append(f"{n} stock F&O position(s) were closed before expiry; physical settlement is not modelled")
+    return w
+
+
 def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
     """Job fn: validate → load bars → engine → persist artifacts + hashes."""
     config = validate_request(params)
     settings = Settings.load()
     db = Database(settings.data_dir / "algo.db")
+    if config["fno"]:
+        from .app_settings import get_defaults
+
+        config["fno"] = resolve_fno(config["fno"], get_defaults(db)["fno"])  # the run records the EFFECTIVE margins
 
     log("Loading bars…", 10)
     store = BarStore(settings.data_dir)
-    data = load_run_data(config, settings, db)
+    inputs = load_run_inputs(config, settings, db)
 
     strategy = _build_strategy(config)  # raises 412 when nothing registered
-    instruments = _instruments_for(config)
     cost_model = build_cost_model(config)
 
     log("Waiting for a backtest slot…", 25)
     with backtest_slot():
-        return _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy)
+        return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings)
 
 
 def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None) -> BacktestEngine:
@@ -465,10 +602,22 @@ def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cos
         allow_overnight=config["allow_overnight"],
         sizing=SizingConfig.from_dict(config.get("sizing")),
         fill_model=FillModel.from_dict(config.get("fill_model")),
+        **_fno_engine_kwargs(config.get("fno") or {}),
     )
 
 
-def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy):
+def _fno_engine_kwargs(fno: dict[str, Any]) -> dict[str, Any]:
+    if not fno:
+        return {}
+    return {
+        "allow_short_options": bool(fno.get("allow_shorts", True)),
+        "short_option_margin_pct": float(fno.get("short_option_margin_pct") or 0.15),
+        "expiry_exit_days": int(fno.get("expiry_exit_days") if fno.get("expiry_exit_days") is not None else 1),
+        "index_expiry_exit_days": int(fno.get("index_expiry_exit_days") or 0),
+    }
+
+
+def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=()):
     log(f"Running engine over {len(data)} symbol(s)…", 30)
     engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir))
     benchmark = None
@@ -494,6 +643,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         data_dir=settings.data_dir,
         db=db,
         run_id=run_id,
+        warnings=run_warnings(result, list(input_warnings)),
     )
     log("Backtest complete", 100)
     return {

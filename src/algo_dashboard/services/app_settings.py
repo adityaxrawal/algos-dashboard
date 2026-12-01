@@ -17,6 +17,8 @@ DEFAULTS: dict[str, Any] = {
     "default_capital": "1000000",
     "default_slippage_bps": 5.0,
     "session": {"entry_start": "09:20", "entry_end": "14:45", "square_off": "15:00"},
+    # F&O backtests: margin is an editable APPROXIMATION (% of the underlying/contract value), not Dhan's SPAN
+    "fno": {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0},
 }
 
 
@@ -32,8 +34,9 @@ def _hhmm(value: Any, field: str) -> str:
 
 def get_defaults(db) -> dict[str, Any]:
     stored, updated_at = kv_get(db, KEY)
-    merged = {**DEFAULTS, **{k: v for k, v in stored.items() if k != "session"}}
+    merged = {**DEFAULTS, **{k: v for k, v in stored.items() if k not in ("session", "fno")}}
     merged["session"] = {**DEFAULTS["session"], **(stored.get("session") or {})}
+    merged["fno"] = {**DEFAULTS["fno"], **(stored.get("fno") or {})}
     merged["updated_at"] = updated_at
     return merged
 
@@ -88,5 +91,20 @@ def put_settings(db, body: dict[str, Any]) -> dict[str, Any]:
         if not merged["entry_start"] < merged["entry_end"] <= merged["square_off"]:
             raise AppError("require entry_start < entry_end <= square_off", error_code="INVALID_PARAMS", http_status=400)
         cur["session"] = merged
+    if "fno" in body:
+        f = body["fno"]
+        if not isinstance(f, dict) or set(f) - set(DEFAULTS["fno"]):
+            raise AppError(f"fno accepts {', '.join(DEFAULTS['fno'])}", error_code="INVALID_PARAMS", http_status=400)
+        merged_f = {**cur["fno"], **f}
+        for k in ("short_option_margin_pct", "futures_margin_pct"):
+            v = merged_f[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < float(v) <= 1:
+                raise AppError(f"{k} must be a fraction in (0, 1]", error_code="INVALID_PARAMS", http_status=400)
+            merged_f[k] = float(v)
+        for k in ("expiry_exit_days", "index_expiry_exit_days"):
+            v = merged_f[k]
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10:
+                raise AppError(f"{k} must be a whole number of days, 0-10", error_code="INVALID_PARAMS", http_status=400)
+        cur["fno"] = merged_f
     kv_put(db, KEY, cur)
     return get_settings(db)

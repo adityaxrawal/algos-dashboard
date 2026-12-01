@@ -350,12 +350,18 @@ def run_research(log, params: dict[str, Any]) -> dict[str, Any]:
     config = rc["base"]
     settings = Settings.load()
     log("Loading bars…", 5)
-    data = bt.load_run_data(config, settings, Database(settings.data_dir / "algo.db"))
+    db = Database(settings.data_dir / "algo.db")
+    if config["fno"]:
+        from .app_settings import get_defaults
+
+        config["fno"] = bt.resolve_fno(config["fno"], get_defaults(db)["fno"])
+    inputs = bt.load_run_inputs(config, settings, db)
+    data = inputs.data
     timeline = sorted(set().union(*[set(df.index) for df in data.values()]))
     if len(timeline) < 40:
         raise _bad(f"only {len(timeline)} bars in range; research needs at least 40")
 
-    ev = _Evaluator(config, bt._instruments_for(config), bt.build_cost_model(config), rc["objective"])
+    ev = _Evaluator(config, inputs.instruments, bt.build_cost_model(config), rc["objective"])
     with bt.backtest_slot():
         body = (_run_optimize if rc["kind"] == "optimize" else _run_walk_forward)(ev, rc, data, timeline, log)
 
