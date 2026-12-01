@@ -1,5 +1,6 @@
 import type { FillPayload } from "../views/fillModel";
 import type { RangeSpec, Significance } from "../views/research/researchForm";
+import type { UniversePayload } from "../views/universe";
 import type { SizingPayload } from "../views/sizing";
 /**
  * Typed client for the versioned API surface (`/api/v1`, docs/api/reference.md).
@@ -88,6 +89,8 @@ export interface BacktestBody {
   benchmark?: string | null;
   risk: Record<string, number>;
   sizing?: SizingPayload;
+  adjust_volume?: boolean;
+  universe?: UniversePayload;
   fill_model?: FillPayload;
 }
 
@@ -286,6 +289,11 @@ export interface DriftReport {
   strategy_matches: boolean;
   flags: { id: string; level: "info" | "warn" | "bad"; text: string }[];
 }
+
+export interface CorporateAction { id: string; symbol: string; ex_date: string; kind: "split" | "bonus"; factor: number; note: string; source: string }
+export interface VolumeAnomaly { date: string; ratio: number; direction: "up" | "down"; suggested_factor: number | null; already_recorded: boolean }
+export interface UniverseSummary { name: string; n_rows: number; n_symbols: number; from: string; to: string }
+export interface ScanRow { symbol: string; eligible: boolean; reason: string; adv_inr: number | null; last_close: number | null }
 
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
@@ -739,6 +747,22 @@ export const v1 = {
     req<BacktestAnalytics>(`/api/v1/backtests/${encodeURIComponent(id)}/analytics?window=${window}`),
   deploymentDrift: (id: string, runId: string) =>
     req<DriftReport>(`/api/v1/deployments/${encodeURIComponent(id)}/drift?run_id=${encodeURIComponent(runId)}`),
+  corporateActions: (symbol?: string) =>
+    req<{ items: CorporateAction[] }>(`/api/v1/market-data/corporate-actions${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`),
+  addCorporateAction: (b: { symbol: string; ex_date: string; kind: string; factor: number; note?: string }) =>
+    req<CorporateAction>("/api/v1/market-data/corporate-actions", { method: "POST", body: JSON.stringify(b) }),
+  deleteCorporateAction: (id: string) => req<void>(`/api/v1/market-data/corporate-actions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  volumeAnomalies: (symbol: string) =>
+    req<{ symbol: string; items: VolumeAnomaly[] }>(`/api/v1/market-data/volume-anomalies?symbol=${encodeURIComponent(symbol)}`),
+  universes: () => req<{ items: UniverseSummary[] }>("/api/v1/universes"),
+  universe: (name: string) => req<{ name: string; rows: { symbol: string; valid_from: string; valid_to: string }[] }>(`/api/v1/universes/${encodeURIComponent(name)}`),
+  saveUniverse: (name: string, csv: string) =>
+    req<UniverseSummary>(`/api/v1/universes/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ csv }) }),
+  deleteUniverse: (name: string) => req<void>(`/api/v1/universes/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  scanUniverse: (p: { symbols: string; as_of?: string; name?: string; min_adv_inr?: number; min_price?: number; window?: number }) =>
+    req<{ as_of: string; items: ScanRow[]; n_eligible: number }>(
+      `/api/v1/universes/scan?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString()}`,
+    ),
   runResearch: (body: ResearchBody) =>
     req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
   researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),

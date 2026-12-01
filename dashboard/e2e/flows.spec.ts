@@ -204,3 +204,35 @@ test("F5: blotter filters live in the URL and survive a reload; F7 shows alert h
   await expect(page.locator(".panel-head", { hasText: "ALERT HISTORY" })).toBeVisible();
   await expect(page.getByText(/KILL SWITCH ENGAGED/).first()).toBeVisible({ timeout: 10_000 }); // from the kill drill above
 });
+
+test("F6: record a corporate action, store a universe, scan liquidity, and use it from the backtest form", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F6");
+  await expect(page.getByTestId("data-integrity")).toBeVisible();
+
+  // corporate action
+  await page.getByTestId("ca-symbol").fill("GOLD");
+  await page.getByTestId("ca-date").fill("2025-02-03");
+  await page.getByTestId("ca-factor").fill("10");
+  await page.getByTestId("ca-add").click();
+  await expect(page.getByTestId("corp-actions").getByRole("cell", { name: "2025-02-03" })).toBeVisible();
+
+  // universe
+  await page.getByRole("button", { name: "UNIVERSES", exact: true }).click();
+  await page.getByTestId("uni-name").fill("e2e-idx");
+  await page.getByTestId("uni-csv").fill("symbol,valid_from,valid_to\nGOLD,2020-01-01,2030-01-01\n");
+  await page.getByTestId("uni-save").click();
+  await expect(page.getByTestId("universes").getByRole("cell", { name: "e2e-idx" })).toBeVisible();
+
+  // liquidity scan (floor of ₹1 so the seeded GOLD bars pass; an unknown symbol is explained)
+  await page.getByRole("button", { name: "LIQUIDITY SCAN", exact: true }).click();
+  await page.getByTestId("scan-symbols").fill("GOLD, GHOST");
+  await page.getByTestId("scan-run").click();
+  await expect(page.getByTestId("scan-summary")).toContainText("eligible on");
+  await expect(page.getByTestId("scan").getByText("no daily bars stored")).toBeVisible();
+
+  // the stored universe is selectable in the backtest form
+  await page.keyboard.press("F4");
+  await expect(page.getByTestId("universe-name").locator("option", { hasText: "e2e-idx" })).toHaveCount(1);
+  await expect(page.getByTestId("adjust-volume")).toBeChecked();
+});

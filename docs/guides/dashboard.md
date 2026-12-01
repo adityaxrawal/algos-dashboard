@@ -93,6 +93,17 @@ Paper running count, Dhan connection, DB status, `RT LIVE/OFF`, `KILL ON` when t
 engages the global kill switch (layer 1); layers 2/3 are in the same modal with their own confirmations.
 Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).
 
+## F6 data integrity (MD-07..10, UNI-01..05)
+Below the market-data tables, F6 has a **Data integrity** panel:
+- **Corporate actions** — Dhan prices are split/bonus-adjusted but DAILY volume is raw, so record each event (factor = new
+  shares per old: 10:1 split → 10, 1:1 bonus → 2). Backtests and research re-base daily volume from them (opt out with the
+  "re-base daily volume" box in F4/F12). *Check a symbol* looks for persistent steps in raw daily volume and offers **USE** to
+  prefill the form — a step can also be genuine news, so confirm before recording.
+- **Universes** — paste/replace a point-in-time index CSV (`symbol,valid_from,valid_to`). Pick it in F4/F12 and the backtest can
+  only trade a symbol inside its membership window (survivorship control).
+- **Liquidity scan** — which candidates pass a minimum turnover/price on a date, and why the others do not. F4/F12 apply the
+  same floors per run; eligibility refreshes weekly from data before that week, so there is no lookahead and no flicker.
+
 ## F4 analytics (BT-12) and F1 drift (DEP-13)
 Every finished backtest in F4 shows an **Analytics** panel: rolling Sharpe/volatility (window selectable), benchmark-relative
 stats when a BENCHMARK symbol is set (beta, alpha, correlation, tracking error, information ratio, up/down capture), regime

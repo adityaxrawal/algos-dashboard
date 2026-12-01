@@ -9,6 +9,8 @@ import { EquityChart } from "../backtest/EquityChart";
 import { SchemaForm } from "../backtest/SchemaForm";
 import { FillModelFields } from "../FillModelFields";
 import { SizingFields } from "../SizingFields";
+import { UniverseFields } from "../UniverseFields";
+import { DEFAULT_UNIVERSE, toUniversePayload, universeError, type UniverseForm } from "../universe";
 import { DEFAULT_FILL, fillError, toFillPayload, type FillForm } from "../fillModel";
 import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
 import { defaultRanges, gridSize, rangesError, toRangesPayload, verdict, type RangeRows } from "./researchForm";
@@ -206,6 +208,8 @@ export function ResearchView() {
   const [purge, setPurge] = useState("0");
   const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
   const [fill, setFill] = useState<FillForm>(DEFAULT_FILL);
+  const [universe, setUniverse] = useState<UniverseForm>(DEFAULT_UNIVERSE);
+  const [adjustVolume, setAdjustVolume] = useState(true);
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [ranges, setRanges] = useState<RangeRows>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -241,8 +245,8 @@ export function ResearchView() {
       if (!(Number(windows) >= 2 && Number(windows) <= 20)) return "Windows must be 2–20";
       if (!(Number(trainRatio) >= 30 && Number(trainRatio) <= 90)) return "Train share must be 30–90 %";
     }
-    return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill);
-  }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill]);
+    return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill) ?? universeError(universe);
+  }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill, universe]);
 
   const runM = useMutation({
     mutationFn: () => {
@@ -252,6 +256,7 @@ export function ResearchView() {
         timeframe, from, to, initial_capital: capital, slippage_bps: Number(slippage), params,
         allow_overnight: overnight, force_intraday_squareoff: squareoff, risk: {},
         sizing: toPayload(sizing), fill_model: toFillPayload(fill),
+        universe: toUniversePayload(universe), adjust_volume: adjustVolume,
       };
       const body: ResearchBody = {
         kind, base, param_ranges: toRangesPayload(ranges, props), method, max_iterations: maxIterN,
@@ -393,6 +398,7 @@ export function ResearchView() {
             </div>
             <div style={{ marginTop: 10 }}><SizingFields value={sizing} onChange={setSizing} /></div>
             <div style={{ marginTop: 10 }}><FillModelFields value={fill} onChange={setFill} /></div>
+            <div style={{ marginTop: 10 }}><UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} /></div>
 
             <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>

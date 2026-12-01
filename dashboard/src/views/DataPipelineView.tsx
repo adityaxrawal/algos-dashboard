@@ -9,6 +9,7 @@ import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import type { BarPoint } from "../types/terminal";
 import { fmtNum } from "../utils/format";
+import { DataIntegrityPanel } from "./DataIntegrityPanel";
 
 /**
  * Market Data manager (F6) — docs/guides/dashboard.md page 4:
@@ -462,6 +463,7 @@ export function DataPipelineView() {
           {chartBars.length > 0 && <CandlestickChart bars={chartBars} />}
         </div>
       </div>
+      <DataIntegrityPanel />
     </div>
   );
 }

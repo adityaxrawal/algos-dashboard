@@ -39,16 +39,17 @@ from secondary sources, flagged unverified.
 
 ## Open / external (cannot be closed from code)
 
-1. **Real-broker verification.** Nothing has touched a real Dhan account or live feed. First live use: Dhan sandbox
+1. **Real-broker verification.** Only read-only history calls have touched the real Dhan API (2026-12-01, data-basis checks); no order, position, kill-switch or live-feed call has. First live use: Dhan sandbox
    or ₹-minimum size, watching F9/F5, with the kill switch within reach.
-2. **Cost rates.** Equity brokerage/STT/stamp/SEBI/GST/exchange charge and DP charge verified against dhan.co/pricing
+2. **Dhan data basis (verified live 2026-12-01).** Prices adjusted for splits/bonuses; daily volume raw (handled by M11); dividend adjustment untested. Re-verify if Dhan changes its history API.
+3. **Cost rates.** Equity brokerage/STT/stamp/SEBI/GST/exchange charge and DP charge verified against dhan.co/pricing
    (2026-12-01). **Unverified:** F&O exchange charges (now **modelled at the secondary-source 1.83 / 35.53 per lakh** from 1 Mar 2026,
    adopted on the owner's decision; primary circular unread), F&O STT (0.05 % / 0.15 % from 1 Apr 2026) and physical-delivery brokerage — NSE PDFs were
    unreadable. Reconcile against a real contract note (F8 → Advanced).
-3. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
-4. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright (advisory
-   pip-audit/npm-audit); it cannot run pytest. Track `tests/` to enable `make verify` in CI.
-5. Not built: process-per-deployment isolation, F&O in the backtest
+4. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
+5. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright and pytest (advisory
+   pip-audit/npm-audit). `tests/` and `docs/` are tracked since 2026-12-01.
+6. Not built: process-per-deployment isolation, F&O in the backtest
    request (sizing, fill model, strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9), physical-delivery brokerage in the cost model.
 
 ## Known caveats
