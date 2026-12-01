@@ -33,6 +33,7 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8000",
+        ws: true, // RT-01 lives at /api/v1/ws/stream
         configure: configureProxy,
       },
       "/ws": {

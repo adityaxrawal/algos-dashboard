@@ -14,20 +14,13 @@ import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { EquityChart } from "./backtest/EquityChart";
 import { SchemaForm } from "./backtest/SchemaForm";
+import { RISK_FIELDS } from "./riskFields";
 
 /**
  * Backtest Lab (F4) — DASHBOARD_SPEC §6. Offers only what the engine/API
  * supports today (BacktestRequest): strategy params come from STR-03.
  */
 
-const RISK_FIELDS: { key: string; label: string }[] = [
-  { key: "max_loss_per_day_inr", label: "MAX DAILY LOSS ₹" },
-  { key: "max_loss_per_week_inr", label: "MAX WEEKLY LOSS ₹" },
-  { key: "max_loss_per_trade_inr", label: "MAX LOSS / TRADE ₹" },
-  { key: "max_positions", label: "MAX POSITIONS" },
-  { key: "max_orders_per_day", label: "MAX ORDERS / DAY" },
-  { key: "max_orders_per_min", label: "MAX ORDERS / MIN" },
-];
 
 const fmt = (v: unknown): string => {
   if (v === null || v === undefined) return "—";

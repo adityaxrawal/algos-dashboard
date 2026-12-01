@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatError } from "../../api/client";
+import { v1, type InstrumentV1 } from "../../api/v1";
+import { ErrorCard } from "../../components/terminal/QueryStates";
+import { useTerminalStore } from "../../store/terminalStore";
+import { depKeys } from "../../hooks/useDeploymentStream";
+import { SchemaForm } from "../backtest/SchemaForm";
+import { RISK_FIELDS } from "../riskFields";
+
+/** DEP-01 form: strategy (STR-01) + params (STR-03 schema) + instruments (INS-01) + capital + risk. */
+export function CreateDeployment({ onCreated }: { onCreated: (id: string) => void }) {
+  const showToast = useTerminalStore((s) => s.showToast);
+  const qc = useQueryClient();
+  const strategiesQ = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
+  const strategies = strategiesQ.data?.items ?? [];
+  const [strategyId, setStrategyId] = useState("");
+  const [params, setParams] = useState<Record<string, unknown>>({});
+  const [capital, setCapital] = useState("1000000");
+  const [risk, setRisk] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<InstrumentV1[]>([]);
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    if (!strategyId && strategies.length) setStrategyId(strategies[0].strategy_id);
+  }, [strategies, strategyId]);
+
+  const schemaQ = useQuery({
+    queryKey: ["v1", "strategy-schema", strategyId],
+    queryFn: () => v1.strategySchema(strategyId),
+    enabled: Boolean(strategyId),
+  });
+  useEffect(() => {
+    if (schemaQ.data) setParams({ ...schemaQ.data.defaults });
+  }, [schemaQ.data]);
+
+  const searchQ = useQuery({
+    queryKey: ["v1", "instrument-search", q],
+    queryFn: () => v1.instruments({ q, limit: 8 }),
+    enabled: q.trim().length >= 2,
+  });
+
+  const formError = !strategyId
+    ? "Select a strategy"
+    : picked.length === 0
+      ? "Pick at least one instrument"
+      : !(Number(capital) > 0)
+        ? "Capital must be > 0"
+        : null;
+
+  const createM = useMutation({
+    mutationFn: () => {
+      const riskNum: Record<string, number> = {};
+      for (const [k, v] of Object.entries(risk)) if (v !== "") riskNum[k] = Number(v);
+      return v1.createDeployment({
+        strategy_id: strategyId,
+        mode: "paper",
+        params,
+        instrument_ids: picked.map((p) => p.instrument_id),
+        capital,
+        risk: riskNum,
+      });
+    },
+    onSuccess: (d) => {
+      showToast(`Created ${d.deployment_id}`, "ok");
+      void qc.invalidateQueries({ queryKey: depKeys.list });
+      onCreated(d.deployment_id);
+    },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+
+  const noStrategies = strategiesQ.isSuccess && strategies.length === 0;
+  const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
+  const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
+
+  return (
+    <div className="panel">
+      <div className="panel-head"><span>NEW PAPER DEPLOYMENT</span></div>
+      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
+        {noStrategies && (
+          <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
+            NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/STRATEGY_PLUGIN_CONTRACT.md).
+          </div>
+        )}
+        <fieldset disabled={noStrategies || strategiesQ.isPending} style={{ border: 0, padding: 0, margin: 0 }}>
+          <div className="config-form-grid">
+            <label style={col}>{lbl("STRATEGY")}
+              <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
+                {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
+              </select>
+            </label>
+            <label style={col}>{lbl("CAPITAL ₹")}
+              <input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} />
+            </label>
+            <label style={{ ...col, gridColumn: "span 2" }}>{lbl("INSTRUMENTS (search ≥ 2 chars)")}
+              <input className="input" value={q} placeholder="RELIANCE" onChange={(e) => setQ(e.target.value)} />
+            </label>
+          </div>
+          {searchQ.data && searchQ.data.items.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {searchQ.data.items.map((it) => (
+                <button
+                  key={it.instrument_id}
+                  className="btn btn-xs"
+                  disabled={picked.some((p) => p.instrument_id === it.instrument_id)}
+                  onClick={() => setPicked((p) => [...p, it])}
+                >
+                  + {it.symbol} <span className="muted">{it.segment}/{it.instrument_type}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {picked.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {picked.map((p) => (
+                <button key={p.instrument_id} className="btn btn-xs btn-amber" title="remove"
+                  onClick={() => setPicked((x) => x.filter((i) => i.instrument_id !== p.instrument_id))}>
+                  {p.symbol} ✕
+                </button>
+              ))}
+            </div>
+          )}
+          <div style={{ marginTop: 10 }}>
+            {lbl("RISK LIMITS FOR THIS DEPLOYMENT (blank = default; the tighter of these and the global limits applies)")}
+            <div className="config-form-grid">
+              {RISK_FIELDS.map((f) => (
+                <label key={f.key} style={col}>{lbl(f.label)}
+                  <input className="input" type="number" min={0} value={risk[f.key] ?? ""}
+                    onChange={(e) => setRisk({ ...risk, [f.key]: e.target.value })} />
+                </label>
+              ))}
+            </div>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            {lbl("STRATEGY PARAMETERS (from schema)")}
+            {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
+            {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
+          </div>
+          <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
+            <button className="btn btn-amber" disabled={Boolean(formError) || createM.isPending} onClick={() => createM.mutate()}>
+              {createM.isPending ? "CREATING…" : "CREATE (PAPER)"}
+            </button>
+            {formError && <span className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>{formError}</span>}
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  );
+}

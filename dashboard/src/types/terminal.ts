@@ -11,109 +11,14 @@ export type WorkspaceId =
   | "F10_SYSTEM"
   | "F11_ACCOUNT";
 
-export type StrategyMode = "paper" | "live";
-export type StrategyTabMode = "backtest" | "paper" | "live";
 
-export interface SymbolSpec {
-  symbol: string;
-  segment: string;
-  instrument: string;
-  security_id?: string;
-  lot_size?: number;
-  margin_pct?: number;
-}
 
-export interface StrategyConfig {
-  config_file?: string;
-  strategy: string;
-  mode: string;
-  timeframe: string;
-  capital: number;
-  bar_interval_min: number;
-  poll_seconds?: number;
-  entry_start: string;
-  entry_end: string;
-  square_off: string;
-  allow_overnight: boolean;
-  slippage_bps?: number;
-  max_loss_per_day_inr: number | null;
-  max_positions: number | null;
-  symbols: SymbolSpec[];
-  params: Record<string, unknown>;
-}
 
-export interface HeartbeatPosition {
-  quantity: number;
-  avg_price: number;
-  ltp: number;
-  unrealized_pnl: number;
-  product: string;
-  tag: string;
-}
 
-export interface Heartbeat {
-  strategy: string;
-  mode: StrategyMode;
-  status: string;
-  paused?: boolean;
-  pid: number;
-  ts: string;
-  cash: number;
-  equity: number;
-  daily_pnl: number;
-  kill_switch: boolean;
-  pending_orders: number;
-  consecutive_errors?: number;
-  last_error?: string | null;
-  positions: Record<string, HeartbeatPosition>;
-  strategy_state?: Record<string, unknown>;
-}
 
-export interface Deployment {
-  strategy: string;
-  mode: StrategyMode;
-  timeframe: string;
-  status: "running" | "paused" | "stopped" | "halted" | string;
-  is_running: boolean;
-  is_paused: boolean;
-  config: StrategyConfig;
-  heartbeat: Heartbeat | null;
-  strategy_state: Record<string, unknown>;
-}
 
-export interface JournalKPIs {
-  n_trades: number;
-  wins: number;
-  win_rate_pct: number;
-  net_pnl: number;
-  gross_pnl: number;
-  total_costs: number;
-}
 
-export interface JournalState {
-  trades: Record<string, unknown>[];
-  fills: Record<string, unknown>[];
-  orders: Record<string, unknown>[];
-  daily_pnl: { exit_ts: string; net_pnl: number }[];
-  counts: { trades: number; fills: number; orders: number };
-  kpis: JournalKPIs;
-}
 
-export interface PositionsResponse {
-  heartbeats: Heartbeat[];
-  positions: {
-    strategy: string;
-    mode: string;
-    symbol: string;
-    quantity: number;
-    avg_price: number;
-    ltp: number;
-    unrealized_pnl: number;
-    product: string;
-    tag: string;
-    stop: number | null;
-  }[];
-}
 
 export interface DhanStatus {
   has_credentials: boolean;
@@ -162,53 +67,8 @@ export interface PreflightReportDTO {
 
 /** GET /api/ops/promotion/{strategy} */
 
-export interface BacktestSummary {
-  total_return_pct?: number;
-  cagr_pct?: number;
-  sharpe?: number;
-  sortino?: number;
-  calmar_ratio?: number;
-  max_drawdown_pct?: number;
-  max_drawdown_inr?: number;
-  win_rate_pct?: number;
-  profit_factor?: number | null;
-  expectancy_inr?: number;
-  n_trades?: number;
-  avg_holding_days?: number;
-  exposure_pct?: number;
-  annualized_vol_pct?: number;
-  avg_win_inr?: number;
-  avg_loss_inr?: number;
-  payoff_ratio?: number;
-  recovery_factor?: number;
-  max_consec_wins?: number;
-  max_consec_losses?: number;
-  total_costs_inr?: number;
-  alpha_annual_pct?: number | null;
-  beta?: number | null;
-  max_drawdown_duration_days?: number;
-  turnover_inr?: number;
-  cost_drag_pct?: number;
-  max_single_trade_profit_pct?: number;
-  max_single_day_profit_pct?: number;
-  best_trade_inr?: number;
-  worst_trade_inr?: number;
-  [key: string]: unknown;
-}
 
 
-export interface ValidationReport {
-  name: string;
-  verdict: string;
-  n_trades?: number;
-  selection_score?: number;
-  overall?: BacktestSummary;
-  walk_forward?: Record<string, unknown>;
-  regimes?: Record<string, unknown>[];
-  cost_stress?: Record<string, unknown>[];
-  param_sensitivity?: Record<string, unknown>[];
-  [key: string]: unknown;
-}
 
 export interface JobRecord {
   job_id: string;
@@ -251,49 +111,9 @@ export interface BarPoint {
 }
 
 
-export interface StrategyParamSpecDTO {
-  name: string;
-  type_name: string;
-  default: unknown;
-  min_val: number | null;
-  max_val: number | null;
-  description: string;
-}
 
-export interface StrategySpecDTO {
-  strategy_id: string;
-  name: string;
-  hypothesis: string;
-  timeframe: string;
-  supported_instruments: string[];
-  warmup_bars: number;
-  allows_overnight: boolean;
-  min_symbols?: number;
-  max_symbols?: number | null;
-  params: StrategyParamSpecDTO[];
-}
 
-export interface InstrumentSearchItemDTO {
-  symbol: string;
-  segment: string;
-  instrument: string;
-  security_id: string;
-  lot_size: number;
-  margin_pct: number;
-  tick_size: number;
-  expiry: string | null;
-  strike: number | null;
-  option_type: string;
-  underlying: string;
-  kind: "logical" | "contract";
-  bars?: { daily: boolean; "5m": boolean; "1m": boolean };
-}
 
-export interface InstrumentSearchResponseDTO {
-  items: InstrumentSearchItemDTO[];
-  cached_segments: string[];
-  supported_instruments: string[];
-}
 
 
 export interface OutboxAlertDTO {

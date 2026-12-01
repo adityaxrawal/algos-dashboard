@@ -1,20 +1,15 @@
 import type {
   AuditLogRowDTO,
   DataStoreRow,
-  Deployment,
   DhanAccountSnapshot,
   DhanStatus,
   DurableEventDTO,
   HealthDTO,
-  InstrumentSearchResponseDTO,
   JobRecord,
-  JournalState,
   OutboxAlertDTO,
-  PositionsResponse,
   PreflightReportDTO,
   ReconcileResultDTO,
   SanitizedSettingsDTO,
-  StrategyMode,
   TelemetryEvent,
 } from "../types/terminal";
 
@@ -137,28 +132,6 @@ export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: num
 
 export const api = {
   health: () => req<HealthDTO>("/api/health"),
-  deployments: () => req<Deployment[]>("/api/deployments"),
-  updateDeploymentConfig: (strategy: string, mode: StrategyMode, patch: Record<string, unknown>) =>
-    req(`/api/deployments/${strategy}/${mode}/config`, {
-      method: "PUT",
-      body: JSON.stringify(patch),
-    }),
-  startDeployment: (strategy: string, mode: StrategyMode, confirmLive = false, confirmText?: string) =>
-    req(`/api/deployments/${strategy}/${mode}/start`, {
-      method: "POST",
-      body: JSON.stringify({ confirm_live: confirmLive, ...(confirmText ? { confirm_text: confirmText } : {}) }),
-    }),
-  stopDeployment: (strategy: string, mode: StrategyMode) =>
-    req(`/api/deployments/${strategy}/${mode}/stop`, { method: "POST" }),
-  pauseDeployment: (strategy: string, mode: StrategyMode) =>
-    req(`/api/deployments/${strategy}/${mode}/pause`, { method: "POST" }),
-  resumeDeployment: (strategy: string, mode: StrategyMode) =>
-    req(`/api/deployments/${strategy}/${mode}/resume`, { method: "POST" }),
-  squareOffDeployment: (strategy: string, mode: StrategyMode) =>
-    req(`/api/deployments/${strategy}/${mode}/square-off`, { method: "POST" }),
-  resetKillDeployment: (strategy: string, mode: StrategyMode) =>
-    req(`/api/deployments/${strategy}/${mode}/reset-kill`, { method: "POST" }),
-  killAll: () => req<{ status: string; affected: string[] }>("/api/deployments/kill-all", { method: "POST" }),
   triggerKillLayer2: () => req<Record<string, unknown>>("/api/kill-switch/layer2", { method: "POST" }),
   triggerKillLayer3: (confirmText: string) =>
     req<Record<string, unknown>>("/api/kill-switch/layer3", {
@@ -166,18 +139,6 @@ export const api = {
       body: JSON.stringify({ confirm_text: confirmText }),
     }),
 
-  searchInstruments: (
-    params: { q?: string; strategy?: string; segment?: string; mode?: "all" | "logical" | "contract"; limit?: number },
-    signal?: AbortSignal,
-  ) => {
-    const p = new URLSearchParams();
-    if (params.q) p.set("q", params.q);
-    if (params.strategy) p.set("strategy", params.strategy);
-    if (params.segment) p.set("segment", params.segment);
-    if (params.mode) p.set("mode", params.mode);
-    if (params.limit) p.set("limit", String(params.limit));
-    return req<InstrumentSearchResponseDTO>(`/api/instruments/search?${p.toString()}`, { signal });
-  },
   reconcileContractNote: (source: "journal" | "backtest", actualCharges: Record<string, number>, runId?: string) =>
     req<ReconcileResultDTO>("/api/reports/reconcile", {
       method: "POST",
@@ -198,11 +159,6 @@ export const api = {
     req<PreflightReportDTO>(`/api/ops/preflight?require_static_ip=${requireStaticIp}`),
   opsBackup: () =>
     req<Record<string, unknown>>("/api/ops/backup", { method: "POST", body: JSON.stringify({ verify: true }) }),
-
-  journalState: (mode: "all" | "paper" | "live" = "all", limit = 250) =>
-    req<JournalState>(`/api/journal/state?mode=${mode}&limit=${limit}`),
-  positions: (mode: "all" | "paper" | "live" = "all") =>
-    req<PositionsResponse>(`/api/positions?mode=${mode}`),
 
   jobs: () => req<JobRecord[]>("/api/jobs"),
   submitDataFetch: (body: Record<string, unknown>) =>

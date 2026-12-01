@@ -125,6 +125,95 @@ export interface BacktestMetricsResp {
   rejected_count: number | null;
 }
 
+// ---- deployments / risk (paper) --------------------------------------------
+
+export type DeploymentState =
+  | "created" | "preflight" | "running" | "pausing" | "paused" | "stopping" | "stopped" | "errored" | "failed";
+
+export interface DeploymentV1 {
+  deployment_id: string;
+  strategy_id: string;
+  mode: "paper" | "live";
+  state: DeploymentState;
+  params: Record<string, unknown>;
+  instrument_ids: string[];
+  session: Record<string, unknown>;
+  risk: Record<string, number>;
+  capital: string;
+  created_at: string;
+  started_at: string | null;
+  stopped_at: string | null;
+  last_heartbeat_at: string | null;
+  error: string | null;
+}
+
+export interface DeploymentCreateBody {
+  strategy_id: string;
+  mode: "paper";
+  params: Record<string, unknown>;
+  instrument_ids: string[];
+  capital: string;
+  risk: Record<string, number>;
+}
+
+export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
+export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
+
+export interface OrderFill { price: string; qty: number; ts: string; costs: Record<string, string> }
+export interface DeploymentOrder {
+  order_id: string;
+  broker_order_id: string | null;
+  symbol: string;
+  side: string;
+  order_type: string;
+  qty: number;
+  filled_qty: number;
+  state: string;
+  reject_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  fills: OrderFill[];
+}
+
+export interface DeploymentPosition {
+  symbol: string;
+  security_id: string;
+  product: string;
+  qty: number;
+  avg_price: string;
+  opened_at: string | null;
+  updated_at: string;
+}
+
+export interface PnlPoint { ts: string; realized: string; unrealized: string; equity: string }
+export interface PnlResp {
+  deployment_id: string;
+  realized: string;
+  unrealized: string;
+  equity: string | null;
+  series: PnlPoint[];
+}
+
+export interface LogRow { id: number; ts: string; level: string; message: string }
+
+export interface KillSwitchState { engaged: boolean; since: string | null; reason: string | null; actor: string | null }
+export interface RiskLimitsResp {
+  limits: { max_daily_loss: string | null; max_open_positions: string | null; max_orders_per_day: string | null; max_position_value: string | null };
+  updated_at: string | null;
+  usage: { active_deployments: number };
+  kill_switch: KillSwitchState;
+}
+export interface RiskEvent {
+  event_id: string;
+  type: "kill_switch" | "risk_reject";
+  ts: string;
+  action: string;
+  reason: string;
+  actor: string;
+  deployment_id: string | null;
+  symbol?: string;
+}
+
 // ---- system ---------------------------------------------------------------
 
 export interface SystemStatus {
@@ -363,6 +452,47 @@ export const v1 = {
     }),
   deleteWatchlist: (id: string) =>
     req<void>(`/api/v1/watchlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // DEP (paper) — mutations carry an Idempotency-Key (API_SPEC §1)
+  deployments: (params: { mode?: string; state?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<DeploymentV1>>(`/api/v1/deployments${qs(params)}`),
+  deployment: (id: string) => req<DeploymentV1>(`/api/v1/deployments/${encodeURIComponent(id)}`),
+  createDeployment: (body: DeploymentCreateBody) =>
+    req<DeploymentV1>("/api/v1/deployments", { method: "POST", body: JSON.stringify(body) }),
+  deploymentAction: (id: string, action: "start" | "pause" | "stop", body: Record<string, unknown> = {}) =>
+    req<DeploymentV1>(`/api/v1/deployments/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(body),
+    }),
+  deploymentPreflight: (id: string) =>
+    req<PreflightResp>(`/api/v1/deployments/${encodeURIComponent(id)}/preflight`),
+  deploymentOrders: (id: string, params: { limit?: number; cursor?: string } = {}) =>
+    req<Page<DeploymentOrder>>(`/api/v1/deployments/${encodeURIComponent(id)}/orders${qs(params)}`),
+  deploymentPositions: (id: string) =>
+    req<Page<DeploymentPosition>>(`/api/v1/deployments/${encodeURIComponent(id)}/positions`),
+  deploymentPnl: (id: string) => req<PnlResp>(`/api/v1/deployments/${encodeURIComponent(id)}/pnl`),
+  deploymentLogs: (id: string, params: { level?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<LogRow>>(`/api/v1/deployments/${encodeURIComponent(id)}/logs${qs(params)}`),
+
+  // RSK
+  riskLimits: () => req<RiskLimitsResp>("/api/v1/risk/limits"),
+  putRiskLimits: (body: Record<string, string | number | null>) =>
+    req<RiskLimitsResp>("/api/v1/risk/limits", { method: "PUT", body: JSON.stringify(body) }),
+  engageKillSwitch: (reason: string) =>
+    req<{ kill_switch: KillSwitchState }>("/api/v1/risk/kill-switch/engage", {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ reason }),
+    }),
+  releaseKillSwitch: (reason: string) =>
+    req<{ kill_switch: KillSwitchState }>("/api/v1/risk/kill-switch/release", {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ reason }),
+    }),
+  riskEvents: (params: { type?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<RiskEvent>>(`/api/v1/risk/events${qs(params)}`),
 
   // STR / BT
   strategies: () => req<Page<StrategySummary>>("/api/v1/strategies"),

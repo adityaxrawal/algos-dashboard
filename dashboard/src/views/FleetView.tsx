@@ -1,375 +1,127 @@
-import { Play, Pause, Square, Zap, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
-import { ConfirmLiveModal } from "../components/terminal/ConfirmLiveModal";
-import { TablePanel } from "../components/terminal/TablePanel";
-import { TradesTable } from "../components/terminal/TradesTable";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pause, Play, Square } from "lucide-react";
+import { formatError } from "../api/client";
+import { v1, type DeploymentState, type DeploymentV1 } from "../api/v1";
+import { ErrorCard } from "../components/terminal/QueryStates";
+import { depKeys } from "../hooks/useDeploymentStream";
 import { useTerminalStore } from "../store/terminalStore";
-import { fmtAge, fmtINR, fmtNum, fmtPct } from "../utils/format";
+import { fmtAge } from "../utils/format";
+import { CreateDeployment } from "./fleet/CreateDeployment";
+import { DeploymentDetail } from "./fleet/DeploymentDetail";
+
+/**
+ * Paper deployments (F1) — DASHBOARD_SPEC §7 on DEP-01..11 + RT-01.
+ * Live trading is not available until M6; this page only creates `paper` deployments.
+ */
+
+const STATE_BADGE: Record<DeploymentState, string> = {
+  created: "badge", preflight: "badge-amber", running: "badge-pos", pausing: "badge-amber", paused: "badge-amber",
+  stopping: "badge-amber", stopped: "badge", errored: "badge-neg", failed: "badge-neg",
+};
+const STARTABLE: DeploymentState[] = ["created", "stopped", "failed"];
+
+function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; onSelect: () => void }) {
+  const showToast = useTerminalStore((s) => s.showToast);
+  const qc = useQueryClient();
+  const act = useMutation({
+    mutationFn: (a: "start" | "pause" | "stop") => v1.deploymentAction(d.deployment_id, a),
+    onSuccess: (_r, a) => {
+      showToast(`${d.deployment_id}: ${a} OK`, "ok");
+      void qc.invalidateQueries({ queryKey: depKeys.list });
+    },
+    onError: (e) => {
+      showToast(formatError(e), "err");
+      void qc.invalidateQueries({ queryKey: depKeys.list });
+    },
+  });
+  const hbAge = d.last_heartbeat_at ? (Date.now() - new Date(d.last_heartbeat_at).getTime()) / 1000 : null;
+  const stale = d.state === "running" && hbAge !== null && hbAge > 15;
+  const busy = act.isPending || ["preflight", "pausing", "stopping"].includes(d.state);
+  const confirmStop = () => {
+    if (window.confirm(`Stop ${d.deployment_id}? Open intraday positions are squared off.`)) act.mutate("stop");
+  };
+  return (
+    <div className="kpi-box" style={{ cursor: "pointer", outline: selected ? "1px solid var(--amber)" : undefined }} onClick={onSelect}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span className="mono cyan">{d.strategy_id}</span>
+        <span className={`badge ${STATE_BADGE[d.state]}`}>{d.state.toUpperCase()}</span>
+        <span className="badge badge-muted">PAPER</span>
+        <span style={{ flex: 1 }} />
+        <span className={`mono ${stale ? "amber" : "muted"}`} style={{ fontSize: "var(--fs-micro)" }}>
+          {d.last_heartbeat_at ? `hb ${fmtAge(d.last_heartbeat_at)}${stale ? " STALE" : ""}` : "no heartbeat"}
+        </span>
+      </div>
+      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+        {d.deployment_id} · ₹{d.capital} · {d.instrument_ids.length} instr.
+      </div>
+      {d.error && <div className="mono neg" style={{ fontSize: "var(--fs-micro)" }}>{d.error}</div>}
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
+        {STARTABLE.includes(d.state) && (
+          <button className="btn btn-xs btn-amber" disabled={busy} onClick={() => act.mutate("start")}>
+            <Play size={11} /> {d.state === "failed" ? "RETRY" : "START"}
+          </button>
+        )}
+        {d.state === "paused" && (
+          <button className="btn btn-xs btn-amber" disabled={busy} onClick={() => act.mutate("start")}>
+            <Play size={11} /> RESUME
+          </button>
+        )}
+        {d.state === "running" && (
+          <button className="btn btn-xs" disabled={busy} onClick={() => act.mutate("pause")}><Pause size={11} /> PAUSE</button>
+        )}
+        {["created", "running", "paused", "errored"].includes(d.state) && (
+          <button className="btn btn-xs btn-neg" disabled={busy} onClick={confirmStop}><Square size={11} /> STOP</button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function FleetView() {
-  const {
-    deployments,
-    strategySpecs,
-    paperJournal,
-    liveJournal,
-    positions,
-    backtestNames,
-    backtestSummaries,
-    validations,
-    controlWorker,
-    setSelectedStrategy,
-    setWorkspace,
-  } = useTerminalStore();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ mode: "paper", limit: 100 }), refetchInterval: 10_000 });
+  const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
 
-  const [liveConfirmTarget, setLiveConfirmTarget] = useState<string | null>(null);
-
-  const strategies = Array.from(new Set(deployments.map((d) => d.strategy)));
-  const paperCapital = deployments
-    .filter((d) => d.mode === "paper")
-    .reduce((acc, d) => acc + (d.config.capital || 0), 0);
-  const liveCapital = deployments
-    .filter((d) => d.mode === "live")
-    .reduce((acc, d) => acc + (d.config.capital || 0), 0);
-
-  const openPositions = positions?.positions || [];
-  const paperOpen = openPositions.filter((p) => p.mode === "paper").length;
-  const liveOpen = openPositions.filter((p) => p.mode === "live").length;
-
-  const findLatestBacktest = (strat: string) => {
-    const matches = backtestNames.filter((n) => n.startsWith(strat)).sort();
-    const latest = matches[matches.length - 1];
-    return latest ? { name: latest, summary: backtestSummaries[latest] } : null;
-  };
-
-  const findValidation = (strat: string) =>
-    validations.find((v) => v.name.includes(strat));
+  const items = listQ.data?.items ?? [];
+  const selected = items.find((d) => d.deployment_id === selectedId) ?? null;
+  const running = items.filter((d) => d.state === "running").length;
+  const capital = items.filter((d) => ["running", "paused", "pausing"].includes(d.state)).reduce((a, d) => a + Number(d.capital), 0);
+  const ks = riskQ.data?.kill_switch;
 
   return (
-    <div className="view-fleet">
-      {/* Top KPI Strip */}
-      <div className="kpi-strip">
-        <div className="kpi-box">
-          <div className="kpi-label">PAPER CAPITAL / P&amp;L</div>
-          <div className={`kpi-val ${paperJournal?.kpis.net_pnl == null ? "muted" : paperJournal.kpis.net_pnl >= 0 ? "pos" : "neg"}`}>
-            {fmtINR(paperJournal?.kpis.net_pnl)}
-          </div>
-          <div className="kpi-sub">
-            ALLOC {fmtINR(paperCapital)} · {paperJournal?.kpis.n_trades ?? "—"} TRADES
-          </div>
-        </div>
-
-        <div className="kpi-box">
-          <div className="kpi-label">LIVE CAPITAL / P&amp;L</div>
-          <div className={`kpi-val ${liveJournal?.kpis.net_pnl == null ? "muted" : liveJournal.kpis.net_pnl >= 0 ? "pos" : "neg"}`}>
-            {fmtINR(liveJournal?.kpis.net_pnl)}
-          </div>
-          <div className="kpi-sub">
-            ALLOC {fmtINR(liveCapital)} · {liveJournal?.kpis.n_trades ?? "—"} TRADES
-          </div>
-        </div>
-
-        <div className="kpi-box">
-          <div className="kpi-label">OPEN POSITIONS</div>
-          <div className="kpi-val cyan">{openPositions.length}</div>
-          <div className="kpi-sub">
-            PAPER: {paperOpen} · LIVE: {liveOpen}
-          </div>
-        </div>
-
-        <div className="kpi-box">
-          <div className="kpi-label">PAPER WIN RATE</div>
-          <div className="kpi-val">{fmtNum(paperJournal?.kpis.win_rate_pct, 1)}%</div>
-          <div className="kpi-sub">COSTS {fmtINR(paperJournal?.kpis.total_costs)}</div>
-        </div>
-
-        <div className="kpi-box">
-          <div className="kpi-label">ACTIVE WORKERS</div>
-          <div className="kpi-val amber">
-            {deployments.filter((d) => d.is_running).length} / {deployments.length}
-          </div>
-          <div className="kpi-sub">
-            HALTED: {deployments.filter((d) => d.status === "halted").length}
-          </div>
-        </div>
-      </div>
-
-      {/* Multi-Strategy Command Matrix */}
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {ks?.engaged && (
+        <div className="panel"><div className="panel-body mono neg" style={{ fontSize: "var(--fs-chrome)" }}>
+          KILL SWITCH ENGAGED since {ks.since} — {ks.reason}. Start/resume is blocked until it is released (F5).
+        </div></div>
+      )}
       <div className="panel">
         <div className="panel-head">
-          <span>FLEET COMMAND MATRIX — BACKTEST vs PAPER vs LIVE</span>
-          <span className="muted hide-sm">ISOLATED WORKERS PER (STRATEGY, MODE)</span>
+          <span>PAPER DEPLOYMENTS</span>
+          <button className="btn btn-xs btn-amber" onClick={() => setShowCreate((v) => !v)}>{showCreate ? "CLOSE" : "+ NEW"}</button>
         </div>
-        <div className="table-wrap">
-          <table className="term-table">
-            <thead>
-              <tr>
-                <th>STRATEGY</th>
-                <th>TF / VEHICLE</th>
-                <th>LATEST BACKTEST</th>
-                <th>VALID</th>
-                <th>PAPER DEPLOYMENT</th>
-                <th className="r">PAPER P&amp;L / POS</th>
-                <th>PAPER CTRL</th>
-                <th>LIVE DEPLOYMENT</th>
-                <th className="r">LIVE P&amp;L / POS</th>
-                <th>LIVE CTRL</th>
-              </tr>
-            </thead>
-            <tbody>
-              {strategies.map((strat) => {
-                const paper = deployments.find((d) => d.strategy === strat && d.mode === "paper");
-                const live = deployments.find((d) => d.strategy === strat && d.mode === "live");
-                const spec = strategySpecs[strat];
-                // Vehicle is real data: the configured tradingsymbols, else the spec's supported instrument types.
-                const cfgSymbols = (paper ?? live)?.config.symbols || [];
-                const meta = {
-                  label: spec?.name ?? strat,
-                  vehicle: cfgSymbols.length
-                    ? cfgSymbols.map((s) => `${s.symbol} ${s.instrument ?? ""}`.trim()).join(", ")
-                    : spec
-                      ? spec.supported_instruments.join("/")
-                      : "—",
-                };
-                const bt = findLatestBacktest(strat);
-                const val = findValidation(strat);
-
-                const statusBadge = (status?: string) => {
-                  if (status === "running") return "badge-pos";
-                  if (status === "paused") return "badge-cyan";
-                  if (status === "halted") return "badge-neg";
-                  return "badge-muted";
-                };
-
-                const valBadge =
-                  val?.verdict === "PASS"
-                    ? "badge-pos"
-                    : val?.verdict === "WARN"
-                    ? "badge-live"
-                    : val?.verdict === "FAIL"
-                    ? "badge-neg"
-                    : "badge-muted";
-
-                const pPosCount = Object.keys(paper?.heartbeat?.positions || {}).length;
-                const lPosCount = Object.keys(live?.heartbeat?.positions || {}).length;
-
-                return (
-                  <tr key={strat}>
-                    <td>
-                      <button
-                        className="btn btn-xs"
-                        style={{ border: "none", padding: 0, background: "transparent", color: "var(--amber)" }}
-                        onClick={() => {
-                          setSelectedStrategy(strat, "paper");
-                          setWorkspace("F2_STRATEGY");
-                        }}
-                      >
-                        {strat} <ArrowUpRight size={11} />
-                      </button>
-                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{meta.label}</div>
-                    </td>
-                    <td>
-                      <span className="cyan">{paper?.timeframe || "—"}</span>
-                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{meta.vehicle}</div>
-                    </td>
-                    <td>
-                      {bt?.summary ? (
-                        <div>
-                          <span className={(bt.summary.total_return_pct ?? 0) >= 0 ? "pos" : "neg"}>
-                            {fmtPct(bt.summary.total_return_pct)}
-                          </span>{" "}
-                          <span className="muted">SR {fmtNum(bt.summary.sharpe, 2)}</span>
-                          <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>
-                            DD {fmtNum(bt.summary.max_drawdown_pct, 1)}% · {bt.summary.n_trades ?? 0}T
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="muted">NO RUN</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`badge ${valBadge}`}>{val?.verdict || "—"}</span>
-                    </td>
-
-                    {/* PAPER */}
-                    <td>
-                      <span className={`badge ${statusBadge(paper?.status)}`}>
-                        {(paper?.status || "stopped").toUpperCase()}
-                      </span>
-                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>
-                        HB {fmtAge(paper?.heartbeat?.ts)}
-                      </div>
-                    </td>
-                    <td className="r">
-                      <span className={paper?.heartbeat?.daily_pnl == null ? "muted" : paper.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}>
-                        {fmtINR(paper?.heartbeat?.daily_pnl)}
-                      </span>
-                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{pPosCount} POS</div>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: 3 }}>
-                        {!paper?.is_running ? (
-                          <button
-                            className="btn btn-pos btn-xs"
-                            title="Start Paper"
-                            onClick={() => controlWorker(strat, "paper", "start")}
-                          >
-                            <Play size={10} />
-                          </button>
-                        ) : (
-                          <>
-                            <button
-                              className="btn btn-xs"
-                              title={paper.is_paused ? "Resume" : "Pause"}
-                              onClick={() => controlWorker(strat, "paper", paper.is_paused ? "resume" : "pause")}
-                            >
-                              <Pause size={10} />
-                            </button>
-                            <button
-                              className="btn btn-neg btn-xs"
-                              title="Stop Paper"
-                              onClick={() => controlWorker(strat, "paper", "stop")}
-                            >
-                              <Square size={10} />
-                            </button>
-                            <button
-                              className="btn btn-amber btn-xs"
-                              title="Square-Off Paper"
-                              onClick={() => controlWorker(strat, "paper", "square-off")}
-                            >
-                              <Zap size={10} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* LIVE */}
-                    <td>
-                      <span className={`badge ${statusBadge(live?.status)}`}>
-                        {(live?.status || "stopped").toUpperCase()}
-                      </span>
-                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>
-                        HB {fmtAge(live?.heartbeat?.ts)}
-                      </div>
-                    </td>
-                    <td className="r">
-                      <span className={live?.heartbeat?.daily_pnl == null ? "muted" : live.heartbeat.daily_pnl >= 0 ? "pos" : "neg"}>
-                        {fmtINR(live?.heartbeat?.daily_pnl)}
-                      </span>
-                      <div className="muted" style={{ fontSize: "var(--fs-micro)" }}>{lPosCount} POS</div>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: 3 }}>
-                        {!live?.is_running ? (
-                          <button
-                            className="btn btn-amber btn-xs"
-                            title="Deploy Live"
-                            onClick={() => setLiveConfirmTarget(strat)}
-                          >
-                            <Play size={10} /> LIVE
-                          </button>
-                        ) : (
-                          <>
-                            <button
-                              className="btn btn-xs"
-                              title={live.is_paused ? "Resume" : "Pause"}
-                              onClick={() => controlWorker(strat, "live", live.is_paused ? "resume" : "pause")}
-                            >
-                              <Pause size={10} />
-                            </button>
-                            <button
-                              className="btn btn-neg btn-xs"
-                              title="Stop Live"
-                              onClick={() => controlWorker(strat, "live", "stop")}
-                            >
-                              <Square size={10} />
-                            </button>
-                            <button
-                              className="btn btn-amber btn-xs"
-                              title="Square-Off Live"
-                              onClick={() => controlWorker(strat, "live", "square-off")}
-                            >
-                              <Zap size={10} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="kpi-strip">
+            <div className="kpi-box"><div className="kpi-label">RUNNING</div><div className="kpi-val">{running}/{items.length}</div></div>
+            <div className="kpi-box"><div className="kpi-label">ACTIVE CAPITAL ₹</div><div className="kpi-val">{capital.toLocaleString("en-IN")}</div></div>
+            <div className="kpi-box"><div className="kpi-label">KILL SWITCH</div><div className={`kpi-val ${ks?.engaged ? "neg" : "pos"}`}>{ks?.engaged ? "ENGAGED" : "OFF"}</div></div>
+          </div>
+          {listQ.isPending && <div className="mono muted">LOADING…</div>}
+          {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
+          {listQ.isSuccess && items.length === 0 && (
+            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>No paper deployments yet — create one with “+ NEW”.</div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8 }}>
+            {items.map((d) => (
+              <Card key={d.deployment_id} d={d} selected={d.deployment_id === selectedId} onSelect={() => setSelectedId(d.deployment_id)} />
+            ))}
+          </div>
         </div>
       </div>
-
-      {/* Bottom Split: Open Positions + Recent Rejections */}
-      <div className="grid-2">
-        <TablePanel
-          title="ACTIVE OPEN POSITIONS (PAPER &amp; LIVE)"
-          headerRight={<span className="muted">{openPositions.length} OPEN</span>}
-          columns={[
-            "STRAT",
-            "MODE",
-            "SYMBOL",
-            { label: "QTY", align: "r" },
-            { label: "AVG", align: "r" },
-            { label: "LTP", align: "r" },
-            { label: "STOP", align: "r" },
-            { label: "UPNL", align: "r" },
-          ]}
-        >
-          <tbody>
-            {openPositions.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="c muted">NO OPEN POSITIONS</td>
-              </tr>
-            ) : (
-              openPositions.map((p, i) => (
-                <tr key={`${p.strategy}-${p.mode}-${p.symbol}-${i}`}>
-                  <td className="amber">{p.strategy}</td>
-                  <td>
-                    <span className={`badge ${p.mode === "live" ? "badge-live" : "badge-paper"}`}>
-                      {p.mode}
-                    </span>
-                  </td>
-                  <td>{p.symbol}</td>
-                  <td className={`r ${p.quantity > 0 ? "pos" : "neg"}`}>{p.quantity}</td>
-                  <td className="r">{fmtNum(p.avg_price)}</td>
-                  <td className="r">{fmtNum(p.ltp)}</td>
-                  <td className="r muted">{p.stop ? fmtNum(p.stop) : "—"}</td>
-                  <td className={`r ${(p.unrealized_pnl ?? 0) >= 0 ? "pos" : "neg"}`}>
-                    {fmtINR(p.unrealized_pnl)}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </TablePanel>
-
-        <TablePanel
-          title="RECENT JOURNAL TRADES (PAPER + LIVE)"
-          headerRight={<span className="muted">LATEST 10</span>}
-        >
-          <TradesTable
-            trades={[...(paperJournal?.trades || []), ...(liveJournal?.trades || [])].slice(-10).reverse()}
-            showStrategyMode
-          />
-        </TablePanel>
-      </div>
-
-      {/* Live Deploy Confirmation Modal */}
-      {liveConfirmTarget && (
-        <ConfirmLiveModal
-          strategy={liveConfirmTarget}
-          onCancel={() => setLiveConfirmTarget(null)}
-          onConfirm={async (txt) => {
-            const target = liveConfirmTarget;
-            setLiveConfirmTarget(null);
-            await controlWorker(target, "live", "start", true, txt);
-          }}
-        />
-      )}
+      {showCreate && <CreateDeployment onCreated={(id) => { setSelectedId(id); setShowCreate(false); }} />}
+      {selected && <DeploymentDetail dep={selected} />}
     </div>
   );
 }

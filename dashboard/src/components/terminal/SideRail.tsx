@@ -29,10 +29,7 @@ const NAV_ITEMS: { id: WorkspaceId; fkey: string; label: string; icon: typeof La
 ];
 
 export function SideRail() {
-  const { workspace, setWorkspace, deployments, selectedStrategy, setSelectedStrategy } =
-    useTerminalStore();
-
-  const strategies = Array.from(new Set(deployments.map((d) => d.strategy)));
+  const { workspace, setWorkspace } = useTerminalStore();
 
   return (
     <aside className="term-rail">
@@ -55,52 +52,6 @@ export function SideRail() {
         );
       })}
 
-      <div
-        className="muted mono rail-label"
-        style={{ padding: "12px 10px 4px", fontSize: "var(--fs-micro)", letterSpacing: "0.08em", borderTop: "1px solid var(--border)", marginTop: 8 }}
-      >
-        STRATEGIES
-      </div>
-      <div className="strat-list">
-      {strategies.map((s) => {
-        const paper = deployments.find((d) => d.strategy === s && d.mode === "paper");
-        const live = deployments.find((d) => d.strategy === s && d.mode === "live");
-        const active = workspace === "F2_STRATEGY" && selectedStrategy === s;
-        return (
-          <button
-            key={s}
-            className={`rail-btn rail-strat-btn ${active ? "active" : ""}`}
-            onClick={() => {
-              setSelectedStrategy(s);
-              setWorkspace("F2_STRATEGY");
-            }}
-            title={s}
-          >
-            <span className="rail-label">{s}</span>
-            <span style={{ display: "flex", gap: 3 }}>
-              <span
-                title="Paper status"
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: paper?.is_running ? "var(--violet)" : "var(--border-bright)",
-                }}
-              />
-              <span
-                title="Live status"
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: live?.is_running ? "var(--amber)" : "var(--border-bright)",
-                }}
-              />
-            </span>
-          </button>
-        );
-      })}
-      </div>
     </aside>
   );
 }

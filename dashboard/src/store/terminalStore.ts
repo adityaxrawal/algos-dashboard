@@ -1,19 +1,12 @@
 import { create } from "zustand";
 import { api, formatError } from "../api/client";
+import { v1 } from "../api/v1";
 import type {
-  BacktestSummary,
-  Deployment,
   DhanStatus,
   DurableEventDTO,
   HealthDTO,
   JobRecord,
-  JournalState,
-  PositionsResponse,
-  StrategyMode,
-  StrategySpecDTO,
-  StrategyTabMode,
   TelemetryEvent,
-  ValidationReport,
   WorkspaceId,
 } from "../types/terminal";
 
@@ -23,23 +16,13 @@ let _syncInFlight: Promise<void> | null = null;
 
 interface TerminalStore {
   workspace: WorkspaceId;
-  selectedStrategy: string;
-  selectedModeTab: StrategyTabMode;
   commandOpen: boolean;
   killModalOpen: boolean;
   railOpen: boolean;
 
-  deployments: Deployment[];
-  strategySpecs: Record<string, StrategySpecDTO>;
   health: HealthDTO | null;
-  paperJournal: JournalState | null;
-  liveJournal: JournalState | null;
-  positions: PositionsResponse | null;
   dhanStatus: DhanStatus | null;
   backtestNames: string[];
-  backtestSummaries: Record<string, BacktestSummary>;
-  validations: ValidationReport[];
-  comparison: Record<string, unknown>[];
   jobs: JobRecord[];
   logs: TelemetryEvent[];
   durableEvents: DurableEventDTO[];
@@ -47,14 +30,15 @@ interface TerminalStore {
   toast: { text: string; level: "info" | "ok" | "err" } | null;
   apiError: string | null;
   wsConnected: boolean;
+  /** RT-01 stream (deployment/positions/pnl/orders) connection state. */
+  streamConnected: boolean;
 
   setWorkspace: (ws: WorkspaceId) => void;
-  setSelectedStrategy: (s: string, modeTab?: StrategyTabMode) => void;
-  setSelectedModeTab: (m: StrategyTabMode) => void;
   setCommandOpen: (v: boolean) => void;
   setKillModalOpen: (v: boolean) => void;
   setRailOpen: (v: boolean) => void;
   setWsConnected: (v: boolean) => void;
+  setStreamConnected: (v: boolean) => void;
   showToast: (text: string, level?: "info" | "ok" | "err") => void;
   reportClientError: (err: unknown, context?: string) => void;
 
@@ -62,13 +46,6 @@ interface TerminalStore {
   syncEventsSince: () => Promise<void>;
   pushTelemetryEvent: (ev: TelemetryEvent) => void;
 
-  controlWorker: (
-    strategy: string,
-    mode: StrategyMode,
-    action: "start" | "stop" | "pause" | "resume" | "square-off" | "reset-kill",
-    confirmLive?: boolean,
-    confirmText?: string
-  ) => Promise<void>;
   killAll: () => Promise<void>;
   killLayer2: () => Promise<void>;
   killLayer3: (confirmText: string) => Promise<void>;
@@ -76,23 +53,13 @@ interface TerminalStore {
 
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
   workspace: "F1_FLEET",
-  selectedStrategy: "",
-  selectedModeTab: "paper",
   commandOpen: false,
   killModalOpen: false,
   railOpen: false,
 
-  deployments: [],
-  strategySpecs: {},
   health: null,
-  paperJournal: null,
-  liveJournal: null,
-  positions: null,
   dhanStatus: null,
   backtestNames: [],
-  backtestSummaries: {},
-  validations: [],
-  comparison: [],
   jobs: [],
   logs: [],
   durableEvents: [],
@@ -100,18 +67,14 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   toast: null,
   apiError: null,
   wsConnected: false,
+  streamConnected: false,
 
   setWorkspace: (workspace) => set({ workspace, railOpen: false }),
-  setSelectedStrategy: (selectedStrategy, modeTab) =>
-    set((st) => ({
-      selectedStrategy,
-      selectedModeTab: modeTab ?? st.selectedModeTab,
-    })),
-  setSelectedModeTab: (selectedModeTab) => set({ selectedModeTab }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setKillModalOpen: (killModalOpen) => set({ killModalOpen }),
   setRailOpen: (railOpen) => set({ railOpen }),
   setWsConnected: (wsConnected) => set({ wsConnected }),
+  setStreamConnected: (streamConnected) => set({ streamConnected }),
 
   showToast: (text, level = "info") => {
     if (_toastTimer !== undefined) {
@@ -133,29 +96,21 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
 
   refreshCore: async () => {
     const epoch = ++_refreshEpoch;
-    const [deps, health, paperJ, liveJ, pos, dhan, jobs, logs] = await Promise.allSettled([
-      api.deployments(),
+    const [health, dhan, jobs, logs] = await Promise.allSettled([
       api.health(),
-      api.journalState("paper", 250),
-      api.journalState("live", 250),
-      api.positions("all"),
       api.dhanStatus(),
       api.jobs(),
       api.logs("all", 200),
     ]);
     // Discard stale out-of-order responses if a newer refreshCore() started after us
     if (epoch !== _refreshEpoch) return;
-    const results = [deps, health, paperJ, liveJ, pos, dhan, jobs, logs];
+    const results = [health, dhan, jobs, logs];
     const errs = results
       .filter((r): r is PromiseRejectedResult => r.status === "rejected")
       .map((r) => formatError(r.reason));
     const apiError = errs.length > 0 ? (errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1} more)`) : null;
     set({
-      deployments: deps.status === "fulfilled" ? deps.value : get().deployments,
       health: health.status === "fulfilled" ? health.value : get().health,
-      paperJournal: paperJ.status === "fulfilled" ? paperJ.value : get().paperJournal,
-      liveJournal: liveJ.status === "fulfilled" ? liveJ.value : get().liveJournal,
-      positions: pos.status === "fulfilled" ? pos.value : get().positions,
       dhanStatus: dhan.status === "fulfilled" ? dhan.value : get().dhanStatus,
       jobs: jobs.status === "fulfilled" ? jobs.value : get().jobs,
       logs: logs.status === "fulfilled" ? logs.value : get().logs,
@@ -202,25 +157,12 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
       return { logs: nextLogs, jobs: nextJobs };
     }),
 
-  controlWorker: async (strategy, mode, action, confirmLive = false, confirmText) => {
-    try {
-      if (action === "start") await api.startDeployment(strategy, mode, confirmLive, confirmText);
-      else if (action === "stop") await api.stopDeployment(strategy, mode);
-      else if (action === "pause") await api.pauseDeployment(strategy, mode);
-      else if (action === "resume") await api.resumeDeployment(strategy, mode);
-      else if (action === "square-off") await api.squareOffDeployment(strategy, mode);
-      else if (action === "reset-kill") await api.resetKillDeployment(strategy, mode);
-      get().showToast(`${strategy} [${mode.toUpperCase()}]: ${action} OK`, "ok");
-      await get().refreshCore();
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : String(err), "err");
-    }
-  },
-
   killAll: async () => {
+    // Layer 1 = the global kill switch (RSK-03): pauses every deployment, flattens intraday
+    // positions, blocks start/resume until released from the Risk panel (F5).
     try {
-      const res = await api.killAll();
-      get().showToast(`KILL ALL Layer 1 executed (${res.affected.length} workers halted)`, "err");
+      await v1.engageKillSwitch("operator: KILL ALL from the emergency modal");
+      get().showToast("KILL SWITCH ENGAGED — all deployments paused (release it on F5)", "err");
       set({ killModalOpen: false });
       await get().refreshCore();
     } catch (err) {

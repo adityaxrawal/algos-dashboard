@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, ShieldAlert, Terminal, Wifi, WifiOff } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { v1 } from "../../api/v1";
+import { depKeys } from "../../hooks/useDeploymentStream";
 import { useTerminalStore } from "../../store/terminalStore";
-import { fmtINR, getISTClock } from "../../utils/format";
+import { getISTClock } from "../../utils/format";
 
 export function TopBar() {
   const {
-    deployments,
     health,
-    paperJournal,
-    liveJournal,
     dhanStatus,
     apiError,
-    wsConnected,
+    streamConnected,
     railOpen,
     setRailOpen,
     setCommandOpen,
@@ -34,12 +34,12 @@ export function TopBar() {
     return () => window.clearInterval(id);
   }, [serverSkewMs]);
 
-  const paperWorkers = deployments.filter((d) => d.mode === "paper" && d.is_running).length;
-  const liveWorkers = deployments.filter((d) => d.mode === "live" && d.is_running).length;
-  const paperSlots = deployments.filter((d) => d.mode === "paper").length;
-  const liveSlots = deployments.filter((d) => d.mode === "live").length;
-  const paperPnl = paperJournal?.kpis.net_pnl;
-  const livePnl = liveJournal?.kpis.net_pnl;
+  const depsQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ limit: 100 }), refetchInterval: 10_000 });
+  const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
+  const deps = depsQ.data?.items ?? [];
+  const paperRunning = deps.filter((d) => d.mode === "paper" && d.state === "running").length;
+  const paperTotal = deps.filter((d) => d.mode === "paper").length;
+  const killEngaged = riskQ.data?.kill_switch.engaged ?? false;
 
   const phaseBadge =
     clock.phase === "LIVE"
@@ -68,7 +68,7 @@ export function TopBar() {
         <button className="cmd-trigger" onClick={() => setCommandOpen(true)}>
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <Search size={12} />
-            <span className="cmd-label">S1 &lt;GO&gt; / BT / BLOTTER</span>
+            <span className="cmd-label">FLEET / BT / BLOTTER</span>
           </span>
           <span className="muted">⌘K</span>
         </button>
@@ -94,13 +94,8 @@ export function TopBar() {
           </div>
 
           <div className="telem-item">
-            <span className="badge badge-paper">PAPER {paperWorkers}/{paperSlots}</span>
-            <span className={paperPnl == null ? "muted" : paperPnl >= 0 ? "pos" : "neg"}>{fmtINR(paperPnl)}</span>
-          </div>
-
-          <div className="telem-item">
-            <span className="badge badge-live">LIVE {liveWorkers}/{liveSlots}</span>
-            <span className={livePnl == null ? "muted" : livePnl >= 0 ? "pos" : "neg"}>{fmtINR(livePnl)}</span>
+            <span className="badge badge-paper">PAPER {paperRunning}/{paperTotal}</span>
+            {killEngaged && <span className="badge badge-neg">KILL ON</span>}
           </div>
 
           {/* /api/health-backed system strip */}
@@ -120,8 +115,8 @@ export function TopBar() {
           </div>
 
           <div className="telem-item">
-            <span className={`badge ${wsConnected ? "badge-pos" : "badge-muted"}`}>
-              {wsConnected ? "WS LIVE" : "WS OFF"}
+            <span className={`badge ${streamConnected ? "badge-pos" : "badge-muted"}`}>
+              {streamConnected ? "RT LIVE" : "RT OFF"}
             </span>
             {apiError && (
               <span className="badge badge-neg" title={apiError}>

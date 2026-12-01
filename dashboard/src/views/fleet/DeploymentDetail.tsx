@@ -1,0 +1,157 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { v1, type DeploymentV1 } from "../../api/v1";
+import { ErrorCard } from "../../components/terminal/QueryStates";
+import { depKeys } from "../../hooks/useDeploymentStream";
+import { EquityChart } from "../backtest/EquityChart";
+
+type Tab = "overview" | "positions" | "orders" | "pnl" | "logs";
+const TABS: Tab[] = ["overview", "positions", "orders", "pnl", "logs"];
+const pnlClass = (s: string | null | undefined) => (Number(s) > 0 ? "pos" : Number(s) < 0 ? "neg" : "");
+
+export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const id = dep.deployment_id;
+  const active = ["running", "pausing", "paused"].includes(dep.state);
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <span>{dep.strategy_id.toUpperCase()} · {id}</span>
+        <div style={{ display: "flex", gap: 4 }}>
+          {TABS.map((t) => (
+            <button key={t} className={`btn btn-xs ${tab === t ? "btn-amber" : ""}`} onClick={() => setTab(t)}>{t.toUpperCase()}</button>
+          ))}
+        </div>
+      </div>
+      <div className="panel-body" style={{ overflow: "auto", maxHeight: 420 }}>
+        {tab === "overview" && <Overview dep={dep} />}
+        {tab === "positions" && <Positions id={id} />}
+        {tab === "orders" && <Orders id={id} />}
+        {tab === "pnl" && <Pnl id={id} live={active} />}
+        {tab === "logs" && <Logs id={id} />}
+      </div>
+    </div>
+  );
+}
+
+function Overview({ dep }: { dep: DeploymentV1 }) {
+  const pfQ = useQuery({
+    queryKey: ["v1", "dep", dep.deployment_id, "preflight", dep.state],
+    queryFn: () => v1.deploymentPreflight(dep.deployment_id),
+  });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="mono" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.6 }}>
+        mode {dep.mode} · capital ₹{dep.capital} · instruments {dep.instrument_ids.length}<br />
+        params {JSON.stringify(dep.params)}<br />
+        risk {Object.keys(dep.risk).length ? JSON.stringify(dep.risk) : "defaults"}<br />
+        created {dep.created_at} · started {dep.started_at ?? "—"} · stopped {dep.stopped_at ?? "—"}
+        {dep.error && <><br /><span className="neg">error: {dep.error}</span></>}
+      </div>
+      <div className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>PRE-FLIGHT</div>
+      {pfQ.isError && <ErrorCard err={pfQ.error} onRetry={() => void pfQ.refetch()} />}
+      {pfQ.data?.checks.map((c) => (
+        <div key={c.id} className="mono" style={{ fontSize: "var(--fs-chrome)" }}>
+          <span className={c.passed ? "pos" : c.blocking ? "neg" : "amber"}>{c.passed ? "PASS" : c.blocking ? "FAIL" : "WARN"}</span>{" "}
+          {c.id} — <span className="muted">{c.detail}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Positions({ id }: { id: string }) {
+  const q = useQuery({ queryKey: depKeys.positions(id), queryFn: () => v1.deploymentPositions(id), refetchInterval: 15_000 });
+  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
+  if (q.data.items.length === 0) return <div className="mono muted">NO OPEN POSITIONS.</div>;
+  return (
+    <table className="term-table">
+      <thead><tr><th>SYMBOL</th><th>PRODUCT</th><th>QTY</th><th>AVG</th><th>UPDATED</th></tr></thead>
+      <tbody>
+        {q.data.items.map((p) => (
+          <tr key={p.symbol}>
+            <td className="mono">{p.symbol}</td><td className="mono">{p.product}</td>
+            <td className="mono r">{p.qty}</td><td className="mono r">{p.avg_price}</td>
+            <td className="mono muted">{p.updated_at}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Orders({ id }: { id: string }) {
+  const q = useQuery({ queryKey: depKeys.orders(id), queryFn: () => v1.deploymentOrders(id, { limit: 100 }), refetchInterval: 15_000 });
+  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
+  if (q.data.items.length === 0) return <div className="mono muted">NO ORDERS YET.</div>;
+  return (
+    <table className="term-table">
+      <thead><tr><th>TIME</th><th>SYMBOL</th><th>SIDE</th><th>QTY</th><th>STATE</th><th>FILL PRICE</th><th>COSTS</th><th>REASON</th></tr></thead>
+      <tbody>
+        {q.data.items.map((o) => {
+          const f = o.fills[0];
+          const costs = f ? Object.entries(f.costs).filter(([, v]) => Number(v) !== 0) : [];
+          return (
+            <tr key={o.order_id}>
+              <td className="mono muted">{o.created_at.slice(11, 19)}</td>
+              <td className="mono">{o.symbol}</td>
+              <td className={`mono ${o.side === "BUY" ? "pos" : "neg"}`}>{o.side}</td>
+              <td className="mono r">{o.filled_qty}/{o.qty}</td>
+              <td className="mono">{o.state}</td>
+              <td className="mono r">{f?.price ?? "—"}</td>
+              <td className="mono" title={costs.map(([k, v]) => `${k}: ${v}`).join("\n")}>
+                {costs.length ? costs.map(([k, v]) => `${k} ${v}`).join(" · ") : "—"}
+              </td>
+              <td className="mono muted">{o.reject_reason ?? ""}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Pnl({ id, live }: { id: string; live: boolean }) {
+  const q = useQuery({ queryKey: depKeys.pnl(id), queryFn: () => v1.deploymentPnl(id), refetchInterval: live ? 20_000 : false });
+  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
+  const d = q.data;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="kpi-strip">
+        <div className="kpi-box"><div className="kpi-label">REALIZED</div><div className={`kpi-val ${pnlClass(d.realized)}`}>{d.realized}</div></div>
+        <div className="kpi-box"><div className="kpi-label">UNREALIZED</div><div className={`kpi-val ${pnlClass(d.unrealized)}`}>{d.unrealized}</div></div>
+        <div className="kpi-box"><div className="kpi-label">EQUITY</div><div className="kpi-val">{d.equity ?? "—"}</div></div>
+      </div>
+      <EquityChart points={d.series.map((p) => ({ ts: p.ts, equity: Number(p.equity) }))} />
+    </div>
+  );
+}
+
+function Logs({ id }: { id: string }) {
+  const [level, setLevel] = useState("");
+  const q = useQuery({
+    queryKey: [...depKeys.logs(id), level],
+    queryFn: () => v1.deploymentLogs(id, { level: level || undefined, limit: 200 }),
+    refetchInterval: 5_000,
+  });
+  return (
+    <div>
+      <select className="select" value={level} onChange={(e) => setLevel(e.target.value)}>
+        <option value="">ALL LEVELS</option><option value="INFO">INFO</option>
+        <option value="WARNING">WARNING</option><option value="ERROR">ERROR</option>
+      </select>
+      {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
+      {q.data?.items.length === 0 && <div className="mono muted">NO LOG LINES.</div>}
+      {q.data?.items.map((l) => (
+        <div key={l.id} className="mono" style={{ fontSize: "var(--fs-micro)" }}>
+          <span className="muted">{l.ts.slice(11, 23)}</span>{" "}
+          <span className={l.level === "ERROR" ? "neg" : l.level === "WARNING" ? "amber" : ""}>{l.level}</span> {l.message}
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { CommandPalette } from "./components/terminal/CommandPalette";
 import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
 import { SideRail } from "./components/terminal/SideRail";
 import { TopBar } from "./components/terminal/TopBar";
+import { useDeploymentStream } from "./hooks/useDeploymentStream";
 import { useTerminalStore } from "./store/terminalStore";
 import { WORKSPACES } from "./workspaces";
 import type { TelemetryEvent, WorkspaceId } from "./types/terminal";
@@ -34,6 +35,7 @@ const FKEY_MAP: Record<string, WorkspaceId> = {
 };
 
 function App() {
+  useDeploymentStream(); // RT-01: deployment/positions/pnl/orders → query caches
   const workspace = useTerminalStore((s) => s.workspace);
   const setWorkspace = useTerminalStore((s) => s.setWorkspace);
   const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
@@ -191,7 +193,7 @@ function App() {
             </div>
             <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div className="mono">
-                <b>Layer 1 (Engine):</b> Engage risk kill switches, square off INTRADAY positions, halt all workers.
+                <b>Layer 1 (Engine):</b> Engage the global kill switch — pause every deployment, square off INTRADAY positions, block start/resume until released on F5.
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn" onClick={() => setKillModalOpen(false)}>CANCEL</button>

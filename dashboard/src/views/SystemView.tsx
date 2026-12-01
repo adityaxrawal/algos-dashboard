@@ -21,8 +21,8 @@ export function SystemView() {
     refetchInterval: 15_000,
   });
   const deploymentsQ = useQuery({
-    queryKey: ["legacy", "deployments"],
-    queryFn: () => api.deployments(),
+    queryKey: ["v1", "deployments"],
+    queryFn: () => v1.deployments({ limit: 50 }),
     refetchInterval: 30_000,
   });
   const logsQ = useQuery({
@@ -125,14 +125,15 @@ export function SystemView() {
           <div className="panel-body" style={{ maxHeight: 240, overflowY: "auto" }}>
             {deploymentsQ.isPending && <div className="mono muted">LOADING…</div>}
             {deploymentsQ.isError && <ErrorCard err={deploymentsQ.error} onRetry={() => void deploymentsQ.refetch()} />}
-            {deploymentsQ.data && deploymentsQ.data.length === 0 && (
-              <div className="mono muted">NO DEPLOYMENTS — no strategies registered (expected until M6).</div>
+            {deploymentsQ.data && deploymentsQ.data.items.length === 0 && (
+              <div className="mono muted">NO DEPLOYMENTS — create one on F1.</div>
             )}
-            {deploymentsQ.data?.map((d) => (
-              <div key={`${d.strategy}-${d.mode}`} style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0" }}>
-                <span className="mono amber">{d.strategy}</span>
+            {deploymentsQ.data?.items.map((d) => (
+              <div key={d.deployment_id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0" }}>
+                <span className="mono amber">{d.strategy_id}</span>
                 <span className="badge">{d.mode.toUpperCase()}</span>
-                <span className={`badge ${d.is_running ? "badge-pos" : "badge"}`}>{d.status.toUpperCase()}</span>
+                <span className={`badge ${d.state === "running" ? "badge-pos" : "badge"}`}>{d.state.toUpperCase()}</span>
+                <span className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>{d.last_heartbeat_at ?? "no heartbeat"}</span>
               </div>
             ))}
           </div>
