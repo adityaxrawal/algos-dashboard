@@ -12,6 +12,9 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await dates.nth(1).fill("2025-03-24");
   await dates.nth(2).fill("2025-02-17"); // OOS split
   await page.getByText("ALLOW OVERNIGHT").locator("..").locator("input").check();
+  // M8: position sizing is chosen in the UI and travels with the run
+  await page.getByTestId("sizing-mode").selectOption("pct_equity");
+  await page.getByTestId("sizing-value").fill("5");
   // strategy params come from the STR-03 schema
   await expect(page.getByText("FAST", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "RUN BACKTEST" }).click();
@@ -20,6 +23,11 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await expect(page.locator(".kpi-label").first()).toBeVisible();
   // history lists the run and compare/clone controls exist
   await expect(page.getByRole("button", { name: "CLONE" }).first()).toBeVisible();
+  // clone restores the stored sizing config into the form
+  await page.getByTestId("sizing-mode").selectOption("fixed_qty");
+  await page.getByRole("button", { name: "CLONE" }).first().click();
+  await expect(page.getByTestId("sizing-mode")).toHaveValue("pct_equity");
+  await expect(page.getByTestId("sizing-value")).toHaveValue("5");
 });
 
 test("F1: create → start → pause → resume → stop a paper deployment", async ({ page }) => {
@@ -28,9 +36,14 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await page.getByRole("button", { name: "+ NEW" }).click();
   await page.getByPlaceholder("RELIANCE").fill("GOLD");
   await page.getByRole("button", { name: /\+ GOLD/ }).click();
+  await page.getByTestId("sizing-mode").selectOption("fixed_notional");
+  await page.getByTestId("sizing-value").fill("25000");
   await page.getByRole("button", { name: "CREATE (PAPER)" }).click();
   const card = page.locator(".kpi-box", { hasText: "reference-sma" }).first();
   await expect(card.getByText("CREATED")).toBeVisible();
+  const listed = await (await page.request.get("/api/v1/deployments")).json();
+  const mine = (listed.items ?? listed).find((d: { strategy_id: string }) => d.strategy_id === "reference-sma");
+  expect(mine.sizing).toMatchObject({ mode: "fixed_notional", value: 25000 });
   await card.getByRole("button", { name: "START" }).click();
   await expect(card.getByText("RUNNING")).toBeVisible({ timeout: 15_000 });
   await card.getByRole("button", { name: "PAUSE" }).click();

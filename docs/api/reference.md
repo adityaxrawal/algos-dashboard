@@ -141,7 +141,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -156,7 +156,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| DEP-01 | POST `/api/v1/deployments` | create deployment | `{strategy_id, mode: paper\|live, params, instrument_ids, capital, session, risk}` → `Deployment` (201) | `INVALID_PARAMS` (strategy schema), `PRECONDITION_FAILED` (live blocked) | Sync |
+| DEP-01 | POST `/api/v1/deployments` | create deployment | `{strategy_id, mode: paper\|live, params, instrument_ids, capital, session, risk, sizing}` → `Deployment` (201) | `INVALID_PARAMS` (strategy schema), `PRECONDITION_FAILED` (live blocked) | Sync |
 | DEP-02 | GET `/api/v1/deployments` | list `?mode&status` | — → `CursorPage[Deployment]` | — | Sync |
 | DEP-03 | GET `/api/v1/deployments/{id}` | detail (state, config, heartbeat, risk snapshot) | — → `Deployment` | `NOT_FOUND` | Sync |
 | DEP-04 | POST `/api/v1/deployments/{id}/start` | start (live = pre-flight + confirm token) | paper: `{}`; live: `{confirm_token}` → `Deployment` | `PRECONDITION_FAILED` (pre-flight fail / stale token), `CONFLICT` (already running), `FORBIDDEN` (live disabled) | Sync (worker start is async internally) |
@@ -398,3 +398,19 @@ the engine. The strategy never sees which.
 - One log line per state-machine transition (who/why).
 - Metrics (not built): queue depth, Dhan limiter wait time, WS
   reconnects, order round-trip latency.
+
+
+## Sizing object (`sizing` on BT-01 and DEP-01)
+
+`{mode, value, max_position_pct = 100, vol_lookback = 20}`; absent = `{mode: fixed_qty, value: 1}`. Strategies read it through
+`ctx.size(symbol, stop=None)`; the platform applies the mode, then the `max_position_pct` cap, free cash/margin and lot flooring.
+
+| mode | `value` |
+|---|---|
+| `fixed_qty` | units (lot-floored; 0 = no entries) |
+| `fixed_notional` | ₹ per position |
+| `pct_equity` | % of current equity, `0 < v <= 100` |
+| `vol_target` | annualised vol contribution as % of equity (needs daily history) |
+| `risk_per_trade` | % of equity lost at `stop`, `0 < v <= 100` (strategy passes `stop`; no stop → 0) |
+
+Invalid objects return `400 INVALID_PARAMS` with `details.field = "sizing"`. The normalised object is part of `config_hash`.

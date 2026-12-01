@@ -32,6 +32,8 @@ An `OrderIntent` carries symbol, side, integer quantity, order type, optional li
 
 - Return intents only — never call a broker, read files/env/clock/network, persist state, or mutate `ctx`.
 - Deterministic: same `(code hash, data hash, config)` ⇒ byte-identical results; no wall clock, no unseeded randomness.
+- Ask the platform for quantity with `ctx.size(symbol, stop=None)` (UI-selected sizing mode; `risk_per_trade` needs the `stop`).
+  `0` means "cannot size" — skip the entry. Hard-coded quantities still work but ignore the UI's sizing choice.
 - The engine owns sizing caps, risk (`RiskManager` gates every intent), execution, costs and session rules; a rejected
   intent shows up in the skip log with its reason.
 - Declare capabilities as class attributes (`segments`, `timeframes`, `allows_overnight`, `warmup_bars`); the platform

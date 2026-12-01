@@ -7,6 +7,8 @@ import { useTerminalStore } from "../../store/terminalStore";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { SchemaForm } from "../backtest/SchemaForm";
 import { RISK_FIELDS } from "../riskFields";
+import { SizingFields } from "../SizingFields";
+import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
 
 /** DEP-01 form: strategy (STR-01) + params (STR-03 schema) + instruments (INS-01) + capital + risk. */
 export function CreateDeployment({ onCreated }: { onCreated: (id: string) => void }) {
@@ -24,6 +26,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
     if (settingsQ.data) setCapital(settingsQ.data.defaults.default_capital); // SET-02 default pre-fills new deployments
   }, [settingsQ.data]);
   const [risk, setRisk] = useState<Record<string, string>>({});
+  const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
   const [q, setQ] = useState("");
 
@@ -57,7 +60,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
       ? "Pick at least one instrument"
       : !(Number(capital) > 0)
         ? "Capital must be > 0"
-        : null;
+        : sizingError(sizing);
 
   const createM = useMutation({
     mutationFn: () => {
@@ -71,6 +74,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
         instrument_ids: picked.map((p) => p.instrument_id),
         capital,
         risk: riskNum,
+        sizing: toPayload(sizing),
         ...(Object.keys(sess).length ? { session: sess } : {}),
       } as Parameters<typeof v1.createDeployment>[0]);
     },
@@ -163,6 +167,9 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
                 </label>
               ))}
             </div>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <SizingFields value={sizing} onChange={setSizing} />
           </div>
           <div style={{ marginTop: 10 }}>
             {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}

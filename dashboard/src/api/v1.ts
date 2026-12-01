@@ -1,3 +1,4 @@
+import type { SizingPayload } from "../views/sizing";
 /**
  * Typed client for the versioned API surface (`/api/v1`, docs/api/reference.md).
  * Hand-written for M1; OpenAPI-generated types land with the M4 client codegen.
@@ -83,6 +84,7 @@ export interface BacktestBody {
   force_intraday_squareoff: boolean;
   oos_split_date?: string | null;
   risk: Record<string, number>;
+  sizing?: SizingPayload;
 }
 
 export interface BacktestDetail {
@@ -154,6 +156,7 @@ export interface DeploymentCreateBody {
   instrument_ids: string[];
   capital: string;
   risk: Record<string, number>;
+  sizing?: SizingPayload;
 }
 
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }

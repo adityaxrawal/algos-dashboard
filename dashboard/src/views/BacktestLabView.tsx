@@ -15,6 +15,8 @@ import { useTerminalStore } from "../store/terminalStore";
 import { EquityChart } from "./backtest/EquityChart";
 import { SchemaForm } from "./backtest/SchemaForm";
 import { RISK_FIELDS } from "./riskFields";
+import { SizingFields } from "./SizingFields";
+import { DEFAULT_SIZING, fromServer, sizingError, toPayload, type SizingForm } from "./sizing";
 
 /**
  * Backtest Lab (F4) — DASHBOARD_SPEC §6. Offers only what the engine/API
@@ -194,6 +196,7 @@ export function BacktestLabView() {
   const [overnight, setOvernight] = useState(false);
   const [squareoff, setSquareoff] = useState(false);
   const [risk, setRisk] = useState<Record<string, string>>({});
+  const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
@@ -242,8 +245,8 @@ export function BacktestLabView() {
     if (oosSplit && !(oosSplit > from && oosSplit <= to)) return "OOS split must be after 'from' and on/before 'to'";
     if (!(Number(capital) > 0)) return "Capital must be > 0";
     if (!(Number(slippage) >= 0 && Number(slippage) <= 1000)) return "Slippage must be 0–1000 bps";
-    return null;
-  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage]);
+    return sizingError(sizing);
+  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing]);
 
   const runM = useMutation({
     mutationFn: () => {
@@ -262,6 +265,7 @@ export function BacktestLabView() {
         force_intraday_squareoff: squareoff,
         oos_split_date: oosSplit || null,
         risk: riskNum,
+        sizing: toPayload(sizing),
       };
       return v1.runBacktest(body);
     },
@@ -300,6 +304,7 @@ export function BacktestLabView() {
       setOvernight(Boolean(c.allow_overnight));
       setSquareoff(Boolean(c.force_intraday_squareoff));
       setRisk(Object.fromEntries(Object.entries(c.risk ?? {}).map(([k, v]) => [k, String(v)])));
+      setSizing(fromServer(c.sizing));
       // params last, after the schema effect for this strategy has had its chance to reset defaults
       setTimeout(() => setParams({ ...(c.params ?? {}) }), 400);
       showToast(`Loaded ${row.run_id} into the form — change parameters and run`, "ok");
@@ -367,6 +372,9 @@ export function BacktestLabView() {
                   </label>
                 ))}
               </div>
+            </div>
+            <div style={{ marginTop: 10 }}>
+              <SizingFields value={sizing} onChange={setSizing} />
             </div>
             <div style={{ marginTop: 10 }}>
               {lbl("STRATEGY PARAMETERS (from schema)")}

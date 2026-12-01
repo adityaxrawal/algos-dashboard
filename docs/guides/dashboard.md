@@ -50,7 +50,7 @@ Setup form from the supported request fields (symbols NSE equity, timeframe, dat
 overnight / intraday square-off, six risk limits) + strategy params from the schema + presets; defaults come from F8.
 Queue panel (jobs, cancel); run history with open / **clone** (loads the config into the form) / delete / compare
 (2–6); results: metric tiles, hashes, CSV exports, equity + drawdown, **IS vs OOS** (by exit date), year/month/weekday
-breakdowns, trades. Not offered because the engine cannot honour them: sizing modes, stops/targets/trailing,
+breakdowns, trades. Position sizing (mode + value + cap) is chosen here and in F1 create. Not offered because the engine cannot honour them yet: stops/targets/trailing toolkit,
 walk-forward, fill-model/latency, F&O.
 
 ## F5 Blotter & risk
