@@ -32,6 +32,26 @@ milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, al
 | M14 | Execution upgrades | target-position helper (never treat a failed position read as flat), partial-fill handling, Dhan Super Order / bracket where it fits | planned |
 | M15 | Tier 3 | strategy scaffold generator, research notebook mode, alt-data hooks (FII/DII flows), daily/weekly report | planned |
 
+### Owner decisions for M12–M15 (2026-12-02)
+
+| Topic | Decision |
+|---|---|
+| M12 scope | Index **and stock** F&O (futures + options) |
+| Short options | Allowed in backtests, gated by margin checks; undefined-risk positions flagged in results |
+| Margin | Backtests: **editable % of notional per product** (Settings). Live/paper: call **Dhan margin calculator per entry** |
+| F&O history | **On-demand per backtest**, fetched from Dhan and cached (no big up-front ingest) |
+| Lot sizes | Editable history table seeded by us, every entry marked verified/unverified |
+| Expiry | Stock F&O positions auto-closed N days before expiry and counted/flagged (no physical-settlement modelling); index F&O cash-settles |
+| M13 capital | Per-deployment budget + a global cap across active deployments |
+| M13 portfolio caps | **One-symbol concentration cap** across all deployments (blank = off) |
+| M13 isolation | **Process-per-deployment**, built now |
+| M14 Super Order | Optional per strategy: Dhan Super Order live, emulated in backtest/paper; default stays separate protective stops |
+| M14 partial fills | Remainder stays working until the strategy cancels |
+| M15 scaffold | `algod new-strategy` CLI + F2 dialog; plain Python plugins remain the base path |
+| M15 notebooks | `algo_dashboard.research.notebook` helper + example notebooks (Jupyter optional) |
+| M15 alt data | Dhan has no FII/DII flows (verified in its docs); use a generic data-series store + a best-effort NSE feeder + CSV import |
+| M15 reports | HTML email via the SMTP outbox + in-app page |
+
 ## Cross-cutting (all done unless noted)
 
 CI (lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright; audits advisory) ·
