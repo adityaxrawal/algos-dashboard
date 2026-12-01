@@ -28,7 +28,7 @@ def param_values(spec: dict[str, Any]) -> list[Any]:
         raise ValueError("step must be > 0")
     if hi < lo:
         raise ValueError("max must be >= min")
-    n = int(math.floor((hi - lo) / step + 1e-9)) + 1
+    n = math.floor((hi - lo) / step + 1e-9) + 1
     if all(isinstance(x, int) and not isinstance(x, bool) for x in (lo, hi, step)):
         return [lo + i * step for i in range(n)]
     return [round(lo + i * step, 10) for i in range(n)]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -69,7 +71,7 @@ def test_rolling_windows_tile_the_test_period_without_gaps_or_overlap():
     w = walk_forward_windows(1000, n_windows=5, train_ratio=0.6, mode="rolling")
     assert len(w) == 5
     assert w[0].test_start == 600
-    for a, b in zip(w, w[1:], strict=False):
+    for a, b in itertools.pairwise(w):
         assert a.test_end == b.test_start
     assert w[-1].test_end <= 1000
     assert all(x.train_end - x.train_start == 600 for x in w)  # fixed-length training windows

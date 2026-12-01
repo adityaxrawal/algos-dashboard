@@ -131,8 +131,8 @@ def plateau_score(rows: list[dict[str, Any]], best_params: dict[str, Any]) -> fl
             axes.setdefault(k, [])
             if v not in axes[k]:
                 axes[k].append(v)
-    for k in axes:
-        axes[k].sort()
+    for values in axes.values():
+        values.sort()
     by_params = {tuple(sorted(r["params"].items())): r["objective"] for r in rows if r.get("objective") is not None}
     best_key = tuple(sorted(best_params.items()))
     if best_key not in by_params:
