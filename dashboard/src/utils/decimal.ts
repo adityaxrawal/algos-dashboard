@@ -88,3 +88,15 @@ export function fmtDec(v: string | number | null | undefined, opts: FmtDecOpts =
   const prefix = isZero ? "" : neg ? "-" : sign ? "+" : "";
   return `${prefix}${inr ? "₹" : ""}${groupIndian(int)}${frac ? `.${frac}` : ""}`;
 }
+
+/** |v| as a decimal string (null/garbage → "0"). */
+export function absDec(v: string | number | null | undefined): string {
+  const s = toScaled(v) ?? 0n;
+  return fromScaled(s < 0n ? -s : s);
+}
+
+/** v × n for an integer n (quantity × price), exact. */
+export function mulInt(v: string | number | null | undefined, n: number): string {
+  const s = toScaled(v) ?? 0n;
+  return fromScaled(s * BigInt(Math.trunc(n)));
+}

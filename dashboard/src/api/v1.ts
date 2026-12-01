@@ -377,6 +377,17 @@ export interface RiskLimitsResp {
   usage: { active_deployments: number; committed_capital: string };
   kill_switch: KillSwitchState;
 }
+export interface IndexQuote {
+  symbol: string;
+  name: string;
+  security_id: string;
+  ltp: string | null;
+  prev_close: string | null;
+  change: string | null;
+  change_pct: string | null;
+}
+export interface IndicesResp { items: IndexQuote[]; as_of: string; source: string }
+
 export interface RiskEvent {
   event_id: string;
   type: "kill_switch" | "risk_reject" | "limit_breach";
@@ -657,6 +668,8 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
 export const v1 = {
   // SYS
   health: () => req<{ status: string; utc_time: string; db_ok: boolean; version: string }>("/api/v1/health"),
+  // MKT
+  marketIndices: () => req<IndicesResp>("/api/v1/market/indices"),
   status: () => req<SystemStatus>("/api/v1/system/status"),
   jobs: (params: { status?: string; kind?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<JobV1>>(`/api/v1/system/jobs${qs(params)}`),

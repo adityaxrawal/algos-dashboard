@@ -1312,3 +1312,61 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* utility font sizes re-declared last so they keep winning over component classes, as the inline styles they replace did */
 .fs-micro { font-size: var(--fs-micro); }
 .fs-chrome { font-size: var(--fs-chrome); }
+
+/* ============================================================
+   Persistent chrome — redesign P1
+   ============================================================ */
+.term-shell { grid-template-rows: auto minmax(0, 1fr) 22px; }
+.term-chrome { grid-column: 1 / -1; display: flex; flex-direction: column; min-width: 0; }
+.term-chrome .term-topbar { grid-column: auto; }
+
+.strip-cell { gap: var(--sp-2); padding-right: var(--sp-3); border-right: 1px solid var(--border); }
+.strip-label { font-size: var(--fs-micro); letter-spacing: 0.08em; color: var(--text-muted); }
+.strip-btn { background: transparent; border-top: 0; border-left: 0; border-bottom: 0; color: inherit; font: inherit; cursor: pointer; }
+.strip-btn:hover .strip-label { color: var(--amber); }
+
+.sys-pop { position: relative; flex-shrink: 0; }
+.sys-pop-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; min-width: 200px;
+  background: var(--bg-elevated); border: 1px solid var(--border-bright); padding: var(--sp-3);
+  display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-micro); letter-spacing: 0.06em;
+}
+.sys-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--text-muted); }
+
+.index-strip {
+  display: flex; align-items: center; gap: var(--sp-5); height: 22px; padding: 0 var(--sp-3); overflow: hidden;
+  background: var(--bg-canvas); border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: var(--fs-chrome); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.index-stale .idx-px { color: var(--text-muted); }
+.idx-item { display: inline-flex; gap: 8px; align-items: baseline; }
+.idx-sym { color: var(--text-muted); font-size: var(--fs-micro); letter-spacing: 0.08em; }
+.idx-age { margin-left: auto; font-size: var(--fs-micro); }
+
+.live-banner {
+  display: flex; align-items: center; gap: var(--sp-4); height: 20px; padding: 0 var(--sp-3);
+  background: var(--neg-dim); border-bottom: 1px solid var(--neg); color: var(--neg);
+  font-family: var(--font-mono); font-size: var(--fs-micro); letter-spacing: 0.06em; white-space: nowrap; overflow: hidden;
+}
+.live-banner .btn { margin-left: auto; padding: 0 6px; }
+.live-banner-dot { width: 6px; height: 6px; background: var(--neg); border-radius: 50%; animation: live-pulse 1.4s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .live-banner-dot { animation: none; } }
+
+.term-footer { justify-content: space-between; }
+.foot-left, .foot-right { display: flex; align-items: center; gap: var(--sp-4); flex-shrink: 0; }
+.foot-status { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.foot-link { background: none; border: 0; color: var(--amber); font: inherit; cursor: pointer; padding: 0; }
+
+.help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+.help-row { display: flex; gap: 10px; align-items: baseline; font-family: var(--font-mono); font-size: var(--fs-chrome); }
+kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--amber); }
+
+@media (max-width: 900px) { .term-rail { top: var(--chrome-h, 36px); } }
+@media (max-width: 768px) {
+  .term-shell { grid-template-rows: auto minmax(0, 1fr) auto 22px; }
+  .term-rail { top: var(--chrome-h, 34px); }
+  .index-strip .idx-age, .foot-right { display: none; }
+}
+.kill-banner { background: var(--neg); color: #fff; }
+.kill-banner .btn { border-color: #fff; color: #fff; }

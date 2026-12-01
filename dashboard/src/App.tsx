@@ -3,7 +3,9 @@ import { connectTerminalWS } from "./api/ws";
 import { CommandPalette } from "./components/terminal/CommandPalette";
 import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
 import { SideRail } from "./components/terminal/SideRail";
-import { TopBar } from "./components/terminal/TopBar";
+import { Chrome } from "./components/terminal/Chrome";
+import { HelpOverlay } from "./components/terminal/HelpOverlay";
+import { StatusBar } from "./components/terminal/StatusBar";
 import { useDeploymentStream } from "./hooks/useDeploymentStream";
 import { useTerminalStore } from "./store/terminalStore";
 import { WORKSPACES } from "./workspaces";
@@ -52,33 +54,8 @@ function App() {
   const syncEventsSince = useTerminalStore((s) => s.syncEventsSince);
   const pushTelemetryEvent = useTerminalStore((s) => s.pushTelemetryEvent);
   const setWsConnected = useTerminalStore((s) => s.setWsConnected);
-  const toast = useTerminalStore((s) => s.toast);
-  const apiError = useTerminalStore((s) => s.apiError);
   const reportClientError = useTerminalStore((s) => s.reportClientError);
-  const wsConnected = useTerminalStore((s) => s.wsConnected);
-  const jobs = useTerminalStore((s) => s.jobs);
   const [layer3ConfirmText, setLayer3ConfirmText] = useState("");
-
-  // Real status-bar state only — no placeholder text.
-  const activeJob = jobs.find((j) => j.status === "running" || j.status === "queued");
-  const statusText = toast
-    ? toast.text
-    : apiError
-    ? `API ERROR: ${apiError}`
-    : activeJob
-    ? `JOB ${activeJob.job_id} [${activeJob.kind}] ${activeJob.status.toUpperCase()} ${activeJob.progress}%`
-    : wsConnected
-    ? "READY · WS CONNECTED"
-    : "READY · WS DISCONNECTED";
-  const statusLevel = toast
-    ? toast.level
-    : apiError
-    ? "err"
-    : activeJob
-    ? "info"
-    : wsConnected
-    ? "ok"
-    : "info";
 
   useEffect(() => {
     refreshCore();
@@ -133,6 +110,11 @@ function App() {
         setCommandOpen(true);
         return;
       }
+      if (e.key === "?" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        useTerminalStore.getState().setHelpOpen(true);
+        return;
+      }
       if (FKEY_MAP[e.key]) {
         e.preventDefault();
         setWorkspace(FKEY_MAP[e.key]);
@@ -144,7 +126,7 @@ function App() {
 
   return (
     <div className={`term-shell${railOpen ? " rail-open" : ""}`}>
-      <TopBar />
+      <Chrome />
       <SideRail />
       <div className="rail-scrim" onClick={() => setRailOpen(false)} />
       <main className="term-main">
@@ -177,16 +159,10 @@ function App() {
         ))}
       </nav>
 
-      <footer className="term-footer">
-        <span>F1:FLEET · F2:STRATEGY · F3:INSTRUMENTS · F4:BACKTEST · F5:BLOTTER · F6:DATA · F7:LOGS · F8:SETTINGS · F9:BROKER · F10:SYSTEM · F11:ACCOUNT · F12:RESEARCH · ⌘K:COMMAND</span>
-        <span
-          className={statusLevel === "err" ? "neg" : statusLevel === "ok" ? "pos" : statusLevel === "info" ? "amber" : "muted"}
-        >
-          {statusText}
-        </span>
-      </footer>
+      <StatusBar />
 
       <CommandPalette />
+      <HelpOverlay />
 
       {killModalOpen && (
         <div className="modal-backdrop" onClick={() => { setKillModalOpen(false); setLayer3ConfirmText(""); }}>

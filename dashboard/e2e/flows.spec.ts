@@ -107,6 +107,7 @@ test("F5: kill switch needs typed KILL / RELEASE; engage blocks starting", async
   await expect(page.getByText(/KILL ENGAGE/)).toBeVisible();
   await page.keyboard.press("F1");
   await expect(page.getByText(/KILL SWITCH ENGAGED since/)).toBeVisible();
+  await expect(page.locator(".kill-banner")).toContainText("KILL SWITCH ENGAGED"); // P1: visible on every screen
 
   // while engaged, going live fails pre-flight with remediation (never reaches the typed phrase)
   await page.getByRole("button", { name: "+ NEW" }).click();
@@ -127,6 +128,7 @@ test("F5: kill switch needs typed KILL / RELEASE; engage blocks starting", async
   await rel.getByPlaceholder("RELEASE").fill("RELEASE");
   await rel.getByRole("button", { name: "RELEASE", exact: true }).click();
   await expect(page.locator(".panel-head", { hasText: "KILL SWITCH" }).getByText("OFF")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".kill-banner")).toHaveCount(0);
 });
 
 test("F1: live deployment — pre-flight green, typed confirmation, start, stop & hold", async ({ page }) => {
@@ -141,9 +143,15 @@ test("F1: live deployment — pre-flight green, typed confirmation, start, stop 
   await go.click();
   await expect(card.getByText("RUNNING")).toBeVisible({ timeout: 20_000 });
   await expect(card.getByText("LIVE", { exact: true }).first()).toBeVisible();
+  // P1: while a live deployment is active EVERY screen shows the red live banner
+  await expect(page.locator(".live-banner")).toContainText("LIVE TRADING ACTIVE");
+  await page.keyboard.press("F5");
+  await expect(page.locator(".live-banner")).toBeVisible();
+  await page.keyboard.press("F1");
   await card.getByRole("button", { name: "STOP" }).click();
   await page.getByRole("button", { name: /STOP & HOLD POSITIONS/ }).click();
   await expect(card.getByText("STOPPED")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".live-banner")).toHaveCount(0);
 });
 
 test("F2: presets CRUD and the promotion gate", async ({ page }) => {

@@ -18,6 +18,7 @@ let _syncInFlight: Promise<void> | null = null;
 interface TerminalStore {
   workspace: WorkspaceId;
   commandOpen: boolean;
+  helpOpen: boolean;
   killModalOpen: boolean;
   railOpen: boolean;
 
@@ -26,6 +27,8 @@ interface TerminalStore {
   /** Newest-first RT-01 `system` channel deltas (cap 50) + the highest seq seen on the shared stream. */
   systemEvents: StreamFrame[];
   streamSeq: number;
+  /** Wall-clock ms of the last RT-01 frame (incl. heartbeats) — the footer's data age. */
+  streamLastAt: number;
   jobs: JobRecord[];
   logs: TelemetryEvent[];
   durableEvents: DurableEventDTO[];
@@ -38,6 +41,7 @@ interface TerminalStore {
 
   setWorkspace: (ws: WorkspaceId) => void;
   setCommandOpen: (v: boolean) => void;
+  setHelpOpen: (v: boolean) => void;
   setKillModalOpen: (v: boolean) => void;
   setRailOpen: (v: boolean) => void;
   setWsConnected: (v: boolean) => void;
@@ -59,6 +63,7 @@ interface TerminalStore {
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
   workspace: "F1_FLEET",
   commandOpen: false,
+  helpOpen: false,
   killModalOpen: false,
   railOpen: false,
 
@@ -66,6 +71,7 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   dhanStatus: null,
   systemEvents: [],
   streamSeq: 0,
+  streamLastAt: 0,
   jobs: [],
   logs: [],
   durableEvents: [],
@@ -77,12 +83,13 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
 
   setWorkspace: (workspace) => set({ workspace, railOpen: false }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
+  setHelpOpen: (helpOpen) => set({ helpOpen }),
   setKillModalOpen: (killModalOpen) => set({ killModalOpen }),
   setRailOpen: (railOpen) => set({ railOpen }),
   setWsConnected: (wsConnected) => set({ wsConnected }),
   setStreamConnected: (streamConnected) => set({ streamConnected }),
   pushSystemEvent: (f) => set((st) => ({ systemEvents: [f, ...st.systemEvents].slice(0, 50) })),
-  setStreamSeq: (streamSeq) => set({ streamSeq }),
+  setStreamSeq: (streamSeq) => set({ streamSeq, streamLastAt: Date.now() }),
 
   showToast: (text, level = "info") => {
     if (_toastTimer !== undefined) {

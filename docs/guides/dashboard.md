@@ -15,6 +15,14 @@ screens use these instead of ad-hoc markup. `Stat` and `utils/decimal.ts` format
 float). Colour is semantic only: green/red = sign of a number, amber = warning/stale, red panel border = live. Density
 (`<html data-density="compact">`) is a CSS-variable switch. Repeated inline styles are utility classes (`stack`, `row`, `fs-micro`…).
 
+**Persistent chrome** (every screen): a red **LIVE TRADING ACTIVE** bar while any live deployment is active, a red **KILL SWITCH
+ENGAGED** bar while the kill switch is on, the **trading strip** (paper P&L, live P&L, exposure at cost, worst risk-headroom gauge,
+kill state, broker, IST clock + session; system details sit in the SYS popover), and the **index strip** (NIFTY / BANKNIFTY /
+INDIA VIX from `MKT-01`; hidden without broker credentials, marked STALE if the feed fails). P&L = realized + unrealized as the
+engine reports it, summed per mode from decimal strings across active deployments (running, paused, pausing, stopping, errored);
+it is not a since-open "day P&L". The footer shows real-time frame age (amber > 20 s, red > 45 s), API latency (median of the last 20
+calls), session phase and the status line. `?` opens the keyboard help.
+
 | Key | Page | Main API |
 |---|---|---|
 | F1 | Deployments (paper + live) | DEP-01..12, RT-01 |

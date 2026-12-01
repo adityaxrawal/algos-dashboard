@@ -1,3 +1,4 @@
+import { recordLatency } from "./latency";
 import type {
   AuditLogRowDTO,
   DhanStatus,
@@ -62,6 +63,7 @@ export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: num
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
   let res: Response;
+  const t0 = performance.now();
   try {
     res = await fetch(url, {
       ...init,
@@ -83,6 +85,7 @@ export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: num
     if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
   }
 
+  recordLatency(performance.now() - t0); // time to response headers — what the footer calls API latency
   const reqIdHeader = res.headers.get("x-request-id") ?? undefined;
   if (!res.ok) {
     const text = await res.text();
