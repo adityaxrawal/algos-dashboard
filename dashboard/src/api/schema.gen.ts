@@ -2561,8 +2561,20 @@ export interface components {
         };
         /** DeploymentCreate */
         DeploymentCreate: {
+            /**
+             * Allow Overnight
+             * @default false
+             */
+            allow_overnight: boolean;
             /** Capital */
             capital: string;
+            /**
+             * Fno
+             * @default {}
+             */
+            fno: {
+                [key: string]: unknown;
+            };
             /** Instrument Ids */
             instrument_ids: string[];
             /**

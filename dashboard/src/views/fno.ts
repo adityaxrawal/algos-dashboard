@@ -62,6 +62,27 @@ export function fnoError(f: FnoForm, timeframe: string): string | null {
   return null;
 }
 
+/** F&O block of a PAPER/LIVE deployment. The underlyings must also be among the deployment's instruments (they supply the spot price). */
+export function fnoDeployError(f: FnoForm, instrumentSymbols: string[]): string | null {
+  if (!f.enabled) return null;
+  if (f.underlyings.length === 0) return "Add at least one F&O underlying";
+  if (f.underlyings.some((u) => !u.symbol.trim() || !u.security_id.trim())) return "Every underlying needs a symbol and its Dhan security id";
+  const have = new Set(instrumentSymbols.map((s) => s.toUpperCase()));
+  const missing = f.underlyings.map((u) => u.symbol.trim().toUpperCase()).filter((s) => !have.has(s));
+  if (missing.length) return `Add ${missing.join(", ")} to the deployment's instruments too (they supply the live spot price)`;
+  if (!f.options && !f.futures) return "Enable options and/or futures";
+  if (f.options && f.types.length === 0) return "Pick CE or PE";
+  if (!(Number.isInteger(num(f.expiry_code)) && num(f.expiry_code) >= 1 && num(f.expiry_code) <= 3)) return "Expiries to load must be 1–3";
+  if (!(Number.isInteger(num(f.offsets)) && num(f.offsets) >= 0 && num(f.offsets) <= 10)) return "Strikes either side of ATM must be 0–10";
+  for (const k of ["short_option_margin_pct", "futures_margin_pct"] as const) {
+    if (!blank(f[k]) && !(num(f[k]) > 0 && num(f[k]) <= 100)) return "Margin % must be above 0 and at most 100";
+  }
+  for (const k of ["expiry_exit_days", "index_expiry_exit_days"] as const) {
+    if (!blank(f[k]) && !(Number.isInteger(num(f[k])) && num(f[k]) >= 0 && num(f[k]) <= 10)) return "Expiry exit days must be 0–10";
+  }
+  return null;
+}
+
 export function fromServerFno(p: Partial<FnoPayload> | null | undefined): FnoForm {
   if (!p || !p.underlyings || p.underlyings.length === 0) return { ...DEFAULT_FNO, underlyings: [] };
   const pct = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(Math.round(v * 10000) / 100));

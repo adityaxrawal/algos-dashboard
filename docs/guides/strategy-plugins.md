@@ -85,3 +85,17 @@ contract test on purpose until you write the logic. Plain hand-written plugins r
 
 `from algo_dashboard.research import notebook as nb` gives `bars`, `backtest` (same validation, costs and engine as F4; exploratory,
 persists nothing), `research` (runs F12's job and saves its artifact) and `plot_equity`. Examples: `notebooks/`.
+
+
+## F&O in paper and live (M16)
+
+A deployment with an `fno` block gives the strategy the **same** `ctx.contracts` as a backtest (`spot`, `chain`, `atm`, `nearest_expiry`) and the
+same contract symbols (`NIFTY-08DEC2026-25700-CE`), so a plugin needs no mode-specific code. Differences to know about:
+- Contracts come from the cached **Dhan NSE_FNO instrument master** (sync it in F3): real expiries/strikes, Dhan's lot size, tick and freeze quantity.
+  Only the nearest `expiry_code` expiries and `offsets` strikes either side of at-the-money are tracked; the window follows spot, and a contract you hold
+  is never dropped before it expires.
+- Contract bars carry `spot` always and `oi`/`iv` once Dhan's option-chain poll (1 request / 3 s, run by the feed) has the strike — treat `oi`/`iv` as optional.
+- Opening a **short option** needs `allow_shorts`; paper reserves `short_option_margin_pct` of the underlying (the backtest's rule), live asks Dhan's margin
+  calculator before each entry. Index options are closed `index_expiry_exit_days` trading days before expiry (0 = on expiry day at the square-off time);
+  stock F&O is closed before expiry as always — nothing is ever left to settle.
+- Holding past square-off needs the deployment's `allow_overnight`; without it everything flattens intraday.

@@ -16,13 +16,14 @@ import logging
 import math
 import os
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from datetime import time as dtime
 
 import pandas as pd
 
 from ..accounting import apply_fill_accounting, mark_to_market_equity
+from ..backtest.contracts import ContractBook
 from ..backtest.costs import CostModel
 from ..backtest.engine import Context
 from ..errors import (
@@ -215,6 +216,7 @@ class TradingLoop:
         stop_manager=None,
         calendar=None,
         db_repo=None,
+        chain=None,
     ) -> None:
         self.strategy = strategy
         self.broker = broker
@@ -244,6 +246,8 @@ class TradingLoop:
         self._unknown_broker_positions: dict[str, dict] = {}
         self._last_reconcile_ts: pd.Timestamp | None = None
         self._brackets: dict[str, dict[str, float]] = {}  # software Super Order emulation: symbol -> stop/target/trail/anchor
+        self.chain = chain  # LiveChainManager: F&O contracts discovered from the Dhan master (None = no F&O)
+        self._margin_override: dict[str, float] = {}  # short option -> margin as a rate on its premium, fixed at entry
         self._positions_reliable = True  # False after a failed broker position read, until the next successful one
         self._square_off_done = False
         self._started = False
@@ -324,6 +328,7 @@ class TradingLoop:
             b_frame = self.feed.daily_history(bench_sym, daily_from, to_date)
             if b_frame is not None and not b_frame.empty:
                 self.benchmark_history[bench_sym] = validate_ohlcv(b_frame)
+        self._refresh_chain(pd.Timestamp(self._clock()))
         self.reconcile_startup()
         self.strategy.on_start(self._context())
         self._started = True
@@ -552,6 +557,7 @@ class TradingLoop:
         if not settled:
             self._reconcile_periodic(now_ts)
         self._enforce_physical_settlement(now_ts)
+        self._enforce_index_expiry(now_ts)
         raw_quotes = self.feed.fetch(list(self.instruments))
         max_age_s = 86_400.0 if self.cfg.timeframe == "daily" else max(self.cfg.poll_seconds * 12.0, 120.0)
         quotes: dict = {}
@@ -587,6 +593,7 @@ class TradingLoop:
         self._feed_failures = 0
         for sym, quote in quotes.items():
             self.prices[sym] = quote.ltp
+        self._refresh_chain(now_ts)
         self._service_brackets(now_ts)
 
         if self._enforce_daily_loss_limit(now_ts):
@@ -604,7 +611,7 @@ class TradingLoop:
             return
 
         for sym, bar in drained:
-            self._append_bar(sym, bar)
+            self._append_bar(sym, self.chain.enrich_bar(sym, bar, self.prices) if self.chain is not None else bar)
 
         # Skip duplicate evaluation on already-processed bars across restarts
         fresh_drained = [
@@ -961,7 +968,7 @@ class TradingLoop:
             if status in ("filled", "part_traded") and fill is not None:
                 if status == "filled":
                     self._pending_orders.pop(order_id, None)
-                self._record_fill(intent, order_id, fill, inst.margin_pct, now_ts)
+                self._record_fill(intent, order_id, fill, self._margin_rates().get(intent.symbol, inst.margin_pct), now_ts)
                 settled = True
             elif status == "rejected":
                 self._pending_orders.pop(order_id, None)
@@ -1006,9 +1013,16 @@ class TradingLoop:
             logger.warning("skipping %s %s: pending order already open", intent.side.value, intent.symbol)
             return
         inst = self.instruments[intent.symbol]
-        margin_rate = inst.margin_pct
-        equity = self.portfolio.equity(self.prices, {s: i.margin_pct for s, i in self.instruments.items()})
+        equity = self.portfolio.equity(self.prices, self._margin_rates())
         ref_price = self.prices.get(intent.symbol, 0.0)
+        margin_rate, short_rejection = self._option_margin(intent, inst, ref_price)
+        if short_rejection:
+            self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
+                "status": "rejected", "reason": short_rejection,
+            })
+            self.notifier.rejection(self.cfg.strategy_name, intent.symbol, short_rejection)
+            return
         if isinstance(self.risk, RiskManager):
             rejection = self.risk.approve(
                 intent, self.portfolio.cash, equity, self.portfolio.positions, ref_price,
@@ -1039,11 +1053,10 @@ class TradingLoop:
             self.risk.record_order_submitted(now=now_ts)
         try:
             try:
-                result = self.broker.place(
-                    intent, self.instruments[intent.symbol], ref_price, timeout_s=self.cfg.order_wait_s
-                )
+                place_inst = replace(inst, margin_pct=margin_rate) if margin_rate != inst.margin_pct else inst
+                result = self.broker.place(intent, place_inst, ref_price, timeout_s=self.cfg.order_wait_s)
             except TypeError:
-                result = self.broker.place(intent, self.instruments[intent.symbol], ref_price)
+                result = self.broker.place(intent, place_inst, ref_price)
         except Exception as exc:
             if isinstance(self.risk, RiskManager):
                 self.risk.record_order_result(False)
@@ -1102,6 +1115,8 @@ class TradingLoop:
                 self.risk.record_fill_pnl(realized["net_pnl"], now=now_ts)
             else:
                 self.risk.record_fill_pnl(realized["net_pnl"])
+        if intent.symbol in self._margin_override and not self.portfolio.positions.get(intent.symbol, Position(symbol=intent.symbol)).is_open:
+            self._margin_override.pop(intent.symbol, None)
         self._register_bracket(intent, fill)
         self._save_state()
         self.notifier.fill(self.cfg.strategy_name, fill.side.value, fill.symbol, fill.quantity, fill.price)
@@ -1178,7 +1193,7 @@ class TradingLoop:
                 self.risk.kill_switch = True
 
     def _write_heartbeat(self, status: str = "running") -> None:
-        margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        margin_rates = self._margin_rates()
         equity = self.portfolio.equity(self.prices, margin_rates)
         positions_out = {
             sym: {
@@ -1217,8 +1232,87 @@ class TradingLoop:
             except Exception as exc:  # noqa: BLE001
                 logger.debug("heartbeat callback failed: %s", exc)
 
+    # ---- F&O: contract discovery, short-option margin, index expiry ------------------------------------------------------------
+
+    def _refresh_chain(self, now_ts: pd.Timestamp) -> None:
+        """Add contracts that have entered the strike window, drop expired ones nobody holds, and tell feed + broker about the new ids."""
+        if self.chain is None:
+            return
+        keep = {s for s, p in self.portfolio.positions.items() if p.is_open} | {m["intent"].symbol for m in self._pending_orders.values()}
+        new, expired = self.chain.refresh(self.prices, pd.Timestamp(now_ts).date(), keep)
+        if new:
+            self.instruments.update(new)
+            for sym in new:
+                self.history.setdefault(sym, pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
+            for target in (self.feed, self.broker):
+                register = getattr(target, "register_instruments", None)
+                if callable(register):
+                    register(new)
+            logger.info("F&O chain: +%d contracts (%d tracked)", len(new), len(self.chain.contracts))
+        for sym in expired:
+            self.instruments.pop(sym, None)
+            self.history.pop(sym, None)
+            self.prices.pop(sym, None)
+
+    def _margin_rates(self) -> dict[str, float]:
+        """Margin as a fraction of traded notional per symbol. A SHORT option ties up `short_option_margin_pct` of the UNDERLYING's value,
+        expressed as a rate on its (small) premium; the rate is fixed when the position opens (same rule as the backtest engine)."""
+        rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        rates.update(self._margin_override)
+        if self.chain is not None:
+            for sym, pos in self.portfolio.positions.items():  # a restart loses the override: rebuild it from the entry price
+                inst = self.instruments.get(sym)
+                if pos.is_open and pos.quantity < 0 and sym not in self._margin_override and inst is not None \
+                        and inst.instrument_type.upper().startswith("OPT") and pos.avg_price > 0:
+                    spot = self.prices.get(inst.underlying)
+                    if spot and spot > 0:
+                        rates[sym] = self.chain.cfg.short_option_margin_pct * spot / pos.avg_price
+        return rates
+
+    def _option_margin(self, intent: OrderIntent, inst: Instrument, price: float) -> tuple[float, str | None]:
+        """(margin rate to account this order at, rejection reason or None)."""
+        if self.chain is None or not inst.instrument_type.upper().startswith("OPT"):
+            return self._margin_override.get(intent.symbol, inst.margin_pct), None
+        prev = self.portfolio.positions.get(intent.symbol)
+        prev_qty = prev.quantity if prev is not None else 0
+        opens_short = intent.side == Side.SELL and prev_qty <= 0
+        if not opens_short and prev_qty >= 0:
+            return inst.margin_pct, None
+        if prev_qty < 0 and intent.symbol in self._margin_override:
+            return self._margin_override[intent.symbol], None
+        if not self.chain.cfg.allow_shorts and prev_qty == 0:
+            return inst.margin_pct, "short options are disabled for this deployment (F&O: allow shorts is off)"
+        spot = self.prices.get(inst.underlying)
+        if not spot or spot <= 0 or price <= 0:
+            return inst.margin_pct, f"cannot size margin for a short {intent.symbol}: no live price for {inst.underlying or 'the underlying'}"
+        rate = self.chain.cfg.short_option_margin_pct * float(spot) / price
+        if prev_qty == 0:
+            self._margin_override[intent.symbol] = rate
+        return rate, None
+
+    def _enforce_index_expiry(self, now_ts: pd.Timestamp) -> None:
+        """Close index F&O before it settles: `index_expiry_exit_days` trading days ahead, or on expiry day at the square-off time."""
+        if self.chain is None:
+            return
+        ts = pd.Timestamp(now_ts)
+        today = ts.date()
+        for sym, pos in list(self.portfolio.positions.items()):
+            inst = self.instruments.get(sym)
+            if not pos.is_open or inst is None or inst.expiry is None or not inst.instrument_type.upper().endswith("IDX") or self._has_pending(sym):
+                continue
+            days = self.chain.cfg.index_expiry_exit_days
+            exit_day = inst.expiry
+            for _ in range(days):
+                exit_day = self.calendar.prev_trading_day(exit_day) if self.calendar is not None else exit_day - timedelta(days=1)
+            if today > exit_day or (today == exit_day and ts.time() >= self.cfg.square_off):
+                self._execute(
+                    OrderIntent(symbol=sym, side=Side.SELL if pos.quantity > 0 else Side.BUY, quantity=abs(pos.quantity),
+                                order_type=OrderType.MARKET, product=pos.product, tag=pos.tag or "expiry", reason="index expiry exit"),
+                    now_ts,
+                )
+
     def _context(self, now_ts: pd.Timestamp | None = None) -> Context:
-        margin_rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        margin_rates = self._margin_rates()
         pending = frozenset(m["intent"].symbol for m in self._pending_orders.values())
         return Context(
             now=now_ts or pd.Timestamp(self._clock()),
@@ -1233,4 +1327,5 @@ class TradingLoop:
             benchmark_history=self.benchmark_history,
             sizing=self._sizing,
             positions_reliable=self._positions_reliable,
+            contracts=ContractBook(self.instruments, self.history, pd.Timestamp(now_ts) if now_ts is not None else pd.Timestamp(self._clock())) if self.chain is not None else None,
         )

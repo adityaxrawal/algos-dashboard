@@ -7,6 +7,8 @@ import { useTerminalStore } from "../../store/terminalStore";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { SchemaForm } from "../backtest/SchemaForm";
 import { RISK_FIELDS } from "../riskFields";
+import { FnoFields } from "../FnoFields";
+import { DEFAULT_FNO, fnoDeployError, toFnoPayload, type FnoForm } from "../fno";
 import { SizingFields } from "../SizingFields";
 import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
 
@@ -27,6 +29,8 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   }, [settingsQ.data]);
   const [risk, setRisk] = useState<Record<string, string>>({});
   const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
+  const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
+  const [allowOvernight, setAllowOvernight] = useState(false);
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
   const [q, setQ] = useState("");
 
@@ -60,7 +64,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
       ? "Pick at least one instrument"
       : !(Number(capital) > 0)
         ? "Capital must be > 0"
-        : sizingError(sizing);
+        : (sizingError(sizing) ?? fnoDeployError(fno, picked.map((p) => p.symbol)));
 
   const createM = useMutation({
     mutationFn: () => {
@@ -75,6 +79,8 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
         capital,
         risk: riskNum,
         sizing: toPayload(sizing),
+        ...(fno.enabled ? { fno: toFnoPayload(fno) } : {}),
+        allow_overnight: allowOvernight,
         ...(Object.keys(sess).length ? { session: sess } : {}),
       } as Parameters<typeof v1.createDeployment>[0]);
     },
@@ -170,6 +176,22 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
           </div>
           <div style={{ marginTop: 10 }}>
             <SizingFields value={sizing} onChange={setSizing} />
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" data-testid="allow-overnight" checked={allowOvernight} onChange={(e) => setAllowOvernight(e.target.checked)} />
+              ALLOW OVERNIGHT POSITIONS (CNC / MARGIN product held past square-off; off = everything flattens intraday)
+            </label>
+          </div>
+          <div style={{ marginTop: 10 }} data-testid="deploy-fno">
+            <FnoFields value={fno} onChange={setFno} live />
+            {fno.enabled && (
+              <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginTop: 4 }}>
+                Live/paper F&amp;O: contracts come from the cached Dhan NSE_FNO master (sync instruments in F3) — the nearest <b>expiry code</b> expiries and
+                <b> offsets</b> strikes either side of at-the-money are loaded and follow spot. Add each underlying to the instruments above for its price.
+                Short options need <b>allow shorts</b>; paper reserves margin as the % of the underlying you set, live asks Dhan's margin calculator.
+              </div>
+            )}
           </div>
           <div style={{ marginTop: 10 }}>
             {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}

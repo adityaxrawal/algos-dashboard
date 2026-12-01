@@ -254,9 +254,20 @@
       },
       "DeploymentCreate": {
         "properties": {
+          "allow_overnight": {
+            "default": false,
+            "title": "Allow Overnight",
+            "type": "boolean"
+          },
           "capital": {
             "title": "Capital",
             "type": "string"
+          },
+          "fno": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Fno",
+            "type": "object"
           },
           "instrument_ids": {
             "items": {

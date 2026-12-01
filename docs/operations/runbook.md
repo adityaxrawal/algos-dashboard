@@ -55,6 +55,15 @@ credentials, the Dhan rate limiter and the quote feed**; the child sends every o
 - **Status:** built and tested against the fake Dhan only (full browser suite passes in both modes). Try it on paper before live. Strategy plugins must live inside the
   package (`strategies/<plugin>/`) so the child can import them.
 
+## F&O deployments (paper and live)
+Before starting one: sync instruments (F3) so `data/instruments/NSE_FNO.csv` exists, and add each F&O underlying (e.g. NIFTY) to the deployment's instruments —
+pre-flight shows `fno_master` and `fno_underlyings` and blocks the start if either fails.
+- Live prices come from the normal quote feed; OI/IV come from Dhan's option-chain API (one request per 3 s per expiry, polled by the feed process, cached for the loop).
+- Option orders use product MARGIN; paper opens shorts against the % of the underlying you set (F8 → FNO or the deployment), live asks Dhan's margin calculator.
+- **Restart caveat:** after a restart the loop re-adopts broker positions, but a held contract that has drifted outside the current strike window is not in the
+  loaded chain; reconciliation then treats it as an unknown position (entries halt until you acknowledge it). Close such positions at the broker or widen `offsets`.
+- First live use of this path should be paper first, then 1 lot (the Phase-1 live size cap still applies): it was verified against the fake Dhan only.
+
 ## Kill switch
 
 | Situation | Action |

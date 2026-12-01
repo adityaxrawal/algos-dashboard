@@ -99,6 +99,8 @@ class DeploymentService:
             "session": cfg.get("session", {}),
             "risk": cfg.get("risk", {}),
             "sizing": cfg.get("sizing") or SizingConfig().to_dict(),
+            "fno": cfg.get("fno") or {},
+            "allow_overnight": bool(cfg.get("allow_overnight", False)),
             "capital": row["capital"],
             "created_at": row["created_at"],
             "started_at": row["started_at"],
@@ -273,6 +275,13 @@ class DeploymentService:
         except SizingError as exc:
             raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "sizing"}) from exc
 
+        from .backtest import normalise_fno
+
+        fno = normalise_fno(body.get("fno"))
+        allow_overnight = body.get("allow_overnight", False)
+        if not isinstance(allow_overnight, bool):
+            raise AppError("allow_overnight must be true or false", error_code="INVALID_PARAMS", http_status=400)
+
         deployment_id = f"dep-{uuid.uuid4().hex[:12]}"
         now = _now()
         with self.db.transaction() as conn:
@@ -283,7 +292,7 @@ class DeploymentService:
                     deployment_id,
                     strategy_id,
                     mode,
-                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing}),
+                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno, "allow_overnight": allow_overnight}),
                     json.dumps(params),
                     str(capital),
                     now,

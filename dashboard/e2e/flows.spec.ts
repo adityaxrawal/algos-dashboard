@@ -331,3 +331,28 @@ test("F8 FNO: verify against the Dhan master reports a changed lot size", async 
   await page.getByTestId("fno-verify-btn").click();
   await expect(page.getByTestId("fno-verify-result")).toContainText("LOT CHANGED BANKNIFTY: 30 → 35");
 });
+
+test("F1: an F&O deployment needs its underlying among the instruments, and stores the F&O block + overnight opt-in", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ NEW" }).click();
+  await page.getByPlaceholder("RELIANCE").fill("GOLD");
+  await page.getByRole("button", { name: /\+ GOLD/ }).click();
+  await page.getByTestId("fno-enabled").check();
+  await page.getByTestId("fno-add").click();
+  await page.getByTestId("fno-sym-0").fill("NIFTY");
+  await page.getByTestId("fno-sid-0").fill("13");
+  // NIFTY is not among the picked instruments (only GOLD) -> blocked with a plain-language reason
+  await expect(page.getByText(/Add NIFTY to the deployment's instruments too/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "CREATE (PAPER)" })).toBeDisabled();
+  // pick the underlying as well: the F&O error clears and the form can be submitted
+  await page.getByPlaceholder("RELIANCE").fill("NIFTY");
+  await page.getByRole("button", { name: /\+ NIFTY/ }).first().click();
+  await page.getByTestId("allow-overnight").check();
+  await expect(page.getByRole("button", { name: "CREATE (PAPER)" })).toBeEnabled();
+  await page.getByRole("button", { name: "CREATE (PAPER)" }).click();
+  await expect(page.getByText(/Created dep-/)).toBeVisible();
+  const items = (await (await page.request.get("/api/v1/deployments")).json()).items;
+  const made = items.find((d: { fno?: { underlyings?: unknown[] } }) => d.fno?.underlyings?.length);
+  expect(made.allow_overnight).toBe(true);
+  expect(made.fno.underlyings[0].symbol).toBe("NIFTY");
+});

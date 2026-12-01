@@ -4,7 +4,7 @@ const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
 
 /** F&O (index + stock) backtest block: underlyings, products, expiry, strike window, shorts and margin overrides. */
-export function FnoFields({ value, onChange }: { value: FnoForm; onChange: (v: FnoForm) => void }) {
+export function FnoFields({ value, onChange, live = false }: { value: FnoForm; onChange: (v: FnoForm) => void; live?: boolean }) {
   const set = (patch: Partial<FnoForm>) => onChange({ ...value, ...patch });
   const setU = (i: number, patch: Partial<FnoForm["underlyings"][number]>) =>
     set({ underlyings: value.underlyings.map((u, j) => (j === i ? { ...u, ...patch } : u)) });
@@ -14,7 +14,7 @@ export function FnoFields({ value, onChange }: { value: FnoForm; onChange: (v: F
     <div data-testid="fno-fields">
       <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}>
         <input type="checkbox" data-testid="fno-enabled" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        {lbl("TRADE F&O (futures / options on indices and stocks) — data is fetched from Dhan on demand and cached")}
+        {lbl(live ? "TRADE F&O (futures / options on indices and stocks) — contracts come from the Dhan instrument master, prices from live quotes" : "TRADE F&O (futures / options on indices and stocks) — data is fetched from Dhan on demand and cached")}
       </label>
       {value.enabled && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>

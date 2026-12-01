@@ -39,6 +39,8 @@ def effective_limits(deployment: dict[str, Any]) -> RiskLimits:
     Live deployments always start from the minimum-size caps (1 lot for derivatives, ₹50,000 notional); an
     explicit global `max_position_value` *replaces* the notional default (audited when changed via RSK-02)."""
     limits = RiskLimits()
+    limits.allow_overnight = bool(deployment.get("allow_overnight", False))  # explicit per-deployment opt-in; default keeps intraday-only
+    limits.allow_short_options = bool((deployment.get("fno") or {}).get("allow_shorts", False))
     merged: dict[str, float] = {}
     sources: list[dict[str, Any]] = [deployment.get("global_risk") or {}, deployment.get("risk") or {}]
     if deployment.get("mode") == "live":
@@ -140,11 +142,51 @@ class PaperWorker:
             {"id": "instruments", "passed": not missing,
              "detail": "all instruments known" if not missing else f"unknown instruments: {missing}"}
         )
+        if self.d.get("fno"):
+            checks += self._fno_checks()
         checks.append(
             {"id": "feed", "passed": self.feed is not None,
              "detail": (self.feed_label or "quote feed available") if self.feed is not None else "no quote feed (Dhan credentials missing)"}
         )
         return checks
+
+    def _data_dir(self) -> Path:
+        return Path(self.db.path).parent
+
+    def _load_fno_master(self):
+        from ..data.instruments import InstrumentMaster
+
+        try:
+            return InstrumentMaster(self._data_dir() / "instruments")._load("NSE_FNO")
+        except FileNotFoundError as exc:
+            raise AppError("No cached NSE_FNO instrument master — sync instruments (F3) first",
+                           error_code="PRECONDITION_FAILED", http_status=412) from exc
+
+    def _fno_checks(self) -> list[dict[str, Any]]:
+        from .fno_live import prepare_master
+
+        checks: list[dict[str, Any]] = []
+        try:
+            rows = prepare_master(self._load_fno_master())
+            have = set(rows["underlying_symbol"])
+            missing = [u["symbol"] for u in self.d["fno"]["underlyings"] if u["symbol"] not in have]
+            checks.append({"id": "fno_master", "passed": not missing,
+                           "detail": "Dhan NSE_FNO master has all underlyings" if not missing else f"not in the Dhan F&O master: {missing}"})
+        except AppError as exc:
+            checks.append({"id": "fno_master", "passed": False, "detail": exc.message})
+        found, _ = self._resolve_instruments()
+        absent = [u["symbol"] for u in self.d["fno"]["underlyings"] if u["symbol"] not in found]
+        checks.append({"id": "fno_underlyings", "passed": not absent,
+                       "detail": "every F&O underlying is among the deployment's instruments" if not absent
+                       else f"add these underlyings to the deployment's instruments (they supply the spot price): {absent}"})
+        return checks
+
+    def _build_chain(self, feed: Any):
+        from ..services.app_settings import get_defaults
+        from .fno_live import LiveChainManager, LiveFnoConfig
+
+        cfg = LiveFnoConfig.from_dict(self.d["fno"], get_defaults(self.db)["fno"])
+        return LiveChainManager(cfg, self._load_fno_master(), feed=feed)
 
     # ---- lifecycle ----------------------------------------------------------
 
@@ -161,6 +203,7 @@ class PaperWorker:
         if feed is None:
             raise AppError("no quote feed available", error_code="PRECONDITION_FAILED", http_status=412)
 
+        chain = self._build_chain(feed) if self.d.get("fno") else None
         capital = float(self.d["capital"])
         limits = effective_limits(self.d)
         sess = self._session_cfg()
@@ -189,6 +232,7 @@ class PaperWorker:
             ),
             clock=self._clock,
             on_event=self._on_event,
+            chain=chain,
         )
         name = self._thread_name()
         self._log_handler = _ThreadLogHandler(name, self._logs)

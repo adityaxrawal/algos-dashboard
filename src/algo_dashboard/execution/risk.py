@@ -35,6 +35,7 @@ class RiskLimits:
     equity_square_off: time = time(15, 0)
     fno_square_off: time = time(15, 10)
     allow_overnight: bool = False                # CNC/MARGIN only when True
+    allow_short_options: bool = False            # opening a short CE/PE; only a deployment's F&O block (allow_shorts) turns it on
     max_orders_per_min: int = 8                  # strictly under SEBI 10 OPS threshold
     max_orders_per_day: int = 100
     max_consecutive_rejects: int = 3
@@ -112,7 +113,7 @@ class RiskManager:
             itype = instrument.instrument_type.upper()
             if itype == "INDEX":
                 return f"spot INDEX {instrument.symbol} is non-tradable"
-            if itype.startswith("OPT") and intent.side.value == "SELL":
+            if itype.startswith("OPT") and intent.side.value == "SELL" and not self.limits.allow_short_options:
                 return f"short option {intent.symbol} disallowed (long CE/PE only)"
             underlying = getattr(instrument, "underlying", "") or ""
             if instrument.is_deriv:

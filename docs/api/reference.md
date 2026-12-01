@@ -173,7 +173,7 @@ Optimisation and walk-forward reuse the BT-01 request (`base`) so costs, sizing,
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| DEP-01 | POST `/api/v1/deployments` | create deployment | `{strategy_id, mode: paper\|live, params, instrument_ids, capital, session, risk, sizing}` → `Deployment` (201) | `INVALID_PARAMS` (strategy schema), `PRECONDITION_FAILED` (live blocked) | Sync |
+| DEP-01 | POST `/api/v1/deployments` | create deployment | `{strategy_id, mode: paper\|live, params, instrument_ids, capital, session, risk, sizing, fno?, allow_overnight?}` → `Deployment` (201). `fno` is the same block as BT-01 (underlyings, options/futures, expiry_kind, expiry_code = nearest N expiries, offsets = strikes either side of ATM, allow_shorts, margins, exit days) and turns on the live option chain; each underlying must also be one of `instrument_ids`. `allow_overnight` (default false) lets CNC/MARGIN positions stay past square-off | `INVALID_PARAMS` (strategy schema), `PRECONDITION_FAILED` (live blocked) | Sync |
 | DEP-02 | GET `/api/v1/deployments` | list `?mode&status` | — → `CursorPage[Deployment]` | — | Sync |
 | DEP-03 | GET `/api/v1/deployments/{id}` | detail (state, config, heartbeat, risk snapshot) | — → `Deployment` | `NOT_FOUND` | Sync |
 | DEP-04 | POST `/api/v1/deployments/{id}/start` | start (live = pre-flight + confirm token) | paper: `{}`; live: `{confirm_token}` → `Deployment` | `PRECONDITION_FAILED` (pre-flight fail / stale token), `CONFLICT` (already running), `FORBIDDEN` (live disabled) | Sync (worker start is async internally) |

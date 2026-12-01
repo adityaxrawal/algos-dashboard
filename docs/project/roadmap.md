@@ -31,6 +31,7 @@ milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, al
 | M13 | Portfolio layer | portfolio-level risk across deployments (exposure, concentration, correlation, net beta), capital allocation between strategies, process-per-deployment isolation | **done** — `test_portfolio_limits.py`, `test_isolation.py` (13 tests incl. real child processes), Playwright in both modes; default stays `thread`, switch with `DEPLOYMENT_ISOLATION=process` |
 | M14 | Execution upgrades | target-position helper (a failed position read is never treated as flat), strategy-driven cancel + partial fills that keep working, Dhan Super Order (optional per strategy; emulated in backtest/paper) | done — `test_execution_upgrades.py`, `test_bracket_*.py`, `test_super_order.py`; live Super Order verified against the fake Dhan only |
 | M15 | Tier 3 | strategy scaffold generator, research notebook mode, daily/weekly report | done |
+| M16 | Follow-ups (owner, 2026-12-02) | remove the alt-data store · isolation defaults to `process` · verify F&O reference data against the Dhan master (FNO-08) · **F&O in paper/live** (Dhan-master contracts, option-chain OI/IV, short-option margin, index expiry exit, per-deployment `allow_overnight`) | done (fake Dhan only for live) |
 
 ### Owner decisions for M12–M15 (2026-12-02)
 

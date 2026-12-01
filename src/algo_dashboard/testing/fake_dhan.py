@@ -79,6 +79,8 @@ class FakeDhanState:
             ("NSE_EQ", "11536"): 3900.0,
             ("NSE_FNO", "49081"): 25650.0,
         }
+        self.option_expiries: list[str] = []  # tests set these (+ option_chains[expiry] = Dhan's `data` payload)
+        self.option_chains: dict[str, dict[str, Any]] = {}
         self.instrument_csv: dict[str, str] = {
             "NSE_FNO": (
                 "exch_id,segment,security_id,instrument,underlying_symbol,symbol_name,"
@@ -649,6 +651,19 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
         }
         is_call = str(body.get("drvOptionType", "CALL")).upper() == "CALL"
         return {"data": {"ce": leg if is_call else None, "pe": None if is_call else leg}}
+
+    @app.post("/v2/optionchain/expirylist")
+    def option_expiries(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
+        _require_auth(access_token)
+        return {"data": list(st.option_expiries), "status": "success"}
+
+    @app.post("/v2/optionchain")
+    def option_chain(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
+        _require_auth(access_token)
+        chain = st.option_chains.get(str(body.get("Expiry")))
+        if chain is None:
+            raise HTTPException(400, "unknown expiry")
+        return {"data": chain, "status": "success"}
 
     @app.post("/v2/marketfeed/{kind}")
     def marketfeed(kind: str, body: dict[str, list[Any]], access_token: str | None = Header(default=None, alias="access-token")):

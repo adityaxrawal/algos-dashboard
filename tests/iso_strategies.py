@@ -44,12 +44,31 @@ class IsoCrasher(Strategy):
         os._exit(3)
 
 
-NAMES = ("iso-buyer", "iso-crasher")
+class IsoFnoCall(Strategy):
+    name = "iso-fno-call"
+    version = "1.0.0"
+    summary = "buys one lot of the at-the-money call through ctx.contracts"
+    params_model = _P
+
+    def __init__(self, qty: int = 65) -> None:
+        self.qty, self.done = qty, False
+
+    def on_bar(self, ctx):
+        if self.done or not ctx.contracts:
+            return []
+        sym = ctx.contracts.atm("NIFTY", "CE")
+        if sym is None:
+            return []
+        self.done = True
+        return [OrderIntent(sym, Side.BUY, self.qty, product=ProductType.MARGIN, tag="iso-fno", reason="isolation F&O entry")]
+
+
+NAMES = ("iso-buyer", "iso-crasher", "iso-fno-call")
 
 
 def register() -> None:
     """Explicit on purpose: registering at import would put a process-killing strategy in front of the plugin-contract test."""
-    for name, cls in (("iso-buyer", IsoBuyer), ("iso-crasher", IsoCrasher)):
+    for name, cls in (("iso-buyer", IsoBuyer), ("iso-crasher", IsoCrasher), ("iso-fno-call", IsoFnoCall)):
         registry.unregister(name)
         registry.register(name, cls)
 

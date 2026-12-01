@@ -9,6 +9,7 @@ and rolling option fetches chunk 1 day per call as required by Dhan v2.6.
 from __future__ import annotations
 
 import logging
+import math
 import random
 import threading
 from datetime import date, datetime, timedelta
@@ -79,6 +80,14 @@ def _shared_rate_limiter(base_url: str, client_id: str) -> DhanRateLimiter:
             limiter = DhanRateLimiter()
             _SHARED_LIMITERS[key] = limiter
         return limiter
+
+
+def _num(v: Any) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(f) else f
 
 
 class DhanClient:
@@ -555,6 +564,39 @@ class DhanClient:
             return [IpGetItem.model_validate(x) for x in items]
         except ValidationError as exc:
             raise DhanSchemaError(f"Invalid /ip/getIP response: {exc}") from exc
+
+    def option_chain_expiries(self, underlying_scrip: str, underlying_seg: str) -> list[str]:
+        """Active option expiries (YYYY-MM-DD) for an underlying — the Data API's own list, not our rules."""
+        body = self._request("POST", "/optionchain/expirylist",
+                             {"UnderlyingScrip": int(underlying_scrip), "UnderlyingSeg": underlying_seg}, category="optionchain")
+        data = body.get("data") if isinstance(body, dict) else None
+        return [str(d) for d in data] if isinstance(data, list) else []
+
+    def option_chain(self, underlying_scrip: str, underlying_seg: str, expiry: str) -> dict[str, Any]:
+        """One expiry's chain as plain data: `{spot, strikes: {strike: {CE|PE: {security_id, last_price, oi, iv, volume, bid, ask}}}}`.
+        Dhan allows ONE unique request per 3 s (the shared limiter's `optionchain` bucket enforces it)."""
+        body = self._request("POST", "/optionchain",
+                             {"UnderlyingScrip": int(underlying_scrip), "UnderlyingSeg": underlying_seg, "Expiry": expiry}, category="optionchain")
+        data = (body.get("data") if isinstance(body, dict) else None) or {}
+        strikes: dict[float, dict[str, dict[str, Any]]] = {}
+        for k, legs in (data.get("oc") or {}).items():
+            try:
+                strike = float(k)
+            except (TypeError, ValueError):
+                continue
+            row: dict[str, dict[str, Any]] = {}
+            for key, typ in (("ce", "CE"), ("pe", "PE")):
+                leg = (legs or {}).get(key)
+                if not isinstance(leg, dict) or leg.get("security_id") is None:
+                    continue
+                row[typ] = {
+                    "security_id": str(int(leg["security_id"])), "last_price": _num(leg.get("last_price")), "oi": _num(leg.get("oi")),
+                    "iv": _num(leg.get("implied_volatility")), "volume": _num(leg.get("volume")),
+                    "bid": _num(leg.get("top_bid_price")), "ask": _num(leg.get("top_ask_price")),
+                }
+            if row:
+                strikes[strike] = row
+        return {"spot": _num(data.get("last_price")), "strikes": strikes}
 
     def margin_calculator(
         self,

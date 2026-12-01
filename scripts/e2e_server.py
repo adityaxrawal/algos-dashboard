@@ -53,6 +53,11 @@ with db.transaction() as conn:
            "synced_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}
     row = {k: v for k, v in row.items() if k in cols}
     conn.execute(f"INSERT OR REPLACE INTO instruments ({','.join(row)}) VALUES ({','.join('?' for _ in row)})", list(row.values()))
+    idx = {"instrument_id": "IDX_I|NIFTY|EQUITY|13|||", "symbol": "NIFTY", "name": "Nifty 50", "segment": "IDX_I",
+           "instrument_type": "EQUITY", "security_id": "13", "lot_size": 1, "tick_size": 0.05, "margin_pct": 1.0, "kind": "index",
+           "synced_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}
+    idx = {k: v for k, v in idx.items() if k in cols}
+    conn.execute(f"INSERT OR REPLACE INTO instruments ({','.join(idx)}) VALUES ({','.join('?' for _ in idx)})", list(idx.values()))
 
 # ---- live path against the in-process FAKE Dhan (never a real broker) --------------------------------------
 import pandas as pd  # noqa: E402

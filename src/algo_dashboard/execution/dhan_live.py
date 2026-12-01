@@ -203,6 +203,11 @@ class DhanBroker(Broker):
         self._dp_charged: set[tuple[object, str]] = set()
         self.fsm = fsm
 
+    def register_instruments(self, items: dict[str, Instrument]) -> None:
+        """Option contracts discovered after start: map their security ids back to symbols for fills and reconciliation."""
+        self.instruments.update(items)
+        self._sec_to_sym.update({str(i.security_id): sym for sym, i in items.items()})
+
     @classmethod
     def from_dhan_client(
         cls,

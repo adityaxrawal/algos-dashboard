@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-02 · branch `dev` · backend 570 tests, Vitest 34, Playwright 15 flows (thread and process isolation).
+Updated 2026-12-02 · branch `dev` · backend 586 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
@@ -49,7 +49,7 @@ from secondary sources, flagged unverified.
 4. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
 5. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright and pytest (advisory
    pip-audit/npm-audit). `tests/` and `docs/` are tracked since 2026-12-01.
-6. Not built: F&O in PAPER/LIVE (dynamic option chain + contract-symbol mapping to Dhan's instrument master; the margin pre-check exists), Greeks/payoff screens. F&O reference data (lot sizes, expiry rules) is seeded UNVERIFIED and must be confirmed against NSE circulars.
+6. F&O in PAPER/LIVE is built (M16; fake Dhan only): contracts from the Dhan master, option-chain OI/IV, short-option margin, expiry exits. Not built: Greeks/payoff screens; auto-adopting a held contract that left the strike window after a restart. F&O reference data (lot sizes, expiry rules) can now be cross-checked against the Dhan master (F8 → FNO → VERIFY NOW) for CURRENT values; earlier history stays UNVERIFIED until confirmed against NSE circulars.
    (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
 
 ## Known caveats

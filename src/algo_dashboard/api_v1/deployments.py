@@ -107,6 +107,8 @@ class DeploymentCreate(BaseModel):
     session: dict[str, Any] = {}
     risk: dict[str, Any] = {}
     sizing: dict[str, Any] = {}
+    fno: dict[str, Any] = {}
+    allow_overnight: bool = False
 
 
 @router.post("/deployments", status_code=201)
