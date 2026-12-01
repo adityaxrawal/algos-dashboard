@@ -1,0 +1,93 @@
+# Dashboard guide
+
+As built (2026-12-01). Every page lists purpose, behaviour, states and the API ids it uses
+([API reference](../api/reference.md)). Real-browser coverage: `dashboard/e2e/` (Playwright).
+
+**Conventions.** Times display in IST (API is UTC). Money is a decimal string. Server state is TanStack Query; the
+Zustand store holds UI state only (workspace, toast, kill modal, stream status). Filters live in the URL
+(`useUrlState`) so views are shareable. One RT-01 socket (`/api/v1/ws/stream`) feeds the query caches; a snapshot sets a
+watermark and a delta applies only if `seq` is beyond it (reconnect → resume from the last seq). Every list shows its
+age; every failed query shows an error card with retry; every mutation surfaces `error.code` + `request_id`.
+Dangerous actions use a typed confirmation (`TypedConfirm`): the button stays disabled until the exact phrase is typed.
+
+| Key | Page | Main API |
+|---|---|---|
+| F1 | Deployments (paper + live) | DEP-01..12, RT-01 |
+| F2 | Strategy library, presets, promotion gate | STR-01..09 |
+| F3 | Instruments & watchlists | INS-01..08 |
+| F4 | Backtest lab | BT-01..10, STR-03/04, SET-01 |
+| F5 | Blotter & risk | ORD-01..04, RSK-01..05 |
+| F6 | Market data | MD-01..06 |
+| F7 | Logs & alert history | SYS, ALR-01 |
+| F8 | Settings (Defaults · Cost model · Calendar · Alerts · Advanced) | SET-01..08 |
+| F9 | Broker connection + live reconciliation | BRK-01..04, REC-01..03 |
+| F10 | System health, jobs, stream | SYS-01..07, RT-01 |
+| F11 | Account (funds, holdings, positions, orders, trades) | ACC-01..06 |
+
+## F1 Deployments
+Create (mode paper/live, strategy + params from the STR-03 schema, preset loader, instruments, capital pre-filled from
+SET-02, per-deployment risk limits, session overrides `entry_start/entry_end/square_off`), then cards with state badge,
+heartbeat age (amber when stale), start / pause / resume / stop. Detail tabs: pre-flight, positions (flatten with typed
+symbol), orders (fill price, **slippage**, per-charge costs, cancel), P&L chart, logs.
+- **Live** cards have a red border and a `LIVE` badge; **GO LIVE** opens the pre-flight (every check with a remediation
+  hint). All green → type `<strategy> LIVE` → one-time token (60 s countdown) → start. The dialog states capital,
+  params, the global max daily loss and the minimum-size caps.
+- **Stop** asks: stop & hold positions, or stop & square off.
+- A reconciliation banner appears when live deployments exist and broker/local differ or the check is stale.
+- States: empty ("no deployments yet"), kill-switch banner (start/resume blocked), `errored` with its reason.
+
+## F2 Strategy library
+Registered plugins (STR-01); selecting one shows the parameter form, **presets** (save as, update, rename, delete,
+load), "use in backtest" / "deploy" (pre-fills F4/F1 via the URL), and the **promotion gate**: qualifying paper
+sessions `n/20`, latest review, approve (disabled until 20 sessions) / reject with reviewer + notes. Badge `LIVE ALLOWED`
+only when sessions ≥ 20 and the latest review is an approval.
+
+## F3 Instruments & watchlists
+Instrument master search/sync, instrument detail, watchlist CRUD (409 on duplicate names).
+
+## F4 Backtest lab
+Setup form from the supported request fields (symbols NSE equity, timeframe, dates, OOS split date, capital, slippage,
+overnight / intraday square-off, six risk limits) + strategy params from the schema + presets; defaults come from F8.
+Queue panel (jobs, cancel); run history with open / **clone** (loads the config into the form) / delete / compare
+(2–6); results: metric tiles, hashes, CSV exports, equity + drawdown, **IS vs OOS** (by exit date), year/month/weekday
+breakdowns, trades. Not offered because the engine cannot honour them: sizing modes, stops/targets/trailing,
+walk-forward, fill-model/latency, F&O.
+
+## F5 Blotter & risk
+- **Kill switch**: reason (required), engage (typed `KILL`; optional layer 2 broker cancel/close-all and layer 3 Dhan
+  account switch), release (typed `RELEASE`; with live exposure also needs a clean reconciliation).
+- **Headroom gauges**: daily loss, open positions, orders today vs the global limits (amber above 80 %).
+- **Global limits** (max daily loss, open positions, orders/day, position value). Removing the daily loss limit needs a
+  typed `REMOVE` (live cannot start without it). Limits apply at each deployment's next start.
+- **Risk events** (kill switch, limit breach, risk reject) with CSV export.
+- **Blotter**: unified paper+live orders; filters mode/status/symbol/date range (≤ 1 year) in the URL; CSV export; row →
+  drawer with the state timeline, fills (costs, slippage) and cancel for working orders.
+
+## F6 Market data
+Coverage matrix, ingest jobs (deduplicated), candles, gaps, quality findings.
+
+## F7 Logs & alert history
+Live worker telemetry stream and the durable alert outbox (status/severity filters, attempts, last SMTP error).
+
+## F8 Settings
+Defaults (timezone display IST, capital, slippage, session rules) · Cost model (per segment, effective vs default,
+reset, indicative cost of a ₹10L round trip; verification status is in `backtest/costs.py`) · Calendar (NSE holidays) ·
+Alerts (event toggles, recipients ≤ 10, daily summary time, SMTP status, test send; disabling kill-switch alerts needs a
+typed `DISABLE`) · Advanced (audit log, contract-note reconciliation). Secrets are never shown or returned.
+
+## F9 Broker
+Token status/expiry, renewal, write-only credentials, static-IP whitelist check, ops pre-flight, and the **live
+reconciliation** panel (state, diff table, "reconcile now", acknowledge with name + reason; unknown working broker
+orders must be cancelled, not acknowledged).
+
+## F10 System
+Health strip, background jobs (cancel), RT-01 status and `system` alerts, workers (deployments), log tail.
+
+## F11 Account
+Funds, holdings, positions, orders, trades from the cache with per-block `synced_at`, a refresh/sync button, and the
+red reconciliation banner on mismatch.
+
+## Top bar & modals
+Paper running count, Dhan connection, DB status, `RT LIVE/OFF`, `KILL ON` when the switch is engaged. **KILL ALL**
+engages the global kill switch (layer 1); layers 2/3 are in the same modal with their own confirmations.
+Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).

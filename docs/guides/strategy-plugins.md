@@ -1,0 +1,53 @@
+# STRATEGY_PLUGIN_CONTRACT
+
+Strategies live **only** under `src/algo_dashboard/strategies/<plugin>/`. No strategy ids, class names or
+strategy-specific branches anywhere else (`scripts/check_no_strategy_names.py` fails CI otherwise).
+Working example: `strategies/reference_sma/` (a contract exemplar, not a recommendation).
+
+## Shape
+
+```python
+class MyParams(BaseModel):                       # single source of truth → JSON Schema → the UI form (STR-03)
+    fast: int = Field(5, ge=2, le=200, description="Fast SMA length")
+
+class MyStrategy(Strategy):
+    name = "my-strategy"; version = "1.0.0"; summary = "one-line hypothesis"
+    params_model = MyParams
+    def __init__(self, **params): ...             # called with params_model.model_dump()
+    def on_start(self, ctx): ...                  # optional
+    def on_bar(self, ctx) -> list[OrderIntent]: ...   # required; completed bars only
+    def on_end(self, ctx): ...                    # optional
+    def dump_state(self) -> dict / load_state(d)  # optional JSON round-trip for restarts
+
+# strategies/my_strategy/__init__.py
+register("my-strategy", MyStrategy)               # discovered on app start (registry.discover())
+```
+
+`ctx` (read-only): `now`, `history[symbol]` (bars up to **and including** now), `daily_history`, `last_prices`,
+`positions`, `instruments`, `cash`, `equity`, `has_pending(symbol)`, `position(symbol)`, `record_skip(reason)`.
+An `OrderIntent` carries symbol, side, integer quantity, order type, optional limit/stop price, product
+(`INTRADAY` | `CNC` | `MARGIN`), a `tag` (readable prefix) and `reason`.
+
+## Rules
+
+- Return intents only — never call a broker, read files/env/clock/network, persist state, or mutate `ctx`.
+- Deterministic: same `(code hash, data hash, config)` ⇒ byte-identical results; no wall clock, no unseeded randomness.
+- The engine owns sizing caps, risk (`RiskManager` gates every intent), execution, costs and session rules; a rejected
+  intent shows up in the skip log with its reason.
+- Declare capabilities as class attributes (`segments`, `timeframes`, `allows_overnight`, `warmup_bars`); the platform
+  validates them generically.
+
+## Quality bar (enforced by tests)
+
+`tests/test_plugin_contract.py` runs for **every** registered plugin automatically:
+
+1. params model present, renders a JSON schema, `name/version/summary` set;
+2. deterministic (run twice → identical trades and equity);
+3. no lookahead (mutating future bars never changes earlier decisions or equity);
+4. a committed golden fixture `tests/fixtures/golden_<id>_expected.json` (hand-verifiable data and expected trades;
+   the plugin's own test asserts it);
+5. intents valid (positive int quantity, lot multiples, ticks, known symbols);
+6. same plugin runs in paper (`TradingLoop`+`PaperBroker`) and live dry-run (`DhanBroker` → fake Dhan).
+
+Going live additionally needs the promotion gate (20 paper sessions + approved review — see STATUS) and starts at
+minimum size.

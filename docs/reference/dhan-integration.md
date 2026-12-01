@@ -1,0 +1,147 @@
+# Dhan API Integration Reference
+
+What this codebase uses from Dhan's Trading + Data API (v2), and how it maps to
+`src/algo_dashboard/`. Base URL: `https://api.dhan.co/v2`. Auth: header
+`access-token` + `client-id` (both from Dhan web → Profile → Access Token;
+tokens are valid until 30 days or regenerate-on-demand — see Dhan docs).
+
+Official SDK: [`dhanhq`](https://github.com/dhan-oss/DhanHQ-py) (`pip install dhanhq`).
+This repo wraps it behind our own interfaces so tests run offline and a paper
+broker can substitute cleanly.
+
+---
+
+## Endpoints used
+
+### 1. Historical daily candles — `POST /charts/historical`
+
+```json
+{
+  "securityId": "1333",
+  "exchangeSegment": "NSE_EQ",
+  "instrument": "EQUITY",
+  "expiryCode": 0,
+  "oi": false,
+  "fromDate": "2023-01-01",
+  "toDate": "2024-12-31"
+}
+```
+
+- `instrument`: `EQUITY` | `FUTIDX` | `OPTIDX` | `FUTSTK` | `OPTSTK`
+- `expiryCode`: 0=nearest, 1=next, 2=next-to-next, 3=far (derivatives)
+- Response: `{status, data: {open[], high[], low[], close[], volume[], timestamp[], oi[]}}`
+  (unix timestamps) — normalized to a pandas DataFrame by
+  `data/dhan_client.py::historical_daily`.
+
+### 2. Intraday minute candles — `POST /charts/intraday`
+
+```json
+{
+  "securityId": "1333",
+  "exchangeSegment": "NSE_EQ",
+  "instrument": "EQUITY",
+  "interval": 5,
+  "oi": false,
+  "fromDate": "2025-11-20",
+  "toDate": "2025-11-26"
+}
+```
+
+- `interval`: 1 | 5 | 15 | 25 | 60 minutes
+- **Hard limitation: only the last 5 trading days.** Plan accordingly
+  (see `scripts/collect_bars.py` — persist bars daily to build your own history).
+
+### 3. Expired option candles — `POST /charts/rollingoption`
+
+For option backtests across expiries (`expiryFlag: "WEEK"|"MONTH"`,
+`strike: "ATM"|"ATM+1"|...`, `drvOptionType: "CALL"|"PUT"`, `requiredData` list).
+
+### 4. Live snapshots — `POST /marketfeed/ltp|ohlc|quote`
+
+```json
+{ "NSE_EQ": ["1333"], "NSE_FNO": ["49081"] }
+```
+
+- `ltp`: last price only (cheapest to poll)
+- `ohlc`: open/high/low/close/ltp
+- `quote`: full depth, OI, volume, circuit limits
+
+For push streaming Dhan also offers a WebSocket feed
+(`wss://api-feed.dhan.co`, binary protocol via `dhanhq.marketfeed`). This
+codebase polls snapshots on an interval — simpler and sufficient for 1-min-bar
+strategies; the WS path is the upgrade when you need sub-second data.
+
+### 5. Orders — `POST /orders`
+
+```json
+{
+  "transactionType": "BUY",
+  "exchangeSegment": "NSE_FNO",
+  "productType": "INTRADAY",
+  "orderType": "MARKET",
+  "validity": "DAY",
+  "securityId": "49081",
+  "quantity": 75,
+  "disclosedQuantity": 0,
+  "price": 0,
+  "triggerPrice": 0,
+  "afterMarketOrder": false,
+  "correlationId": "s1-20251126-001"
+}
+```
+
+Key enums (as defined by the `dhanhq` SDK):
+
+| Field | Values |
+|---|---|
+| `exchangeSegment` | `NSE_EQ`, `BSE_EQ`, `NSE_FNO`, `BSE_FNO`, `MCX_COMM`, `IDX_I` |
+| `transactionType` | `BUY`, `SELL` |
+| `productType` | `CNC` (delivery), `INTRADAY` (MIS), `MARGIN` (NRML), `CO`, `BO`, `MTF` |
+| `orderType` | `MARKET`, `LIMIT`, `STOP_LOSS` (SL-L), `STOP_LOSS_MARKET` (SL-M) |
+| `validity` | `DAY`, `IOC` |
+
+Use **`correlationId`** as your idempotency key (we use `strategy-date-seq`);
+query it back via `GET /orders/external/{correlationId}` to reconcile without
+guessing. Modify via `PUT /orders/{orderId}`, cancel via `DELETE /orders/{orderId}`.
+
+> **Product type caution:** intraday positions (`INTRADAY`) get auto-squared-off
+> by the broker before close (chargeable, ₹20/order + GST). Our strategies exit
+> at 15:00 explicitly to avoid this. Swing positions in cash use `CNC`;
+> F&O overnight positions use `MARGIN`.
+
+### 6. Portfolio & funds
+
+- `GET /positions`, `GET /holdings`, `GET /funds` — used by `execution/risk.py`
+  for pre-trade margin checks and by the paper broker for state reconciliation.
+
+### 7. Instrument master
+
+Dhan publishes the full instrument list (CSV) per segment
+(`GET /instrument/{exchange_segment}`). Contains `security_id`, trading symbol,
+lot size, freeze qty, expiry, strike. `data/instruments.py` downloads and caches
+this — **never hardcode security IDs or lot sizes.**
+
+---
+
+## Mapping to this codebase
+
+| Concern | Module |
+|---|---|
+| REST calls, retries, error mapping | `data/dhan_client.py` (`DhanClient`) |
+| Parquet OHLCV cache (daily + minute) | `data/store.py` (`BarStore`) |
+| Instrument master + lot sizes | `data/instruments.py` |
+| Paper fills at LTP ± slippage | `execution/paper.py` (`PaperBroker`) |
+| Live orders via `dhanhq` | `execution/dhan_live.py` (`DhanBroker`) |
+| Risk gates, kill switch, square-off | `execution/risk.py` (`RiskManager`) |
+
+## Operational notes
+
+- **Rate limits** are enforced by Dhan; our client retries with backoff and
+  keeps poll intervals conservative (1 quote poll / 2–5 s max).
+- **Access token expiry:** regenerate from the Dhan web console; store in
+  `.env` (`DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN`) — never commit it.
+- **Errors:** treat any non-`success` `status` in the response body as a failed
+  call (`DhanAPIError`); order rejections carry exchange messages — log them
+  verbatim in the trade journal.
+- **Market hours:** 09:15–15:30 NSE. The risk manager enforces entry/exit
+  windows and a 15:00 square-off timer for intraday strategies.

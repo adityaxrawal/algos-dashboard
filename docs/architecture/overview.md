@@ -1,0 +1,78 @@
+# ARCHITECTURE
+
+As built (2026-12-01). Back end `src/algo_dashboard/` (FastAPI, Python 3.12, SQLite WAL + parquet) · front end
+`dashboard/` (React 18, TypeScript, Vite, TanStack Query, one small Zustand store).
+
+## Layout
+
+```
+dashboard/src/        views/ (one per F-key) · api/ (v1.ts hand-typed + schema.gen.ts generated, stream.ts RT-01)
+                      hooks/ (useDeploymentStream, useUrlState) · components/terminal/ (chrome, TypedConfirm)
+src/algo_dashboard/
+  api.py              app, error envelope, auth middleware, lifespan (recovery, workers, reconcile at boot)
+  api_v1/             routers: system broker account instruments market_data strategies backtests deployments
+                      risk alerts settings realtime         ← thin; logic lives in services/
+  services/           backtest deployments(state machine) orders live promotion reconciliation alerts
+                      alert_worker app_settings presets cost_settings coverage ingest …
+  execution/          risk.py (the gate) runner.py (TradingLoop) paper.py dhan_live.py (DhanBroker) feed.py
+                      paper_worker.py live_worker.py db_journal.py killswitch.py order_fsm.py
+  backtest/           engine.py (no-lookahead) costs.py (Decimal) metrics.py repro.py (hashes, artifacts)
+  data/               dhan_client.py rate_limiter.py store.py (parquet) calendar.py instruments.py
+  strategies/         base.py registry.py  <plugin>/  ← the ONLY place strategy code may live
+  db/                 connection.py (WAL, retry) migrations.py (append-only, v1–v10) repository.py
+  testing/fake_dhan.py   in-process Dhan v2 fake with fault injection (401/429/DH-904/slow ack/rate limits)
+scripts/              e2e_server.py (isolated seeded stack) · check_no_strategy_names.py · check_openapi.py
+```
+
+## One strategy, three modes
+
+`strategy.on_bar(ctx) → [OrderIntent]` is identical in backtest, paper and live. Only the broker differs:
+
+```
+bars/quotes ─► strategy ─► OrderIntent ─► RiskManager.approve ─► broker ─► fill ─► journal/DB ─► RT-01
+                                           (reject → skip log)   Simulated | PaperBroker | DhanBroker
+```
+
+- **Backtest**: `BacktestEngine` over parquet bars; orders fill at the next bar open ± slippage with the Decimal cost
+  model; results are artifacts + three hashes (config, code git, data) so a re-run is byte-identical.
+- **Paper**: `PaperWorker` = `TradingLoop` + `PaperBroker` + `RiskManager` + `DbJournal`, quotes from Dhan (or the
+  opt-in simulated feed).
+- **Live**: `LiveWorker` = same loop with `DhanBroker` through the shared token-bucket limiter (90 % of Dhan's limits).
+
+## Deployments
+
+`DeploymentService` is the only writer of `deployments.state` (conditional `UPDATE … WHERE state IN (…)`, so concurrent
+requests cannot both win; one active per (strategy, mode) via a partial unique index). Each deployment owns its
+worker thread, broker, risk manager, journal directory and rows keyed by `deployment_id`; a failure only ends that
+deployment. A monitor thread per deployment writes heartbeats, positions/P&L snapshots and logs, detects a dead
+worker (`errored`), pauses on broker auth failure, and (live) reconciles every 15 s.
+
+```
+created ─► preflight ─► running ◄─► pausing ─► paused ─► stopping ─► stopped        failed ─► preflight (retry)
+              │            └────► errored ───────────────► stopped                  stopped ─► preflight (restart)
+```
+Boot: any active deployment becomes `stopped` with `error="interrupted by restart"`; nothing auto-resumes.
+
+## Live gate (see STATUS for the full list)
+
+`start(confirm_token)` → `services.live.live_checks` (token, IP, Dhan kill switch, funds, limits, market, platform kill
+switch, **fresh reconciliation**, promotion) → `consume_token` (atomic, single use, 60 s) → worker. Any failure raises
+before a state change. `RiskManager` additionally enforces the minimum-size caps for live.
+
+## Concurrency & failure rules
+
+| Concern | Rule |
+|---|---|
+| Single order writer | all order IO for a deployment happens under the loop's state lock; kill/flatten take the same lock, so a kill waits for an in-flight order and the next entry is rejected before any broker call |
+| Kill switch | state = last row of `kill_switch_events` (survives restarts); blocks start/resume; release never resumes |
+| Idempotency | `Idempotency-Key` on deployment start/pause/stop/confirm, order cancel, flatten, risk engage/release; replay returns the stored response, a different body → 409 |
+| Broker `correlationId` | unique per order (Dhan de-duplicates on it; a reused strategy tag silently turned an exit into a no-op) |
+| WS | state-based deltas after DB commit; a snapshot sets the client watermark, deltas apply only if `seq` > watermark |
+| Secrets | credentials write-only; `.env` never read by tests/e2e; logs/errors pass `sanitize_text` |
+
+## Testing pyramid
+
+pytest (unit, property, golden, API, fault-injection against the fake Dhan; local, `/tests` is untracked) ·
+Vitest (RT-01 client rules) · Playwright (real Chromium on `scripts/e2e_server.py`, fake Dhan only) ·
+contract tests: committed `openapi.json` equals the app; every endpoint in the API reference exists; every plugin meets the
+quality bar.

@@ -1,0 +1,400 @@
+# API reference
+
+Status: **built** — every endpoint below is implemented under `src/algo_dashboard/api_v1/`
+(`tests/test_api_contract.py` fails if one is missing; `dashboard/openapi.json` + `schema.gen.ts` are generated from it).
+Interactive docs: `/docs`. The legacy `/api/*` bridge (health, kill-switch layers 2/3 shims, audit, reports/reconcile,
+ops/preflight) still exists for the few screens not yet moved to `/api/v1`.
+
+## 4.1 Conventions
+
+- **Versioning**: everything under `/api/v1`. JSON request/response bodies.
+  Pydantic v2 models define the schemas; OpenAPI is generated from code and
+  served at `/api/v1/openapi.json` (interactive `/api/v1/docs`).
+- **Error envelope** — one shape everywhere (HTTP status carries the class):
+
+  ```json
+  { "error": { "code": "INVALID_PARAMS", "message": "human readable",
+               "details": { "field": "risk_per_trade" },
+               "request_id": "9f2c…"} }
+  ```
+
+  `code` is a stable SCREAMING_SNAKE enum (`NOT_FOUND`, `CONFLICT`,
+  `INVALID_PARAMS`, `UNAUTHORIZED`, `FORBIDDEN`, `PRECONDITION_FAILED`,
+  `RATE_LIMITED`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`); `request_id` echoes the
+  `x-request-id` header (generated if absent) and appears in structured logs.
+- **Pagination**: cursor-based for all lists. Request `?limit=50&cursor=<opaque>`;
+  response `{ "items": [...], "next_cursor": "…"|null, "has_more": bool }`.
+  The cursor encodes the sort key (usually `(created_at, id)`); never offset.
+- **Timestamps**: ISO 8601 with offset, stored and transported in **UTC**
+  (`2026-11-30T07:28:12.334Z`); the UI renders IST. Server never sends naive
+  timestamps.
+- **Money**: decimal **strings** (`"18450.55"`), never floats. Quantities are
+  integers. Prices are decimal strings with the instrument's tick scale.
+- **Long-running work**: `POST` that starts work returns **202** with
+  `{ "job_id": "job_…", "status": "queued" }`. Progress is delivered on
+  `RT-01` channel `jobs` and pollable at `SYS-04`.
+- **Idempotency**: every order/deployment mutating request
+  (`DEP-04..06`, `ORD-03/04`, `RSK-03/04`) requires an `Idempotency-Key`
+  header (UUID v4). Replay within 24 h returns the original response
+  (`200` + `Idempotency-Replayed: true`); a different body under the same key
+  → `409 CONFLICT`.
+- **Security**: the server binds `127.0.0.1` by default and requires a local
+  API token (`Authorization: Bearer <ALGO_API_TOKEN>` or `x-algo-token`) for
+  **all non-GET** routes; GETs are open only on loopback. CORS is restricted
+  to the Vite dev origin (`http://localhost:5173`) and same-origin prod.
+  **No endpoint ever returns secrets** — credential values are write-only;
+  responses contain only presence/masked metadata.
+- **Dhan traffic**: all Dhan calls (REST + WS) go through **one central
+  rate limiter and queue** (`data/rate_limiter.py` today; `adapters/dhan/`
+  in the target layout). Verified limits — source: DhanHQ official docs
+  vendored at `docs/dhan-api-docs.md` §"Rate Limits" (lines 9904–9932;
+  re-verify online when web access is available, M1 task):
+
+  | Category | Rate | Per-request cap | Daily |
+  |---|---|---|---|
+  | Order APIs | 10 req/s | — | 7,000 |
+  | Data APIs | 5 req/s | — | 100,000 |
+  | Market Quote | 1 req/s | 1,000 instruments | — |
+  | Option Chain | 1 req / 3 s **and** 10 unique scrips / 8 s | 1 scrip | — |
+  | Non-trading | 20 req/s | — | unlimited |
+
+  Exceeding → Dhan `DH-904` / HTTP `429`-class (`805`); the client-side
+  limiter pre-empts with token buckets per category, exponential backoff with
+  jitter on retries, and surfaces `RATE_LIMITED` to callers.
+
+## 4.2 Endpoint groups
+
+Legend: **Sync** = plain request/response; **Async** = 202 + job.
+
+### System (`SYS-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| SYS-01 | GET `/api/v1/health` | liveness + basic state (no auth) | — → `HealthResponse{status, utc_time, db_ok, version}` | — | Sync |
+| SYS-02 | GET `/api/v1/system/status` | rich status: API, DB, feed, workers, kill-switch, outbox, token state | — → `SystemStatusResponse` | — | Sync |
+| SYS-03 | GET `/api/v1/system/jobs` | list jobs (cursor) `?status=&kind=` | — → `CursorPage[JobRecord]` | — | Sync |
+| SYS-04 | GET `/api/v1/system/jobs/{id}` | job detail + progress + result/error | — → `JobRecord{job_id, kind, status, progress_pct, params, result, error, created_at, updated_at}` | `NOT_FOUND` | Sync |
+| SYS-05 | POST `/api/v1/system/jobs/{id}/cancel` | cancel queued/running job (cooperative) | `{reason?}` → `JobRecord` (status→`cancelled`; running jobs show `cancel_requested: true` until the worker exits) | `NOT_FOUND`, `CONFLICT` (already terminal) | Sync |
+| SYS-06 | POST `/api/v1/system/jobs/{id}/resume` | resume a **cancelled ingest** (idempotent re-fetch of the same range) | `{}` → `202 {job_id, status, resumed_from}` | `NOT_FOUND`, `CONFLICT` (not cancelled), `INVALID_PARAMS` (not ingest) | Async |
+| SYS-07 | POST `/api/v1/system/jobs/{id}/retry` | retry a **failed** job with its stored params | `{}` → `202 {job_id, status, retried_from}` | `NOT_FOUND`, `CONFLICT` (not failed), `INVALID_PARAMS` (no stored params) | Async |
+
+### Broker (`BRK-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| BRK-01 | GET `/api/v1/broker/status` | client id (masked), token issued/expiry/scopes, last validation, API health, data plan | — → `BrokerStatusResponse` | — | Sync |
+| BRK-02 | PUT `/api/v1/broker/credentials` | **write-only** credential store (env/keyring; never echoed) | `{client_id, access_token}` → `204` | `INVALID_PARAMS`, `UNAUTHORIZED` | Sync |
+| BRK-03 | POST `/api/v1/broker/token/renew` | revalidate the stored token against Dhan's profile (Dhan has **no renew API** — tokens are generated manually on web.dhan.co; install a new one via BRK-02) | `{}` → `BrokerStatusResponse` | `UPSTREAM_ERROR`, `PRECONDITION_FAILED` (no creds) | Sync |
+| BRK-04 | GET `/api/v1/broker/ip-status` | static-IP whitelist verdict — prefers Dhan's own `detectedIP`/`ipMatchStatus`/`ordersAllowed` (live-verified 2026-11-30), falls back to local egress-vs-registered comparison | — → `IpStatusResponse{current_ip, dhan_detected_ip, ip_match_status, orders_allowed, registered_ips, whitelisted, checked_at}` | `UPSTREAM_ERROR`, `PRECONDITION_FAILED` | Sync |
+
+### Account (`ACC-*`)
+
+All account responses are **broker-sourced** with `synced_at` + `source`
+metadata; `ACC-06` refreshes the local cache.
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| ACC-01 | GET `/api/v1/account/funds` | margins, cash, opening balance | — → `FundsResponse` | `UPSTREAM_ERROR` | Sync |
+| ACC-02 | GET `/api/v1/account/holdings` | holdings | — → `CursorPage[Holding]` | `UPSTREAM_ERROR` | Sync |
+| ACC-03 | GET `/api/v1/account/positions` | positions (broker) | — → `CursorPage[Position]` | `UPSTREAM_ERROR` | Sync |
+| ACC-04 | GET `/api/v1/account/orders` | broker orders | `?cursor&limit` → `CursorPage[Order]` | `UPSTREAM_ERROR` | Sync |
+| ACC-05 | GET `/api/v1/account/trades` | broker trades | `?cursor&limit` → `CursorPage[Trade]` | `UPSTREAM_ERROR` | Sync |
+| ACC-06 | POST `/api/v1/account/sync` | pull all of the above into local cache | `{}` → `202 {job_id}` | `RATE_LIMITED` | Async |
+
+### Instruments & watchlists (`INS-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| INS-01 | POST `/api/v1/instruments/sync` | refresh instrument master per segment | `{segments:[...]}` → `202 {job_id}` | `RATE_LIMITED`, `UPSTREAM_ERROR` | Async |
+| INS-02 | GET `/api/v1/instruments` | search/list `?q&segment&type&cursor&limit` | — → `CursorPage[Instrument]` | — | Sync |
+| INS-03 | GET `/api/v1/instruments/{id}` | instrument detail (security_id, lot, tick, expiry…) | — → `Instrument` | `NOT_FOUND` | Sync |
+| INS-04 | GET `/api/v1/watchlists` | list watchlists | — → `CursorPage[Watchlist]` | — | Sync |
+| INS-05 | POST `/api/v1/watchlists` | create | `{name, instrument_ids?}` → `Watchlist` (201) | `INVALID_PARAMS`, `CONFLICT` (dup name) | Sync |
+| INS-06 | GET `/api/v1/watchlists/{id}` | detail with instruments | — → `Watchlist` | `NOT_FOUND` | Sync |
+| INS-07 | PUT `/api/v1/watchlists/{id}` | rename / reorder / replace members | `{name?, instrument_ids?}` → `Watchlist` | `NOT_FOUND`, `INVALID_PARAMS` | Sync |
+| INS-08 | DELETE `/api/v1/watchlists/{id}` | delete | — → `204` | `NOT_FOUND` | Sync |
+
+### Market data (`MD-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| MD-01 | GET `/api/v1/market-data/coverage` | instrument × timeframe coverage matrix (counts, first/last ts, completeness %) | `?instrument_ids&timeframe` → `CoverageResponse{cells:[...]}` | — | Sync |
+| MD-02 | POST `/api/v1/market-data/ingest` | start an ingest job | `{instrument_ids, timeframe, from, to, on_gap: fill\|skip}` → `202 {job_id}` | `INVALID_PARAMS` (range/type), `CONFLICT` (duplicate active job — see race notes) | Async |
+| MD-03 | GET `/api/v1/market-data/ingest/{job_id}` | ingest progress (alias of SYS-04 scoped to ingest) | — → `JobRecord{progress, rate, eta, stage}` | `NOT_FOUND` | Sync |
+| MD-04 | GET `/api/v1/market-data/candles` | candles for chart/backtest input | `?instrument_id&timeframe&from&to&limit` → `CursorPage[Candle]` | `INVALID_PARAMS` | Sync |
+| MD-05 | GET `/api/v1/market-data/gaps` | detected gaps | `?instrument_id&timeframe` → `CursorPage[Gap]` | — | Sync |
+| MD-06 | GET `/api/v1/market-data/quality` | quality checks (zero-volume, OHLC violations, dup/out-of-order stamps) | `?check&severity` → `CursorPage[QualityFinding]` | — | Sync |
+
+### Strategies (`STR-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| STR-01 | GET `/api/v1/strategies` | registered plugins (metadata only) | — → `CursorPage[StrategySummary]` | — | Sync |
+| STR-02 | GET `/api/v1/strategies/{id}` | detail | — → `StrategyDetail` | `NOT_FOUND` | Sync |
+| STR-03 | GET `/api/v1/strategies/{id}/schema` | **JSON Schema (draft 2020-12)** of the parameter model + ui hints | — → `{schema: {...}, defaults: {...}, version}` | `NOT_FOUND` | Sync |
+| STR-04 | GET `/api/v1/strategies/{id}/presets` | list presets | — → `CursorPage[Preset]` | `NOT_FOUND` | Sync |
+| STR-05 | POST `/api/v1/strategies/{id}/presets` | save preset | `{name, params}` → `Preset` (201) | `INVALID_PARAMS` (schema validation), `CONFLICT` | Sync |
+| STR-06 | PUT `/api/v1/strategies/{id}/presets/{preset_id}` | update | `{name?, params?}` → `Preset` | `NOT_FOUND`, `INVALID_PARAMS` | Sync |
+| STR-07 | DELETE `/api/v1/strategies/{id}/presets/{preset_id}` | delete | — → `204` | `NOT_FOUND` | Sync |
+
+### Backtests (`BT-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
+| BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
+| BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
+| BT-05 | GET `/api/v1/backtests/{id}/equity` | equity curve points | `?timeframe=1d` → `CursorPage[EquityPoint]` | `NOT_FOUND` | Sync |
+| BT-06 | GET `/api/v1/backtests/{id}/metrics` | metrics + breakdowns (year/month/dow/IS-OOS) | — → `MetricsResponse` | `NOT_FOUND` | Sync |
+| BT-07 | GET `/api/v1/backtests/{id}/export` | CSV export (`trades\|equity\|metrics`) | `?what=trades` → `text/csv` (streamed) | `NOT_FOUND` | Sync |
+| BT-08 | POST `/api/v1/backtests/{id}/clone` | clone with param overrides → new run | `BacktestRequest` (partial overrides) → `202 {run_id, job_id}` | `NOT_FOUND`, `INVALID_PARAMS` | Async |
+| BT-09 | GET `/api/v1/backtests/compare` | side-by-side metrics `?ids=a,b,c` (≤ 6) | — → `{runs:[{id, config, metrics}]}` | `INVALID_PARAMS` | Sync |
+| BT-10 | DELETE `/api/v1/backtests/{id}` | delete run + artifacts | — → `204` | `NOT_FOUND` | Sync |
+
+### Deployments — paper & live (`DEP-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| DEP-01 | POST `/api/v1/deployments` | create deployment | `{strategy_id, mode: paper\|live, params, instrument_ids, capital, session, risk}` → `Deployment` (201) | `INVALID_PARAMS` (strategy schema), `PRECONDITION_FAILED` (live blocked) | Sync |
+| DEP-02 | GET `/api/v1/deployments` | list `?mode&status` | — → `CursorPage[Deployment]` | — | Sync |
+| DEP-03 | GET `/api/v1/deployments/{id}` | detail (state, config, heartbeat, risk snapshot) | — → `Deployment` | `NOT_FOUND` | Sync |
+| DEP-04 | POST `/api/v1/deployments/{id}/start` | start (live = pre-flight + confirm token) | paper: `{}`; live: `{confirm_token}` → `Deployment` | `PRECONDITION_FAILED` (pre-flight fail / stale token), `CONFLICT` (already running), `FORBIDDEN` (live disabled) | Sync (worker start is async internally) |
+| DEP-05 | POST `/api/v1/deployments/{id}/pause` | pause new entries; keep managing open positions | `{}` → `Deployment` | `NOT_FOUND`, `CONFLICT` (not running) | Sync |
+| DEP-06 | POST `/api/v1/deployments/{id}/stop` | stop worker (square-off per config) | `{square_off?: bool}` → `Deployment` | `NOT_FOUND`, `CONFLICT` | Sync |
+| DEP-07 | GET `/api/v1/deployments/{id}/preflight` | checklist: token, IP, funds, risk limits, market open, kill switch | — → `PreflightResponse{checks:[{id, passed, detail}]}` | `NOT_FOUND` | Sync |
+| DEP-08 | GET `/api/v1/deployments/{id}/orders` | orders for this deployment `?cursor` | — → `CursorPage[Order]` | `NOT_FOUND` | Sync |
+| DEP-09 | GET `/api/v1/deployments/{id}/positions` | positions snapshot | — → `Position[]` | `NOT_FOUND` | Sync |
+| DEP-10 | GET `/api/v1/deployments/{id}/pnl` | intraday P&L series + day/total | `?since` → `PnlResponse` | `NOT_FOUND` | Sync |
+| DEP-11 | GET `/api/v1/deployments/{id}/logs` | log tail `?cursor&level` | — → `CursorPage[LogEntry]` | `NOT_FOUND` | Sync |
+
+Live confirmation flow (DEP-04, live): `GET DEP-07` → all checks pass →
+`POST /api/v1/deployments/{id}/confirmations` (returns one-time
+`confirm_token`, TTL 60 s, recorded in audit log) → `POST DEP-04` with token.
+Both steps require `Idempotency-Key`.
+
+### Orders & positions (`ORD-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| ORD-01 | GET `/api/v1/orders` | unified blotter across modes `?mode&status&symbol&from&to&cursor` | — → `CursorPage[Order]` | — | Sync |
+| ORD-02 | GET `/api/v1/orders/{id}` | detail incl. transition timeline | — → `OrderDetail` | `NOT_FOUND` | Sync |
+| ORD-03 | POST `/api/v1/orders/{id}/cancel` | cancel a working order | `{}` → `Order` | `NOT_FOUND`, `CONFLICT` (terminal), `UPSTREAM_ERROR` | Sync |
+| ORD-04 | POST `/api/v1/positions/flatten` | market-flatten position(s) | `{position_ids[], confirm: "SYMBOL"}` → `202 {job_id}` | `INVALID_PARAMS`, `CONFLICT` | Async |
+
+### Risk (`RSK-*`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| RSK-01 | GET `/api/v1/risk/limits` | current limits + usage | — → `RiskLimits` | — | Sync |
+| RSK-02 | PUT `/api/v1/risk/limits` | update limits (all modes) | `RiskLimitsRequest` → `RiskLimits` | `INVALID_PARAMS` | Sync |
+| RSK-03 | POST `/api/v1/risk/kill-switch/engage` | engage global kill switch | `{reason}` → `RiskState` | `INVALID_PARAMS` (reason required) | Sync |
+| RSK-04 | POST `/api/v1/risk/kill-switch/release` | release (requires reason; audited) | `{reason}` → `RiskState` | `PRECONDITION_FAILED` (live release blocked without pre-flight re-check) | Sync |
+| RSK-05 | GET `/api/v1/risk/events` | kill-switch trips, limit breaches, risk rejects `?type&cursor` | — → `CursorPage[RiskEvent]` | — | Sync |
+
+### Settings & alerts (`SET-*`, `ALR-01`)
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| SET-01 | GET `/api/v1/settings` | sanitized settings (secrets masked or absent) + defaults + calendar slice | — → `SettingsResponse` | — | Sync |
+| SET-02 | PUT `/api/v1/settings` | update defaults (timezone display, capital, session defaults) | `SettingsRequest` → `SettingsResponse` | `INVALID_PARAMS` | Sync |
+| SET-03 | GET `/api/v1/settings/cost-model` | per-segment charge schedule | — → `CostModelResponse` | — | Sync |
+| SET-04 | PUT `/api/v1/settings/cost-model/{segment}` | update one segment's charges | `CostSegmentRequest` → `CostSegment` | `INVALID_PARAMS` | Sync |
+| SET-05 | DELETE `/api/v1/settings/cost-model/{segment}` | reset segment to defaults | — → `CostSegment` | `NOT_FOUND` | Sync |
+| SET-06 | GET `/api/v1/settings/alerts` | alert config | — → `AlertSettings` | — | Sync |
+| SET-07 | PUT `/api/v1/settings/alerts` | update alert config | `AlertSettingsRequest` → `AlertSettings` | `INVALID_PARAMS` | Sync |
+| SET-08 | POST `/api/v1/settings/alerts/test` | send test email | `{recipient?}` → `{sent_at}` | `UPSTREAM_ERROR` (SMTP) | Async (job) |
+| ALR-01 | GET `/api/v1/alerts` | alert history `?status&severity&cursor` | — → `CursorPage[AlertRecord]` | — | Sync |
+
+### Additions made while building (not in the original plan)
+
+| ID | Method & path | Purpose |
+|---|---|---|
+| DEP-12 | POST `/api/v1/deployments/{id}/confirmations` | live step 2: body `{typed: "<strategy_id> LIVE"}` → one-time `confirm_token` (60 s, audited). Requires a green pre-flight; `Idempotency-Key` |
+| DEP-04 (live) | POST `/api/v1/deployments/{id}/start` | body `{confirm_token}`; errors: `403 FORBIDDEN` (live flag off), `412` (any gate failed — `details.checks` lists them), `409` (already active). Resuming a paused live deployment re-runs the gates, not the token |
+| DEP-06 (stop) | POST `.../stop` | body `{square_off?: bool}` — `false` leaves positions open (paper restores them on restart; live leaves them at the broker) |
+| RSK-03/04 | kill switch | engage body `{reason, layers?: [1,2,3], confirm?: "KILL"}`; release body `{reason, confirm?: "RELEASE"}` — with live exposure release needs `RELEASE` and a clean fresh reconciliation (`412` otherwise) |
+| RSK-05 | GET `/api/v1/risk/events` | `type` ∈ `kill_switch`, `limit_breach` (daily/weekly loss, order caps, max positions, rate, per-trade, live caps), `risk_reject` |
+| REC-01 | GET `/api/v1/broker/reconciliation` | live reconciliation state `match\|mismatch\|acknowledged\|pending` + `stale` (> 5 min) |
+| REC-02 | POST `/api/v1/broker/reconciliation/run` | pull broker positions/orders now and diff against local live deployments |
+| REC-03 | POST `/api/v1/broker/reconciliation/acknowledge` | body `{actor, note ≥ 10 chars}`; accepts exactly the current diff set (audited, invalidated by any change); unknown working broker orders cannot be acknowledged |
+| STR-08 | GET `/api/v1/strategies/{id}/promotion` | `{sessions, required_sessions, min_session_minutes, review, passed}` |
+| STR-09 | POST `/api/v1/strategies/{id}/promotion/review` | `{decision: approve\|reject, reviewer, notes ≥ 10}`; approve needs the required sessions (`412`) |
+| ORD-04 | POST `/api/v1/positions/flatten` | `position_ids` = `"<deployment_id>:<symbol>"`; `confirm` = the symbol (one position) or `ALL` (several) |
+
+Order fills expose `ref_price`, `slippage` and `slippage_bps` (positive = worse than the price when the order was sent).
+`GET /api/v1/orders` covers paper and live (backtest orders are `BT-04` artifacts). `SET-08` returns `412` without SMTP credentials.
+
+### Real-time (`RT-01`)
+
+**RT-01** — `WS /api/v1/ws/stream?channels=jobs,deployment,positions,pnl,orders,market,system`
+
+- Every frame: `{ "seq": 18421, "channel": "positions", "ts": "…Z", "type": "snapshot|delta|heartbeat", "data": {...} }`.
+- **Gap detection**: client remembers last `seq`; a jump → send
+  `{ "op": "resume", "from_seq": 18421 }` → server replays from its ring buffer
+  (2 000 frames) or sends `type:"snapshot"` for that channel if too old.
+- **Heartbeat**: server ping every 15 s (`type:"heartbeat"`, `channel:"all"`,
+  `seq` = current without consuming it); client treats
+  > 45 s silence as dead and reconnects with exponential backoff
+  (1 s → 2 s → 4 s … max 30 s, jitter ±20 %), resuming from last `seq`.
+- **Market ticks** are best-effort (droppable); `positions/orders/system`
+  are never silently dropped (resume guarantees).
+- Auth: first frame or query param carries the local API token.
+- **Channel payloads (as built, M5):** `deployment` → `{deployment}` (full row on every state change);
+  `positions` → `{deployment_id, positions[]}` (the **full** list, so frames are idempotent); `pnl` →
+  `{deployment_id, realized, unrealized, equity, ts}`; `orders` → `{deployment_id, order}`. Snapshots:
+  `deployment` `{items}`, `positions`/`pnl` `{by_deployment}`, `orders` `{items}`. Client rule: a snapshot
+  sets the watermark; apply a delta only if `seq` > watermark (replay after a snapshot may carry older frames).
+- **M1 note:** job progress is delivered by polling `SYS-03/04` (TanStack
+  refetch while a job is active); `RT-01` itself lands with M2. The frame
+  contract above still applies when it does.
+
+## 4.3 Strategy plugin contract
+
+See [Strategy plugins](../guides/strategy-plugins.md).
+
+## 4.4 State machines (persisted, crash recovery on restart)
+
+All four are stored in SQLite so a crash/restart reconstructs state; the
+recovery routine on boot is specified per machine.
+
+### Job (table `jobs`)
+
+```
+queued ──► running ──► completed
+   │          ├──────► failed
+   │          └──────► cancelled   (via SYS-05)
+   └──────────────────► cancelled  (queued + cancel)
+```
+- The state is spelled `completed` in the code/API (not `succeeded`).
+- Invariants: terminal states are absorbing; `progress_pct` monotonic 0→100;
+  exactly one `started_at`, one terminal transition (guarded by a conditional
+  `UPDATE … WHERE status='running'`).
+- Recovery: on boot, `running` jobs whose worker lease is dead → `failed`
+  with `error= "interrupted by restart"` (or requeued if `retryable=true`).
+
+### Backtest run (`backtest_runs.status` + job)
+
+```
+queued → running → completed | failed | cancelled
+```
+- Invariants: a run row exists before its job starts; artifacts written
+  before status flips to `completed` (status is the commit point); a run whose
+  job failed has no readable artifacts (best-effort cleanup).
+- Recovery: job recovery above drives run status; `completed` runs are immutable.
+
+### Deployment (`deployments.state`)
+
+```
+created ──► preflight ──► running ──► pausing ──► paused ──► stopping ──► stopped
+   │            │            │                       │            │
+   │            ▼            ▼                       ▼            ▼
+   │        (failed)      errored ◄──────────────────────────────┘
+   └──────────────────────────────────────────► stopped (never started)
+```
+- Allowed transitions: `created→preflight`, `preflight→running|failed`,
+  `running→pausing|stopping|errored`, `pausing→paused|errored`,
+  `paused→running|stopping`, `stopping→stopped|errored`,
+  `errored→stopping|stopped` (cleanup), `stopped→preflight` (restart),
+  `failed→preflight` (retry after fixing the pre-flight cause; decided 2026-12-01),
+  `created|errored→stopped` (never started / cleanup).
+- Invariants: live deployments only enter `running` from `preflight` with all
+  checks passed + valid confirm token; at most one `running|pausing` deployment
+  per `(strategy, mode)` (DB lease lock); kill switch forces
+  `running→pausing` regardless of state machine input.
+- Recovery on boot (paper, as built): any active deployment becomes `stopped` with
+  `error="interrupted by restart"`; the operator presses Start (never auto-resumes).
+  Spec for live (M6): any `running|pausing|stopping` deployment with a dead
+  worker lease → reconcile positions vs broker first (see race notes), then
+  state := `errored` with `error="restart reconciliation pending"`, and the
+  operator (or auto-policy) drives it to `stopping`.
+
+### Order (`orders.state` — FSM already exists in `execution/order_fsm.py`)
+
+```
+new ──► submitted ──► partially_filled ──► filled
+ │          │               │
+ │          ├──────────────► rejected
+ │          ├──────────────► cancelled
+ │          └──────────────► expired
+ └──────────────────────────► rejected (pre-trade risk)
+```
+- Invariants: transitions only forward except `partially_filled → cancelled`
+  (leaves `filled_qty` as truth); every transition writes an
+  `order_transitions` row (who/why/when); `filled` is absorbing;
+  sum of fill quantities == `filled_qty` always.
+- Recovery: on boot, orders in `new|submitted|partially_filled` are re-queried
+  from Dhan by `broker_order_id`/`correlation_id` and forced to the broker's
+  truth (never guessed).
+
+## 4.6 Architecture & quality requirements
+
+### Backend layers (as built — see [architecture overview](../architecture/overview.md))
+
+`api_v1/` thin routers → `services/` use-cases → `execution/`, `backtest/`, `data/`, `db/`; strategies only in
+`strategies/`. Paper = `PaperBroker` + live quotes; live = `DhanBroker` through the shared rate limiter; backtest =
+the engine. The strategy never sees which.
+
+### Frontend requirements
+
+- Server state: **TanStack Query** only (cache, invalidation, background
+  refetch with staleness). No duplicated server state in the store.
+- UI state: one small Zustand store (workspace, modals, toasts). Filters live
+  in the **URL** (shareable backtest/blotter views).
+- Typed API client **generated from OpenAPI** (`openapi-typescript`, `npm run gen:api`);
+  forms generated from JSON Schema (`STR-03`) with a schema-form renderer.
+- Error boundaries per route; every mutation surfaces `error.code` +
+  `request_id`; global toast de-dupes by `request_id`.
+
+### Race conditions addressed explicitly
+
+| Race | Rule |
+|---|---|
+| Double start of a deployment | DB lease lock per `(strategy, mode)` (`run_locks`) + in-process `_starting` guard + idempotency key replay; transition table rejects `running→running` |
+| Kill switch vs in-flight order | Single-writer order path: all order IO goes through one worker thread per deployment; kill-switch sets a checked *before* submit and a cancel sweep after; risk gate re-checked under the same lock as submit |
+| Token expiry mid-session | BRK status watcher pushes `system` alert pre-expiry; worker enters `pausing` on `UNAUTHORIZED` from Dhan instead of retrying; orders blocked until token renewed |
+| WS reconnect / duplicate ticks | `seq` + resume op; clients dedupe by `(channel, seq)`; market ticks idempotent by `(instrument, ts)` |
+| Partial fills | Order FSM (above) — `filled_qty` is authoritative; P&L recomputed from fills table, never from intent |
+| Restart reconciliation vs broker | Boot routine: pull broker positions/orders → diff local → reconcile before any deployment may start (DEP-07 includes "reconciled" check) |
+| Clock / timezone / holidays | Single `Clock` port (UTC in, IST helpers); all session logic consults `data/calendar` (NSE calendar incl. half-days/special sessions); no `datetime.now()` in domain code; DST-free because IST has no DST but the rule is "never assume" |
+| Duplicate ingest jobs | Unique partial index on active ingest `(instrument_ids_hash, timeframe, from, to) WHERE status IN (queued, running)` → second POST returns `CONFLICT` + existing `job_id` |
+| Concurrent backtests | Global semaphore (default 2, `settings.max_concurrent_backtests`) + queue; `BT-01` returns 202 with queue position |
+| Single writer for orders | One order-writer thread per deployment + `run_locks` lease; API-side cancels are enqueued as commands (`commands` table) consumed by the writer — never sent from request handlers directly |
+
+### Security
+
+- Secrets only in environment or OS keyring — never in DB, never in API
+  responses, redacted in logs (`errors.sanitize_text` already strips known
+  secret shapes; extend to structured redaction).
+- Validate all input with Pydantic (422 → field errors); parameterised SQL
+  everywhere (existing repos use bound params); file paths confined with
+  `ensure_within` (exists today — keep).
+- Dependency audit: `pip-audit` + `npm audit` in CI (CI, advisory).
+- Audit log for **every live action**: start/stop/flatten/cancel/kill/limits
+  changes (`audit_log` table exists — wire `RSK/DEP/ORD` mutations to it).
+- **Static IP**: Dhan requires a static IP whitelist for order APIs — on a
+  home PC this means a VPN/static-IP plan or allowlisting a dynamic IP
+  (risky). The UI surfaces this on pages 1 and 8; `algod preflight` /
+  `BRK-04` check it; live mode refuses to start when not whitelisted.
+
+### Testing strategy
+
+1. **Unit tests** — domain (FSM transitions, risk rules, calendar/session,
+   metrics) with no I/O.
+2. **Property tests** — engine invariants (no lookahead: strategy output for
+   prefix P(n) unchanged when future bars change; equity = cash + margin +
+   unrealised after every fill; fills never outside bar range; costs ≥ 0).
+3. **Golden backtests** — tiny hand-verifiable datasets (2 symbols × 30 bars)
+   with expected trades/equity committed as fixtures.
+4. **API contract tests** — schema assertions against the generated OpenAPI.
+5. **Recorded Dhan fixtures** — `tests/fixtures/dhan_samples/` (exists today)
+   replayed through a fake server (`testing/fake_dhan.py` exists today).
+6. **End-to-end** — Playwright against an isolated seeded stack (see [testing](../development/testing.md)).
+
+### Observability
+
+- Structured JSON logs (existing `logging_setup.py`) with mandatory context
+  keys: `request_id`, `job_id`, `deployment_id`, `run_id`, `worker_id`, `seq`.
+- One log line per state-machine transition (who/why).
+- Metrics (not built): queue depth, Dhan limiter wait time, WS
+  reconnects, order round-trip latency.

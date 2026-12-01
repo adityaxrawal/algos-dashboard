@@ -1,0 +1,58 @@
+# STATUS
+
+Updated 2026-12-01 · branch `dev` · backend 267 tests, Vitest 3, Playwright 8 flows.
+
+## What exists
+
+Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. One reference strategy plugin
+(`reference-sma`, a contract exemplar — **not** a trading recommendation).
+
+| Milestone | State |
+|---|---|
+| M0 reset · M1 data layer · M2 broker + RT-01 · M3 account/watchlists · M4 backtest API | done |
+| M5 backtest lab + paper trading | done, browser-tested |
+| M6 live trading, kill switch, first plugin | built and tested against the **fake Dhan only** |
+| M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
+
+Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
+
+## Safety gates (all enforced in code, each has negative tests)
+
+- Every order — backtest, paper, live — passes `execution/risk.py`.
+- **Live start** needs: `LIVE_TRADING_ENABLED`, all-green pre-flight (token ≥ 2 h, static IP, Dhan kill switch, funds,
+  global limits set, market open, platform kill switch off, fresh clean reconciliation, promotion gate), and a
+  one-time 60 s `confirm_token` obtained by typing `<strategy> LIVE`.
+- **Promotion gate**: ≥ 20 qualifying paper sessions (trading day, ≥ 120 min running, no error) + an approved review.
+- **Live minimum size**: 1 lot (derivatives) / ₹50,000 notional until `max_position_value` is raised (audited).
+- **Kill switch** L1 engine (pause all, flatten intraday) · L2 broker cancel/close-all · L3 Dhan account switch;
+  L2/L3 need typed `KILL`; release needs typed `RELEASE` and, with live exposure, a clean reconciliation.
+- Broker auth failure **pauses** the deployment (no retry storm). Reconciliation re-checks every 15 s while live.
+
+## Decisions (user-approved)
+
+Thread-per-deployment isolation (process isolation deferred; API unchanged if added) · restart marks active
+deployments `stopped` ("interrupted by restart"), never auto-resumes · `failed → preflight` retry allowed ·
+kill switch pauses all and release does not resume · IS/OOS split by trade exit date · global limits apply at
+deployment start (tighter cap wins) · reference plugin only · tests and docs stay **untracked** (`.gitignore`), so CI
+cannot run pytest · promotion session = ≥ 120 min, no error, 20 days (owner-confirmed) · F&O exchange charges adopted
+from secondary sources, flagged unverified.
+
+## Open / external (cannot be closed from code)
+
+1. **Real-broker verification.** Nothing has touched a real Dhan account or live feed. First live use: Dhan sandbox
+   or ₹-minimum size, watching F9/F5, with the kill switch within reach.
+2. **Cost rates.** Equity brokerage/STT/stamp/SEBI/GST/exchange charge and DP charge verified against dhan.co/pricing
+   (2026-12-01). **Unverified:** F&O exchange charges (now **modelled at the secondary-source 1.83 / 35.53 per lakh** from 1 Mar 2026,
+   adopted on the owner's decision; primary circular unread), F&O STT (0.05 % / 0.15 % from 1 Apr 2026) and physical-delivery brokerage — NSE PDFs were
+   unreadable. Reconcile against a real contract note (F8 → Advanced).
+3. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
+4. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright (advisory
+   pip-audit/npm-audit); it cannot run pytest. Track `tests/` to enable `make verify` in CI.
+5. Not built: process-per-deployment isolation, sizing modes / stops / trailing / walk-forward / F&O in the backtest
+   request, physical-delivery brokerage in the cost model.
+
+## Known caveats
+
+- Paper/live fills for a stopped-with-hold deployment are restored from the per-deployment journal on next start.
+- `SIMULATED_FEED=true` gives an always-in-session clock and random-walk quotes (demo/e2e only; opt-in).
+- The Playwright suite and `scripts/e2e_server.py` force every `DhanClient` onto the in-process fake and never read `.env`.

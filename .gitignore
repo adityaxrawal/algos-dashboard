@@ -19,8 +19,6 @@ dashboard/dist/
 # Local audit report (never tracked)
 /audit-report.md
 
-# Docs (local only, never tracked)
-/docs/
 AGENTS.md
 CLAUDE.md
 
