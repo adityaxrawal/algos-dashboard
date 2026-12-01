@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from fastapi import APIRouter, Body, Header
+from fastapi import APIRouter, Body, Header, Query
 from pydantic import BaseModel, ConfigDict
 
 from ..config import Settings
@@ -14,6 +14,7 @@ from .common import data_dir, db, decode_cursor, encode_cursor, idempotent, page
 
 router = APIRouter(prefix="/api/v1")
 _BODY_NONE = Body(default=None)
+_BODY_REQ = Body(...)
 
 _SERVICE: DeploymentService | None = None
 _LOCK = threading.Lock()
@@ -187,3 +188,57 @@ def deployment_logs(deployment_id: str, level: str | None = None, limit: int = 1
     after_id = int(decode_cursor(cursor).get("id", 0) or 0) or None
     items, more = get_service().logs(deployment_id, level, limit, after_id)
     return page(items, encode_cursor({"id": items[-1]["id"]}) if more and items else None, more)
+
+
+# ---- ORD-01..04 (orders & positions) -------------------------------------------------
+
+
+@router.get("/orders")
+def list_orders(
+    mode: str | None = None, status: str | None = None, symbol: str | None = None, deployment_id: str | None = None,
+    side: str | None = None, reason: str | None = None, from_: str | None = Query(default=None, alias="from"),
+    to: str | None = None, limit: int = 50, cursor: str | None = None,
+) -> dict[str, Any]:
+    """ORD-01 — unified blotter over paper/live orders (backtest orders are BT-04 artifacts)."""
+    from ..services import orders as order_svc
+
+    limit = max(1, min(limit, 200))
+    cur = decode_cursor(cursor)
+    after = (str(cur["c"]), str(cur["i"])) if cur.get("c") and cur.get("i") else None
+    items, more = order_svc.list_orders(
+        db(), mode=mode, status=status, symbol=symbol, deployment_id=deployment_id, side=side, reason=reason,
+        date_from=from_, date_to=to, limit=limit, after=after,
+    )
+    nxt = encode_cursor({"c": items[-1]["created_at"], "i": items[-1]["order_id"]}) if more and items else None
+    return page(items, nxt, more)
+
+
+@router.get("/orders/{order_id}")
+def get_order(order_id: str) -> dict[str, Any]:
+    """ORD-02 — detail incl. transition timeline and fills."""
+    from ..services import orders as order_svc
+
+    return order_svc.get_order(db(), order_id)
+
+
+@router.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: str, body: dict[str, Any] | None = _BODY_NONE, idempotency_key: str | None = Header(default=None)):
+    """ORD-03"""
+    return idempotent(idempotency_key, f"cancel:{order_id}", body or {}, lambda: get_service().cancel_order(order_id))
+
+
+@router.post("/positions/flatten", status_code=202)
+def flatten_positions(body: dict[str, Any] = _BODY_REQ, idempotency_key: str | None = Header(default=None)):
+    """ORD-04 — confirm must equal the symbol (one position) or ALL (several)."""
+    from fastapi.responses import JSONResponse
+
+    from .common import now_iso, runner
+
+    def submit() -> dict[str, Any]:
+        svc = get_service()
+        plan = svc.flatten_plan(body.get("position_ids"), body.get("confirm"))
+        job = runner().submit("flatten", lambda log: svc.flatten_positions(plan), params={"positions": [f"{d}:{s}" for d, s in plan]})
+        return {"job_id": job["job_id"], "status": "queued", "submitted_at": now_iso()}
+
+    out = idempotent(idempotency_key, "flatten", body, submit)
+    return JSONResponse(status_code=202, content=out) if isinstance(out, dict) else out

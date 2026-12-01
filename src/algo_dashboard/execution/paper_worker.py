@@ -226,6 +226,18 @@ class PaperWorker:
             out.append(self._logs.popleft())
         return out
 
+    def cancel_order(self, broker_order_id: str) -> bool:
+        if not self._loop:
+            return False
+        ok = bool(self._loop.broker.cancel(broker_order_id))
+        self._loop._pending_orders.pop(broker_order_id, None)
+        return ok
+
+    def flatten(self, symbol: str) -> dict[str, Any]:
+        if not self._loop:
+            return {"symbol": symbol, "ok": False, "message": "worker not started"}
+        return self._loop.flatten(symbol)
+
     def pause(self) -> None:
         if self._loop:
             self._loop.pause()

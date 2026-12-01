@@ -1,0 +1,79 @@
+"""Unified order views and operator actions (ORD-01..04)."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Any
+
+from ..errors import AppError
+
+TERMINAL = {"filled", "rejected", "cancelled", "expired"}
+_SELECT = (
+    "SELECT o.*, d.mode AS mode, d.strategy_id AS strategy_id FROM orders o "
+    "LEFT JOIN deployments d ON d.deployment_id = o.run_id"
+)
+
+
+def _order(r) -> dict[str, Any]:
+    return {
+        "order_id": r["order_uid"], "deployment_id": r["run_id"], "mode": r["mode"], "strategy_id": r["strategy_id"],
+        "broker_order_id": r["broker_order_id"], "symbol": r["symbol"], "side": r["side"], "order_type": r["order_type"],
+        "product": r["product"], "qty": r["qty"], "filled_qty": r["filled_qty"], "state": r["state"],
+        "reject_reason": r["reject_reason"], "created_at": r["created_at"], "updated_at": r["updated_at"],
+    }
+
+
+def list_orders(
+    db, *, mode=None, status=None, symbol=None, deployment_id=None, side=None, reason=None,
+    date_from=None, date_to=None, limit=50, after=None,
+) -> tuple[list[dict[str, Any]], bool]:
+    if date_from and date_to:
+        try:
+            span = (date.fromisoformat(date_to) - date.fromisoformat(date_from)).days
+        except ValueError as exc:
+            raise AppError("from/to must be YYYY-MM-DD", error_code="INVALID_PARAMS", http_status=400) from exc
+        if span > 366 or span < 0:
+            raise AppError("date range must be 0-366 days", error_code="INVALID_PARAMS", http_status=400)
+    where, args = [], []
+    for col, val in (("d.mode", mode), ("o.state", status), ("o.symbol", symbol), ("o.run_id", deployment_id), ("o.side", side)):
+        if val:
+            where.append(f"{col} = ?")
+            args.append(val.upper() if col in ("o.side",) else val)
+    if reason:
+        where.append("o.reject_reason LIKE ?")
+        args.append(f"%{reason}%")
+    if date_from:
+        where.append("substr(o.created_at, 1, 10) >= ?")
+        args.append(date_from)
+    if date_to:
+        where.append("substr(o.created_at, 1, 10) <= ?")
+        args.append(date_to)
+    if after:
+        where.append("(o.created_at < ? OR (o.created_at = ? AND o.order_uid < ?))")
+        args += [after[0], after[0], after[1]]
+    sql = _SELECT + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY o.created_at DESC, o.order_uid DESC LIMIT ?"
+    with db.connection() as conn:
+        rows = conn.execute(sql, [*args, limit + 1]).fetchall()
+    return [_order(r) for r in rows[:limit]], len(rows) > limit
+
+
+def get_order(db, order_id: str) -> dict[str, Any]:
+    with db.connection() as conn:
+        r = conn.execute(_SELECT + " WHERE o.order_uid = ?", (order_id,)).fetchone()
+        if r is None:
+            raise AppError(f"Unknown order {order_id!r}", error_code="NOT_FOUND", http_status=404)
+        trans = conn.execute(
+            "SELECT from_state, to_state, reason, ts_utc FROM order_transitions WHERE order_uid = ? ORDER BY id", (order_id,)
+        ).fetchall()
+        fills = conn.execute(
+            "SELECT fill_id, qty, price, costs_json, ts_utc FROM fills WHERE order_uid = ? ORDER BY ts_utc", (order_id,)
+        ).fetchall()
+    out = _order(r)
+    out["transitions"] = [dict(t) for t in trans]
+    out["fills"] = [
+        {"fill_id": f["fill_id"], "qty": f["qty"], "price": f"{f['price']:.4f}", "ts": f["ts_utc"],
+         "costs": {k: f"{v:.4f}" for k, v in json.loads(f["costs_json"] or "{}").items()}}
+        for f in fills
+    ]
+    return out

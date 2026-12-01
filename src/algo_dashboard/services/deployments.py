@@ -714,6 +714,74 @@ class DeploymentService:
             ).fetchall()
         return [dict(r) for r in rows[:limit]], len(rows) > limit
 
+    # ---- ORD-03 / ORD-04 operator actions --------------------------------------------
+
+    def cancel_order(self, order_id: str, actor: str = "api") -> dict[str, Any]:
+        from .orders import TERMINAL, get_order
+
+        order = get_order(self.db, order_id)
+        if order["state"] in TERMINAL:
+            raise AppError(f"order is already {order['state']}", error_code="CONFLICT", http_status=409)
+        worker = self._workers.get(order["deployment_id"])
+        cancel = getattr(worker, "cancel_order", None)
+        if worker is None or cancel is None:
+            raise AppError("the deployment that owns this order is not running", error_code="CONFLICT", http_status=409)
+        try:
+            ok = bool(cancel(order["broker_order_id"] or ""))
+        except Exception as exc:
+            raise AppError(f"broker cancel failed: {sanitize_text(str(exc))}", error_code="UPSTREAM_ERROR", http_status=502) from exc
+        if not ok:
+            raise AppError("the venue did not accept the cancel (order may have just filled)", error_code="CONFLICT", http_status=409)
+        now = _now()
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE orders SET state='cancelled', updated_at=? WHERE order_uid=?", (now, order_id))
+            conn.execute(
+                "INSERT INTO order_transitions (order_uid, from_state, to_state, reason, ts_utc) VALUES (?, ?, 'cancelled', ?, ?)",
+                (order_id, order["state"], f"cancelled by {actor}", now),
+            )
+            self._audit(conn, "order.cancel", order_id, {"deployment_id": order["deployment_id"]}, actor)
+        out = get_order(self.db, order_id)
+        self._emit("orders", order["deployment_id"], {"order": {k: out[k] for k in ("order_id", "symbol", "side", "qty", "filled_qty", "state", "reject_reason", "updated_at")}})
+        return out
+
+    def flatten_plan(self, position_ids: Any, confirm: Any) -> list[tuple[str, str]]:
+        """Validate ORD-04 input and return [(deployment_id, symbol)]; raises 400/409 before any job is queued."""
+        if not isinstance(position_ids, list) or not position_ids or not all(isinstance(p, str) and ":" in p for p in position_ids):
+            raise AppError("position_ids must be a non-empty list of '<deployment_id>:<symbol>'", error_code="INVALID_PARAMS", http_status=400)
+        plan: list[tuple[str, str]] = []
+        for pid in position_ids:
+            dep_id, symbol = pid.split(":", 1)
+            with self.db.connection() as conn:
+                row = conn.execute("SELECT qty FROM positions WHERE run_id = ? AND symbol = ?", (dep_id, symbol)).fetchone()
+            if row is None or int(row["qty"]) == 0:
+                raise AppError(f"no open position {pid!r}", error_code="INVALID_PARAMS", http_status=400)
+            if dep_id not in self._workers:
+                raise AppError(f"deployment {dep_id!r} is not running", error_code="CONFLICT", http_status=409)
+            plan.append((dep_id, symbol))
+        want = plan[0][1] if len(plan) == 1 else "ALL"
+        if str(confirm) != want:
+            raise AppError(f"confirm must be {want!r}", error_code="INVALID_PARAMS", http_status=400)
+        return plan
+
+    def flatten_positions(self, plan: list[tuple[str, str]], actor: str = "api") -> dict[str, Any]:
+        results = []
+        for dep_id, symbol in plan:
+            worker = self._workers.get(dep_id)
+            fn = getattr(worker, "flatten", None)
+            if fn is None:
+                results.append({"deployment_id": dep_id, "symbol": symbol, "ok": False, "message": "worker cannot flatten"})
+                continue
+            try:
+                res = fn(symbol)
+            except Exception as exc:  # noqa: BLE001 — one failure must not skip the other positions
+                res = {"symbol": symbol, "ok": False, "message": sanitize_text(str(exc))}
+            results.append({"deployment_id": dep_id, **res})
+            with self.db.transaction() as conn:
+                self._audit(conn, "position.flatten", f"{dep_id}:{symbol}", res, actor)
+        if not all(r.get("ok") for r in results):
+            raise AppError("some positions could not be flattened", error_code="UPSTREAM_ERROR", http_status=502, details={"results": results})
+        return {"results": results}
+
     # ---- RSK-05 ---------------------------------------------------------------------------
 
     def risk_events(self, type_: str | None = None, limit: int = 50, after: tuple[str, str] | None = None) -> tuple[list[dict[str, Any]], bool]:

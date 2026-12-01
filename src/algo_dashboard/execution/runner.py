@@ -696,6 +696,28 @@ class TradingLoop:
         self._write_heartbeat("paused" if self._paused else "running")
         return True
 
+    def flatten(self, symbol: str) -> dict:
+        """Operator flatten of one position (ORD-04): a market order in the closing direction.
+
+        Goes through the same `_execute` path (risk gate, journal, costs) as any other order;
+        risk-reducing orders always pass the gate."""
+        with self._state_lock:
+            pos = self.portfolio.positions.get(symbol)
+            if pos is None or not pos.is_open:
+                return {"symbol": symbol, "ok": False, "message": "no open position"}
+            intent = OrderIntent(
+                symbol=symbol,
+                side=Side.SELL if pos.quantity > 0 else Side.BUY,
+                quantity=abs(pos.quantity),
+                order_type=OrderType.MARKET,
+                product=pos.product,
+                tag=pos.tag or "flatten",
+                reason="operator flatten",
+            )
+            self._execute(intent, pd.Timestamp(self._clock()))
+            after = self.portfolio.positions.get(symbol)
+            return {"symbol": symbol, "ok": after is None or not after.is_open}
+
     def square_off(self) -> None:
         """EOD flatten — INTRADAY (MIS) positions only.
 
