@@ -54,6 +54,14 @@ _BODY_EMPTY = Body(default={})
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     TELEMETRY_BUS.bind_loop(asyncio.get_running_loop())
+    # Strategy plugins register themselves on import (STRATEGY_PLUGIN_CONTRACT: discovered on app start).
+    try:
+        from .strategies import registry as _strategy_registry
+
+        _strategy_registry.discover()
+    except Exception:
+        logger.warning("strategy plugin discovery failed", exc_info=True)
+
     # Crash recovery: jobs left queued/running by a previous process are dead.
     try:
         from .jobs import JobRunner

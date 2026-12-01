@@ -47,6 +47,21 @@ def require(strategy_id: str) -> type:
     return cls
 
 
+def discover() -> list[str]:
+    """Import every plugin sub-package of `strategies/` (each registers itself). Idempotent."""
+    import importlib
+    import pkgutil
+
+    from .. import strategies as pkg
+
+    loaded: list[str] = []
+    for mod in pkgutil.iter_modules(pkg.__path__):
+        if mod.ispkg:
+            importlib.import_module(f"{pkg.__name__}.{mod.name}")
+            loaded.append(mod.name)
+    return loaded
+
+
 def ids() -> list[str]:
     with _lock:
         return sorted(_REGISTRY)
