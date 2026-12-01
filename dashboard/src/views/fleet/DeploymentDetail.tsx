@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatError } from "../../api/client";
+import { TypedConfirm } from "../../components/terminal/TypedConfirm";
+import { useTerminalStore } from "../../store/terminalStore";
 import { v1, type DeploymentV1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { depKeys } from "../../hooks/useDeploymentStream";
@@ -26,7 +29,7 @@ export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
       </div>
       <div className="panel-body" style={{ overflow: "auto", maxHeight: 420 }}>
         {tab === "overview" && <Overview dep={dep} />}
-        {tab === "positions" && <Positions id={id} />}
+        {tab === "positions" && <Positions id={id} flattenable={active} />}
         {tab === "orders" && <Orders id={id} />}
         {tab === "pnl" && <Pnl id={id} live={active} />}
         {tab === "logs" && <Logs id={id} />}
@@ -61,35 +64,59 @@ function Overview({ dep }: { dep: DeploymentV1 }) {
   );
 }
 
-function Positions({ id }: { id: string }) {
+function Positions({ id, flattenable }: { id: string; flattenable: boolean }) {
+  const showToast = useTerminalStore((st) => st.showToast);
+  const qc = useQueryClient();
+  const [target, setTarget] = useState<string | null>(null);
+  const flat = useMutation({
+    mutationFn: (symbol: string) => v1.flatten([`${id}:${symbol}`], symbol),
+    onSuccess: () => { showToast("Flatten queued", "ok"); setTarget(null); void qc.invalidateQueries({ queryKey: depKeys.positions(id) }); },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
   const q = useQuery({ queryKey: depKeys.positions(id), queryFn: () => v1.deploymentPositions(id), refetchInterval: 15_000 });
   if (q.isPending) return <div className="mono muted">LOADING…</div>;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   if (q.data.items.length === 0) return <div className="mono muted">NO OPEN POSITIONS.</div>;
   return (
-    <table className="term-table">
-      <thead><tr><th>SYMBOL</th><th>PRODUCT</th><th>QTY</th><th>AVG</th><th>UPDATED</th></tr></thead>
-      <tbody>
-        {q.data.items.map((p) => (
-          <tr key={p.symbol}>
-            <td className="mono">{p.symbol}</td><td className="mono">{p.product}</td>
-            <td className="mono r">{p.qty}</td><td className="mono r">{p.avg_price}</td>
-            <td className="mono muted">{p.updated_at}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      {target && (
+        <TypedConfirm title={`FLATTEN ${target}`} phrase={target} actionLabel="FLATTEN AT MARKET" busy={flat.isPending}
+          onConfirm={() => flat.mutate(target)} onCancel={() => setTarget(null)}>
+          <div className="mono" style={{ fontSize: "var(--fs-chrome)" }}>A market order closes the whole position through the risk gate.</div>
+        </TypedConfirm>
+      )}
+      <table className="term-table">
+        <thead><tr><th>SYMBOL</th><th>PRODUCT</th><th>QTY</th><th>AVG</th><th>UPDATED</th><th /></tr></thead>
+        <tbody>
+          {q.data.items.map((p) => (
+            <tr key={p.symbol}>
+              <td className="mono">{p.symbol}</td><td className="mono">{p.product}</td>
+              <td className="mono r">{p.qty}</td><td className="mono r">{p.avg_price}</td>
+              <td className="mono muted">{p.updated_at}</td>
+              <td>{flattenable && <button className="btn btn-xs btn-neg" onClick={() => setTarget(p.symbol)}>FLATTEN</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
 function Orders({ id }: { id: string }) {
+  const showToast = useTerminalStore((st) => st.showToast);
+  const qc = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: (orderId: string) => v1.cancelOrder(orderId),
+    onSuccess: () => { showToast("Order cancelled", "ok"); void qc.invalidateQueries({ queryKey: depKeys.orders(id) }); },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
   const q = useQuery({ queryKey: depKeys.orders(id), queryFn: () => v1.deploymentOrders(id, { limit: 100 }), refetchInterval: 15_000 });
   if (q.isPending) return <div className="mono muted">LOADING…</div>;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   if (q.data.items.length === 0) return <div className="mono muted">NO ORDERS YET.</div>;
   return (
     <table className="term-table">
-      <thead><tr><th>TIME</th><th>SYMBOL</th><th>SIDE</th><th>QTY</th><th>STATE</th><th>FILL PRICE</th><th>COSTS</th><th>REASON</th></tr></thead>
+      <thead><tr><th>TIME</th><th>SYMBOL</th><th>SIDE</th><th>QTY</th><th>STATE</th><th>FILL PRICE</th><th>SLIPPAGE</th><th>COSTS</th><th>REASON</th><th /></tr></thead>
       <tbody>
         {q.data.items.map((o) => {
           const f = o.fills[0];
@@ -102,10 +129,14 @@ function Orders({ id }: { id: string }) {
               <td className="mono r">{o.filled_qty}/{o.qty}</td>
               <td className="mono">{o.state}</td>
               <td className="mono r">{f?.price ?? "—"}</td>
+              <td className="mono r" title={f?.ref_price ? `reference ${f.ref_price}` : "reference price not recorded"}>
+                {f?.slippage ? `${f.slippage} (${f.slippage_bps} bps)` : "—"}
+              </td>
               <td className="mono" title={costs.map(([k, v]) => `${k}: ${v}`).join("\n")}>
                 {costs.length ? costs.map(([k, v]) => `${k} ${v}`).join(" · ") : "—"}
               </td>
               <td className="mono muted">{o.reject_reason ?? ""}</td>
+              <td>{o.state === "submitted" && <button className="btn btn-xs" disabled={cancel.isPending} onClick={() => cancel.mutate(o.order_id)}>CANCEL</button>}</td>
             </tr>
           );
         })}

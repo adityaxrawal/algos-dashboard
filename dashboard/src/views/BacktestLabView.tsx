@@ -183,7 +183,7 @@ export function BacktestLabView() {
   const qc = useQueryClient();
 
   const strategiesQ = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
-  const [strategyId, setStrategyId] = useState("");
+  const [strategyId, setStrategyId] = useState(() => new URLSearchParams(window.location.search).get("strategy") ?? "");
   const [symbols, setSymbols] = useState("");
   const [timeframe, setTimeframe] = useState<string>("daily");
   const [from, setFrom] = useState("");
@@ -208,9 +208,20 @@ export function BacktestLabView() {
     queryFn: () => v1.strategySchema(strategyId),
     enabled: Boolean(strategyId),
   });
+  const presetsQ = useQuery({ queryKey: ["v1", "presets", strategyId], queryFn: () => v1.presets(strategyId), enabled: Boolean(strategyId) });
+  const settingsQ = useQuery({ queryKey: ["v1", "settings"], queryFn: v1.settings });
   useEffect(() => {
-    if (schemaQ.data) setParams({ ...schemaQ.data.defaults });
-  }, [schemaQ.data]);
+    if (settingsQ.data) {
+      setCapital(settingsQ.data.defaults.default_capital); // SET-02 defaults pre-fill new runs
+      setSlippage(String(settingsQ.data.defaults.default_slippage_bps));
+    }
+  }, [settingsQ.data]);
+  useEffect(() => {
+    if (!schemaQ.data) return;
+    const wanted = new URLSearchParams(window.location.search).get("preset"); // F2 "USE IN BACKTEST"
+    const preset = wanted ? presetsQ.data?.items.find((p) => p.preset_id === wanted) : undefined;
+    setParams({ ...schemaQ.data.defaults, ...(preset?.params ?? {}) });
+  }, [schemaQ.data, presetsQ.data]);
 
   const historyQ = useQuery({
     queryKey: ["v1", "backtests"],
@@ -319,6 +330,12 @@ export function BacktestLabView() {
               <label style={col}>{lbl("STRATEGY")}
                 <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
                   {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
+                </select>
+              </label>
+              <label style={col}>{lbl("PRESET")}
+                <select className="select" value="" onChange={(e) => { const pr = presetsQ.data?.items.find((x) => x.preset_id === e.target.value); if (pr) setParams({ ...(schemaQ.data?.defaults ?? {}), ...pr.params }); }}>
+                  <option value="">— load a saved preset —</option>
+                  {presetsQ.data?.items.map((x) => <option key={x.preset_id} value={x.preset_id}>{x.name}</option>)}
                 </select>
               </label>
               <label style={col}>{lbl("SYMBOLS (NSE EQUITY, comma-separated)")}

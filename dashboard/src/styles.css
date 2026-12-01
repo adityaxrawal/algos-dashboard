@@ -323,6 +323,18 @@ body,
   overflow: hidden;
 }
 
+/* Stacked pages (flex column of panels) inside the fixed-height main grid cell must scroll, and their panels
+   must keep their natural height instead of shrinking over each other (found by the Playwright F8 flow). */
+.term-main > div {
+  min-height: 0;
+  overflow-y: auto;
+}
+.term-main > div > .panel,
+.term-main > div > div > .panel,
+.term-main > div > .kpi-strip {
+  flex-shrink: 0;
+}
+
 .panel-head {
   display: flex;
   align-items: center;

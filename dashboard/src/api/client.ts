@@ -1,15 +1,11 @@
 import type {
   AuditLogRowDTO,
-  DataStoreRow,
-  DhanAccountSnapshot,
   DhanStatus,
   DurableEventDTO,
   HealthDTO,
   JobRecord,
-  OutboxAlertDTO,
   PreflightReportDTO,
   ReconcileResultDTO,
-  SanitizedSettingsDTO,
   TelemetryEvent,
 } from "../types/terminal";
 
@@ -119,6 +115,7 @@ export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: num
     throw new ApiClientError(message, { status: res.status, errorCode, requestId, details });
   }
 
+  if (res.status === 204) return undefined as T; // DELETE endpoints answer 204 with no body
   try {
     return (await res.json()) as T;
   } catch {
@@ -146,32 +143,11 @@ export const api = {
     }),
   eventsSince: (afterId = 0, limit = 200) =>
     req<DurableEventDTO[]>(`/api/events?after_id=${afterId}&limit=${limit}`),
-  alerts: (status?: string, limit = 50) =>
-    req<OutboxAlertDTO[]>(`/api/alerts?limit=${limit}${status ? `&status=${encodeURIComponent(status)}` : ""}`),
-  sendTestEmail: (recipient?: string) =>
-    req<Record<string, unknown>>("/api/alerts/test-email", {
-      method: "POST",
-      body: JSON.stringify(recipient ? { recipient } : {}),
-    }),
-  settings: () => req<SanitizedSettingsDTO>("/api/settings"),
   auditLog: (limit = 100) => req<AuditLogRowDTO[]>(`/api/audit?limit=${limit}`),
   opsPreflight: (requireStaticIp = true) =>
     req<PreflightReportDTO>(`/api/ops/preflight?require_static_ip=${requireStaticIp}`),
-  opsBackup: () =>
-    req<Record<string, unknown>>("/api/ops/backup", { method: "POST", body: JSON.stringify({ verify: true }) }),
-
   jobs: () => req<JobRecord[]>("/api/jobs"),
-  submitDataFetch: (body: Record<string, unknown>) =>
-    req<JobRecord>("/api/jobs/data/fetch", { method: "POST", body: JSON.stringify(body) }),
-  submitInstrumentsRefresh: (segment: string) =>
-    req<JobRecord>("/api/jobs/data/instruments", { method: "POST", body: JSON.stringify({ segment }) }),
-
   dhanStatus: () => req<DhanStatus>("/api/dhan/status"),
-  dhanAccount: () => req<DhanAccountSnapshot>("/api/dhan/account"),
-
-  dataStore: () => req<DataStoreRow[]>("/api/data/store"),
-  events: () => req<{ rows: Record<string, unknown>[]; raw: string }>("/api/data/events"),
-  saveEvents: (raw: string) => req<{ status: string }>("/api/data/events", { method: "PUT", body: JSON.stringify({ raw }) }),
   logs: (worker = "all", limit = 200) =>
     req<TelemetryEvent[]>(`/api/logs?worker=${encodeURIComponent(worker)}&limit=${limit}`),
 };

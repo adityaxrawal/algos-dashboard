@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import { v1 } from "../api/v1";
+import { useTerminalStore } from "../store/terminalStore";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { JobsPanel } from "../components/terminal/JobsPanel";
-import { useStream } from "../hooks/useStream";
 
 /**
  * System health & logs (DASHBOARD_SPEC page 12): health strip, RT-01 stream
@@ -13,7 +13,10 @@ import { useStream } from "../hooks/useStream";
  */
 
 export function SystemView() {
-  const stream = useStream(["jobs", "system"]);
+  const connected = useTerminalStore((st) => st.streamConnected);
+  const lastSeq = useTerminalStore((st) => st.streamSeq);
+  const systemEvents = useTerminalStore((st) => st.systemEvents);
+  const stream = { connected, lastSeq, systemEvents, reconnecting: !connected };
 
   const statusQ = useQuery({
     queryKey: ["v1", "status"],

@@ -149,7 +149,7 @@ export interface DeploymentV1 {
 
 export interface DeploymentCreateBody {
   strategy_id: string;
-  mode: "paper";
+  mode: "paper" | "live";
   params: Record<string, unknown>;
   instrument_ids: string[];
   capital: string;
@@ -159,7 +159,15 @@ export interface DeploymentCreateBody {
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
 
-export interface OrderFill { price: string; qty: number; ts: string; costs: Record<string, string> }
+export interface OrderFill {
+  price: string;
+  qty: number;
+  ts: string;
+  costs: Record<string, string>;
+  ref_price?: string | null;
+  slippage?: string | null;
+  slippage_bps?: string | null;
+}
 export interface DeploymentOrder {
   order_id: string;
   broker_order_id: string | null;
@@ -205,13 +213,99 @@ export interface RiskLimitsResp {
 }
 export interface RiskEvent {
   event_id: string;
-  type: "kill_switch" | "risk_reject";
+  type: "kill_switch" | "risk_reject" | "limit_breach";
   ts: string;
   action: string;
   reason: string;
   actor: string;
   deployment_id: string | null;
   symbol?: string;
+}
+
+// ---- settings / alerts / orders / presets / promotion / reconciliation -------
+
+export interface SettingsResp {
+  settings: Record<string, unknown>;
+  defaults: {
+    timezone_display: string;
+    default_capital: string;
+    default_slippage_bps: number;
+    session: { entry_start: string; entry_end: string; square_off: string };
+    updated_at: string | null;
+  };
+  calendar: { timezone: string; upcoming_holidays: { date: string; name: string }[] };
+}
+
+export interface CostModelResp {
+  defaults: Record<string, number>;
+  overrides: Record<string, number>;
+  effective: Record<string, number>;
+  segments: Record<string, string[]>;
+  updated_at: string | null;
+}
+
+export interface AlertConfig {
+  events: Record<string, boolean>;
+  recipients: string[];
+  daily_summary_time: string;
+  effective_recipients: string[];
+  smtp: { configured: boolean; host: string; port: number };
+  last_sent_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AlertRow {
+  alert_id: string;
+  severity: string;
+  subject: string;
+  body: string;
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface OrderRow {
+  order_id: string;
+  deployment_id: string;
+  mode: "paper" | "live" | null;
+  strategy_id: string | null;
+  broker_order_id: string | null;
+  symbol: string;
+  side: string;
+  order_type: string;
+  product: string;
+  qty: number;
+  filled_qty: number;
+  state: string;
+  reject_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface OrderDetail extends OrderRow {
+  transitions: { from_state: string | null; to_state: string; reason: string | null; ts_utc: string }[];
+  fills: (OrderFill & { fill_id: string })[];
+}
+
+export interface PresetRow { preset_id: string; strategy_id: string; name: string; params: Record<string, unknown>; updated_at: string }
+export interface PromotionStatus {
+  strategy_id: string;
+  sessions: number;
+  required_sessions: number;
+  min_session_minutes: number;
+  review: { decision: string; reviewer: string; notes: string; created_at: string; sessions_counted: number } | null;
+  passed: boolean;
+}
+
+export interface ReconciliationState {
+  status: "match" | "mismatch" | "acknowledged" | "pending";
+  diffs: { symbol: string; security_id: string; local_qty: number; broker_qty: number; delta: number }[];
+  unknown_open_orders?: { order_id: string; status: string }[];
+  checked_at: string | null;
+  age_s?: number;
+  stale: boolean;
+  acknowledged_by?: string | null;
 }
 
 // ---- system ---------------------------------------------------------------
@@ -459,6 +553,11 @@ export const v1 = {
   deployment: (id: string) => req<DeploymentV1>(`/api/v1/deployments/${encodeURIComponent(id)}`),
   createDeployment: (body: DeploymentCreateBody) =>
     req<DeploymentV1>("/api/v1/deployments", { method: "POST", body: JSON.stringify(body) }),
+  liveConfirmation: (id: string, typed: string) =>
+    req<{ confirm_token: string; expires_in_s: number; expires_at: string }>(
+      `/api/v1/deployments/${encodeURIComponent(id)}/confirmations`,
+      { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ typed }) },
+    ),
   deploymentAction: (id: string, action: "start" | "pause" | "stop", body: Record<string, unknown> = {}) =>
     req<DeploymentV1>(`/api/v1/deployments/${encodeURIComponent(id)}/${action}`, {
       method: "POST",
@@ -479,17 +578,17 @@ export const v1 = {
   riskLimits: () => req<RiskLimitsResp>("/api/v1/risk/limits"),
   putRiskLimits: (body: Record<string, string | number | null>) =>
     req<RiskLimitsResp>("/api/v1/risk/limits", { method: "PUT", body: JSON.stringify(body) }),
-  engageKillSwitch: (reason: string) =>
+  engageKillSwitch: (reason: string, opts: { layers?: number[]; confirm?: string } = {}) =>
     req<{ kill_switch: KillSwitchState }>("/api/v1/risk/kill-switch/engage", {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, ...opts }),
     }),
-  releaseKillSwitch: (reason: string) =>
+  releaseKillSwitch: (reason: string, confirm?: string) =>
     req<{ kill_switch: KillSwitchState }>("/api/v1/risk/kill-switch/release", {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, ...(confirm ? { confirm } : {}) }),
     }),
   riskEvents: (params: { type?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<RiskEvent>>(`/api/v1/risk/events${qs(params)}`),
@@ -517,6 +616,53 @@ export const v1 = {
   deleteBacktest: (id: string) => req<void>(`/api/v1/backtests/${encodeURIComponent(id)}`, { method: "DELETE" }),
   backtestExportUrl: (id: string, what: "trades" | "equity" | "metrics") =>
     `/api/v1/backtests/${encodeURIComponent(id)}/export?what=${what}`,
+
+  // SET / ALR
+  settings: () => req<SettingsResp>("/api/v1/settings"),
+  putSettings: (body: Record<string, unknown>) =>
+    req<SettingsResp>("/api/v1/settings", { method: "PUT", body: JSON.stringify(body) }),
+  costModel: () => req<CostModelResp>("/api/v1/settings/cost-model"),
+  putCostSegment: (segment: string, fields: Record<string, number>) =>
+    req<CostModelResp>(`/api/v1/settings/cost-model/${encodeURIComponent(segment)}`, { method: "PUT", body: JSON.stringify({ fields }) }),
+  resetCostSegment: (segment: string) =>
+    req<CostModelResp>(`/api/v1/settings/cost-model/${encodeURIComponent(segment)}`, { method: "DELETE" }),
+  alertConfig: () => req<AlertConfig>("/api/v1/settings/alerts"),
+  putAlertConfig: (body: Record<string, unknown>) =>
+    req<AlertConfig>("/api/v1/settings/alerts", { method: "PUT", body: JSON.stringify(body) }),
+  testAlert: (recipient?: string) =>
+    req<{ job_id: string }>("/api/v1/settings/alerts/test", { method: "POST", body: JSON.stringify(recipient ? { recipient } : {}) }),
+  alerts: (params: { status?: string; severity?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<AlertRow>>(`/api/v1/alerts${qs(params)}`),
+
+  // ORD
+  orders: (params: Record<string, string | number | undefined> = {}) => req<Page<OrderRow>>(`/api/v1/orders${qs(params)}`),
+  order: (id: string) => req<OrderDetail>(`/api/v1/orders/${encodeURIComponent(id)}`),
+  cancelOrder: (id: string) =>
+    req<OrderDetail>(`/api/v1/orders/${encodeURIComponent(id)}/cancel`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: "{}",
+    }),
+  flatten: (position_ids: string[], confirm: string) =>
+    req<{ job_id: string }>("/api/v1/positions/flatten", {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ position_ids, confirm }),
+    }),
+
+  // STR presets + promotion
+  presets: (sid: string) => req<Page<PresetRow>>(`/api/v1/strategies/${encodeURIComponent(sid)}/presets`),
+  createPreset: (sid: string, name: string, params: Record<string, unknown>) =>
+    req<PresetRow>(`/api/v1/strategies/${encodeURIComponent(sid)}/presets`, { method: "POST", body: JSON.stringify({ name, params }) }),
+  updatePreset: (sid: string, pid: string, body: { name?: string; params?: Record<string, unknown> }) =>
+    req<PresetRow>(`/api/v1/strategies/${encodeURIComponent(sid)}/presets/${pid}`, { method: "PUT", body: JSON.stringify(body) }),
+  deletePreset: (sid: string, pid: string) =>
+    req<void>(`/api/v1/strategies/${encodeURIComponent(sid)}/presets/${pid}`, { method: "DELETE" }),
+  promotion: (sid: string) => req<PromotionStatus>(`/api/v1/strategies/${encodeURIComponent(sid)}/promotion`),
+  promotionReview: (sid: string, body: { decision: "approve" | "reject"; reviewer: string; notes: string }) =>
+    req<PromotionStatus>(`/api/v1/strategies/${encodeURIComponent(sid)}/promotion/review`, { method: "POST", body: JSON.stringify(body) }),
+
+  // live reconciliation
+  reconciliation: () => req<ReconciliationState>("/api/v1/broker/reconciliation"),
+  runReconciliation: () => req<ReconciliationState>("/api/v1/broker/reconciliation/run", { method: "POST", body: "{}" }),
+  acknowledgeReconciliation: (actor: string, note: string) =>
+    req<ReconciliationState>("/api/v1/broker/reconciliation/acknowledge", { method: "POST", body: JSON.stringify({ actor, note }) }),
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>

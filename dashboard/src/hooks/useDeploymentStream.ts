@@ -21,6 +21,11 @@ function payload(frame: Frame): Record<string, unknown> {
 
 export function applyFrame(qc: QueryClient, frame: Frame): void {
   const d = payload(frame);
+  if (frame.channel === "jobs") {
+    void qc.invalidateQueries({ queryKey: ["v1", "jobs"] }); // JobsPanel refetches; frames just make it prompt
+    return;
+  }
+  if (frame.channel === "system") return; // surfaced in the System view via the store (see useDeploymentStream)
   if (frame.type === "snapshot") {
     if (frame.channel === "deployment") {
       qc.setQueryData<Page<DeploymentV1>>(depKeys.list, (old) => ({
@@ -88,10 +93,16 @@ export function applyFrame(qc: QueryClient, frame: Frame): void {
 export function useDeploymentStream(): void {
   const qc = useQueryClient();
   const setStreamConnected = useTerminalStore((s) => s.setStreamConnected);
+  const pushSystemEvent = useTerminalStore((s) => s.pushSystemEvent);
+  const setStreamSeq = useTerminalStore((s) => s.setStreamSeq);
   useEffect(() => {
     const client = new StreamClient({
-      channels: ["deployment", "positions", "pnl", "orders"],
-      onFrame: (f) => applyFrame(qc, f),
+      channels: ["deployment", "positions", "pnl", "orders", "jobs", "system"],
+      onFrame: (f) => {
+        applyFrame(qc, f);
+        if (f.channel === "system" && f.type === "delta") pushSystemEvent(f as unknown as Parameters<typeof pushSystemEvent>[0]);
+        setStreamSeq(client.state.lastSeq);
+      },
       onStatus: (up) => {
         setStreamConnected(up);
         if (up) void qc.invalidateQueries({ queryKey: ["v1", "dep"] }); // reconnect: reconcile with REST
@@ -99,5 +110,5 @@ export function useDeploymentStream(): void {
     });
     client.start();
     return () => client.stop();
-  }, [qc, setStreamConnected]);
+  }, [qc, setStreamConnected, pushSystemEvent, setStreamSeq]);
 }

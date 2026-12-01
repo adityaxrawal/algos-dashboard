@@ -48,18 +48,115 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await expect(card.getByText("STOPPED")).toBeVisible({ timeout: 15_000 });
 });
 
-test("F5: kill switch engage blocks start; release clears it", async ({ page }) => {
-  page.on("dialog", (d) => void d.accept());
+test("F5: kill switch needs typed KILL / RELEASE; engage blocks starting", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("F5");
   await page.getByPlaceholder("why?").fill("e2e drill");
-  await page.getByRole("button", { name: "ENGAGE" }).click();
+  await page.getByRole("button", { name: "ENGAGE", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "ENGAGE KILL SWITCH" });
+  await expect(dlg.getByRole("button", { name: "ENGAGE", exact: true })).toBeDisabled(); // phrase not typed yet
+  await dlg.getByPlaceholder("KILL").fill("KILL");
+  await dlg.getByRole("button", { name: "ENGAGE", exact: true }).click();
   await expect(page.locator(".panel-head", { hasText: "KILL SWITCH" }).getByText("ENGAGED")).toBeVisible();
-  await expect(page.getByText(/KILL ENGAGE/)).toBeVisible(); // risk event row
+  await expect(page.getByText(/KILL ENGAGE/)).toBeVisible();
   await page.keyboard.press("F1");
   await expect(page.getByText(/KILL SWITCH ENGAGED since/)).toBeVisible();
+
+  // while engaged, going live fails pre-flight with remediation (never reaches the typed phrase)
+  await page.getByRole("button", { name: "+ NEW" }).click();
+  await page.getByLabel("MODE").selectOption("live").catch(async () => page.locator("select").filter({ hasText: "LIVE (real money)" }).selectOption("live"));
+  await page.getByPlaceholder("RELIANCE").fill("HDFC");
+  await page.getByRole("button", { name: /\+ HDFCBANK/ }).click();
+  await page.getByRole("button", { name: "CREATE (LIVE)" }).click();
+  const card = page.locator(".kpi-box", { hasText: "LIVE" }).filter({ hasText: "reference-sma" }).first();
+  await card.getByRole("button", { name: "GO LIVE" }).click();
+  const pre = page.getByRole("dialog", { name: "Live pre-flight" });
+  await expect(pre.getByText(/Release the platform kill switch/)).toBeVisible({ timeout: 20_000 });
+  await pre.getByRole("button", { name: "CLOSE" }).click();
+
   await page.keyboard.press("F5");
   await page.getByPlaceholder("why?").fill("drill over");
-  await page.getByRole("button", { name: "RELEASE" }).click();
-  await expect(page.locator(".panel-head", { hasText: "KILL SWITCH" }).getByText("OFF")).toBeVisible();
+  await page.getByRole("button", { name: "RELEASE", exact: true }).click();
+  const rel = page.getByRole("dialog", { name: "RELEASE KILL SWITCH" });
+  await rel.getByPlaceholder("RELEASE").fill("RELEASE");
+  await rel.getByRole("button", { name: "RELEASE", exact: true }).click();
+  await expect(page.locator(".panel-head", { hasText: "KILL SWITCH" }).getByText("OFF")).toBeVisible({ timeout: 20_000 });
+});
+
+test("F1: live deployment — pre-flight green, typed confirmation, start, stop & hold", async ({ page }) => {
+  await page.goto("/");
+  const card = page.locator(".kpi-box", { hasText: "LIVE" }).filter({ hasText: "reference-sma" }).first();
+  await card.getByRole("button", { name: "GO LIVE" }).click();
+  const dlg = page.getByRole("dialog", { name: /GO LIVE/ });
+  await expect(dlg.getByText(/pre-flight checks passed/)).toBeVisible({ timeout: 30_000 });
+  const go = dlg.getByRole("button", { name: "START LIVE TRADING" });
+  await expect(go).toBeDisabled();
+  await dlg.getByPlaceholder("reference-sma LIVE").fill("reference-sma LIVE");
+  await go.click();
+  await expect(card.getByText("RUNNING")).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByText("LIVE", { exact: true }).first()).toBeVisible();
+  await card.getByRole("button", { name: "STOP" }).click();
+  await page.getByRole("button", { name: /STOP & HOLD POSITIONS/ }).click();
+  await expect(card.getByText("STOPPED")).toBeVisible({ timeout: 20_000 });
+});
+
+test("F2: presets CRUD and the promotion gate", async ({ page }) => {
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/");
+  await page.keyboard.press("F2");
+  await page.getByText("reference-sma", { exact: true }).first().click();
+  await expect(page.getByText(/Qualifying paper sessions: 20\/20/)).toBeVisible();
+  await expect(page.getByText("LIVE ALLOWED")).toBeVisible();
+  await page.getByLabel("preset name").fill("e2e-fast");
+  await page.getByRole("button", { name: "SAVE AS" }).click();
+  await expect(page.getByRole("option", { name: "e2e-fast" })).toHaveCount(1);
+  await page.getByLabel("preset", { exact: true }).selectOption({ label: "e2e-fast" });
+  await page.getByLabel("preset name").fill("e2e-renamed");
+  await page.getByRole("button", { name: "RENAME" }).click();
+  await expect(page.getByRole("option", { name: "e2e-renamed" })).toHaveCount(1);
+  await page.getByRole("button", { name: "DELETE" }).click();
+  await expect(page.getByRole("option", { name: "e2e-renamed" })).toHaveCount(0);
+});
+
+test("F8: defaults, cost model, calendar, alerts tabs", async ({ page }) => {
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/");
+  await page.keyboard.press("F8");
+  const cap = page.getByText("DEFAULT CAPITAL").locator("..").locator("input");
+  await expect(cap).toHaveValue(/\d+/); // defaults loaded
+  await cap.fill("750000");
+  await page.getByRole("button", { name: "SAVE DEFAULTS" }).click();
+  await expect(page.getByText("Defaults saved")).toBeVisible();
+  await page.getByRole("button", { name: "COST MODEL" }).click();
+  await expect(page.getByText(/Indicative modelled cost of a ₹10L/)).toBeVisible();
+  const f = page.getByLabel("brokerage_cap_intraday");
+  await f.fill("25");
+  await page.locator(".panel", { hasText: "EQUITY INTRADAY" }).getByRole("button", { name: "SAVE" }).click();
+  await expect(page.getByText("equity_intraday saved")).toBeVisible();
+  await page.locator(".panel", { hasText: "EQUITY INTRADAY" }).getByRole("button", { name: "RESET" }).click();
+  await expect(page.getByText("equity_intraday reset to defaults")).toBeVisible();
+  await page.getByRole("button", { name: "CALENDAR" }).click();
+  await expect(page.getByText(/NSE HOLIDAYS/)).toBeVisible();
+  await page.getByRole("button", { name: "ALERTS" }).click();
+  await expect(page.getByText(/SMTP/).first()).toBeVisible();
+  await page.getByText("Order fills").locator("input").check();
+  await page.getByRole("button", { name: "SAVE", exact: true }).click();
+  await expect(page.getByText("Alert settings saved")).toBeVisible();
+  // the new default pre-fills the Backtest Lab
+  await page.keyboard.press("F4");
+  await expect(page.getByText("INITIAL CAPITAL").locator("..").locator("input")).toHaveValue("750000");
+});
+
+test("F5: blotter filters live in the URL and survive a reload; F7 shows alert history", async ({ page }) => {
+  await page.goto("/?status=filled&mode=paper");
+  await page.keyboard.press("F5");
+  await expect(page.getByLabel("status")).toHaveValue("filled");
+  await expect(page.getByLabel("mode")).toHaveValue("paper");
+  await page.getByLabel("symbol").fill("GOLD");
+  await page.reload();
+  await page.keyboard.press("F5");
+  await expect(page.getByLabel("symbol")).toHaveValue("GOLD");
+  await page.keyboard.press("F7");
+  await expect(page.locator(".panel-head", { hasText: "ALERT HISTORY" })).toBeVisible();
+  await expect(page.getByText(/KILL SWITCH ENGAGED/).first()).toBeVisible({ timeout: 10_000 }); // from the kill drill above
 });

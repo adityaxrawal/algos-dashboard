@@ -16,7 +16,13 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   const strategies = strategiesQ.data?.items ?? [];
   const [strategyId, setStrategyId] = useState("");
   const [params, setParams] = useState<Record<string, unknown>>({});
+  const [mode, setMode] = useState<"paper" | "live">("paper");
   const [capital, setCapital] = useState("1000000");
+  const [session, setSession] = useState<Record<string, string>>({});
+  const settingsQ = useQuery({ queryKey: ["v1", "settings"], queryFn: v1.settings });
+  useEffect(() => {
+    if (settingsQ.data) setCapital(settingsQ.data.defaults.default_capital); // SET-02 default pre-fills new deployments
+  }, [settingsQ.data]);
   const [risk, setRisk] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
   const [q, setQ] = useState("");
@@ -34,6 +40,11 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
     if (schemaQ.data) setParams({ ...schemaQ.data.defaults });
   }, [schemaQ.data]);
 
+  const presetsQ = useQuery({
+    queryKey: ["v1", "presets", strategyId],
+    queryFn: () => v1.presets(strategyId),
+    enabled: Boolean(strategyId),
+  });
   const searchQ = useQuery({
     queryKey: ["v1", "instrument-search", q],
     queryFn: () => v1.instruments({ q, limit: 8 }),
@@ -52,14 +63,16 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
     mutationFn: () => {
       const riskNum: Record<string, number> = {};
       for (const [k, v] of Object.entries(risk)) if (v !== "") riskNum[k] = Number(v);
+      const sess = Object.fromEntries(Object.entries(session).filter(([, v]) => v));
       return v1.createDeployment({
         strategy_id: strategyId,
-        mode: "paper",
+        mode,
         params,
         instrument_ids: picked.map((p) => p.instrument_id),
         capital,
         risk: riskNum,
-      });
+        ...(Object.keys(sess).length ? { session: sess } : {}),
+      } as Parameters<typeof v1.createDeployment>[0]);
     },
     onSuccess: (d) => {
       showToast(`Created ${d.deployment_id}`, "ok");
@@ -75,7 +88,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
 
   return (
     <div className="panel">
-      <div className="panel-head"><span>NEW PAPER DEPLOYMENT</span></div>
+      <div className="panel-head"><span>NEW DEPLOYMENT</span></div>
       <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
         {noStrategies && (
@@ -88,6 +101,25 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             <label style={col}>{lbl("STRATEGY")}
               <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
                 {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
+              </select>
+            </label>
+            <label style={col}>{lbl("MODE")}
+              <select className="select" value={mode} onChange={(e) => setMode(e.target.value as "paper" | "live")}>
+                <option value="paper">PAPER (simulated fills)</option>
+                <option value="live">LIVE (real money)</option>
+              </select>
+            </label>
+            <label style={col}>{lbl("PRESET")}
+              <select
+                className="select"
+                value=""
+                onChange={(e) => {
+                  const pr = presetsQ.data?.items.find((x) => x.preset_id === e.target.value);
+                  if (pr) setParams({ ...(schemaQ.data?.defaults ?? {}), ...pr.params });
+                }}
+              >
+                <option value="">— load a saved preset —</option>
+                {presetsQ.data?.items.map((x) => <option key={x.preset_id} value={x.preset_id}>{x.name}</option>)}
               </select>
             </label>
             <label style={col}>{lbl("CAPITAL ₹")}
@@ -133,13 +165,29 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             </div>
           </div>
           <div style={{ marginTop: 10 }}>
+            {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}
+            <div className="config-form-grid">
+              {(["entry_start", "entry_end", "square_off"] as const).map((k) => (
+                <label key={k} style={col}>{lbl(k.toUpperCase().replace("_", " "))}
+                  <input className="input" placeholder={settingsQ.data?.defaults.session[k] ?? "HH:MM"} value={session[k] ?? ""}
+                    onChange={(e) => setSession({ ...session, [k]: e.target.value })} />
+                </label>
+              ))}
+            </div>
+          </div>
+          {mode === "live" && (
+            <div className="mono neg" style={{ marginTop: 8, fontSize: "var(--fs-chrome)" }}>
+              LIVE: the deployment is only created here. Starting it requires an all-green pre-flight, a typed confirmation and the promotion gate (F2).
+            </div>
+          )}
+          <div style={{ marginTop: 10 }}>
             {lbl("STRATEGY PARAMETERS (from schema)")}
             {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
             {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
           </div>
           <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
             <button className="btn btn-amber" disabled={Boolean(formError) || createM.isPending} onClick={() => createM.mutate()}>
-              {createM.isPending ? "CREATING…" : "CREATE (PAPER)"}
+              {createM.isPending ? "CREATING…" : mode === "live" ? "CREATE (LIVE)" : "CREATE (PAPER)"}
             </button>
             {formError && <span className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>{formError}</span>}
           </div>

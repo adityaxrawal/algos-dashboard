@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, formatError } from "../api/client";
 import { v1 } from "../api/v1";
+import type { StreamFrame } from "../api/v1";
 import type {
   DhanStatus,
   DurableEventDTO,
@@ -22,7 +23,9 @@ interface TerminalStore {
 
   health: HealthDTO | null;
   dhanStatus: DhanStatus | null;
-  backtestNames: string[];
+  /** Newest-first RT-01 `system` channel deltas (cap 50) + the highest seq seen on the shared stream. */
+  systemEvents: StreamFrame[];
+  streamSeq: number;
   jobs: JobRecord[];
   logs: TelemetryEvent[];
   durableEvents: DurableEventDTO[];
@@ -39,6 +42,8 @@ interface TerminalStore {
   setRailOpen: (v: boolean) => void;
   setWsConnected: (v: boolean) => void;
   setStreamConnected: (v: boolean) => void;
+  pushSystemEvent: (f: StreamFrame) => void;
+  setStreamSeq: (n: number) => void;
   showToast: (text: string, level?: "info" | "ok" | "err") => void;
   reportClientError: (err: unknown, context?: string) => void;
 
@@ -59,7 +64,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
 
   health: null,
   dhanStatus: null,
-  backtestNames: [],
+  systemEvents: [],
+  streamSeq: 0,
   jobs: [],
   logs: [],
   durableEvents: [],
@@ -75,6 +81,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   setRailOpen: (railOpen) => set({ railOpen }),
   setWsConnected: (wsConnected) => set({ wsConnected }),
   setStreamConnected: (streamConnected) => set({ streamConnected }),
+  pushSystemEvent: (f) => set((st) => ({ systemEvents: [f, ...st.systemEvents].slice(0, 50) })),
+  setStreamSeq: (streamSeq) => set({ streamSeq }),
 
   showToast: (text, level = "info") => {
     if (_toastTimer !== undefined) {

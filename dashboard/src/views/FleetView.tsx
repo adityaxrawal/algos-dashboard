@@ -8,11 +8,12 @@ import { depKeys } from "../hooks/useDeploymentStream";
 import { useTerminalStore } from "../store/terminalStore";
 import { fmtAge } from "../utils/format";
 import { CreateDeployment } from "./fleet/CreateDeployment";
+import { LiveStartDialog } from "./fleet/LiveStartDialog";
+import { StopDialog } from "./fleet/StopDialog";
 import { DeploymentDetail } from "./fleet/DeploymentDetail";
 
 /**
- * Paper deployments (F1) — DASHBOARD_SPEC §7 on DEP-01..11 + RT-01.
- * Live trading is not available until M6; this page only creates `paper` deployments.
+ * Deployments (F1) — DASHBOARD_SPEC §7/§8 on DEP-01..11 + RT-01: paper, and live behind the typed pre-flight gate.
  */
 
 const STATE_BADGE: Record<DeploymentState, string> = {
@@ -23,6 +24,8 @@ const STARTABLE: DeploymentState[] = ["created", "stopped", "failed"];
 
 function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; onSelect: () => void }) {
   const showToast = useTerminalStore((s) => s.showToast);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [stopOpen, setStopOpen] = useState(false);
   const qc = useQueryClient();
   const act = useMutation({
     mutationFn: (a: "start" | "pause" | "stop") => v1.deploymentAction(d.deployment_id, a),
@@ -38,15 +41,15 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
   const hbAge = d.last_heartbeat_at ? (Date.now() - new Date(d.last_heartbeat_at).getTime()) / 1000 : null;
   const stale = d.state === "running" && hbAge !== null && hbAge > 15;
   const busy = act.isPending || ["preflight", "pausing", "stopping"].includes(d.state);
-  const confirmStop = () => {
-    if (window.confirm(`Stop ${d.deployment_id}? Open intraday positions are squared off.`)) act.mutate("stop");
-  };
+  const live = d.mode === "live";
   return (
-    <div className="kpi-box" style={{ cursor: "pointer", outline: selected ? "1px solid var(--amber)" : undefined }} onClick={onSelect}>
+    <div className="kpi-box" style={{ cursor: "pointer", outline: selected ? "1px solid var(--amber)" : undefined, borderColor: live ? "var(--neg)" : undefined }} onClick={onSelect}>
+      {liveOpen && <LiveStartDialog dep={d} onClose={() => setLiveOpen(false)} />}
+      {stopOpen && <StopDialog dep={d} onClose={() => setStopOpen(false)} />}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <span className="mono cyan">{d.strategy_id}</span>
         <span className={`badge ${STATE_BADGE[d.state]}`}>{d.state.toUpperCase()}</span>
-        <span className="badge badge-muted">PAPER</span>
+        <span className={`badge ${live ? "badge-neg" : "badge-muted"}`}>{live ? "LIVE" : "PAPER"}</span>
         <span style={{ flex: 1 }} />
         <span className={`mono ${stale ? "amber" : "muted"}`} style={{ fontSize: "var(--fs-micro)" }}>
           {d.last_heartbeat_at ? `hb ${fmtAge(d.last_heartbeat_at)}${stale ? " STALE" : ""}` : "no heartbeat"}
@@ -58,8 +61,8 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
       {d.error && <div className="mono neg" style={{ fontSize: "var(--fs-micro)" }}>{d.error}</div>}
       <div style={{ display: "flex", gap: 6, marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
         {STARTABLE.includes(d.state) && (
-          <button className="btn btn-xs btn-amber" disabled={busy} onClick={() => act.mutate("start")}>
-            <Play size={11} /> {d.state === "failed" ? "RETRY" : "START"}
+          <button className={`btn btn-xs ${live ? "btn-neg" : "btn-amber"}`} disabled={busy} onClick={() => (live ? setLiveOpen(true) : act.mutate("start"))}>
+            <Play size={11} /> {live ? "GO LIVE" : d.state === "failed" ? "RETRY" : "START"}
           </button>
         )}
         {d.state === "paused" && (
@@ -71,7 +74,7 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
           <button className="btn btn-xs" disabled={busy} onClick={() => act.mutate("pause")}><Pause size={11} /> PAUSE</button>
         )}
         {["created", "running", "paused", "errored"].includes(d.state) && (
-          <button className="btn btn-xs btn-neg" disabled={busy} onClick={confirmStop}><Square size={11} /> STOP</button>
+          <button className="btn btn-xs btn-neg" disabled={busy} onClick={() => setStopOpen(true)}><Square size={11} /> STOP</button>
         )}
       </div>
     </div>
@@ -81,7 +84,7 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
 export function FleetView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ mode: "paper", limit: 100 }), refetchInterval: 10_000 });
+  const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ limit: 100 }), refetchInterval: 10_000 });
   const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
 
   const items = listQ.data?.items ?? [];
@@ -89,6 +92,9 @@ export function FleetView() {
   const running = items.filter((d) => d.state === "running").length;
   const capital = items.filter((d) => ["running", "paused", "pausing"].includes(d.state)).reduce((a, d) => a + Number(d.capital), 0);
   const ks = riskQ.data?.kill_switch;
+  const hasLive = items.some((d) => d.mode === "live");
+  const reconQ = useQuery({ queryKey: ["v1", "reconciliation"], queryFn: v1.reconciliation, enabled: hasLive, refetchInterval: 15_000 });
+  const recon = reconQ.data;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -97,9 +103,14 @@ export function FleetView() {
           KILL SWITCH ENGAGED since {ks.since} — {ks.reason}. Start/resume is blocked until it is released (F5).
         </div></div>
       )}
-      <div className="panel">
+      {hasLive && recon && recon.status !== "match" && (
+        <div className="panel"><div className="panel-body mono neg" style={{ fontSize: "var(--fs-chrome)" }}>
+          RECONCILIATION {recon.status.toUpperCase()}{recon.stale ? " (STALE)" : ""} — broker vs local differ ({recon.diffs.length} position diff(s)). Resolve or acknowledge on F9 BROKER.
+        </div></div>
+      )}
+      <div className="panel" style={hasLive ? { borderColor: "var(--neg)" } : undefined}>
         <div className="panel-head">
-          <span>PAPER DEPLOYMENTS</span>
+          <span>DEPLOYMENTS{hasLive ? " — LIVE ACTIVE" : " (PAPER)"}</span>
           <button className="btn btn-xs btn-amber" onClick={() => setShowCreate((v) => !v)}>{showCreate ? "CLOSE" : "+ NEW"}</button>
         </div>
         <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -111,7 +122,7 @@ export function FleetView() {
           {listQ.isPending && <div className="mono muted">LOADING…</div>}
           {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
           {listQ.isSuccess && items.length === 0 && (
-            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>No paper deployments yet — create one with “+ NEW”.</div>
+            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>No deployments yet — create one with “+ NEW”.</div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8 }}>
             {items.map((d) => (

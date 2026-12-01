@@ -5,6 +5,7 @@ import { api, formatError } from "../api/client";
 import { v1, type BrokerStatus } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
+import { ReconciliationPanel } from "./broker/ReconciliationPanel";
 
 /**
  * Broker connection (DASHBOARD_SPEC page 1): token status/expiry, renewal,
@@ -69,6 +70,7 @@ export function BrokerView() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <ReconciliationPanel />
       {/* connection status */}
       <div className="panel">
         <div className="panel-head">
