@@ -1,0 +1,13 @@
+{
+  "http_status": 200,
+  "body": {
+    "totalMargin": 340.0,
+    "spanMargin": 0.0,
+    "exposureMargin": 0.0,
+    "availableBalance": 100000.0,
+    "variableMargin": 20.0,
+    "insufficientBalance": 0.0,
+    "brokerage": 0.0,
+    "leverage": "5.00X"
+  }
+}

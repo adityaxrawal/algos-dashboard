@@ -1,0 +1,9 @@
+{
+  "http_status": 200,
+  "body": [
+    {
+      "message": "Something went wrong",
+      "status": "ERROR"
+    }
+  ]
+}

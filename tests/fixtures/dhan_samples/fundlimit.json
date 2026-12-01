@@ -1,0 +1,13 @@
+{
+  "http_status": 200,
+  "body": {
+    "dhanClientId": "REDACTED_CLIENT_ID",
+    "availabelBalance": 100000.0,
+    "sodLimit": 100000.0,
+    "collateralAmount": 0.0,
+    "receiveableAmount": 0.0,
+    "utilizedAmount": 0.0,
+    "blockedPayoutAmount": 0.0,
+    "withdrawableBalance": 100000.0
+  }
+}

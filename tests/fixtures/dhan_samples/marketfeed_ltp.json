@@ -1,0 +1,18 @@
+{
+  "http_status": 200,
+  "body": {
+    "data": {
+      "IDX_I": {
+        "13": {
+          "last_price": 25607.2
+        }
+      },
+      "NSE_EQ": {
+        "1333": {
+          "last_price": 857.25
+        }
+      }
+    },
+    "status": "success"
+  }
+}

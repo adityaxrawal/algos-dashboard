@@ -1,0 +1,6 @@
+{
+  "_comment": "hand-computed: closes [10,10,10,9,8,12,14,13,9,8], fast=2 slow=3 qty=10 CNC, zero costs/slippage, open_k = close_{k-1}. SMA2/SMA3 cross up at bar 5 -> BUY fills at open of bar 6 (12); cross down at bar 8 -> SELL fills at open of bar 9 (9). Net = (9-12)*10 = -30.",
+  "closes": [10, 10, 10, 9, 8, 12, 14, 13, 9, 8],
+  "trades": [{"side": "BUY", "quantity": 10, "entry_price": 12.0, "exit_price": 9.0, "net_pnl": -30.0}],
+  "final_equity": 999970.0
+}

@@ -1,0 +1,170 @@
+{
+  "http_status": 200,
+  "body": {
+    "data": {
+      "IDX_I": {
+        "13": {
+          "52_week_high": 0,
+          "52_week_low": 0,
+          "average_price": 0,
+          "buy_quantity": 0,
+          "depth": {
+            "buy": [
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              }
+            ],
+            "sell": [
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              }
+            ]
+          },
+          "last_price": 25607.2,
+          "last_quantity": 0,
+          "last_trade_time": "27/11/2026 19:01:12",
+          "lower_circuit_limit": 0,
+          "net_change": 0,
+          "ohlc": {
+            "open": 25839.25,
+            "close": 25607.2,
+            "high": 25909.15,
+            "low": 25565.9
+          },
+          "oi": 0,
+          "oi_day_high": 0,
+          "oi_day_low": 0,
+          "sell_quantity": 0,
+          "upper_circuit_limit": 0,
+          "volume": 0
+        }
+      },
+      "NSE_EQ": {
+        "1333": {
+          "52_week_high": 1017.5,
+          "52_week_low": 669.2,
+          "average_price": 862.06,
+          "buy_quantity": 1947,
+          "depth": {
+            "buy": [
+              {
+                "quantity": 1947,
+                "orders": 35,
+                "price": 857.25
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              }
+            ],
+            "sell": [
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              },
+              {
+                "quantity": 0,
+                "orders": 0,
+                "price": 0
+              }
+            ]
+          },
+          "last_price": 857.25,
+          "last_quantity": 50,
+          "last_trade_time": "27/11/2026 15:59:52",
+          "lower_circuit_limit": 833.3,
+          "net_change": 0,
+          "ohlc": {
+            "open": 857.9,
+            "close": 857.25,
+            "high": 866.25,
+            "low": 855.3
+          },
+          "oi": 0,
+          "oi_day_high": 0,
+          "oi_day_low": 0,
+          "sell_quantity": 0,
+          "upper_circuit_limit": 884.8,
+          "volume": 32950848
+        }
+      }
+    },
+    "status": "success"
+  }
+}

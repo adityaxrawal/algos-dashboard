@@ -1,0 +1,7 @@
+{
+  "http_status": 200,
+  "body": {
+    "dhanClientId": "REDACTED_CLIENT_ID",
+    "killSwitchStatus": "INACTIVE"
+  }
+}

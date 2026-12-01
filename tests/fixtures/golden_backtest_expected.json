@@ -1,0 +1,26 @@
+{
+  "description": "Hand-computed golden backtest: GOLD daily bars 2025-02-03..2025-02-14, zero costs, zero slippage, CNC. Strategy buys 10 at/above close 102 and sells 10 at/above close 105, exactly once. Orders fill at the NEXT bar's open (engine contract): BUY emitted at bar-2 close (102) fills bar-3 open (102); SELL emitted at bar-5 close (105) fills bar-6 open (105).",
+  "initial_capital": 100000.0,
+  "n_trades": 1,
+  "trades": [
+    {
+      "symbol": "GOLD",
+      "side": "BUY",
+      "quantity": 10,
+      "entry_price": 102.0,
+      "exit_price": 105.0,
+      "gross_pnl": 30.0,
+      "costs": 0.0,
+      "net_pnl": 30.0
+    }
+  ],
+  "final_equity": 100030.0,
+  "final_cash": 100030.0,
+  "equity_curve": {
+    "first": 100000.0,
+    "last": 100030.0,
+    "min": 100000.0,
+    "max": 100030.0
+  },
+  "breakdown_by_year": { "2025": 30.0 }
+}

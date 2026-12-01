@@ -1,0 +1,12 @@
+{
+  "http_status": 200,
+  "body": {
+    "dhanClientId": "REDACTED_CLIENT_ID",
+    "tokenValidity": "28/11/2026 16:33",
+    "activeSegment": "E, D, C, M, ",
+    "ddpi": "Deactive",
+    "mtf": "Deactive",
+    "dataPlan": "Active",
+    "dataValidity": "2026-12-28 23:59:59.0"
+  }
+}

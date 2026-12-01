@@ -17,7 +17,7 @@ jobs:
       - name: Install
         run: pip install -e ".[dev,dashboard]" pip-audit
       - name: Lint
-        run: ruff check src
+        run: ruff check src tests
       - name: Import sweep
         run: |
           python -c "
@@ -37,7 +37,8 @@ jobs:
         run: python scripts/check_openapi.py
       - name: Dependency audit (Python)
         run: pip-audit --strict --progress-spinner off || true  # advisory until a baseline of accepted findings exists
-      # pytest is not run here: /tests is gitignored by decision (see CHANGELOG); run `make verify-all` locally.
+      - name: Tests
+        run: pytest -q
 
   frontend:
     runs-on: ubuntu-latest

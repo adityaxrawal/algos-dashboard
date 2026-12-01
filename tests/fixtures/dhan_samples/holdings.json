@@ -1,0 +1,8 @@
+{
+  "http_status": 500,
+  "body": {
+    "errorType": "HOLDING_ERROR",
+    "errorCode": "DH-1111",
+    "errorMessage": "No holdings available"
+  }
+}
