@@ -7,7 +7,9 @@ import { useTerminalStore } from "../../store/terminalStore";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { SchemaForm } from "../backtest/SchemaForm";
 import { RISK_FIELDS } from "../riskFields";
+import { SeriesField } from "../SeriesField";
 import { SizingFields } from "../SizingFields";
+import { parseSeriesNames, seriesError } from "../series";
 import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
 
 /** DEP-01 form: strategy (STR-01) + params (STR-03 schema) + instruments (INS-01) + capital + risk. */
@@ -27,6 +29,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   }, [settingsQ.data]);
   const [risk, setRisk] = useState<Record<string, string>>({});
   const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
+  const [seriesText, setSeriesText] = useState("");
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
   const [q, setQ] = useState("");
 
@@ -60,7 +63,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
       ? "Pick at least one instrument"
       : !(Number(capital) > 0)
         ? "Capital must be > 0"
-        : sizingError(sizing);
+        : sizingError(sizing) ?? seriesError(parseSeriesNames(seriesText));
 
   const createM = useMutation({
     mutationFn: () => {
@@ -75,6 +78,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
         capital,
         risk: riskNum,
         sizing: toPayload(sizing),
+        series: parseSeriesNames(seriesText),
         ...(Object.keys(sess).length ? { session: sess } : {}),
       } as Parameters<typeof v1.createDeployment>[0]);
     },
@@ -170,6 +174,9 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
           </div>
           <div style={{ marginTop: 10 }}>
             <SizingFields value={sizing} onChange={setSizing} />
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <SeriesField value={seriesText} onChange={setSeriesText} />
           </div>
           <div style={{ marginTop: 10 }}>
             {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}

@@ -6,7 +6,7 @@ import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { parseSymbols } from "./universe";
 
-type Tab = "actions" | "universes" | "scan";
+type Tab = "actions" | "universes" | "scan" | "series";
 const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 const lbl = (t: string) => <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{t}</span>;
 const money = (v: number | null) => (v === null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
@@ -191,15 +191,64 @@ function Scan() {
   );
 }
 
+function SeriesTab() {
+  const showToast = useTerminalStore((s) => s.showToast);
+  const qc = useQueryClient();
+  const listQ = useQuery({ queryKey: ["v1", "data-series"], queryFn: v1.dataSeries });
+  const [name, setName] = useState("");
+  const [csv, setCsv] = useState("date,value\n");
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["v1", "data-series"] });
+  const put = useMutation({
+    mutationFn: () => v1.putSeries(name.trim(), csv),
+    onSuccess: (r) => { showToast(`Saved ${r.name}: ${r.rows} rows to ${r.last}`, "ok"); refresh(); },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  const inbox = useMutation({
+    mutationFn: () => v1.importSeriesInbox(),
+    onSuccess: (r) => { showToast(`Inbox: ${r.imported.length} imported, ${r.failed.length} failed${r.failed[0] ? ` (${r.failed[0].file}: ${r.failed[0].error})` : ""}`, r.failed.length ? "err" : "ok"); refresh(); },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  const del = useMutation({ mutationFn: (n: string) => v1.deleteSeries(n), onSuccess: refresh, onError: (e) => showToast(formatError(e), "err") });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="series-tab">
+      <div className="mono muted" style={{ fontSize: "var(--fs-micro)" }}>
+        Daily numbers you own (FII/DII net flows, India VIX, …). Strategies read them with <b>ctx.series(name)</b> and only ever see values dated BEFORE the current day.
+        Dhan has no market-wide FII/DII feed and this platform does not scrape exchange sites — paste an export below, or drop <b>&lt;name&gt;.csv</b> into
+        <b> data/series_inbox/</b> and press IMPORT INBOX.
+      </div>
+      <label style={col}>{lbl("SERIES NAME (lowercase, digits, _)")}<input className="input" data-testid="series-name" placeholder="fii_net" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label style={col}>{lbl("CSV (header: date,value — ISO dates)")}<textarea className="input" data-testid="series-csv" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} style={{ fontFamily: "var(--font-mono)" }} /></label>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn btn-amber" data-testid="series-save" disabled={!name.trim() || put.isPending} onClick={() => put.mutate()}>SAVE / UPDATE SERIES</button>
+        <button className="btn" data-testid="series-inbox" disabled={inbox.isPending} onClick={() => inbox.mutate()}>IMPORT INBOX</button>
+      </div>
+      {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
+      {listQ.data && listQ.data.items.length === 0 && <div className="mono muted">No series stored.</div>}
+      {listQ.data && listQ.data.items.length > 0 && (
+        <table className="term-table">
+          <thead><tr><th>NAME</th><th>ROWS</th><th>FIRST</th><th>LAST</th><th>SOURCE</th><th /></tr></thead>
+          <tbody>
+            {listQ.data.items.map((i) => (
+              <tr key={i.name}><td className="mono cyan">{i.name}</td><td className="mono r">{i.rows}</td><td className="mono">{i.first}</td><td className="mono">{i.last}</td>
+                <td className="mono muted">{i.source}</td>
+                <td><button className="btn btn-xs btn-neg" onClick={() => { if (window.confirm(`Delete series ${i.name}?`)) del.mutate(i.name); }}>DEL</button></td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 /** F6 section: corporate actions (daily-volume basis), point-in-time universes and the liquidity scanner. */
 export function DataIntegrityPanel() {
   const [tab, setTab] = useState<Tab>("actions");
   return (
     <div className="panel" data-testid="data-integrity">
       <div className="panel-head">
-        <span>DATA INTEGRITY — CORPORATE ACTIONS · UNIVERSES · LIQUIDITY</span>
+        <span>DATA INTEGRITY — CORPORATE ACTIONS · UNIVERSES · LIQUIDITY · ALT DATA</span>
         <div style={{ display: "flex", gap: 4 }}>
-          {([["actions", "CORPORATE ACTIONS"], ["universes", "UNIVERSES"], ["scan", "LIQUIDITY SCAN"]] as const).map(([id, label]) => (
+          {([["actions", "CORPORATE ACTIONS"], ["universes", "UNIVERSES"], ["scan", "LIQUIDITY SCAN"], ["series", "ALT DATA"]] as const).map(([id, label]) => (
             <button key={id} className={`btn btn-xs ${tab === id ? "btn-amber" : ""}`} onClick={() => setTab(id)}>{label}</button>
           ))}
         </div>
@@ -208,6 +257,7 @@ export function DataIntegrityPanel() {
         {tab === "actions" && <Actions />}
         {tab === "universes" && <Universes />}
         {tab === "scan" && <Scan />}
+        {tab === "series" && <SeriesTab />}
       </div>
     </div>
   );

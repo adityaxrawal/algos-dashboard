@@ -91,6 +91,7 @@ export interface BacktestBody {
   risk: Record<string, number>;
   sizing?: SizingPayload;
   adjust_volume?: boolean;
+  series?: string[];
   universe?: UniversePayload;
   fno?: FnoPayload;
   fill_model?: FillPayload;
@@ -167,6 +168,7 @@ export interface DeploymentCreateBody {
   capital: string;
   risk: Record<string, number>;
   sizing?: SizingPayload;
+  series?: string[];
 }
 
 export interface ResearchBody {
@@ -300,6 +302,8 @@ export interface ScanRow { symbol: string; eligible: boolean; reason: string; ad
 
 export interface LotSizeRow { symbol: string; effective_from: string; lot_size: number; verified: boolean; source: string; note: string }
 export interface ExpiryRuleRow { underlying: string; kind: "weekly" | "monthly"; effective_from: string; weekday: number; verified: boolean; source: string }
+
+export interface SeriesInfo { name: string; rows: number; first: string; last: string; source: string; updated_at: string }
 
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
@@ -785,6 +789,10 @@ export const v1 = {
     req<void>(`/api/v1/fno/expiry-rules?underlying=${encodeURIComponent(underlying)}&kind=${kind}&effective_from=${effective_from}`, { method: "DELETE" }),
   expiries: (underlying: string, kind: string, start: string, end: string) =>
     req<{ items: string[] }>(`/api/v1/fno/expiries?underlying=${encodeURIComponent(underlying)}&kind=${kind}&start=${start}&end=${end}`),
+  dataSeries: () => req<{ items: SeriesInfo[] }>("/api/v1/data-series"),
+  putSeries: (name: string, csv: string) => req<SeriesInfo>(`/api/v1/data-series/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ csv }) }),
+  deleteSeries: (name: string) => req<void>(`/api/v1/data-series/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  importSeriesInbox: () => req<{ imported: SeriesInfo[]; failed: { file: string; error: string }[] }>("/api/v1/data-series/inbox/import", { method: "POST" }),
   runResearch: (body: ResearchBody) =>
     req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
   researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),
