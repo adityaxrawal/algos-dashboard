@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTerminalStore } from "../../store/terminalStore";
 
 const WORKSPACE_MNEMONICS = [
+  { cmd: "MONITOR", desc: "`: Cockpit — P&L, positions, orders, risk headroom, what needs attention" },
   { cmd: "FLEET", desc: "F1: Paper deployments (create, start, pause, stop, positions, orders, P&L)" },
   { cmd: "STRATEGY", desc: "F2: Strategy library" },
   { cmd: "INSTRUMENTS", desc: "F3: Instrument master search & watchlists" },
@@ -47,6 +48,7 @@ export function CommandPalette() {
       setKillModalOpen(true);
       return;
     }
+    if (clean === "MONITOR" || clean === "HOME") return setWorkspace("MONITOR");
     if (clean === "FLEET" || clean === "F1") return setWorkspace("F1_FLEET");
     if (clean === "STRATEGY" || clean === "F2") return setWorkspace("F2_STRATEGY");
     if (clean === "INSTRUMENTS" || clean === "F3") return setWorkspace("F3_INSTRUMENTS");

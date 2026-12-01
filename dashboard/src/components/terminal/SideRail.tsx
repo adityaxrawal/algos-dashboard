@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Landmark,
   Layers,
+  LayoutDashboard,
   Settings as SettingsIcon,
   Sigma,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import { useTerminalStore } from "../../store/terminalStore";
 import type { WorkspaceId } from "../../types/terminal";
 
 const NAV_ITEMS: { id: WorkspaceId; fkey: string; label: string; icon: typeof Layers }[] = [
+  { id: "MONITOR", fkey: "`", label: "MONITOR", icon: LayoutDashboard },
   { id: "F1_FLEET", fkey: "F1", label: "FLEET", icon: Layers },
   { id: "F2_STRATEGY", fkey: "F2", label: "STRATEGY", icon: Cpu },
   { id: "F3_INSTRUMENTS", fkey: "F3", label: "INSTRUMENTS", icon: SearchIcon },

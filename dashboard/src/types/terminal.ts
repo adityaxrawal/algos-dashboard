@@ -1,4 +1,5 @@
 export type WorkspaceId =
+  | "MONITOR"
   | "F1_FLEET"
   | "F2_STRATEGY"
   | "F3_INSTRUMENTS"

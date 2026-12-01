@@ -17,6 +17,7 @@ import { DataPipelineView } from "./views/DataPipelineView";
 import { AccountView } from "./views/AccountView";
 import { ResearchView } from "./views/research/ResearchView";
 import { FleetView } from "./views/FleetView";
+import { MonitorView } from "./views/monitor/MonitorView";
 import { InstrumentsView } from "./views/InstrumentsView";
 import { LogsView } from "./views/LogsView";
 import { SettingsView } from "./views/SettingsView";
@@ -24,6 +25,7 @@ import { SystemView } from "./views/SystemView";
 import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
 const FKEY_MAP: Record<string, WorkspaceId> = {
+  "`": "MONITOR",
   F1: "F1_FLEET",
   F2: "F2_STRATEGY",
   F3: "F3_INSTRUMENTS",
@@ -131,6 +133,7 @@ function App() {
       <div className="rail-scrim" onClick={() => setRailOpen(false)} />
       <main className="term-main">
         <ErrorBoundary key={workspace} label={workspace}>
+          {workspace === "MONITOR" && <MonitorView />}
           {workspace === "F1_FLEET" && <FleetView />}
           {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
           {workspace === "F3_INSTRUMENTS" && <InstrumentsView />}

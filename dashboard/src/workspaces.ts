@@ -2,6 +2,7 @@ import type { WorkspaceId } from "./types/terminal";
 
 /** Shared workspace list for navigation chrome and the mobile bottom tab bar. */
 export const WORKSPACES: { id: WorkspaceId; fkey: string; label: string }[] = [
+  { id: "MONITOR", fkey: "`", label: "MONITOR" },
   { id: "F1_FLEET", fkey: "F1", label: "FLEET" },
   { id: "F2_STRATEGY", fkey: "F2", label: "STRATEGY" },
   { id: "F3_INSTRUMENTS", fkey: "F3", label: "INSTRUMENTS" },

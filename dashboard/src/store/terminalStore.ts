@@ -40,6 +40,10 @@ interface TerminalStore {
   streamConnected: boolean;
 
   setWorkspace: (ws: WorkspaceId) => void;
+  /** Fleet reads this once on mount/change to open that deployment's detail. */
+  focusDeploymentId: string | null;
+  focusDeployment: (id: string) => void;
+  clearFocusDeployment: () => void;
   setCommandOpen: (v: boolean) => void;
   setHelpOpen: (v: boolean) => void;
   setKillModalOpen: (v: boolean) => void;
@@ -61,7 +65,8 @@ interface TerminalStore {
 }
 
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
-  workspace: "F1_FLEET",
+  workspace: "MONITOR",
+  focusDeploymentId: null,
   commandOpen: false,
   helpOpen: false,
   killModalOpen: false,
@@ -82,6 +87,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   streamConnected: false,
 
   setWorkspace: (workspace) => set({ workspace, railOpen: false }),
+  focusDeployment: (id) => set({ workspace: "F1_FLEET", focusDeploymentId: id, railOpen: false }),
+  clearFocusDeployment: () => set({ focusDeploymentId: null }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
   setKillModalOpen: (killModalOpen) => set({ killModalOpen }),

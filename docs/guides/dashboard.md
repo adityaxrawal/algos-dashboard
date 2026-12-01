@@ -25,6 +25,7 @@ calls), session phase and the status line. `?` opens the keyboard help.
 
 | Key | Page | Main API |
 |---|---|---|
+| ` | Monitor cockpit (landing page) | DEP-01/10, ORD-01, RSK-01/05, BRK reconciliation, MKT-01 |
 | F1 | Deployments (paper + live) | DEP-01..12, RT-01 |
 | F2 | Strategy library, presets, promotion gate | STR-01..09 |
 | F3 | Instruments & watchlists | INS-01..08 |
@@ -37,6 +38,15 @@ calls), session phase and the status line. `?` opens the keyboard help.
 | F10 | System health, jobs, stream | SYS-01..07, RT-01 |
 | F11 | Account (funds, holdings, positions, orders, trades) | ACC-01..06 |
 | F12 | Research: optimiser, walk-forward, overfitting statistics | RES-01..04, STR-03 |
+
+## Monitor (`` ` `` key, landing page)
+The "am I OK right now?" screen. Read-only: every action deep-links to Fleet, Blotter or Broker. Layout: a KPI strip (paper P&L, live
+P&L, combined, exposure at cost, running, orders today); **Deployments** (live first, P&L, positions, capital, heartbeat — a row
+click opens that deployment's Fleet detail); **Open positions** across active deployments (biggest exposure first, exact
+decimal exposure); **Working orders** and **Recent fills** (today); and a right rail: **Needs attention** (kill switch, errored or
+stale deployments, broker reconciliation mismatch/stale, missing credentials; critical first), **Risk headroom** gauges,
+**Market hours** (NSE equity / F&O, IST; weekends only, holidays live in Settings → Calendar) and recent risk events. A missing
+P&L shows `—`, never a made-up 0. Orders-today uses the UTC date, like the Blotter's range filter.
 
 ## F1 Deployments
 Create (mode paper/live, strategy + params from the STR-03 schema, preset loader, instruments, capital pre-filled from

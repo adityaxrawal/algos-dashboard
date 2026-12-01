@@ -62,6 +62,7 @@ test("F12: optimise a parameter, get overfitting statistics and a verdict", asyn
 test("F1: create → start → pause → resume → stop a paper deployment", async ({ page }) => {
   page.on("dialog", (d) => void d.accept());
   await page.goto("/");
+  await page.keyboard.press("F1"); // the app lands on Monitor
   await page.getByRole("button", { name: "+ NEW" }).click();
   await page.getByPlaceholder("RELIANCE").fill("GOLD");
   await page.getByRole("button", { name: /\+ GOLD/ }).click();
@@ -79,6 +80,14 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await expect(card.getByText("PAUSED")).toBeVisible();
   await card.getByRole("button", { name: "RESUME" }).click();
   await expect(card.getByText("RUNNING")).toBeVisible();
+  // P2: the Monitor cockpit lists it (state + P&L column) and a row click deep-links to its Fleet detail
+  await page.keyboard.press("`");
+  const mrow = page.locator(".monitor .term-table tr", { hasText: "reference-sma" }).first();
+  await expect(mrow).toContainText("RUNNING");
+  await expect(page.locator(".monitor .kpi-label", { hasText: "PAPER P&L" })).toBeVisible();
+  await mrow.click();
+  await expect(page.locator(".panel-head", { hasText: "DEPLOYMENTS" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "POSITIONS", exact: true })).toBeVisible(); // detail opened by the deep link
   // detail tabs render with live data paths
   await card.click();
   for (const t of ["POSITIONS", "ORDERS", "PNL", "DRIFT", "LOGS", "OVERVIEW"]) {
@@ -133,6 +142,7 @@ test("F5: kill switch needs typed KILL / RELEASE; engage blocks starting", async
 
 test("F1: live deployment — pre-flight green, typed confirmation, start, stop & hold", async ({ page }) => {
   await page.goto("/");
+  await page.keyboard.press("F1"); // the app lands on Monitor
   const card = page.locator(".kpi-box", { hasText: "LIVE" }).filter({ hasText: "reference-sma" }).first();
   await card.getByRole("button", { name: "GO LIVE" }).click();
   const dlg = page.getByRole("dialog", { name: /GO LIVE/ });
@@ -342,6 +352,7 @@ test("F8 FNO: verify against the Dhan master reports a changed lot size", async 
 
 test("F1: an F&O deployment needs its underlying among the instruments, and stores the F&O block + overnight opt-in", async ({ page }) => {
   await page.goto("/");
+  await page.keyboard.press("F1"); // the app lands on Monitor
   await page.getByRole("button", { name: "+ NEW" }).click();
   await page.getByPlaceholder("RELIANCE").fill("GOLD");
   await page.getByRole("button", { name: /\+ GOLD/ }).click();

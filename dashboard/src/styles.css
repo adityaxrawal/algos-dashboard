@@ -1370,3 +1370,21 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 }
 .kill-banner { background: var(--neg); color: #fff; }
 .kill-banner .btn { border-color: #fff; color: #fff; }
+
+/* ============================================================
+   Monitor cockpit — redesign P2
+   ============================================================ */
+.monitor { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.monitor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-3); align-items: start; min-width: 0; }
+.monitor-main, .monitor-rail { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.monitor-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.monitor .panel .table-wrap { flex: 0 1 auto; max-height: 260px; } /* content-height panels: a flex-basis of 0 would collapse the table */
+.empty-note { padding: var(--sp-3); }
+.term-table tr.clickable { cursor: pointer; }
+.attention-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.attention-list li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; min-width: 0; }
+.session-row { justify-content: space-between; }
+.session-next { min-width: 90px; text-align: right; }
+@media (max-width: 1100px) { .monitor-grid { grid-template-columns: minmax(0, 1fr); } .monitor-pair { grid-template-columns: minmax(0, 1fr); } }
+/* panels keep natural height and the page scrolls (a shrunk panel hides its rows under the next one) */
+.monitor > *, .monitor-grid, .monitor-main > *, .monitor-rail > * { flex-shrink: 0; }

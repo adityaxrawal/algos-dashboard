@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, Square } from "lucide-react";
 import { formatError } from "../api/client";
@@ -84,6 +84,14 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
 export function FleetView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const focusId = useTerminalStore((s) => s.focusDeploymentId);
+  const clearFocus = useTerminalStore((s) => s.clearFocusDeployment);
+  useEffect(() => {
+    if (focusId) {
+      setSelectedId(focusId); // deep link from Monitor
+      clearFocus();
+    }
+  }, [focusId, clearFocus]);
   const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ limit: 100 }), refetchInterval: 10_000 });
   const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
 
