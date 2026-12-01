@@ -57,6 +57,7 @@ class PendingOrder:
     emitted_at: pd.Timestamp
     instrument: Instrument
     bars_held: int = 0
+    ref_price: float = 0.0  # fill price before slippage/spread, set when the order fills
 
 
 def _bump_day(skip_log: dict[str, dict[str, int]], ts, reason: str, count: int = 1) -> None:
@@ -798,6 +799,10 @@ class BacktestEngine:
             order.intent = replace(order.intent, quantity=allowed)
         return True
 
+    def _slip(self, order: PendingOrder, ref: float, side: str, tick: float, extra: float) -> float:
+        order.ref_price = float(ref)
+        return self.costs.slippage_price(ref, side, tick_size=tick, extra_pct=extra)
+
     def _try_fill(self, order: PendingOrder, bar: pd.Series, ts: pd.Timestamp) -> float | None:
         intent = order.intent
         side = intent.side
@@ -813,14 +818,14 @@ class BacktestEngine:
         extra = self._extra_slip_pct(order.instrument.symbol, bar)
         if intent.order_type == OrderType.MARKET:
             base = float(bar["close"]) if self.fill.fill_price == "close" else o
-            return self.costs.slippage_price(base, side.value, tick_size=tick, extra_pct=extra)
+            return self._slip(order, base, side.value, tick, extra)
 
         if intent.order_type == OrderType.LIMIT and intent.limit_price is not None:
             lim = intent.limit_price
             if side == Side.BUY and low <= lim:
-                return self.costs.slippage_price(min(o, lim), side.value, tick_size=tick, extra_pct=extra)
+                return self._slip(order, min(o, lim), side.value, tick, extra)
             if side == Side.SELL and high >= lim:
-                return self.costs.slippage_price(max(o, lim), side.value, tick_size=tick, extra_pct=extra)
+                return self._slip(order, max(o, lim), side.value, tick, extra)
             return None
 
         if intent.order_type in (OrderType.STOP_MARKET, OrderType.STOP_LIMIT) and intent.stop_price is not None:
@@ -839,7 +844,7 @@ class BacktestEngine:
                     if high < lim:
                         return None  # bar never traded back up to limit
                     raw = lim
-            return self.costs.slippage_price(raw, side.value, tick_size=tick, extra_pct=extra)
+            return self._slip(order, raw, side.value, tick, extra)
         return None
 
     def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp) -> None:
@@ -988,6 +993,7 @@ class BacktestEngine:
                 "side": intent.side.value,
                 "quantity": qty,
                 "price": price,
+                "ref_price": order.ref_price or price,
                 "tag": intent.tag,
                 "costs": total_cost,
                 **cost_breakdown,

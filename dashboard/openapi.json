@@ -2686,6 +2686,58 @@
         "summary": "Get Backtest"
       }
     },
+    "/api/v1/backtests/{run_id}/analytics": {
+      "get": {
+        "description": "BT-12 — rolling Sharpe/vol, benchmark-relative stats, regime attribution, MAE/MFE and cost attribution.",
+        "operationId": "backtest_analytics_api_v1_backtests__run_id__analytics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 63,
+              "title": "Window",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Backtest Analytics Api V1 Backtests  Run Id  Analytics Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Backtest Analytics"
+      }
+    },
     "/api/v1/backtests/{run_id}/clone": {
       "post": {
         "description": "BT-08 — clone a run with partial parameter overrides → new 202 run.",
@@ -3462,6 +3514,59 @@
           }
         },
         "summary": "Live Confirmation"
+      }
+    },
+    "/api/v1/deployments/{deployment_id}/drift": {
+      "get": {
+        "description": "DEP-13 — does this deployment's execution match what the backtest assumed (slippage, costs, trade count, expectancy)?",
+        "operationId": "deployment_drift_api_v1_deployments__deployment_id__drift_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "finished backtest to compare against",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "finished backtest to compare against",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Deployment Drift Api V1 Deployments  Deployment Id  Drift Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deployment Drift"
       }
     },
     "/api/v1/deployments/{deployment_id}/logs": {

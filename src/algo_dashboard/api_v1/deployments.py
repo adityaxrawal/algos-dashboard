@@ -199,6 +199,14 @@ def deployment_positions(deployment_id: str) -> dict[str, Any]:
     return page(get_service().positions(deployment_id), None, False)
 
 
+@router.get("/deployments/{deployment_id}/drift")
+def deployment_drift(deployment_id: str, run_id: str = Query(..., description="finished backtest to compare against")) -> dict[str, Any]:
+    """DEP-13 — does this deployment's execution match what the backtest assumed (slippage, costs, trade count, expectancy)?"""
+    from ..services import drift
+
+    return drift.drift_report(db(), data_dir(), deployment_id, run_id)
+
+
 @router.get("/deployments/{deployment_id}/pnl")
 def deployment_pnl(deployment_id: str, since: str | None = None) -> dict[str, Any]:
     """DEP-10"""

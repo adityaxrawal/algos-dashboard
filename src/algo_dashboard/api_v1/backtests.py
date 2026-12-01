@@ -10,6 +10,7 @@ import pandas as pd
 from fastapi import APIRouter, Response
 
 from ..errors import AppError
+from ..services import analytics as analytics_svc
 from ..services import backtest as bt_svc
 from ..strategies import registry as strategy_registry
 from .common import data_dir, db, decode_cursor, encode_cursor, now_iso, page, runner
@@ -167,6 +168,12 @@ def backtest_metrics(run_id: str) -> dict[str, Any]:
         "skipped_trades": manifest.get("skipped_trades") or {},
         "rejected_count": manifest.get("rejected_count"),
     }
+
+
+@router.get("/backtests/{run_id}/analytics")
+def backtest_analytics(run_id: str, window: int = 63) -> dict[str, Any]:
+    """BT-12 — rolling Sharpe/vol, benchmark-relative stats, regime attribution, MAE/MFE and cost attribution."""
+    return analytics_svc.run_analytics(data_dir(), run_id, window)
 
 
 @router.get("/backtests/{run_id}/export")

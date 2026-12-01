@@ -152,6 +152,7 @@ metadata; `ACC-06` refreshes the local cache.
 | BT-09 | GET `/api/v1/backtests/compare` | side-by-side metrics `?ids=a,b,c` (≤ 6) | — → `{runs:[{id, config, metrics}]}` | `INVALID_PARAMS` | Sync |
 | BT-10 | DELETE `/api/v1/backtests/{id}` | delete run + artifacts | — → `204` | `NOT_FOUND` | Sync |
 | BT-11 | POST `/api/v1/backtests/{id}/monte-carlo` | resample a finished run (`method` shuffle\|bootstrap\|block, `source` trades\|daily, `n_sims`, `seed`, `dd_threshold`) | `MonteCarloRequest` → final-return and max-drawdown percentiles, `prob_loss`, `prob_drawdown_exceeds` | `NOT_FOUND`, `INVALID_PARAMS` (< 2 returns, bad method) | Sync |
+| BT-12 | GET `/api/v1/backtests/{id}/analytics` | post-run analytics `?window=63` (2–500 days): `rolling` Sharpe/vol, `benchmark` (beta, alpha, correlation, tracking error, information ratio, up/down capture; needs the run's `benchmark`), `regimes` (trend bull/bear and volatility high/low from the benchmark, else the first traded symbol), `excursions` (MAE/MFE/capture per trade + summary), `costs` (ideal → slippage → charges → net) | — → analytics JSON | `NOT_FOUND`, `INVALID_PARAMS` | Sync |
 
 ### Research runs (`RES-*`)
 
@@ -223,6 +224,7 @@ Both steps require `Idempotency-Key`.
 | ID | Method & path | Purpose |
 |---|---|---|
 | DEP-12 | POST `/api/v1/deployments/{id}/confirmations` | live step 2: body `{typed: "<strategy_id> LIVE"}` → one-time `confirm_token` (60 s, audited). Requires a green pre-flight; `Idempotency-Key` |
+| DEP-13 | GET `/api/v1/deployments/{id}/drift` | compare a paper/live deployment with a finished backtest over the deployment's own calendar window: `live` and `backtest` metrics (trades, win rate, avg net P&L, avg charges, avg slippage bps, trades/day) and `flags` (`slippage`, `costs`, `trade_count`, `win_rate`, `expectancy`, `strategy`; levels info/warn/bad; fewer than 5 live trades → a single `sample` info flag) | `?run_id=` (required) → `{comparable, reason, window, live, backtest, flags}` | `NOT_FOUND` (deployment or run) | Sync |
 | DEP-04 (live) | POST `/api/v1/deployments/{id}/start` | body `{confirm_token}`; errors: `403 FORBIDDEN` (live flag off), `412` (any gate failed — `details.checks` lists them), `409` (already active). Resuming a paused live deployment re-runs the gates, not the token |
 | DEP-06 (stop) | POST `.../stop` | body `{square_off?: bool}` — `false` leaves positions open (paper restores them on restart; live leaves them at the broker) |
 | RSK-03/04 | kill switch | engage body `{reason, layers?: [1,2,3], confirm?: "KILL"}`; release body `{reason, confirm?: "RELEASE"}` — with live exposure release needs `RELEASE` and a clean fresh reconciliation (`412` otherwise) |

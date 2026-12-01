@@ -754,6 +754,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backtests/{run_id}/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Backtest Analytics
+         * @description BT-12 — rolling Sharpe/vol, benchmark-relative stats, regime attribution, MAE/MFE and cost attribution.
+         */
+        get: operations["backtest_analytics_api_v1_backtests__run_id__analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backtests/{run_id}/clone": {
         parameters: {
             query?: never;
@@ -1077,6 +1097,26 @@ export interface paths {
          * @description Step 2 of the live start flow: typed "<strategy_id> LIVE" → one-time `confirm_token` (TTL 60 s, audited).
          */
         post: operations["live_confirmation_api_v1_deployments__deployment_id__confirmations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployments/{deployment_id}/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deployment Drift
+         * @description DEP-13 — does this deployment's execution match what the backtest assumed (slippage, costs, trade count, expectancy)?
+         */
+        get: operations["deployment_drift_api_v1_deployments__deployment_id__drift_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3848,6 +3888,41 @@ export interface operations {
             };
         };
     };
+    backtest_analytics_api_v1_backtests__run_id__analytics_get: {
+        parameters: {
+            query?: {
+                window?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     clone_backtest_api_v1_backtests__run_id__clone_post: {
         parameters: {
             query?: never;
@@ -4381,6 +4456,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deployment_drift_api_v1_deployments__deployment_id__drift_get: {
+        parameters: {
+            query: {
+                /** @description finished backtest to compare against */
+                run_id: string;
+            };
+            header?: never;
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
