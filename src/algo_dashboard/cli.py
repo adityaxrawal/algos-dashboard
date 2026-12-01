@@ -205,6 +205,26 @@ def cmd_new_strategy(args, settings: Settings | None) -> None:
               f"  4) `make verify`  — then backtest in F4 and research in F12.")
 
 
+def cmd_report(args, settings: Settings) -> None:
+    from datetime import date as _date
+
+    from .clock import RealClock
+    from .db import Database
+    from .services import reports
+
+    db = Database(settings.data_dir / "algo.db")
+    day = _date.fromisoformat(args.date) if args.date else RealClock().today_ist()
+    if args.send:
+        out = reports.send_report(db, settings, day, args.period)
+        if args.flush:
+            from .execution.email_outbox import AlertOutbox
+
+            out["flush"] = AlertOutbox(db, settings).flush()
+        print(json.dumps(out, indent=2))
+    else:
+        print(reports.render_text(reports.build_report(db, day, args.period)))
+
+
 def cmd_eod_report(args, settings: Settings) -> None:
     from .ops import run_daily_maintenance
 
@@ -289,6 +309,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root", default=None, help="repository root to write into (default: this checkout)")
     p.add_argument("--dry-run", action="store_true", help="list the files without writing them")
     p.set_defaults(func=cmd_new_strategy)
+
+    p = sub.add_parser("report", help="print the daily/weekly report, or --send it as an HTML email")
+    p.add_argument("--period", default="daily", choices=["daily", "weekly"])
+    p.add_argument("--date", default=None, help="YYYY-MM-DD (default today IST)")
+    p.add_argument("--send", action="store_true", help="queue as an HTML email through the SMTP outbox")
+    p.add_argument("--flush", action="store_true", help="with --send: deliver the outbox immediately")
+    p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("eod-report", help="run EOD summary report, backup, log rotation, and optional outbox flush")
     p.add_argument("--flush-alerts", action="store_true", help="deliver pending SMTP alerts in SQLite outbox")

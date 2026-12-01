@@ -147,7 +147,13 @@ class AlertOutbox:
                 msg["Subject"] = f"[ALGOD:{str(row['severity']).upper()}] {row['subject']}"
                 msg["From"] = cfg.smtp_user or "algo-dashboard@localhost"
                 msg["To"] = ", ".join(recipients)
-                msg.set_content(str(row["body"]))
+                body = str(row["body"])
+                if "\n<!--html-->\n" in body:  # reports: plain text first, HTML alternative after the marker
+                    plain, html_part = body.split("\n<!--html-->\n", 1)
+                    msg.set_content(plain)
+                    msg.add_alternative(html_part, subtype="html")
+                else:
+                    msg.set_content(body)
 
                 try:
                     send_fn(cfg, msg)

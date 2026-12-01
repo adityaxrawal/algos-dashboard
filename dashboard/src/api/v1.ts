@@ -307,6 +307,13 @@ export interface SeriesInfo { name: string; rows: number; first: string; last: s
 
 export interface ScaffoldPreview { name: string; kind: string; command: string; files: { path: string; content: string }[] }
 
+export interface ReportDeployment { deployment_id: string; strategy_id: string; mode: string; state: string; n_trades: number; gross_pnl: number; costs: number; net_pnl: number; win_rate_pct: number | null; avg_slippage_bps: number | null }
+export interface ReportData {
+  period: string; window: { from: string; to: string }; deployments: ReportDeployment[];
+  totals: { n_trades: number; gross_pnl: number; costs: number; net_pnl: number };
+  kill_switch_events: { layer: number; action: string; reason: string; ts_utc: string }[]; error_logs: number;
+}
+
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
 
@@ -797,6 +804,8 @@ export const v1 = {
   importSeriesInbox: () => req<{ imported: SeriesInfo[]; failed: { file: string; error: string }[] }>("/api/v1/data-series/inbox/import", { method: "POST" }),
   scaffoldPreview: (name: string, kind: string) =>
     req<ScaffoldPreview>("/api/v1/strategies/scaffold", { method: "POST", body: JSON.stringify({ name, kind }) }),
+  report: (period: string, date?: string) => req<ReportData>(`/api/v1/reports?period=${period}${date ? `&date=${date}` : ""}`),
+  sendReport: (period: string, date?: string) => req<{ queued: boolean; subject: string }>(`/api/v1/reports/send?period=${period}${date ? `&date=${date}` : ""}`, { method: "POST" }),
   runResearch: (body: ResearchBody) =>
     req<{ run_id: string; job_id: string }>("/api/v1/research", { method: "POST", body: JSON.stringify(body) }),
   researchList: () => req<{ items: ResearchRow[] }>("/api/v1/research"),

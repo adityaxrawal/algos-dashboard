@@ -330,3 +330,15 @@ test("F2: previewing a new strategy shows the CLI command and generated files, a
   await expect(page.getByText("src/algo_dashboard/strategies/e2e_demo/strategy.py", { exact: true })).toBeVisible();
   await expect(page.getByText("tests/fixtures/golden_e2e_demo_expected.json", { exact: true })).toBeVisible();
 });
+
+
+test("F7: the report panel shows totals and queues an email once", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F7");
+  await expect(page.getByTestId("report-panel")).toBeVisible();
+  await expect(page.getByTestId("report-total")).toContainText("trades");
+  await page.getByTestId("report-period").selectOption("weekly");
+  await expect(page.getByTestId("report-total")).toContainText(" to ");
+  await page.getByTestId("report-send").click();
+  await expect(page.getByText(/Queued: Weekly report/)).toBeVisible();
+});

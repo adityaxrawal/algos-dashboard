@@ -2,6 +2,7 @@ import { useState } from "react";
 import { TablePanel } from "../components/terminal/TablePanel";
 import { useTerminalStore } from "../store/terminalStore";
 import { AlertHistory } from "./logs/AlertHistory";
+import { ReportPanel } from "./logs/ReportPanel";
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: "badge-neg",
@@ -129,6 +130,7 @@ export function LogsView() {
           </table>
         </div>
       </div>
+      <ReportPanel />
       <AlertHistory />
     </div>
   );

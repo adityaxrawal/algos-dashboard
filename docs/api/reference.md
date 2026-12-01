@@ -507,4 +507,6 @@ inbox folder `<data_dir>/series_inbox/<name>.csv`). Deployments take `series` to
 | SER-02 | PUT `/api/v1/data-series/{name}` | create / upsert-by-date from CSV text (`date,value`, ISO dates, finite numbers, no duplicate dates) | `{csv}` → `{name, rows, first, last, source}` | `INVALID_PARAMS` | Sync |
 | SER-03 | DELETE `/api/v1/data-series/{name}` | delete | — → `204` | `NOT_FOUND` | Sync |
 | SER-04 | POST `/api/v1/data-series/inbox/import` | import every `*.csv` in the inbox (successes move to `done/`, failures stay with their error) | — → `{imported, failed}` | — | Sync |
+| RPT-01 | GET `/api/v1/reports` | per-deployment P&L, costs, win rate, slippage, kill-switch events and error count for a UTC-day window | query `period=daily\|weekly`, `date=YYYY-MM-DD` (default today IST) → `{period, window, deployments[], totals, kill_switch_events[], error_logs}` | `INVALID_PARAMS` | Sync |
+| RPT-02 | POST `/api/v1/reports/send` | queue the same report as an HTML+text email via the SMTP outbox (once per period/day while pending) | same query → `{queued, alert_id, subject}` | `INVALID_PARAMS` | Sync |
 
