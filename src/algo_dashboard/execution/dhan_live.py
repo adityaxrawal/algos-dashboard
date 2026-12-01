@@ -91,6 +91,38 @@ class DhanHttpAdapter:
         raw = self.client.place_order(payload)
         return {"status": "success", "data": raw} if "orderId" in raw else raw
 
+    def place_super_order(
+        self,
+        *,
+        security_id: str,
+        exchange_segment: str,
+        transaction_type: str,
+        quantity: int,
+        order_type: str,
+        product_type: str,
+        price: float,
+        target_price: float,
+        stop_loss_price: float,
+        trailing_jump: float = 0.0,
+        tag: str | None = None,
+    ) -> dict:
+        payload = {
+            "transactionType": transaction_type,
+            "exchangeSegment": exchange_segment,
+            "productType": product_type,
+            "orderType": order_type,
+            "securityId": str(security_id),
+            "quantity": int(quantity),
+            "price": float(price),
+            "targetPrice": float(target_price),
+            "stopLossPrice": float(stop_loss_price),
+            "trailingJump": float(trailing_jump),
+        }
+        if tag:
+            payload["correlationId"] = str(tag)[:30]
+        raw = self.client.place_super_order(payload)
+        return {"status": "success", "data": raw} if "orderId" in raw else raw
+
     def modify_order(
         self,
         *,
@@ -233,6 +265,13 @@ class DhanBroker(Broker):
             )
         if (blocked := self._margin_gate(intent, instrument, ref_price, segment)) is not None:
             return OrderResult(False, "", blocked)
+        use_super = self.supports_super_order(intent)
+        levels: tuple[float, float, float] | None = None
+        if use_super:
+            checked = self._super_levels(intent, float(intent.limit_price or ref_price))
+            if isinstance(checked, str):
+                return OrderResult(False, "", checked)  # never send a nonsensical bracket
+            levels = checked
         # Dhan de-duplicates on correlationId, so it must be unique per ORDER (strategy tags repeat across an
         # entry and its exit — reusing the tag made the exit a silent no-op that echoed the entry). It stays
         # stable across the retries/reconcile lookups inside this one place() call, which is what makes
@@ -248,18 +287,26 @@ class DhanBroker(Broker):
         trigger = float(intent.stop_price or 0)
 
         try:
-            raw = self._dhan.place_order(
-                security_id=str(instrument.security_id),
-                exchange_segment=segment,
-                transaction_type=intent.side.value,
-                quantity=int(intent.quantity),
-                order_type=order_type,
-                product_type=intent.product.value,
-                price=price,
-                trigger_price=trigger,
-                validity="DAY",
-                tag=corr_id,
-            )
+            if use_super and levels is not None:
+                raw = self._dhan.place_super_order(
+                    security_id=str(instrument.security_id), exchange_segment=segment, transaction_type=intent.side.value,
+                    quantity=int(intent.quantity), order_type="LIMIT" if order_type == "LIMIT" else "MARKET",
+                    product_type=intent.product.value, price=float(intent.limit_price or ref_price), target_price=levels[0],
+                    stop_loss_price=levels[1], trailing_jump=levels[2], tag=corr_id,
+                )
+            else:
+                raw = self._dhan.place_order(
+                    security_id=str(instrument.security_id),
+                    exchange_segment=segment,
+                    transaction_type=intent.side.value,
+                    quantity=int(intent.quantity),
+                    order_type=order_type,
+                    product_type=intent.product.value,
+                    price=price,
+                    trigger_price=trigger,
+                    validity="DAY",
+                    tag=corr_id,
+                )
         except Exception as exc:  # SDK raises on transport errors; check correlationId before retry
             if corr_id and hasattr(self._dhan, "get_order_by_correlationID"):
                 try:
@@ -291,6 +338,23 @@ class DhanBroker(Broker):
         if fill is not None:
             return OrderResult(True, order_id, "filled", fill=fill)
         return OrderResult(True, order_id, "submitted, fill pending")
+
+    def supports_super_order(self, intent: OrderIntent) -> bool:
+        """True when this entry carries a bracket and the client can place a Dhan Super Order (entry + target + stop + trail).
+        The loop then does NOT emulate the exits itself — the exchange side owns them."""
+        return bool((intent.meta or {}).get("bracket")) and hasattr(self._dhan, "place_super_order") and intent.order_type in (OrderType.MARKET, OrderType.LIMIT)
+
+    def _super_levels(self, intent: OrderIntent, price: float) -> tuple[float, float, float] | str:
+        """(target, stop, trailing jump) or a reason the bracket cannot be sent."""
+        br = (intent.meta or {}).get("bracket") or {}
+        try:
+            stop, target, trail = float(br["stop"]), float(br["target"]), float(br.get("trail") or 0)
+        except (KeyError, TypeError, ValueError):
+            return "invalid bracket: needs numeric stop and target"
+        long = intent.side == Side.BUY
+        if trail < 0 or (long and not stop < price < target) or (not long and not target < price < stop):
+            return "invalid bracket: stop and target must sit on opposite sides of the entry price, in the trade's direction"
+        return target, stop, trail
 
     def _margin_gate(self, intent: OrderIntent, instrument: Instrument, ref_price: float, segment: str) -> str | None:
         """For F&O orders that open or grow exposure, ask Dhan's margin calculator and refuse when the account is short.

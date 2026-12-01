@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 from dataclasses import dataclass, field
@@ -242,6 +243,7 @@ class TradingLoop:
         self._bar_watermarks: dict[str, str] = {}
         self._unknown_broker_positions: dict[str, dict] = {}
         self._last_reconcile_ts: pd.Timestamp | None = None
+        self._brackets: dict[str, dict[str, float]] = {}  # software Super Order emulation: symbol -> stop/target/trail/anchor
         self._positions_reliable = True  # False after a failed broker position read, until the next successful one
         self._square_off_done = False
         self._started = False
@@ -585,6 +587,7 @@ class TradingLoop:
         self._feed_failures = 0
         for sym, quote in quotes.items():
             self.prices[sym] = quote.ltp
+        self._service_brackets(now_ts)
 
         if self._enforce_daily_loss_limit(now_ts):
             return
@@ -891,6 +894,61 @@ class TradingLoop:
                 now_ts,
             )
 
+    # ---- bracket (Super Order) emulation: stop / target / trailing, evaluated on every quote ------------------------------
+
+    def _register_bracket(self, intent: OrderIntent, fill) -> None:
+        br = (intent.meta or {}).get("bracket")
+        if not br:
+            return
+        pos = self.portfolio.positions.get(fill.symbol)
+        if pos is None or not pos.is_open or pos.quantity * intent.side.sign <= 0:
+            return  # a reducing fill never (re)arms a bracket
+        supports = getattr(self.broker, "supports_super_order", None)
+        if callable(supports) and supports(intent):
+            return  # the exchange manages the exits (Dhan Super Order); emulating them too would exit twice
+        try:
+            stop, target, trail = float(br["stop"]), float(br["target"]), float(br.get("trail") or 0)
+        except (KeyError, TypeError, ValueError):
+            stop = target = trail = float("nan")
+        anchor, long = float(pos.avg_price), pos.quantity > 0
+        coherent = not math.isnan(trail) and trail >= 0 and ((long and stop < anchor < target) or (not long and target < anchor < stop))
+        if not coherent:
+            self.notifier.send(
+                f"[{self.cfg.strategy_name}] bracket for {fill.symbol} refused (stop/target incoherent with fill {anchor:g}); the position is UNPROTECTED",
+                level="error",
+            )
+            return
+        self._brackets[fill.symbol] = {"stop": stop, "target": target, "trail": trail, "anchor": anchor}
+
+    def _service_brackets(self, now_ts: pd.Timestamp) -> None:
+        for sym, b in list(self._brackets.items()):
+            pos = self.portfolio.positions.get(sym)
+            px = self.prices.get(sym)
+            if pos is None or not pos.is_open:
+                self._brackets.pop(sym, None)
+                continue
+            if px is None or self._has_pending(sym):
+                continue
+            long = pos.quantity > 0
+            stop_hit = px <= b["stop"] if long else px >= b["stop"]
+            target_hit = px >= b["target"] if long else px <= b["target"]
+            if stop_hit or target_hit:
+                self._execute(
+                    OrderIntent(sym, Side.SELL if long else Side.BUY, abs(pos.quantity), OrderType.MARKET, product=pos.product,
+                                tag=pos.tag or "bracket", reason="bracket stop" if stop_hit else "bracket target"),
+                    now_ts,
+                )
+                after = self.portfolio.positions.get(sym)
+                if after is None or not after.is_open:
+                    self._brackets.pop(sym, None)  # exited; if the order is still working the next tick re-checks
+                continue
+            if b["trail"] > 0:
+                steps = int(((px - b["anchor"]) if long else (b["anchor"] - px)) // b["trail"])
+                if steps > 0:
+                    move = steps * b["trail"] * (1 if long else -1)
+                    b["stop"] += move
+                    b["anchor"] += move
+
     def _reconcile_pending(self, now_ts: pd.Timestamp) -> bool:
         """Poll broker for previously timed-out pending orders before making new decisions."""
         if not self._pending_orders or not hasattr(self.broker, "check_order"):
@@ -1044,6 +1102,7 @@ class TradingLoop:
                 self.risk.record_fill_pnl(realized["net_pnl"], now=now_ts)
             else:
                 self.risk.record_fill_pnl(realized["net_pnl"])
+        self._register_bracket(intent, fill)
         self._save_state()
         self.notifier.fill(self.cfg.strategy_name, fill.side.value, fill.symbol, fill.quantity, fill.price)
 
@@ -1066,6 +1125,7 @@ class TradingLoop:
             "strategy_state": self.strategy.dump_state(),
             "position_tags": pos_meta,
             "bar_watermarks": dict(self._bar_watermarks),
+            "brackets": {k: dict(v) for k, v in self._brackets.items()},
         }
         _atomic_write_json(self._state_path, payload)
 
@@ -1081,6 +1141,8 @@ class TradingLoop:
             self.strategy.load_state(payload["strategy_state"])
         if isinstance(payload.get("bar_watermarks"), dict):
             self._bar_watermarks = {str(k): str(v) for k, v in payload["bar_watermarks"].items()}
+        if isinstance(payload.get("brackets"), dict):  # entries for symbols no longer held are dropped on the next tick
+            self._brackets = {str(k): {kk: float(vv) for kk, vv in v.items()} for k, v in payload["brackets"].items() if isinstance(v, dict)}
         pos_tags = payload.get("position_tags")
         return pos_tags if isinstance(pos_tags, dict) else {}
 

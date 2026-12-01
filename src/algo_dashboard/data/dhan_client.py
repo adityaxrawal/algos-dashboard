@@ -600,6 +600,12 @@ class DhanClient:
         body = self._request("POST", "/orders", req, category="orders")
         return body if isinstance(body, dict) else {"data": body}
 
+    def place_super_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """`POST /super/orders`: entry + target + stop-loss (+ trailing jump) as ONE order, managed by the exchange side."""
+        req = {"dhanClientId": self.client_id, **payload}
+        body = self._request("POST", "/super/orders", req, category="orders")
+        return body if isinstance(body, dict) else {"data": body}
+
     def modify_order(self, order_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         req = {"dhanClientId": self.client_id, "orderId": str(order_id), **payload}
         body = self._request("PUT", f"/orders/{order_id}", req, category="orders")

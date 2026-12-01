@@ -56,3 +56,20 @@ An `OrderIntent` carries symbol, side, integer quantity, order type, optional li
 
 Going live additionally needs the promotion gate (20 paper sessions + approved review — see STATUS) and starts at
 minimum size.
+
+## Execution helpers (M14)
+
+All in `strategies/toolkit.py`; each works the same in backtest, paper and live.
+
+- **`target_position_intent(ctx, symbol, target_qty, product=…)`** — one MARKET order that takes the position to `target_qty` (signed; a flip is one order).
+  Returns `None` and records why in the run diagnostics when it must not trade: `position_unknown` (the live loop could not read the broker's
+  positions — `ctx.positions_reliable` is False — so a flat book is NOT assumed), an order is already working, or `target_not_lot_multiple`.
+- **Bracket (Super Order)** — put `meta={"bracket": {"stop": …, "target": …, "trail": …}}` on an *entry* intent (`trail` optional, a price jump). Long needs
+  `stop < price < target`, short the mirror; an incoherent bracket rejects the order. **Backtest/paper:** the platform emulates the exits (stop wins when both
+  hit one bar, gaps fill at the open, trailing ratchets in whole `trail` steps, a manual exit cancels the bracket; paper levels survive a restart). **Live:** when
+  the broker client supports it the entry goes to Dhan as ONE Super Order and the exits are the exchange's (the loop does not also emulate them);
+  otherwise it falls back to emulation. *The live Super Order path is verified against the fake Dhan only* — confirm on a real account that the entry leg's
+  fill is reported before relying on it.
+- **`cancel_pending_intent(symbol)`** — drops this strategy's working order(s) for the symbol. A **partial fill keeps what filled and leaves the remainder
+  working** until you cancel it (or it completes); the platform never stacks a second order on a working one.
+

@@ -535,6 +535,19 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
             }
         ]
 
+    @app.post("/v2/super/orders")
+    async def place_super_order(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
+        _require_auth(access_token)
+        long = str(body.get("transactionType")) == "BUY"
+        try:
+            px, tgt, stop = float(body["price"]), float(body["targetPrice"]), float(body["stopLossPrice"])
+        except (KeyError, TypeError, ValueError):
+            return JSONResponse({"errorType": "Input_Exception", "errorCode": "DH-905", "errorMessage": "price, targetPrice, stopLossPrice required"}, status_code=400)
+        if (long and not stop < px < tgt) or (not long and not tgt < px < stop):
+            return JSONResponse({"errorType": "Input_Exception", "errorCode": "DH-905", "errorMessage": "Invalid super order levels"}, status_code=400)
+        plain = {k: v for k, v in body.items() if k not in ("targetPrice", "stopLossPrice", "trailingJump")}
+        return await place_order(plain, access_token)
+
     @app.post("/v2/margincalculator")
     def margin_calc(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
         _require_auth(access_token)

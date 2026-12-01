@@ -168,3 +168,48 @@ def test_paper_loop_cancels_a_working_order_on_request(tmp_path):
     assert cancelled == ["oid-1"] and not loop._pending_orders
     loop._execute(cancel_pending_intent("TEST"), pd.Timestamp("2025-03-18 10:00"))  # nothing left: a quiet no-op
     assert cancelled == ["oid-1"]
+
+
+# ---- partial fills: the remainder keeps working until the strategy cancels ----------------------------------------------------
+
+
+def test_a_partial_fill_keeps_the_filled_part_and_the_remainder_working_until_cancelled(tmp_path):
+    from algo_dashboard.execution.broker import OrderResult
+    from algo_dashboard.types import Fill
+
+    inst = Instrument("1", "TEST", Segment.NSE_EQ, "EQUITY", lot_size=1, margin_pct=1.0)
+    events: list[str] = []
+
+    class Partial(PaperBroker):
+        def place(self, intent, instrument, ref_price, timeout_s=None):
+            events.append("place")
+            return OrderResult(True, "oid-9", "submitted, fill pending")
+
+        def check_order(self, order_id, intent, instrument):
+            fill = Fill("TEST", Side.BUY, 3, 100.0, pd.Timestamp("2025-03-18 10:01", tz="Asia/Kolkata"), costs={}, tag="p")
+            return "part_traded", fill, ""
+
+        def cancel(self, order_id):
+            events.append(f"cancel:{order_id}")
+            return True
+
+    loop = TradingLoop(
+        strategy=_LimitThenCancel(), broker=Partial(starting_capital=50_000, cost_model=CostModel(slippage_pct=0.0)),
+        feed=FakeQuoteFeed({"TEST": 100.0}), instruments={"TEST": inst},
+        config=LoopConfig(strategy_name="t", mode="paper", poll_seconds=0, max_iterations=1), cost_model=CostModel(slippage_pct=0.0),
+        starting_capital=50_000, journal=TradeJournal(tmp_path / "j"), notifier=Notifier(), clock=lambda: datetime(2025, 3, 18, 10, 0),
+    )
+    t = pd.Timestamp("2025-03-18 10:00", tz="Asia/Kolkata")
+    loop.prices["TEST"] = 100.0
+    loop._execute(OrderIntent("TEST", Side.BUY, 10, tag="p", reason="entry"), t)
+    assert "oid-9" in loop._pending_orders and loop._has_pending("TEST")
+
+    loop._reconcile_pending(t)  # the broker reports 3 of 10 filled
+    assert loop.portfolio.positions["TEST"].quantity == 3
+    assert "oid-9" in loop._pending_orders  # the other 7 are still working
+    loop._execute(OrderIntent("TEST", Side.BUY, 5, tag="p", reason="second try"), t)
+    assert events.count("place") == 1  # never stack a second order on a working one
+
+    loop._execute(cancel_pending_intent("TEST"), t)  # the strategy decides to give up on the remainder
+    assert events[-1] == "cancel:oid-9" and not loop._pending_orders
+    assert loop.portfolio.positions["TEST"].quantity == 3  # what filled stays
