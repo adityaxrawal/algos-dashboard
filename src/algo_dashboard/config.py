@@ -121,7 +121,7 @@ class Settings:
     api_token: str = ""
     max_concurrent_backtests: int = 2
     simulated_feed: bool = False
-    deployment_isolation: str = "thread"  # "thread" (one loop thread per deployment) | "process" (one child process each)
+    deployment_isolation: str = "process"  # "process" (one child process per deployment, default) | "thread" (one loop thread each)
 
     @classmethod
     def load(cls, env_file: str | Path = ".env") -> Settings:
@@ -148,7 +148,7 @@ class Settings:
         return cls(
             max_concurrent_backtests=max_bt,
             simulated_feed=os.environ.get("SIMULATED_FEED", "").strip().lower() in ("1", "true", "yes", "on"),
-            deployment_isolation=_isolation(os.environ.get("DEPLOYMENT_ISOLATION", "thread")),
+            deployment_isolation=_isolation(os.environ.get("DEPLOYMENT_ISOLATION", "process")),
             dhan_client_id=os.environ.get("DHAN_CLIENT_ID", ""),
             dhan_access_token=os.environ.get("DHAN_ACCESS_TOKEN", ""),
             paper_capital=paper_capital,

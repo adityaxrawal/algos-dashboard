@@ -15,7 +15,7 @@ sockets — NOT `multiprocessing` spawn, which re-imports the parent's `__main__
 unguarded entry-point script, including its server start-up). The spec arrives on stdin, so nothing sensitive is in argv;
 broker credentials never leave the parent.
 
-Switch with `DEPLOYMENT_ISOLATION=process` (default `thread`). Fake-Dhan only until live verification.
+Default since 2026-12-02; set `DEPLOYMENT_ISOLATION=thread` to run loops in-process. Verified against the fake Dhan only.
 """
 
 from __future__ import annotations

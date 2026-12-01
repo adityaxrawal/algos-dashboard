@@ -14,7 +14,7 @@ For whoever operates the platform. Commands run from the repo root with the venv
 | `MAX_CONCURRENT_BACKTESTS` | simultaneous backtests (default 2) |
 | `PROMOTION_MIN_SESSIONS` / `PROMOTION_MIN_SESSION_MINUTES` | live promotion gate (20 / 120) |
 | `SMTP_HOST/PORT/USER/PASSWORD`, `SMTP_TO` | email alerts (Gmail app password); recipients can also be set on F8 |
-| `DEPLOYMENT_ISOLATION` | `thread` (default) or `process`: with `process` every paper/live deployment runs its strategy loop in its **own OS process** (see below) |
+| `DEPLOYMENT_ISOLATION` | `process` (default since 2026-12-02) or `thread`: with `process` every paper/live deployment runs its strategy loop in its **own OS process** (see below) |
 | `SIMULATED_FEED` | demo only: random-walk quotes + always-in-session clock — **never** with real money |
 
 ## Start / stop
@@ -43,7 +43,7 @@ On restart every active deployment is marked `stopped` ("interrupted by restart"
 4. F1: create a **live** deployment → GO LIVE → every check must be green → type `<strategy> LIVE` within the 60 s window.
 5. Stay on F1/F5 for the first session; know where `KILL ALL` is.
 
-## Process isolation (`DEPLOYMENT_ISOLATION=process`)
+## Process isolation (`DEPLOYMENT_ISOLATION=process`, the default)
 Each deployment's strategy loop runs in a child process (`python -m algo_dashboard.execution.isolated`). The **parent API process keeps the real broker, the
 credentials, the Dhan rate limiter and the quote feed**; the child sends every order and data request to the parent over an authenticated local socket.
 - **What it protects:** a strategy that crashes, leaks memory or hangs takes down only its own child — the API, the kill switch and the other deployments keep

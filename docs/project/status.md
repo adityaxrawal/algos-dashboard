@@ -56,7 +56,7 @@ from secondary sources, flagged unverified.
 
 - **Dhan Super Order (live)** is built and tested against the fake Dhan only; whether `GET /orders/{id}` reports a super order's entry leg (used for fill tracking) is unverified, so the periodic broker reconcile is the backstop.
 
-- **Process isolation** (`DEPLOYMENT_ISOLATION=process`) is verified only against the fake Dhan; the default remains `thread` until you have run it on paper.
+- **Process isolation** is the default (`DEPLOYMENT_ISOLATION=process`, switched 2026-12-02) but is verified only against the fake Dhan; `thread` remains available as a fallback.
 
 - Paper/live fills for a stopped-with-hold deployment are restored from the per-deployment journal on next start.
 - `SIMULATED_FEED=true` gives an always-in-session clock and random-walk quotes (demo/e2e only; opt-in).
