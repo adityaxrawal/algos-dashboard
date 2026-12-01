@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
-import { v1 } from "../../api/v1";
+import { v1, type FnoSyncResult } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
 
@@ -155,10 +155,45 @@ function Expiries() {
   );
 }
 
+function DhanVerify() {
+  const showToast = useTerminalStore((s) => s.showToast);
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => v1.syncFnoReference(),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["v1", "lot-sizes"] }); void qc.invalidateQueries({ queryKey: ["v1", "expiry-rules"] }); },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  const r: FnoSyncResult | undefined = m.data;
+  const lots = r?.lot_sizes, rules = r?.expiry_rules;
+  return (
+    <div className="panel" data-testid="fno-verify">
+      <div className="panel-head"><span>VERIFY AGAINST DHAN</span></div>
+      <div className="panel-body">
+        <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 6 }}>
+          Compares lot sizes and expiry weekdays with the cached Dhan NSE_FNO instrument master (sync instruments in F3 first). The master only describes
+          <b> current</b> contracts, so verified rows start today; earlier history stays UNVERIFIED until you confirm it from NSE circulars.
+        </div>
+        <button className="btn btn-amber" data-testid="fno-verify-btn" disabled={m.isPending} onClick={() => m.mutate()}>VERIFY NOW</button>
+        {r && lots && rules && (
+          <div className="mono" data-testid="fno-verify-result" style={{ marginTop: 8, fontSize: "var(--fs-chrome)", lineHeight: 1.7 }}>
+            <div>As of {r.as_of} · lot sizes: {lots.confirmed.length} confirmed, {lots.added.length} added, {lots.unchanged.length} already verified</div>
+            {lots.changed.map((c) => <div key={c.symbol} className="neg">LOT CHANGED {c.symbol}: {c.was} → {c.now}</div>)}
+            {lots.conflicts.length > 0 && <div className="neg">Mixed lot sizes (not changed): {lots.conflicts.join(", ")}</div>}
+            <div>Expiry rules: {rules.confirmed.length} confirmed, {rules.unchanged.length} already verified</div>
+            {rules.changed.map((c) => <div key={c.underlying + c.kind} className="neg">WEEKDAY CHANGED {c.underlying} {c.kind}: {DAYS[c.was]} → {DAYS[c.now]}</div>)}
+            {rules.insufficient.map((c) => <div key={c.underlying + c.kind} className="muted">Not enough expiries to infer {c.underlying} {c.kind} ({c.distinct_dates})</div>)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FnoTab() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <Margins />
+      <DhanVerify />
       <LotSizes />
       <Expiries />
     </div>

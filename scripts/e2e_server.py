@@ -38,6 +38,13 @@ df.to_parquet(data / "daily" / "GOLD.parquet")
 
 from algo_dashboard.db import Database  # noqa: E402
 
+# a tiny cached Dhan NSE_FNO master so the F8 "verify against Dhan" flow has something to read
+(data / "instruments").mkdir(exist_ok=True)
+(data / "instruments" / "NSE_FNO.csv").write_text(
+    "underlying_symbol,instrument,lot_size,sm_expiry_date,expiry_flag\n"
+    "BANKNIFTY,FUTIDX,35.0,2026-12-29,M\n"
+)
+
 db = Database(data / "algo.db")
 with db.transaction() as conn:
     cols = [r[1] for r in conn.execute("PRAGMA table_info(instruments)")]

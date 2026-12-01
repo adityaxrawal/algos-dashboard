@@ -492,6 +492,7 @@ expiry_exit_days?, index_expiry_exit_days?}`. Unset margin/exit fields come from
 | FNO-05 | PUT `/api/v1/fno/expiry-rules` | create/replace a rule (weekday 0=Mon … 6=Sun) | `{underlying, kind: weekly\|monthly, effective_from, weekday, verified?}` → rule | `INVALID_PARAMS` | Sync |
 | FNO-06 | DELETE `/api/v1/fno/expiry-rules` | delete `?underlying&kind&effective_from` | — → `204` | `NOT_FOUND` | Sync |
 | FNO-07 | GET `/api/v1/fno/expiries` | dates the rules generate `?underlying&kind&start&end` (≤ 800 days) — check them against NSE | — → `{items:[date]}` | `INVALID_PARAMS` | Sync |
+| FNO-08 | POST `/api/v1/fno/reference/sync-from-dhan` | cross-check lot sizes + expiry weekdays with the cached Dhan NSE_FNO master; writes **verified rows effective today only** (history stays unverified); returns `{as_of, lot_sizes:{confirmed,changed,added,unchanged,conflicts}, expiry_rules:{confirmed,changed,unchanged,insufficient}}` | — | `PRECONDITION_FAILED` (master not synced) | Sync |
 
 ## Strategy scaffold and reports (`STR-10`, `RPT-*`)
 

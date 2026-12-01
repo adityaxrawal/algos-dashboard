@@ -101,6 +101,9 @@ engages the global kill switch (layer 1); layers 2/3 are in the same modal with 
 Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).
 
 ## F&O backtesting (F4 / F12 form block, F8 → FNO tab)
+**VERIFY AGAINST DHAN** (F8 → FNO, FNO-08): compares lot sizes and expiry weekdays with the cached Dhan NSE_FNO master (sync instruments in F3 first). The master
+describes current contracts only, so it writes verified rows effective **today** and leaves earlier history UNVERIFIED; changed values and thin evidence are listed, not guessed.
+
 - **Form:** tick *Trade F&O*, add underlyings with their Dhan security id (indices are cash-settled; stocks are treated as physically settled and closed
   before expiry), choose options and/or futures (a run is **one or the other**: expired options are intraday at the chosen interval, which must equal the
   timeframe; expired futures are **daily only**), weekly/monthly expiry, strikes either side of ATM, calls/puts, whether shorts are allowed, and optional margin

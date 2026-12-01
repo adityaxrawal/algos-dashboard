@@ -310,6 +310,15 @@ export interface ReportData {
   kill_switch_events: { layer: number; action: string; reason: string; ts_utc: string }[]; error_logs: number;
 }
 
+export interface FnoSyncResult {
+  as_of: string;
+  lot_sizes: { confirmed: string[]; changed: { symbol: string; was: number; now: number }[]; added: string[]; unchanged: string[]; conflicts: string[] };
+  expiry_rules: {
+    confirmed: { underlying: string; kind: string; weekday: number }[]; changed: { underlying: string; kind: string; was: number; now: number }[];
+    unchanged: { underlying: string; kind: string; weekday: number }[]; insufficient: { underlying: string; kind: string; distinct_dates: number }[];
+  };
+}
+
 export interface PreflightCheck { id: string; passed: boolean; blocking: boolean; detail: string }
 export interface PreflightResp { deployment_id: string; ready: boolean; checks: PreflightCheck[] }
 
@@ -782,6 +791,7 @@ export const v1 = {
     req<{ as_of: string; items: ScanRow[]; n_eligible: number }>(
       `/api/v1/universes/scan?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString()}`,
     ),
+  syncFnoReference: () => req<FnoSyncResult>("/api/v1/fno/reference/sync-from-dhan", { method: "POST" }),
   lotSizes: (symbol?: string) => req<{ items: LotSizeRow[] }>(`/api/v1/fno/lot-sizes${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`),
   putLotSize: (b: { symbol: string; effective_from: string; lot_size: number; verified: boolean; note: string }) =>
     req<LotSizeRow>("/api/v1/fno/lot-sizes", { method: "PUT", body: JSON.stringify(b) }),

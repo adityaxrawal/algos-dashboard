@@ -322,3 +322,12 @@ test("F7: the report panel shows totals and queues an email once", async ({ page
   await page.getByTestId("report-send").click();
   await expect(page.getByText(/Queued: Weekly report/)).toBeVisible();
 });
+
+
+test("F8 FNO: verify against the Dhan master reports a changed lot size", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F8");
+  await page.getByRole("button", { name: "FNO", exact: true }).click();
+  await page.getByTestId("fno-verify-btn").click();
+  await expect(page.getByTestId("fno-verify-result")).toContainText("LOT CHANGED BANKNIFTY: 30 → 35");
+});

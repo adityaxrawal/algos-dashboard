@@ -7,9 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from ..clock import RealClock
 from ..data.fno_reference import FnoReference
+from ..data.instruments import InstrumentMaster
 from ..errors import AppError
-from .common import db
+from .common import data_dir, db
 from .schemas import ExpiryRuleBody, LotSizeBody
 
 router = APIRouter(prefix="/api/v1")
@@ -61,3 +63,16 @@ def list_expiries(underlying: str, kind: str = Query("weekly"), start: str = Que
     if kind not in ("weekly", "monthly") or b < a or (b - a).days > 800:
         raise AppError("kind weekly|monthly and a range of at most 800 days", error_code="INVALID_PARAMS", http_status=400)
     return {"underlying": underlying.upper(), "kind": kind, "items": [d.isoformat() for d in FnoReference(db()).expiries(underlying.upper(), kind, a, b)]}
+
+
+@router.post("/fno/reference/sync-from-dhan")
+def sync_reference_from_dhan() -> dict[str, Any]:
+    """FNO-08 — verify lot sizes and expiry weekdays against the cached Dhan NSE_FNO instrument master (sync it in F3 first).
+
+    Writes verified rows effective today only (the master describes current contracts); disagreements and thin evidence are returned, not guessed."""
+    try:
+        master = InstrumentMaster(data_dir() / "instruments")._load("NSE_FNO")
+    except FileNotFoundError as exc:
+        raise AppError("No cached NSE_FNO instrument master — sync instruments (F3) first",
+                       error_code="PRECONDITION_FAILED", http_status=412) from exc
+    return FnoReference(db()).sync_from_master(master, RealClock().today_ist())

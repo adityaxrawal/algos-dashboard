@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import calendar as _cal
 import re
+from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -21,6 +22,9 @@ from ..errors import AppError
 from .calendar import NSECalendar
 
 KINDS = ("weekly", "monthly")
+DERIVATIVE_TYPES = ("FUTIDX", "OPTIDX", "FUTSTK", "OPTSTK")
+MIN_EXPIRY_EVIDENCE = 3  # distinct expiry dates needed before a weekday rule is inferred
+MASTER_SOURCE = "dhan-master"
 MAX_LOT = 1_000_000
 
 
@@ -89,6 +93,14 @@ def _fmt_date(d: date) -> str:
 def _parse_date(s: str) -> date | None:
     try:
         return datetime.strptime(s.title(), "%d%b%Y").date()
+    except ValueError:
+        return None
+
+
+def _master_date(value: Any) -> date | None:
+    """Expiry as the master spells it: 2026-12-29, optionally with a time ('2026-12-29 14:30:00')."""
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
     except ValueError:
         return None
 
@@ -212,3 +224,79 @@ class FnoReference:
         span = (10 if kind == "weekly" else 40) * max(code, 1) + 10
         found = self.expiries(underlying, kind, on_date, on_date + timedelta(days=span))
         return found[code - 1] if 0 < code <= len(found) else None
+
+    # ---- verification against the Dhan instrument master -------------------------------------------------------------
+    def sync_from_master(self, master: Any, as_of: date) -> dict[str, Any]:
+        """Cross-check lot sizes and expiry weekdays with Dhan's NSE_FNO master and record what it proves.
+
+        The master only describes CURRENT contracts, so it can verify values from `as_of` onward and nothing earlier:
+        confirmations and changes are written as NEW rows effective `as_of` (verified, source 'dhan-master'); older rows are
+        left as they are, still flagged unverified. Mixed lot sizes for one underlying and underlyings with fewer than
+        MIN_EXPIRY_EVIDENCE distinct expiry dates are reported, never guessed. Safe to repeat.
+        """
+        cols = {"underlying_symbol", "instrument", "lot_size", "sm_expiry_date", "expiry_flag"}
+        if not cols <= set(master.columns):
+            raise AppError("The cached NSE_FNO instrument master lacks the expected columns; re-sync it in F3",
+                           error_code="PRECONDITION_FAILED", http_status=412)
+        frame = master[master["instrument"].astype(str).str.upper().isin(DERIVATIVE_TYPES)].copy()
+        if frame.empty:
+            raise AppError("The cached NSE_FNO instrument master has no index/stock F&O rows; re-sync it in F3",
+                           error_code="PRECONDITION_FAILED", http_status=412)
+        frame["underlying_symbol"] = frame["underlying_symbol"].astype(str).str.strip().str.upper()
+        eff = as_of.isoformat()
+        return {"as_of": eff, "lot_sizes": self._sync_lots(frame, as_of, eff), "expiry_rules": self._sync_rules(frame, as_of, eff)}
+
+    def _sync_lots(self, frame: Any, as_of: date, eff: str) -> dict[str, Any]:
+        out: dict[str, Any] = {"confirmed": [], "changed": [], "added": [], "unchanged": [], "conflicts": []}
+        for sym, grp in frame.groupby("underlying_symbol"):
+            lots = {int(x) for x in grp["lot_size"].dropna()}
+            if len(lots) != 1:
+                out["conflicts"].append(sym)
+                continue
+            lot = lots.pop()
+            if not 1 <= lot <= MAX_LOT:
+                out["conflicts"].append(sym)
+                continue
+            current = self.lot_size_on(sym, as_of)
+            if current is None:
+                out["added"].append(sym)
+            elif current[0] != lot:
+                out["changed"].append({"symbol": sym, "was": current[0], "now": lot})
+            elif current[1]:
+                out["unchanged"].append(sym)
+                continue
+            else:
+                out["confirmed"].append(sym)
+            note = "Confirmed from the Dhan instrument master" if current and current[0] == lot else "From the Dhan instrument master"
+            self.set_lot_size(sym, eff, lot, verified=True, note=f"{note} on {eff}; says nothing about earlier dates", source=MASTER_SOURCE)
+        return {k: sorted(v, key=lambda x: x if isinstance(x, str) else x["symbol"]) for k, v in out.items()}
+
+    def _sync_rules(self, frame: Any, as_of: date, eff: str) -> dict[str, Any]:
+        out: dict[str, Any] = {"confirmed": [], "changed": [], "unchanged": [], "insufficient": []}
+        dates: dict[tuple[str, str], set[date]] = {}
+        for r in frame.itertuples():
+            kind = {"W": "weekly", "M": "monthly"}.get(str(r.expiry_flag).strip().upper())
+            d = _master_date(r.sm_expiry_date)
+            if kind is None or d is None:
+                continue
+            und = r.underlying_symbol if str(r.instrument).upper().endswith("IDX") else "*"
+            dates.setdefault((und, kind), set()).add(d)
+        for (und, kind), ds in sorted(dates.items()):
+            counts = Counter(d.weekday() for d in ds).most_common()
+            if len(ds) < MIN_EXPIRY_EVIDENCE or (len(counts) > 1 and counts[0][1] == counts[1][1]):
+                out["insufficient"].append({"underlying": und, "kind": kind, "distinct_dates": len(ds)})
+                continue
+            weekday = counts[0][0]
+            current = _rule_at(self._rules_for(und, kind), as_of)
+            if current is not None and current["weekday"] == weekday and current["verified"]:
+                out["unchanged"].append({"underlying": und, "kind": kind, "weekday": weekday})
+                continue
+            if current is not None and current["weekday"] != weekday:
+                out["changed"].append({"underlying": und, "kind": kind, "was": current["weekday"], "now": weekday})
+            else:
+                out["confirmed"].append({"underlying": und, "kind": kind, "weekday": weekday})
+            if und != "*" and not [x for x in self.expiry_rules(und) if x["kind"] == kind]:
+                for w in (x for x in self.expiry_rules("*") if x["kind"] == kind):  # an own rule overrides the wildcard: keep its history
+                    self.set_expiry_rule(und, kind, w["effective_from"], w["weekday"], verified=w["verified"], source="seed-copy")
+            self.set_expiry_rule(und, kind, eff, weekday, verified=True, source=MASTER_SOURCE)
+        return out

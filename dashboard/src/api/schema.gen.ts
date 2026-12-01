@@ -1359,6 +1359,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fno/reference/sync-from-dhan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Reference From Dhan
+         * @description FNO-08 — verify lot sizes and expiry weekdays against the cached Dhan NSE_FNO instrument master (sync it in F3 first).
+         *
+         *     Writes verified rows effective today only (the master describes current contracts); disagreements and thin evidence are returned, not guessed.
+         */
+        post: operations["sync_reference_from_dhan_api_v1_fno_reference_sync_from_dhan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -5374,6 +5396,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_reference_from_dhan_api_v1_fno_reference_sync_from_dhan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

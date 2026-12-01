@@ -4543,6 +4543,27 @@
         "summary": "Put Lot Size"
       }
     },
+    "/api/v1/fno/reference/sync-from-dhan": {
+      "post": {
+        "description": "FNO-08 — verify lot sizes and expiry weekdays against the cached Dhan NSE_FNO instrument master (sync it in F3 first).\n\nWrites verified rows effective today only (the master describes current contracts); disagreements and thin evidence are returned, not guessed.",
+        "operationId": "sync_reference_from_dhan_api_v1_fno_reference_sync_from_dhan_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Sync Reference From Dhan Api V1 Fno Reference Sync From Dhan Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sync Reference From Dhan"
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health_api_v1_health_get",
