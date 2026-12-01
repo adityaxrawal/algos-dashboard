@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### M5 — backtest lab UI + paper trading (built; browser testing open)
+
+- **Backtests are risk-gated**: every order goes through `RiskManager` (neutral
+  limits by default; request `risk` field; rejects counted as `rejected_risk`).
+  New: IS/OOS breakdown by exit date (`oos_split_date`), global
+  `MAX_CONCURRENT_BACKTESTS` limit (default 2).
+- **Migrations 7–8**: `deployments`, `kill_switch_events`, `risk_limits`,
+  `idempotency_keys`, `deployment_pnl`, `deployment_logs`.
+- **Paper deployments (DEP-01..11)**: DB-backed state machine, heartbeat,
+  one isolated worker per deployment (own loop/broker/risk/journal), boot
+  recovery to `stopped` ("interrupted by restart"), `failed → preflight` retry,
+  `Idempotency-Key` on start/pause/stop. Orders/fills/trades/positions/P&L/logs
+  persisted to SQLite.
+- **Risk (RSK-01..05)**: global limits (applied at deployment start, tighter cap
+  wins), global kill switch (pauses all, blocks start/resume, survives restart,
+  audited), events feed.
+- **RT-01** channels `deployment`/`positions`/`pnl`/`orders` with snapshots;
+  reconnect/resume test (no lost or duplicated position updates).
+- **UI**: Backtest Lab (F4), Paper deployments (F1), Blotter & Risk (F5),
+  strategy library (F2, empty until M6); legacy deployment code removed.
+- **Fixes**: concurrent-startup migration race and WAL `database is locked`;
+  metrics endpoint crash on zero-trade runs; Vite proxy now forwards WebSocket
+  upgrades for `/api`.
+- **Open:** no browser testing; not run against a live Dhan feed; cost rates
+  still UNVERIFIED. Suite: 215 passing.
+
+## Unreleased — M4 (previous)
+
 ### M4 — backtest API (built; cost-rate verification open)
 
 - **BT-01..10** under `/api/v1`: queue (202 + `run_id` + `job_id` + queue
