@@ -30,6 +30,101 @@ export interface JobV1 {
 export const TIMEFRAMES = ["1m", "5m", "15m", "25m", "60m", "daily"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
+// ---- backtests / strategies ------------------------------------------------
+
+export interface StrategySummary {
+  strategy_id: string;
+  name: string;
+  version: string;
+  summary: string;
+  has_params_schema: boolean;
+}
+
+export interface JsonSchemaProp {
+  type?: string;
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+}
+
+export interface StrategySchemaResp {
+  schema: { properties?: Record<string, JsonSchemaProp>; required?: string[] };
+  defaults: Record<string, unknown>;
+  version: string;
+}
+
+export interface BacktestRunRow {
+  run_id: string;
+  strategy: string;
+  timeframe: string;
+  date_from: string;
+  date_to: string;
+  status: string;
+  config_hash: string;
+  created_at: string;
+  metrics?: Record<string, unknown>;
+  [k: string]: unknown;
+}
+
+export interface BacktestBody {
+  strategy_id: string;
+  symbols: { symbol: string; segment: string; instrument: string; security_id?: string }[];
+  timeframe: string;
+  from: string;
+  to: string;
+  initial_capital: string;
+  slippage_bps: number;
+  params: Record<string, unknown>;
+  allow_overnight: boolean;
+  force_intraday_squareoff: boolean;
+  oos_split_date?: string | null;
+  risk: Record<string, number>;
+}
+
+export interface BacktestDetail {
+  run_id: string;
+  status?: string; // only while queued/running (no manifest yet)
+  job_id?: string;
+  error?: string | null;
+  config: Partial<BacktestBody> & Record<string, unknown>;
+  config_hash: string | null;
+  code_git_hash: string | null;
+  data_version_hash: string | null;
+  metrics?: Record<string, unknown>;
+  skipped_trades?: Record<string, number>;
+  rejected_count?: number;
+}
+
+export interface SegmentStats {
+  trades: number;
+  net_pnl: number;
+  win_rate: number | null;
+  avg_pnl: number | null;
+  profit_factor: number | null;
+}
+
+export interface BacktestMetricsResp {
+  run_id: string;
+  metrics: Record<string, unknown>;
+  breakdowns: {
+    by_year: Record<string, number>;
+    by_month: Record<string, number>;
+    by_day_of_week: Record<string, number>;
+    in_vs_out_of_sample: {
+      split_date: string;
+      rule: string;
+      in_sample: SegmentStats;
+      out_of_sample: SegmentStats;
+    } | null;
+  };
+  skipped_trades: Record<string, number>;
+  rejected_count: number | null;
+}
+
 // ---- system ---------------------------------------------------------------
 
 export interface SystemStatus {
@@ -268,6 +363,30 @@ export const v1 = {
     }),
   deleteWatchlist: (id: string) =>
     req<void>(`/api/v1/watchlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // STR / BT
+  strategies: () => req<Page<StrategySummary>>("/api/v1/strategies"),
+  strategySchema: (id: string) => req<StrategySchemaResp>(`/api/v1/strategies/${encodeURIComponent(id)}/schema`),
+  runBacktest: (body: BacktestBody) =>
+    req<{ run_id: string; job_id: string; queue_position: number }>("/api/v1/backtests", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  backtests: (params: { strategy?: string; limit?: number; cursor?: string } = {}) =>
+    req<Page<BacktestRunRow>>(`/api/v1/backtests${qs(params)}`),
+  backtest: (id: string) => req<BacktestDetail>(`/api/v1/backtests/${encodeURIComponent(id)}`),
+  backtestMetrics: (id: string) => req<BacktestMetricsResp>(`/api/v1/backtests/${encodeURIComponent(id)}/metrics`),
+  backtestEquity: (id: string) =>
+    req<Page<{ ts: string; equity: number }>>(`/api/v1/backtests/${encodeURIComponent(id)}/equity?limit=5000`),
+  backtestTrades: (id: string) =>
+    req<Page<Record<string, unknown>>>(`/api/v1/backtests/${encodeURIComponent(id)}/trades?limit=500`),
+  compareBacktests: (ids: string[]) =>
+    req<{ items: { run_id: string; config: BacktestDetail["config"]; metrics: Record<string, unknown> }[] }>(
+      `/api/v1/backtests/compare?ids=${ids.map(encodeURIComponent).join(",")}`,
+    ),
+  deleteBacktest: (id: string) => req<void>(`/api/v1/backtests/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  backtestExportUrl: (id: string, what: "trades" | "equity" | "metrics") =>
+    `/api/v1/backtests/${encodeURIComponent(id)}/export?what=${what}`,
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>
