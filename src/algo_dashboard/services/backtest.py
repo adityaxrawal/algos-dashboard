@@ -56,6 +56,41 @@ def _parse_date(value: str, field: str) -> date:
         ) from exc
 
 
+def normalise_universe(raw: Any) -> dict[str, Any]:
+    """`{name, min_adv_inr, min_price, adv_window}`; name = a stored point-in-time universe (optional)."""
+    from .universes import NAME_RE
+
+    if raw in (None, {}):
+        raw = {}
+    if not isinstance(raw, dict):
+        raise AppError("universe must be an object", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
+    unknown = set(raw) - {"name", "min_adv_inr", "min_price", "adv_window"}
+    if unknown:
+        raise AppError(f"Unknown universe field {min(unknown)!r}", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
+    name = raw.get("name") or None
+    if name is not None and not NAME_RE.match(str(name)):
+        raise AppError("universe.name must be 1-40 chars of letters, digits, '_' or '-'", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
+    try:
+        adv, price, window = float(raw.get("min_adv_inr") or 0), float(raw.get("min_price") or 0), int(raw.get("adv_window", 20))
+    except (TypeError, ValueError) as exc:
+        raise AppError("universe values must be numbers", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"}) from exc
+    if adv < 0 or price < 0 or not (2 <= window <= 250):
+        raise AppError("universe: min_adv_inr and min_price must be >= 0, adv_window 2-250", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
+    return {"name": str(name) if name else None, "min_adv_inr": adv, "min_price": price, "adv_window": window}
+
+
+def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
+    """The engine universe for a run, or None when neither a stored universe nor a liquidity rule is requested."""
+    u = config.get("universe") or {}
+    if not (u.get("name") or u.get("min_adv_inr") or u.get("min_price")):
+        return None
+    from ..data.liquidity import LiquidUniverse
+    from .universes import load_point_in_time
+
+    base = load_point_in_time(data_dir, u["name"]) if u.get("name") else None
+    return LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
+
+
 def validate_request(body: dict[str, Any]) -> dict[str, Any]:
     """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS."""
     from ..services.coverage import validate_timeframe
@@ -178,6 +213,8 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
     except FillModelError as exc:
         raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "fill_model"}) from exc
 
+    universe = normalise_universe(body.get("universe"))
+
     return {
         "strategy_id": strategy_id,
         "symbols": symbols,
@@ -201,6 +238,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         "sizing": sizing,
         "fill_model": fill_model,
         "adjust_volume": bool(body.get("adjust_volume", True)),
+        "universe": universe,
     }
 
 
@@ -409,7 +447,7 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
         return _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy)
 
 
-def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel) -> BacktestEngine:
+def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None) -> BacktestEngine:
     """One engine per run, configured exactly as BT-01 specifies (shared by backtests and research runs)."""
     return BacktestEngine(
         instruments,
@@ -417,6 +455,7 @@ def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cos
         starting_capital=float(Decimal(config["initial_capital"])),
         risk=build_risk_manager(config),
         order_ttl_bars=config["order_ttl_bars"],
+        universe=universe,
         enforce_max_hold=config["enforce_max_hold"],
         max_hold_trading_days=config["max_hold_trading_days"],
         max_hold_calendar_days=config["max_hold_calendar_days"],
@@ -431,7 +470,7 @@ def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cos
 
 def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy):
     log(f"Running engine over {len(data)} symbol(s)…", 30)
-    engine = build_engine(config, instruments, cost_model)
+    engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir))
     benchmark = None
     if config["benchmark"]:
         bench = store.load(config["benchmark"], config["timeframe"])

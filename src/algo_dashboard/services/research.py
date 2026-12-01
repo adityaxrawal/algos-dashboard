@@ -175,6 +175,7 @@ class _Evaluator:
     def __init__(self, config: dict[str, Any], instruments, cost_model, objective: str) -> None:
         self.config, self.instruments, self.cost_model, self.objective = config, instruments, cost_model, objective
         self.capital = float(Decimal(config["initial_capital"]))
+        self.data_dir = Settings.load().data_dir
 
     def run(self, combo: dict[str, Any], data: dict[str, pd.DataFrame], trade_start: pd.Timestamp | None = None):
         """-> (trial dict, daily-returns Series). Strategy construction errors are recorded, never fatal."""
@@ -182,7 +183,7 @@ class _Evaluator:
         try:
             cfg = {**self.config, "params": {**(self.config.get("params") or {}), **combo}}
             strategy = bt._build_strategy(cfg)
-            engine = bt.build_engine(cfg, self.instruments, self.cost_model)
+            engine = bt.build_engine(cfg, self.instruments, self.cost_model, universe=bt.build_universe(cfg, data, self.data_dir))
             result = engine.run(strategy, data, trade_start=trade_start)
         except AppError as exc:
             trial["error"] = str(exc.message if hasattr(exc, "message") else exc)

@@ -93,6 +93,7 @@ class BacktestRequest(BaseModel):
     sizing: dict[str, Any] = {}
     fill_model: dict[str, Any] = {}
     adjust_volume: bool = True
+    universe: dict[str, Any] = {}
 
 
 class CostSegmentUpdate(BaseModel):

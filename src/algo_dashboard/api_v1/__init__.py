@@ -22,6 +22,7 @@ from .settings import router as settings_router
 from .strategies import router as strategies_router
 from .system import list_jobs, system_status
 from .system import router as system_router
+from .universes import router as universes_router
 
 router = APIRouter()
 router.include_router(system_router)
@@ -31,6 +32,7 @@ router.include_router(broker_router)
 router.include_router(account_router)
 router.include_router(backtests_router)
 router.include_router(research_router)
+router.include_router(universes_router)
 router.include_router(strategies_router)
 router.include_router(deployments_router)
 router.include_router(risk_router)

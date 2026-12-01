@@ -145,7 +145,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -447,3 +447,20 @@ All fields optional; absent = the historical behaviour (next-bar open, no extra 
 | `max_participation` | 0–1 share of the fill bar's volume one order may take; excess dropped and counted as `capped_fills` |
 
 Invalid → `400 INVALID_PARAMS`, `details.field = "fill_model"`.
+
+## Universes (`UNI-*`)
+
+A universe is a CSV `symbol,valid_from,valid_to` (point-in-time index membership; build it from NSE's historical
+constituent changes — the platform enforces the file, you maintain it). A backtest's `universe` block intersects it with
+liquidity floors: **ADV ₹** = mean(close × volume) over the `adv_window` trading days before the evaluation date (volume re-based
+for corporate actions), **price** = previous close. Eligibility is refreshed once per ISO week from data before that Monday
+(no lookahead, no flicker); the engine force-closes a position when its symbol leaves the universe.
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| UNI-01 | GET `/api/v1/universes` | stored universes | — → `{items:[{name, n_rows, n_symbols, from, to}]}` | — | Sync |
+| UNI-02 | PUT `/api/v1/universes/{name}` | create/replace from CSV text | `{csv}` → `{name, n_rows, n_symbols}` | `INVALID_PARAMS` (name, header, dates, empty) | Sync |
+| UNI-03 | GET `/api/v1/universes/{name}` | rows | — → `{name, rows}` | `NOT_FOUND` | Sync |
+| UNI-04 | DELETE `/api/v1/universes/{name}` | delete | — → `204` | `NOT_FOUND` | Sync |
+| UNI-05 | GET `/api/v1/universes/scan` | which candidates pass on a date and why not: `?symbols=A,B&as_of&name&min_adv_inr&min_price&window` | — → `{as_of, items:[{symbol, eligible, reason, adv_inr, last_close}], n_eligible}` | `INVALID_PARAMS` | Sync |
+
