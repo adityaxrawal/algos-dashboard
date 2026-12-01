@@ -129,6 +129,12 @@ metadata; `ACC-06` refreshes the local cache.
 | MD-09 | DELETE `/api/v1/market-data/corporate-actions/{id}` | delete a recorded action | — → `204` | `NOT_FOUND` | Sync |
 | MD-10 | GET `/api/v1/market-data/volume-anomalies` | suggestions: persistent steps in RAW daily volume that look like an unrecorded split/bonus `?symbol&window=10&min_ratio=1.8`; each item has `ratio`, `suggested_factor` (nearest common factor or null) and `already_recorded`. A step can also be genuine news/index inclusion — confirm before recording | — → `{symbol, items}` | `NOT_FOUND` (no daily bars) | Sync |
 
+### Market display (`MKT-*`)
+
+| ID | Endpoint | Purpose | Request → Response | Errors | Mode |
+|---|---|---|---|---|---|
+| MKT-01 | GET `/api/v1/market/indices` | NIFTY / BANKNIFTY / INDIA VIX for the UI index strip, from Dhan `marketfeed/ohlc` on `IDX_I` (security ids 13 / 25 / 21 from the instrument master). Read-only display data. Cached 5 s server-side because Dhan allows 1 req/s and the engine's quote feed shares it. `ltp`, `prev_close`, `change`, `change_pct` are decimal strings or `null` when Dhan returned nothing for that index (never `0`) | — → `{items:[{symbol, name, security_id, ltp, prev_close, change, change_pct}], as_of, source:"dhan"}` | `PRECONDITION_FAILED` (412, no credentials), Dhan upstream errors per `BRK-*` mapping | Sync |
+
 ### Strategies (`STR-*`)
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |

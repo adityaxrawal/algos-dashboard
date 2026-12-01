@@ -1,0 +1,76 @@
+"""MKT-01: GET /api/v1/market/indices — NIFTY / BANKNIFTY / INDIA VIX strip for the UI (Dhan marketfeed/ohlc)."""
+
+from __future__ import annotations
+
+import pytest
+import requests
+from test_m3_account_watchlists import _LocalUvicorn, env, fake_dhan  # noqa: F401
+
+
+@pytest.fixture()
+def indices_svc(monkeypatch, fake_dhan):  # noqa: F811
+    from algo_dashboard.data.dhan_client import DhanClient
+    from algo_dashboard.services import market_indices as svc
+
+    monkeypatch.setattr(svc, "DhanClient", lambda cid, tok, base: DhanClient(cid, tok, fake_dhan.v2_url))
+    svc.invalidate_cache()
+    yield svc
+    svc.invalidate_cache()
+
+
+def test_indices_shape_and_decimal_strings(env, fake_dhan, indices_svc):  # noqa: F811
+    import algo_dashboard.api as api_mod
+
+    fake_dhan.state.ltp_map[("IDX_I", "13")] = 25600.5
+    with _LocalUvicorn(api_mod.app) as srv:
+        res = requests.get(f"{srv.base_url}/api/v1/market/indices", timeout=10)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [i["symbol"] for i in body["items"]] == ["NIFTY", "BANKNIFTY", "INDIAVIX"]
+    nifty = body["items"][0]
+    assert nifty["security_id"] == "13"
+    # money/prices are decimal strings, never floats
+    assert nifty["ltp"] == "25600.5"
+    assert isinstance(nifty["prev_close"], str) and isinstance(nifty["change"], str)
+    assert body["as_of"].endswith("Z") and body["source"] == "dhan"
+
+
+def test_indices_change_is_ltp_minus_prev_close(indices_svc):
+    items = indices_svc.build_items(
+        {"IDX_I": {"13": {"last_price": 25100.0, "ohlc": {"open": 1, "high": 1, "low": 1, "close": 25000.0}}}}
+    )
+    n = next(i for i in items if i["symbol"] == "NIFTY")
+    assert n["change"] == "100.0" and n["change_pct"] == "0.40"
+
+
+def test_indices_missing_security_is_null_not_zero(indices_svc):
+    items = indices_svc.build_items({"IDX_I": {}})
+    assert all(i["ltp"] is None and i["change"] is None for i in items)
+
+
+def test_indices_cached_within_ttl(env, fake_dhan, indices_svc, monkeypatch):  # noqa: F811
+    calls = {"n": 0}
+    real = indices_svc.DhanClient
+
+    class Counting:
+        def __init__(self, *a):
+            self._c = real(*a)
+
+        def ohlc(self, sec):
+            calls["n"] += 1
+            return self._c.ohlc(sec)
+
+    monkeypatch.setattr(indices_svc, "DhanClient", lambda cid, tok, base: Counting(cid, tok, base))
+    indices_svc.get_indices()
+    indices_svc.get_indices()
+    assert calls["n"] == 1, "Dhan marketfeed is 1 req/s — repeated UI polls must hit the cache"
+
+
+def test_indices_requires_credentials(env, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("DHAN_CLIENT_ID", raising=False)
+    monkeypatch.delenv("DHAN_ACCESS_TOKEN", raising=False)
+    import algo_dashboard.api as api_mod
+
+    with _LocalUvicorn(api_mod.app) as srv:
+        res = requests.get(f"{srv.base_url}/api/v1/market/indices", timeout=10)
+    assert res.status_code == 412, res.text

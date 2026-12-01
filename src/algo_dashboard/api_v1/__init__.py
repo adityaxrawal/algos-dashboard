@@ -14,6 +14,7 @@ from .deployments import get_service
 from .deployments import router as deployments_router
 from .fno import router as fno_router
 from .instruments import router as instruments_router
+from .market import router as market_router
 from .market_data import router as market_data_router
 from .realtime import hub
 from .realtime import router as realtime_router
@@ -30,6 +31,7 @@ router = APIRouter()
 router.include_router(system_router)
 router.include_router(instruments_router)
 router.include_router(market_data_router)
+router.include_router(market_router)
 router.include_router(broker_router)
 router.include_router(account_router)
 router.include_router(backtests_router)

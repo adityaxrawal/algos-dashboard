@@ -5350,6 +5350,27 @@
         "summary": "Volume Anomalies"
       }
     },
+    "/api/v1/market/indices": {
+      "get": {
+        "description": "MKT-01 — NIFTY / BANKNIFTY / INDIA VIX last price, previous close and change (Dhan, cached 5 s).",
+        "operationId": "market_indices_get_api_v1_market_indices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Indices Get Api V1 Market Indices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Market Indices Get"
+      }
+    },
     "/api/v1/orders": {
       "get": {
         "description": "ORD-01 — unified blotter over paper/live orders (backtest orders are BT-04 artifacts).",
