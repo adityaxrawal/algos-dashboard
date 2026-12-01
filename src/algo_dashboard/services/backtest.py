@@ -401,9 +401,9 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
         return _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy)
 
 
-def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy):
-    log(f"Running engine over {len(data)} symbol(s)…", 30)
-    engine = BacktestEngine(
+def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel) -> BacktestEngine:
+    """One engine per run, configured exactly as BT-01 specifies (shared by backtests and research runs)."""
+    return BacktestEngine(
         instruments,
         cost_model=cost_model,
         starting_capital=float(Decimal(config["initial_capital"])),
@@ -419,6 +419,11 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         sizing=SizingConfig.from_dict(config.get("sizing")),
         fill_model=FillModel.from_dict(config.get("fill_model")),
     )
+
+
+def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy):
+    log(f"Running engine over {len(data)} symbol(s)…", 30)
+    engine = build_engine(config, instruments, cost_model)
     benchmark = None
     if config["benchmark"]:
         bench = store.load(config["benchmark"], config["timeframe"])

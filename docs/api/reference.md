@@ -151,6 +151,18 @@ metadata; `ACC-06` refreshes the local cache.
 | BT-08 | POST `/api/v1/backtests/{id}/clone` | clone with param overrides → new run | `BacktestRequest` (partial overrides) → `202 {run_id, job_id}` | `NOT_FOUND`, `INVALID_PARAMS` | Async |
 | BT-09 | GET `/api/v1/backtests/compare` | side-by-side metrics `?ids=a,b,c` (≤ 6) | — → `{runs:[{id, config, metrics}]}` | `INVALID_PARAMS` | Sync |
 | BT-10 | DELETE `/api/v1/backtests/{id}` | delete run + artifacts | — → `204` | `NOT_FOUND` | Sync |
+| BT-11 | POST `/api/v1/backtests/{id}/monte-carlo` | resample a finished run (`method` shuffle\|bootstrap\|block, `source` trades\|daily, `n_sims`, `seed`, `dd_threshold`) | `MonteCarloRequest` → final-return and max-drawdown percentiles, `prob_loss`, `prob_drawdown_exceeds` | `NOT_FOUND`, `INVALID_PARAMS` (< 2 returns, bad method) | Sync |
+
+### Research runs (`RES-*`)
+
+Optimisation and walk-forward reuse the BT-01 request (`base`) so costs, sizing, fill model and risk match a normal backtest. Artifacts live in `<data_dir>/research/<run_id>.json` with config/code/data hashes; the same `seed` re-runs identically. Significance statistics use returns **in excess of the platform risk-free proxy**, the same basis as the Sharpe objective.
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| RES-01 | POST `/api/v1/research` | queue a run: `kind` optimize\|walk_forward, `base`, `param_ranges` (`{min,max,step}` or `{values}`), `method` grid\|random, `max_iterations`, `objective` sharpe\|sortino\|total_return\|calmar\|profit_factor\|expectancy, `seed`, optimize: `holdout_pct` (< 50); walk-forward: `n_windows` 2–20, `train_ratio` 0.3–0.9, `wf_mode` rolling\|anchored, `purge_bars` | `ResearchRequest` → `202 {run_id, job_id}` | `INVALID_PARAMS` (unknown param, bad range/objective), `PRECONDITION_FAILED` (unknown strategy, no data) | Async |
+| RES-02 | GET `/api/v1/research` | history, newest first | — → `{items:[{run_id, kind, strategy_id, symbols, objective, best_objective, oos_sharpe, created_at}]}` | — | Sync |
+| RES-03 | GET `/api/v1/research/{id}` | optimize: `trials`, `best`, `overfitting` (`deflated_sharpe`, `psr_vs_zero`, `expected_max_sharpe`, `pbo`, `plateau_score`), `sensitivity`, `holdout`; walk-forward: `folds`, `summary` (`degradation_ratio`, `oos_sharpe`, …), `param_stability`, `oos_equity` | — → artifact JSON | `NOT_FOUND` | Sync |
+| RES-04 | DELETE `/api/v1/research/{id}` | delete artifact | — → `204` | `NOT_FOUND` | Sync |
 
 ### Deployments — paper & live (`DEP-*`)
 

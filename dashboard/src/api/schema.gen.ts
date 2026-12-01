@@ -834,6 +834,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backtests/{run_id}/monte-carlo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Backtest Monte Carlo
+         * @description BT-11 — Monte Carlo resampling of a finished run's trades or daily returns (sync, seeded).
+         */
+        post: operations["backtest_monte_carlo_api_v1_backtests__run_id__monte_carlo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backtests/{run_id}/trades": {
         parameters: {
             query?: never;
@@ -1468,6 +1488,54 @@ export interface paths {
          */
         post: operations["flatten_positions_api_v1_positions_flatten_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Research
+         * @description RES-02 — research history, newest first.
+         */
+        get: operations["list_research_api_v1_research_get"];
+        put?: never;
+        /**
+         * Create Research
+         * @description RES-01 — queue an optimisation or walk-forward run (validated before queueing).
+         */
+        post: operations["create_research_api_v1_research_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research
+         * @description RES-03 — full result (trials, overfitting stats, folds, stitched OOS equity).
+         */
+        get: operations["get_research_api_v1_research__run_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Research
+         * @description RES-04 — delete a research artifact.
+         */
+        delete: operations["delete_research_api_v1_research__run_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2206,6 +2274,104 @@ export interface components {
             refresh: boolean;
             /** Segments */
             segments?: string[] | null;
+        };
+        /** MonteCarloRequest */
+        MonteCarloRequest: {
+            /** Block */
+            block?: number | null;
+            /**
+             * Dd Threshold
+             * @default 0.2
+             */
+            dd_threshold: number;
+            /** Horizon */
+            horizon?: number | null;
+            /**
+             * Method
+             * @default bootstrap
+             */
+            method: string;
+            /**
+             * N Sims
+             * @default 1000
+             */
+            n_sims: number;
+            /**
+             * Seed
+             * @default 7
+             */
+            seed: number;
+            /**
+             * Source
+             * @default trades
+             */
+            source: string;
+        };
+        /**
+         * ResearchRequest
+         * @description RES-01 body: a BT-01 request (`base`) plus the search definition.
+         */
+        ResearchRequest: {
+            /** Base */
+            base: {
+                [key: string]: unknown;
+            };
+            /**
+             * Holdout Pct
+             * @default 0
+             */
+            holdout_pct: number;
+            /**
+             * Kind
+             * @default optimize
+             */
+            kind: string;
+            /**
+             * Max Iterations
+             * @default 200
+             */
+            max_iterations: number;
+            /**
+             * Method
+             * @default grid
+             */
+            method: string;
+            /**
+             * N Windows
+             * @default 5
+             */
+            n_windows: number;
+            /**
+             * Objective
+             * @default sharpe
+             */
+            objective: string;
+            /** Param Ranges */
+            param_ranges: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * Purge Bars
+             * @default 0
+             */
+            purge_bars: number;
+            /**
+             * Seed
+             * @default 7
+             */
+            seed: number;
+            /**
+             * Train Ratio
+             * @default 0.7
+             */
+            train_ratio: number;
+            /**
+             * Wf Mode
+             * @default rolling
+             */
+            wf_mode: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3823,6 +3989,43 @@ export interface operations {
             };
         };
     };
+    backtest_monte_carlo_api_v1_backtests__run_id__monte_carlo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonteCarloRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     backtest_trades_api_v1_backtests__run_id__trades_get: {
         parameters: {
             query?: {
@@ -4958,6 +5161,125 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_research_api_v1_research_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    create_research_api_v1_research_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_research_api_v1_research__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_research_api_v1_research__run_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

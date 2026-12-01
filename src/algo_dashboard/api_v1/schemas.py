@@ -98,3 +98,34 @@ class CostSegmentUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     fields: dict[str, float]
+
+
+class ResearchRequest(BaseModel):
+    """RES-01 body: a BT-01 request (`base`) plus the search definition."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    kind: str = "optimize"
+    base: dict[str, Any]
+    param_ranges: dict[str, dict[str, Any]]
+    method: str = "grid"
+    max_iterations: int = 200
+    objective: str = "sharpe"
+    seed: int = 7
+    holdout_pct: float = 0.0
+    n_windows: int = 5
+    train_ratio: float = 0.7
+    wf_mode: str = "rolling"
+    purge_bars: int = 0
+
+
+class MonteCarloRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    method: str = "bootstrap"
+    source: str = "trades"
+    n_sims: int = 1000
+    seed: int = 7
+    horizon: int | None = None
+    block: float | None = None
+    dd_threshold: float = 0.2
