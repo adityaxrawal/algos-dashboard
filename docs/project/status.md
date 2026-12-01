@@ -33,8 +33,7 @@ Every endpoint in [API reference](../api/reference.md) is implemented (a contrac
 Thread-per-deployment isolation (process isolation deferred; API unchanged if added) · restart marks active
 deployments `stopped` ("interrupted by restart"), never auto-resumes · `failed → preflight` retry allowed ·
 kill switch pauses all and release does not resume · IS/OOS split by trade exit date · global limits apply at
-deployment start (tighter cap wins) · reference plugin only · tests and docs stay **untracked** (`.gitignore`), so CI
-cannot run pytest · promotion session = ≥ 120 min, no error, 20 days (owner-confirmed) · F&O exchange charges adopted
+deployment start (tighter cap wins) · reference plugin only · tests and docs are **tracked** (changed 2026-12-01; they were gitignored, so CI could not run pytest) · promotion session = ≥ 120 min, no error, 20 days (owner-confirmed) · F&O exchange charges adopted
 from secondary sources, flagged unverified.
 
 ## Open / external (cannot be closed from code)
