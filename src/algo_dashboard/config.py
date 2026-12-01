@@ -98,6 +98,13 @@ def _mask(secret: str) -> str:
     return f"{secret[:2]}***{secret[-2:]}"
 
 
+def _isolation(raw: str) -> str:
+    mode = raw.strip().lower() or "thread"
+    if mode not in ("thread", "process"):
+        raise ValueError(f"DEPLOYMENT_ISOLATION must be 'thread' or 'process', got {raw!r}")
+    return mode
+
+
 @dataclass
 class Settings:
     dhan_client_id: str = ""
@@ -114,6 +121,7 @@ class Settings:
     api_token: str = ""
     max_concurrent_backtests: int = 2
     simulated_feed: bool = False
+    deployment_isolation: str = "thread"  # "thread" (one loop thread per deployment) | "process" (one child process each)
 
     @classmethod
     def load(cls, env_file: str | Path = ".env") -> Settings:
@@ -140,6 +148,7 @@ class Settings:
         return cls(
             max_concurrent_backtests=max_bt,
             simulated_feed=os.environ.get("SIMULATED_FEED", "").strip().lower() in ("1", "true", "yes", "on"),
+            deployment_isolation=_isolation(os.environ.get("DEPLOYMENT_ISOLATION", "thread")),
             dhan_client_id=os.environ.get("DHAN_CLIENT_ID", ""),
             dhan_access_token=os.environ.get("DHAN_ACCESS_TOKEN", ""),
             paper_capital=paper_capital,
@@ -174,4 +183,5 @@ class Settings:
             "smtp_user": self.smtp_user,
             "smtp_recipients": list(self.smtp_recipients),
             "api_token_required": bool(self.api_token),
+            "deployment_isolation": self.deployment_isolation,
         }

@@ -15,11 +15,14 @@ import { OrderDrawer } from "./blotter/OrderDrawer";
  * Filters live in the URL (shareable); engage/release are typed-confirmation flows.
  */
 
-const LIMIT_FIELDS: { key: "max_daily_loss" | "max_open_positions" | "max_orders_per_day" | "max_position_value"; label: string }[] = [
+type LimitKey = "max_daily_loss" | "max_open_positions" | "max_orders_per_day" | "max_position_value" | "max_total_capital" | "max_symbol_concentration_pct";
+const LIMIT_FIELDS: { key: LimitKey; label: string }[] = [
   { key: "max_daily_loss", label: "MAX DAILY LOSS ₹" },
   { key: "max_open_positions", label: "MAX OPEN POSITIONS" },
   { key: "max_orders_per_day", label: "MAX ORDERS / DAY" },
   { key: "max_position_value", label: "MAX POSITION VALUE ₹ (raises the live ₹50,000 cap)" },
+  { key: "max_total_capital", label: "MAX TOTAL CAPITAL ₹ ACROSS ACTIVE DEPLOYMENTS (checked at start)" },
+  { key: "max_symbol_concentration_pct", label: "MAX % OF CAPITAL IN ONE SYMBOL, ALL DEPLOYMENTS COMBINED" },
 ];
 
 function csv(rows: Record<string, unknown>[]): string {
@@ -187,7 +190,7 @@ function RiskPanel() {
 
       <div className="panel">
         <div className="panel-head"><span>GLOBAL LIMITS</span>
-          <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{limitsQ.data?.usage.active_deployments ?? 0} active deployments · updated {limitsQ.data?.updated_at ?? "never"}</span>
+          <span className="muted mono" style={{ fontSize: "var(--fs-micro)" }}>{limitsQ.data?.usage.active_deployments ?? 0} active deployments · ₹{limitsQ.data?.usage.committed_capital ?? "0"} committed · updated {limitsQ.data?.updated_at ?? "never"}</span>
         </div>
         <div className="panel-body">
           <div className="config-form-grid">

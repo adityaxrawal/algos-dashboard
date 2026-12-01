@@ -204,7 +204,7 @@ Both steps require `Idempotency-Key`.
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
 | RSK-01 | GET `/api/v1/risk/limits` | current limits + usage | — → `RiskLimits` | — | Sync |
-| RSK-02 | PUT `/api/v1/risk/limits` | update limits (all modes) | `RiskLimitsRequest` → `RiskLimits` | `INVALID_PARAMS` | Sync |
+| RSK-02 | PUT `/api/v1/risk/limits` | update limits (all modes): `max_daily_loss`, `max_open_positions`, `max_orders_per_day`, `max_position_value`, plus the **portfolio limits** `max_total_capital` (sum of the capital of active deployments; a start that would exceed it is refused with `PRECONDITION_FAILED` before any state change) and `max_symbol_concentration_pct` (gross value in one symbol across ALL active deployments, as % of their combined capital; enforced on every exposure-increasing order by each deployment's risk gate, reads the other deployments' recorded positions from the database, never blocks a reducing order); `usage` reports `active_deployments` and `committed_capital` | `RiskLimitsRequest` → `RiskLimits` | `INVALID_PARAMS` | Sync |
 | RSK-03 | POST `/api/v1/risk/kill-switch/engage` | engage global kill switch | `{reason}` → `RiskState` | `INVALID_PARAMS` (reason required) | Sync |
 | RSK-04 | POST `/api/v1/risk/kill-switch/release` | release (requires reason; audited) | `{reason}` → `RiskState` | `PRECONDITION_FAILED` (live release blocked without pre-flight re-check) | Sync |
 | RSK-05 | GET `/api/v1/risk/events` | kill-switch trips, limit breaches, risk rejects `?type&cursor` | — → `CursorPage[RiskEvent]` | — | Sync |

@@ -198,10 +198,10 @@ test("F5: blotter filters live in the URL and survive a reload; F7 shows alert h
   await page.keyboard.press("F5");
   await expect(page.getByLabel("status")).toHaveValue("filled");
   await expect(page.getByLabel("mode")).toHaveValue("paper");
-  await page.getByLabel("symbol").fill("GOLD");
+  await page.getByLabel("symbol", { exact: true }).fill("GOLD");
   await page.reload();
   await page.keyboard.press("F5");
-  await expect(page.getByLabel("symbol")).toHaveValue("GOLD");
+  await expect(page.getByLabel("symbol", { exact: true })).toHaveValue("GOLD");
   await page.keyboard.press("F7");
   await expect(page.locator(".panel-head", { hasText: "ALERT HISTORY" })).toBeVisible();
   await expect(page.getByText(/KILL SWITCH ENGAGED/).first()).toBeVisible({ timeout: 10_000 }); // from the kill drill above
@@ -278,4 +278,21 @@ test("F8: F&O margins, lot-size and expiry tables; F4 F&O block enforces a match
   await page.getByTestId("fno-sid-0").fill("13");
   await expect(page.getByText(/Timeframe must be 5m/)).toBeVisible();
   await expect(page.getByRole("button", { name: "RUN BACKTEST" })).toBeDisabled();
+});
+
+
+test("F5: portfolio limits (total capital, one-symbol concentration) save and persist", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F5");
+  const cap = page.getByText("MAX TOTAL CAPITAL", { exact: false }).locator("..").locator("input");
+  const conc = page.getByText("MAX % OF CAPITAL IN ONE SYMBOL", { exact: false }).locator("..").locator("input");
+  await expect(cap).toBeVisible();
+  await page.getByText("MAX DAILY LOSS", { exact: false }).first().locator("..").locator("input").fill("10000");
+  await cap.fill("2000000");
+  await conc.fill("30");
+  await page.getByRole("button", { name: "SAVE LIMITS" }).click();
+  await page.reload();
+  await page.keyboard.press("F5");
+  await expect(page.getByText("MAX TOTAL CAPITAL", { exact: false }).locator("..").locator("input")).toHaveValue("2000000");
+  await expect(page.getByText("MAX % OF CAPITAL IN ONE SYMBOL", { exact: false }).locator("..").locator("input")).toHaveValue("30");
 });

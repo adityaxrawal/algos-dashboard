@@ -21,7 +21,18 @@ _LOCK = threading.Lock()
 
 
 def _default_factory(deployment: dict[str, Any]):
-    """Worker for a deployment: LiveWorker (Dhan broker) for live, PaperWorker otherwise."""
+    """Worker for a deployment, in its own process when `DEPLOYMENT_ISOLATION=process` (else a thread)."""
+    worker = _inner_worker(deployment)
+    settings = Settings.load()
+    if settings.deployment_isolation == "process":
+        from ..execution.isolated import IsolatedWorker
+
+        return IsolatedWorker(worker, clock_spec={"kind": "sim_session"} if settings.simulated_feed else None)
+    return worker
+
+
+def _inner_worker(deployment: dict[str, Any]):
+    """LiveWorker (Dhan broker) for live, PaperWorker otherwise."""
     if deployment["mode"] == "live":
         from ..execution.live_worker import LiveWorker
         from ..services import broker as broker_svc

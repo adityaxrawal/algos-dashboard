@@ -351,9 +351,12 @@ export interface LogRow { id: number; ts: string; level: string; message: string
 
 export interface KillSwitchState { engaged: boolean; since: string | null; reason: string | null; actor: string | null }
 export interface RiskLimitsResp {
-  limits: { max_daily_loss: string | null; max_open_positions: string | null; max_orders_per_day: string | null; max_position_value: string | null };
+  limits: {
+    max_daily_loss: string | null; max_open_positions: string | null; max_orders_per_day: string | null; max_position_value: string | null;
+    max_total_capital: string | null; max_symbol_concentration_pct: string | null;
+  };
   updated_at: string | null;
-  usage: { active_deployments: number };
+  usage: { active_deployments: number; committed_capital: string };
   kill_switch: KillSwitchState;
 }
 export interface RiskEvent {
