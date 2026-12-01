@@ -1,4 +1,4 @@
-"""Versioned API surface (`/api/v1`) — see docs/API_SPEC.md.
+"""Versioned API surface (`/api/v1`) — see docs/api/reference.md.
 
 Mounted by `algo_dashboard.api`. Routers import the app's JobRunner
 singleton lazily (via `common.runner()`) to avoid circular imports.

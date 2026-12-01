@@ -114,7 +114,7 @@ export function StrategyTerminalView() {
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           {q.isSuccess && q.data.items.length === 0 && (
             <div className="mono muted" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.6 }}>
-              No strategies registered yet. Strategies install as plugins — see docs/STRATEGY_PLUGIN_CONTRACT.md.
+              No strategies registered yet. Strategies install as plugins — see docs/guides/strategy-plugins.md.
             </div>
           )}
           {q.data?.items.length ? (

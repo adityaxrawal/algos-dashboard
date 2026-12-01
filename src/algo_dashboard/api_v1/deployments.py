@@ -1,4 +1,4 @@
-"""DEP-01..06: deployment lifecycle (docs/API_SPEC.md §4.2, state machine §4.4)."""
+"""DEP-01..06: deployment lifecycle (docs/api/reference.md §4.2, state machine §4.4)."""
 
 from __future__ import annotations
 

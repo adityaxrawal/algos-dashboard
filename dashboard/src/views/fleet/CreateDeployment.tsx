@@ -93,7 +93,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
         {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
         {noStrategies && (
           <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
-            NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/STRATEGY_PLUGIN_CONTRACT.md).
+            NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/guides/strategy-plugins.md).
           </div>
         )}
         <fieldset disabled={noStrategies || strategiesQ.isPending} style={{ border: 0, padding: 0, margin: 0 }}>

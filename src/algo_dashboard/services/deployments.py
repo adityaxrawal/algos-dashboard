@@ -1,4 +1,4 @@
-"""Deployment lifecycle service (DEP-*, docs/API_SPEC.md §4.4).
+"""Deployment lifecycle service (DEP-*, docs/api/reference.md §4.4).
 
 Each deployment is an isolated unit: its own row, its own worker (one thread
 running its own loop/broker/risk/journal), and failures are contained to it.

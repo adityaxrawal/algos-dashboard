@@ -1,4 +1,4 @@
-"""BRK-* endpoints: broker connection (docs/API_SPEC.md §4.2)."""
+"""BRK-* endpoints: broker connection (docs/api/reference.md §4.2)."""
 
 from __future__ import annotations
 

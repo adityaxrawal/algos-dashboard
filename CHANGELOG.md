@@ -28,8 +28,9 @@
   alert history; single RT-01 socket; legacy deployment/settings code removed.
 - **Tooling/CI**: Vitest, Playwright (isolated seeded stack, fake Dhan only), OpenAPI-generated TS types, CI checks
   (strategy-agnostic, OpenAPI drift, audits advisory). pytest still runs locally only (`/tests` untracked).
-- **Docs simplified**: new `docs/README.md` + `STATUS.md`; specs rewritten as-built; old specs and per-milestone reports
-  archived under `docs/_archive/`.
+- **Docs restructured** to a standard layout: `docs/{project,architecture(+decisions/ADRs),api,guides,operations,development,reference}`,
+  new runbook, testing guide, 8 ADRs, root `CONTRIBUTING.md` and `SECURITY.md`; superseded specs, per-milestone reports
+  and `checkpoint.md` removed (backup: `backups/docs-archive-20261201.tar.gz`, untracked).
 
 Suite: 267 backend tests, 3 Vitest, 8 Playwright flows.
 
@@ -187,8 +188,8 @@ pages, all broker/DB/app config.
 
 ### Added
 
-- Specs: `docs/DASHBOARD_SPEC.md`, `docs/API_SPEC.md`, `docs/DATA_MODEL.md`,
-  `docs/STRATEGY_PLUGIN_CONTRACT.md` (all **Planned**).
-- `docs/ARCHITECTURE.md`, `docs/CONVENTIONS.md`, `docs/ROADMAP.md`
+- Specs: `docs/guides/dashboard.md`, `docs/api/reference.md`, `docs/architecture/data-model.md`,
+  `docs/guides/strategy-plugins.md` (all **Planned**).
+- `docs/architecture/overview.md`, `docs/development/conventions.md`, `docs/project/roadmap.md`
   (M0–M7 with acceptance criteria).
 - README rewritten to match the repo; `backups/` gitignored.

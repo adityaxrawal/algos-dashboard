@@ -59,8 +59,8 @@ def bollinger(close: pd.Series, window: int = 20, num_std: float = 2.0) -> pd.Da
 def keltner(frame: pd.DataFrame, window: int = 20, atr_mult: float = 1.5) -> pd.DataFrame:
     """Keltner Channels with EMA(20) midline (classic TTM Squeeze convention).
 
-    docs/02-strategies.md specifies "Keltner (20, 1.5xATR)" without pinning the
-    midline; we use EMA(20) + Wilder ATR to match the TTM Squeeze definition.
+    A spec of "Keltner (20, 1.5xATR)" does not pin the midline; we use EMA(20) + Wilder ATR to match the
+    TTM Squeeze definition.
     """
     mid = ema(frame["close"], window)
     rng = atr(frame, window) * atr_mult

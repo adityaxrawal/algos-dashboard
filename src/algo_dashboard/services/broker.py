@@ -4,7 +4,7 @@
   cached (TTL 60 s) so the UI can poll without hammering Dhan.
 - Credentials: **write-only** — persisted to `.env` (never echoed, never
   logged); Dhan issues access tokens manually from web.dhan.co (there is no
-  renewal API — verified against docs/dhan-api-docs.md), so "renew" means
+  renewal API — verified against docs/reference/dhan-api-docs.md), so "renew" means
   re-validating the stored token and reporting the truth.
 - IP status: current egress IP vs the static IPs registered at Dhan
   (`GET /v2/ip/getIP`).

@@ -1056,7 +1056,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
         TELEMETRY_BUS.disconnect(ws)
 
 
-# ---- versioned API surface (docs/API_SPEC.md) ----------------------------
+# ---- versioned API surface (docs/api/reference.md) ----------------------------
 from .api_v1 import router as v1_router
 
 app.include_router(v1_router)

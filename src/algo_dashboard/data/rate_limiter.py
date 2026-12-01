@@ -24,7 +24,7 @@ class _Bucket:
 class DhanRateLimiter:
     """Thread-safe shared rate limiter across all Dhan API callers.
 
-    DhanHQ v2.6 limits (`docs/dhan-api-docs.md` L9910-9932):
+    DhanHQ v2.6 limits (`docs/reference/dhan-api-docs.md` L9910-9932):
       - orders:       10 req/sec, 7,000/day
       - data:         5 req/sec, 100,000/day
       - marketfeed:   1 req/sec

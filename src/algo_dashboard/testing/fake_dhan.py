@@ -97,7 +97,7 @@ class FakeDhanState:
         self._order_ws_subscribers: set[WebSocket] = set()
         self._ws_loop: asyncio.AbstractEventLoop | None = None
 
-    # Dhan v2.6 published limits (docs/dhan-api-docs.md): orders 10/s, data 5/s, others 20/s
+    # Dhan v2.6 published limits (docs/reference/dhan-api-docs.md): orders 10/s, data 5/s, others 20/s
     _LIMITS: ClassVar[dict[str, float]] = {"orders": 10.0, "data": 5.0, "non_trading": 20.0}
 
     def over_limit(self, path: str, method: str) -> bool:

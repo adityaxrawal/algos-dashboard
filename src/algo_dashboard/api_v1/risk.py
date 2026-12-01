@@ -1,4 +1,4 @@
-"""RSK-01..05: global risk limits, kill switch, risk events (docs/API_SPEC.md §4.2)."""
+"""RSK-01..05: global risk limits, kill switch, risk events (docs/api/reference.md §4.2)."""
 
 from __future__ import annotations
 

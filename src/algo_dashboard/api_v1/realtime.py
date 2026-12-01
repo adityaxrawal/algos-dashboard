@@ -1,6 +1,6 @@
 """RT-01: `WS /api/v1/ws/stream` — sequenced channels with resume + heartbeat.
 
-Frame contract (docs/API_SPEC.md §4.2 Real-time):
+Frame contract (docs/api/reference.md §4.2 Real-time):
 
     { "seq": 18421, "channel": "jobs", "ts": "…Z",
       "type": "snapshot|delta|heartbeat", "data": {…} }

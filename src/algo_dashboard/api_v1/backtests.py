@@ -1,4 +1,4 @@
-"""BT-* endpoints: backtest runs (docs/API_SPEC.md §4.2)."""
+"""BT-* endpoints: backtest runs (docs/api/reference.md §4.2)."""
 
 from __future__ import annotations
 

@@ -200,7 +200,7 @@ class DeploymentManager:
                 raise ValueError("Dhan credentials required for live trading")
 
         raise AppError(
-            "No strategies registered: deployment start is disabled until the strategy plugin milestone (docs/ROADMAP.md)",
+            "No strategies registered: deployment start is disabled until the strategy plugin milestone (docs/project/roadmap.md)",
             error_code="NO_STRATEGIES",
             http_status=503,
         )

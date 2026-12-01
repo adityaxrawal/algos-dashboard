@@ -1,9 +1,7 @@
-"""Strategy package.
+"""Strategy package: the plugin base (`base`), the registry, and one sub-package per plugin.
 
-The S1–S5 strategy implementations, their specs and the name→class registry
-were removed in the strategy strip (docs/_work/01-audit.md). Only the generic
-strategy seam (`base`) remains; the plugin contract that will repopulate this
-package is specified in docs/STRATEGY_PLUGIN_CONTRACT.md (Planned).
+Strategy code lives ONLY here (see docs/guides/strategy-plugins.md). Plugins register themselves on import and are
+discovered at app start via `registry.discover()`.
 """
 
 from .base import CapabilityCheck, ParamSpec, Strategy, StrategySpec, check_capability

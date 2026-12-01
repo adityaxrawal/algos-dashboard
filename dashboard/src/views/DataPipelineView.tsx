@@ -11,7 +11,7 @@ import type { BarPoint } from "../types/terminal";
 import { fmtNum } from "../utils/format";
 
 /**
- * Market Data manager (F6) — docs/DASHBOARD_SPEC.md page 4:
+ * Market Data manager (F6) — docs/guides/dashboard.md page 4:
  * coverage heatmap, ingest jobs (progress/cancel/resume/retry), gap detection,
  * data-quality findings and a candle chart viewer.
  */

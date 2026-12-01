@@ -6,7 +6,7 @@ selectable from the UI. Broker: **Dhan** (Trading API + Data API).
 
 > **Status (2026-12-01):** backtest, paper and live paths are built and tested; live has only ever run against the
 > in-process fake Dhan. One reference plugin ships (`reference-sma`, not a trading recommendation). Read
-> [docs/STATUS.md](docs/STATUS.md) before trading real money — it lists what is verified and what is not.
+> [docs/project/status.md](docs/project/status.md) before trading real money — it lists what is verified and what is not.
 
 ## Quick start
 
@@ -41,65 +41,53 @@ cd dashboard && npm install && npm run dev   # http://localhost:5173
 ## Architecture
 
 ```
-config/            events calendar + deployments dir (no per-strategy configs yet)
 src/algo_dashboard/
-├── api.py         FastAPI bridge (32 routes) for the dashboard
-├── cli.py         algod CLI (9 commands)
-├── jobs.py        background job runner (data fetch, instrument refresh)
-├── backtest/      BacktestEngine (no-lookahead), CostModel, metrics, repro hashes
-├── execution/     TradingLoop, PaperBroker, DhanBroker, RiskManager, kill switch,
-│                  order FSM, deployment manager, journal, alerts
-├── data/          Dhan REST client + rate limiter, parquet BarStore, instrument
-│                  master, NSE calendar, universe, continuous futures, WS feed
-├── db/            SQLite (WAL) schema + versioned migrations (currently v2)
-├── ops/           preflight, backup/restore, scheduler, launchd
-├── strategies/    generic strategy seam only (base) — plugins return in Phase 4
-└── testing/       fake Dhan server for offline tests
-tests/             offline unit/integration tests (no credentials needed)
-dashboard/         React 18 + TS + Vite + Zustand + lightweight-charts UI
-docs/              specs and guides (see below)
+├── api.py, api_v1/   FastAPI app + versioned REST/WebSocket surface (OpenAPI at /docs)
+├── services/         use-cases: backtests, deployments (state machine), live gates, reconciliation, alerts, presets…
+├── execution/        TradingLoop, PaperBroker, DhanBroker, RiskManager (the order gate), kill switch, workers
+├── backtest/         no-lookahead engine, Decimal cost model, metrics, reproducibility hashes
+├── data/             Dhan client + rate limiter, parquet store, instrument master, NSE calendar
+├── strategies/       registry + plugins (the only place strategy code lives)
+├── db/               SQLite (WAL) + append-only migrations (v1–v10)
+├── ops/ cli.py       preflight, backup, scheduler, launchd; `algod` CLI
+└── testing/          in-process fake Dhan with fault injection
+dashboard/            React 18 + TypeScript + Vite + TanStack Query (Vitest, Playwright)
 ```
 
-Key properties the platform guarantees today:
+Key properties:
 
-- **No lookahead** in the backtester: strategies see bars up to bar t's close;
-  orders fill against bar t+1 (gap-aware, circuit-lock aware).
-- **Full cost model** in Decimal arithmetic (brokerage, STT, exchange charges,
-  SEBI, GST, stamp duty, DP charges) — re-verify rates against Dhan/exchange
-  docs before trusting PnL (Phase 3 task).
-- **UTC storage, IST display**; official NSE calendar with special sessions.
-- **Three-layer kill switch** (engine → direct API → Dhan account-level).
-- **Single-writer worker locks** (DB lease) per (strategy, mode).
+- **No lookahead** in the backtester; results are reproducible (config, code and data hashes).
+- **Decimal cost model** for Indian charges — equity rates verified, F&O rates flagged unverified (see status).
+- **UTC storage, IST display**; NSE calendar with special sessions.
+- **Every order passes the `RiskManager`**; three-layer kill switch; typed, audited live start.
+- **Isolated worker per deployment**; restart never auto-resumes anything.
 
 ## Docs
 
-Start at [docs/README.md](docs/README.md): [STATUS](docs/STATUS.md) · [ROADMAP](docs/ROADMAP.md) ·
-[ARCHITECTURE](docs/ARCHITECTURE.md) · [API_SPEC](docs/API_SPEC.md) · [DASHBOARD_SPEC](docs/DASHBOARD_SPEC.md) ·
-[DATA_MODEL](docs/DATA_MODEL.md) · [STRATEGY_PLUGIN_CONTRACT](docs/STRATEGY_PLUGIN_CONTRACT.md) ·
-[CONVENTIONS](docs/CONVENTIONS.md) · [01-getting-started](docs/01-getting-started.md) ·
-[03-dhan-integration](docs/03-dhan-integration.md).
-
-Current status and open items: `docs/STATUS.md` (index: `docs/README.md`); history in `docs/_archive/`.
+Start at [docs/README.md](docs/README.md). Highlights: [project status](docs/project/status.md) (what is verified and
+what is not) · [architecture](docs/architecture/overview.md) · [API reference](docs/api/reference.md) ·
+[dashboard guide](docs/guides/dashboard.md) · [strategy plugins](docs/guides/strategy-plugins.md) ·
+[runbook](docs/operations/runbook.md) · [decisions](docs/architecture/decisions/README.md). Also:
+[CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md), [CHANGELOG](CHANGELOG.md).
 
 ## Testing
 
 ```bash
-make verify        # ruff + pytest
-make verify-all    # + dashboard build (tsc -b && vite build)
+make verify                                   # ruff + pytest (local; tests/ is untracked)
+make verify-all                               # + dashboard build
+cd dashboard && npm test && npm run test:e2e  # Vitest + Playwright (isolated stack, fake Dhan only)
 ```
 
-Tests run fully offline (synthetic OHLCV + a fake Dhan server) — no
-credentials required.
+Tests run fully offline against synthetic data and an in-process fake Dhan — no credentials. See
+[docs/development/testing.md](docs/development/testing.md).
 
 ## Safety
 
-- Paper trading first; live trading requires `LIVE_TRADING_ENABLED=true`,
-  explicit confirmation, and passes a pre-flight (token, static IP, funds).
-- The `RiskManager` enforces daily/weekly loss caps, position limits, entry
-  windows, and a kill switch that must be flipped manually.
-- Secrets live in `.env` (gitignored); the API never returns them.
-- Dhan order APIs require a **static IP whitelist** — running from a home PC
-  needs a VPN/static IP setup (see `algod preflight`).
+- Paper first. Live needs `LIVE_TRADING_ENABLED=true`, an all-green pre-flight, a typed confirmation and a one-time
+  token, an approved promotion review (20 paper sessions), and starts at minimum size — see
+  [ADR 0003](docs/architecture/decisions/0003-live-start-gate.md) and the [runbook](docs/operations/runbook.md).
+- Secrets live in `.env` (gitignored); the API never returns them. See [SECURITY.md](SECURITY.md).
+- Dhan order APIs require a **static IP whitelist**; `algod preflight` and the live pre-flight check it.
 
 ## License
 

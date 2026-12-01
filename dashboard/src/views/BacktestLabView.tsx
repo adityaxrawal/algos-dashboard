@@ -321,7 +321,7 @@ export function BacktestLabView() {
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
           {noStrategies && (
             <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
-              NO STRATEGIES REGISTERED — strategies are plugins (docs/STRATEGY_PLUGIN_CONTRACT.md); the form is
+              NO STRATEGIES REGISTERED — strategies are plugins (docs/guides/strategy-plugins.md); the form is
               enabled as soon as one is registered. Past runs below remain viewable.
             </div>
           )}

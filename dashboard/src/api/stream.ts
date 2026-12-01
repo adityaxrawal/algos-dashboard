@@ -1,5 +1,5 @@
 /**
- * RT-01 client (docs/API_SPEC.md §4.2 Real-time).
+ * RT-01 client (docs/api/reference.md §4.2 Real-time).
  *
  * `StreamState` is the pure watermark logic (unit-checked via scripts outside the bundle):
  *  - a snapshot replaces the channel state and sets the watermark to its seq;
