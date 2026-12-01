@@ -73,3 +73,15 @@ All in `strategies/toolkit.py`; each works the same in backtest, paper and live.
 - **`cancel_pending_intent(symbol)`** — drops this strategy's working order(s) for the symbol. A **partial fill keeps what filled and leaves the remainder
   working** until you cancel it (or it completes); the platform never stacks a second order on a working one.
 
+
+
+## Scaffold generator and notebooks (M15)
+
+`algod new-strategy <id> --kind blank|mean-reversion|momentum [--dry-run]` writes `strategies/<id>/{__init__,strategy}.py`,
+`tests/test_plugin_<id>.py` and a **draft** golden fixture. Nothing is overwritten (all-or-nothing). The generated strategy opens with a
+HYPOTHESIS / EXPECTED FAILURE MODES block to fill in. The golden test **skips** until you hand-verify the trades and set
+`hand_verified: true` — expected values are never generated from the code under test. `blank` fails the generic "produces intents"
+contract test on purpose until you write the logic. Plain hand-written plugins remain fully supported.
+
+`from algo_dashboard.research import notebook as nb` gives `bars`, `backtest` (same validation, costs and engine as F4; exploratory,
+persists nothing), `research` (runs F12's job and saves its artifact) and `plot_equity`. Examples: `notebooks/`.

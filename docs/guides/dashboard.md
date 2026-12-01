@@ -43,6 +43,9 @@ load), "use in backtest" / "deploy" (pre-fills F4/F1 via the URL), and the **pro
 sessions `n/20`, latest review, approve (disabled until 20 sessions) / reject with reviewer + notes. Badge `LIVE ALLOWED`
 only when sessions ≥ 20 and the latest review is an approval.
 
+**New strategy** panel (below the library): pick an id and a template and it shows the exact `algod new-strategy` command plus every file
+it would generate. The web app never writes code; run the command in a terminal (STR-10).
+
 ## F3 Instruments & watchlists
 Instrument master search/sync, instrument detail, watchlist CRUD (409 on duplicate names).
 
@@ -69,6 +72,10 @@ Coverage matrix, ingest jobs (deduplicated), candles, gaps, quality findings.
 
 ## F7 Logs & alert history
 Live worker telemetry stream and the durable alert outbox (status/severity filters, attempts, last SMTP error).
+
+**Report** panel: daily or weekly (7 UTC days) per-deployment trades, net P&L, costs, win rate, average slippage vs the reference price,
+kill-switch events and error-log lines. **EMAIL** queues the same report as an HTML + plain-text message through the SMTP outbox
+(once per period/day while pending; delivery follows the outbox worker). CLI: `algod report --period weekly [--send --flush]` (RPT-01/02).
 
 ## F8 Settings
 Defaults (timezone display IST, capital, slippage, session rules) · Cost model (per segment, effective vs default,
@@ -115,6 +122,11 @@ Below the market-data tables, F6 has a **Data integrity** panel:
   only trade a symbol inside its membership window (survivorship control).
 - **Liquidity scan** — which candidates pass a minimum turnover/price on a date, and why the others do not. F4/F12 apply the
   same floors per run; eligibility refreshes weekly from data before that week, so there is no lookahead and no flicker.
+
+- **Alt data** — your own daily series (FII/DII net flows, India VIX, …): paste a `date,value` CSV under a lowercase name, or drop
+  `<name>.csv` into `data/series_inbox/` and press IMPORT INBOX. Strategies read them with `ctx.series(name)` and only ever see values
+  dated BEFORE the current day. Dhan has no market-wide FII/DII feed and the platform does not scrape exchange sites. Name the series
+  in the F4 / F12 / deployment forms; a name that has not been imported is flagged. Series values are part of the data-version hash.
 
 ## F4 analytics (BT-12) and F1 drift (DEP-13)
 Every finished backtest in F4 shows an **Analytics** panel: rolling Sharpe/volatility (window selectable), benchmark-relative

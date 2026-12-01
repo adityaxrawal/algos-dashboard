@@ -503,6 +503,7 @@ inbox folder `<data_dir>/series_inbox/<name>.csv`). Deployments take `series` to
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
+| STR-10 | POST `/api/v1/strategies/scaffold` | PREVIEW the files `algod new-strategy` would write (never writes to disk) | `{name, kind: blank\|mean-reversion\|momentum}` → `{name, kind, command, files:[{path, content}]}` | `INVALID_PARAMS` (bad id/kind), `CONFLICT` (id already registered) | Sync |
 | SER-01 | GET `/api/v1/data-series` | stored series | — → `{items:[{name, rows, first, last, source, updated_at}]}` | — | Sync |
 | SER-02 | PUT `/api/v1/data-series/{name}` | create / upsert-by-date from CSV text (`date,value`, ISO dates, finite numbers, no duplicate dates) | `{csv}` → `{name, rows, first, last, source}` | `INVALID_PARAMS` | Sync |
 | SER-03 | DELETE `/api/v1/data-series/{name}` | delete | — → `204` | `NOT_FOUND` | Sync |

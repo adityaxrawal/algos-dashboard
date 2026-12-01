@@ -30,7 +30,7 @@ milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, al
 | M12 | F&O backtesting | futures/options/multi-leg in the backtest request; expiry + lot-size history; real expired-options ingest (`/charts/rollingoption`, modelled as fallback); leg resolver (ATM/offset/delta/absolute); editable margin approximation (backtest) + Dhan `/margincalculator` pre-check on live entries; `ctx.contracts` chain API; reference tables (lot sizes, expiry rules; migration v12); FNO-01..07; F8 FNO tab | **done for backtests** — `test_fno_*.py`, `test_engine_fno.py`, `test_contract_book.py`, `test_live_margin_check.py`. **Not built:** paper/live dynamic chain + symbol mapping, Greeks/payoff screens, option analytics | 
 | M13 | Portfolio layer | portfolio-level risk across deployments (exposure, concentration, correlation, net beta), capital allocation between strategies, process-per-deployment isolation | **done** — `test_portfolio_limits.py`, `test_isolation.py` (13 tests incl. real child processes), Playwright in both modes; default stays `thread`, switch with `DEPLOYMENT_ISOLATION=process` |
 | M14 | Execution upgrades | target-position helper (a failed position read is never treated as flat), strategy-driven cancel + partial fills that keep working, Dhan Super Order (optional per strategy; emulated in backtest/paper) | done — `test_execution_upgrades.py`, `test_bracket_*.py`, `test_super_order.py`; live Super Order verified against the fake Dhan only |
-| M15 | Tier 3 | strategy scaffold generator, research notebook mode, alt-data hooks (FII/DII flows), daily/weekly report | planned |
+| M15 | Tier 3 | strategy scaffold generator, research notebook mode, alt-data series store, daily/weekly report | done |
 
 ### Owner decisions for M12–M15 (2026-12-02)
 
@@ -49,7 +49,7 @@ milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, al
 | M14 partial fills | Remainder stays working until the strategy cancels |
 | M15 scaffold | `algod new-strategy` CLI + F2 dialog; plain Python plugins remain the base path |
 | M15 notebooks | `algo_dashboard.research.notebook` helper + example notebooks (Jupyter optional) |
-| M15 alt data | Dhan has no FII/DII flows (verified in its docs); use a generic data-series store + a best-effort NSE feeder + CSV import |
+| M15 alt data | Dhan has no FII/DII flows (verified in its docs). Built: generic point-in-time data-series store + CSV paste + inbox folder. **No exchange scraper** (declined); the data source for FII/DII is still the owner's to choose |
 | M15 reports | HTML email via the SMTP outbox + in-app page |
 
 ## Cross-cutting (all done unless noted)
