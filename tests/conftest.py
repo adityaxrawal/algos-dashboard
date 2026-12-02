@@ -8,6 +8,40 @@ import pytest
 
 from algo_dashboard.types import Instrument, Segment
 
+# --- Hermetic tests: never read the developer's real .env and never touch the real SMTP/Dhan. -----------------------
+# Without this, `make verify` loaded real SMTP credentials from .env and sent test alerts through the developer's
+# Gmail to fake recipients (me@example.com), producing bounce emails.
+_SECRET_PREFIXES = ("SMTP_", "DHAN_", "ALERT_", "API_TOKEN")
+
+
+def _scrub_env() -> None:
+    import os
+
+    for key in list(os.environ):
+        if key.startswith(_SECRET_PREFIXES):
+            os.environ.pop(key, None)
+
+
+_scrub_env()
+
+
+@pytest.fixture(autouse=True)
+def _hermetic(monkeypatch):
+    import smtplib
+    from pathlib import Path
+
+    from algo_dashboard import config
+
+    real_env = (Path(__file__).resolve().parent.parent / ".env").resolve()
+    real_loader = config._load_dotenv
+    # Skip only the developer's real .env; tests that point at their own temp env file still exercise the loader.
+    monkeypatch.setattr(config, "_load_dotenv", lambda path: None if Path(path).resolve() == real_env else real_loader(path))
+
+    def _no_real_smtp(*a, **kw):
+        raise AssertionError("tests must not open a real SMTP connection — inject a transport")
+
+    monkeypatch.setattr(smtplib, "SMTP", _no_real_smtp)
+
 
 @pytest.fixture
 def daily_frame() -> pd.DataFrame:
