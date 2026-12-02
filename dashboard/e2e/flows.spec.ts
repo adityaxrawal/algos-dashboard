@@ -88,16 +88,16 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await mrow.focus(); // P5: rows are keyboard-reachable — Enter activates like a click
   await page.keyboard.press("Enter");
   await expect(page.locator(".panel-head", { hasText: "DEPLOYMENTS" }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "POSITIONS", exact: true })).toBeVisible(); // detail opened by the deep link
-  // detail tabs render with live data paths
+  const detail = page.getByTestId("dep-detail");
+  await expect(detail).toBeVisible(); // detail opened by the deep link
+  // the former tabs are now panels of one grid: all visible together, no tab buttons
   await card.click();
-  for (const t of ["POSITIONS", "ORDERS", "PNL", "DRIFT", "LOGS", "OVERVIEW"]) {
-    await page.getByRole("button", { name: t, exact: true }).click();
+  for (const t of ["P&L", "OVERVIEW", "POSITIONS", "ORDERS", "DRIFT", "LOGS"]) {
+    await expect(detail.locator(".panel-head", { hasText: t }).first()).toBeVisible();
   }
-  await page.getByRole("button", { name: "DRIFT", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "POSITIONS", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("drift")).toBeVisible();
-  await page.getByRole("button", { name: "LOGS", exact: true }).click();
-  await expect(page.getByText(/state -> running/).first()).toBeVisible();
+  await expect(detail.getByText(/state -> running/).first()).toBeVisible({ timeout: 12_000 }); // logs poll every 5 s now that the panel is mounted from the start
   // STOP always asks what to do with open positions (hold or square off) - the user must choose
   await card.getByRole("button", { name: "STOP", exact: true }).click();
   await page.getByRole("dialog", { name: "Stop deployment" }).getByRole("button", { name: "STOP & SQUARE OFF" }).click();
@@ -193,7 +193,7 @@ test("F2: presets CRUD and the promotion gate", async ({ page }) => {
   await expect(page.getByRole("option", { name: "e2e-renamed" })).toHaveCount(0);
 });
 
-test("F8: defaults, cost model, calendar, alerts tabs", async ({ page }) => {
+test("F8: defaults, cost model, calendar and alerts share one grid (no tabs)", async ({ page }) => {
   page.on("dialog", (d) => void d.accept());
   await page.goto("/");
   await page.keyboard.press("F8");
@@ -202,7 +202,6 @@ test("F8: defaults, cost model, calendar, alerts tabs", async ({ page }) => {
   await cap.fill("750000");
   await page.getByRole("button", { name: "SAVE DEFAULTS" }).click();
   await expect(page.getByText("Defaults saved")).toBeVisible();
-  await page.getByRole("button", { name: "COST MODEL" }).click();
   await expect(page.getByText(/Indicative modelled cost of a ₹10L/)).toBeVisible();
   const f = page.getByLabel("brokerage_cap_intraday");
   await f.fill("25");
@@ -210,12 +209,10 @@ test("F8: defaults, cost model, calendar, alerts tabs", async ({ page }) => {
   await expect(page.getByText("equity_intraday saved")).toBeVisible();
   await page.locator(".panel", { hasText: "EQUITY INTRADAY" }).getByRole("button", { name: "RESET" }).click();
   await expect(page.getByText("equity_intraday reset to defaults")).toBeVisible();
-  await page.getByRole("button", { name: "CALENDAR" }).click();
   await expect(page.getByText(/NSE HOLIDAYS/)).toBeVisible();
-  await page.getByRole("button", { name: "ALERTS" }).click();
   await expect(page.getByText(/SMTP/).first()).toBeVisible();
   await page.getByText("Order fills").locator("input").check();
-  await page.getByRole("button", { name: "SAVE", exact: true }).click();
+  await page.locator(".panel", { hasText: "EMAIL ALERTS" }).getByRole("button", { name: "SAVE", exact: true }).click();
   await expect(page.getByText("Alert settings saved")).toBeVisible();
   // the new default pre-fills the Backtest Lab
   await page.keyboard.press("F4");
@@ -249,14 +246,12 @@ test("F6: record a corporate action, store a universe, scan liquidity, and use i
   await expect(page.getByTestId("corp-actions").getByRole("cell", { name: "2025-02-03" })).toBeVisible();
 
   // universe
-  await page.getByRole("button", { name: "UNIVERSES", exact: true }).click();
   await page.getByTestId("uni-name").fill("e2e-idx");
   await page.getByTestId("uni-csv").fill("symbol,valid_from,valid_to\nGOLD,2020-01-01,2030-01-01\n");
   await page.getByTestId("uni-save").click();
   await expect(page.getByTestId("universes").getByRole("cell", { name: "e2e-idx" })).toBeVisible();
 
   // liquidity scan (floor of ₹1 so the seeded GOLD bars pass; an unknown symbol is explained)
-  await page.getByRole("button", { name: "LIQUIDITY SCAN", exact: true }).click();
   await page.getByTestId("scan-symbols").fill("GOLD, GHOST");
   await page.getByTestId("scan-run").click();
   await expect(page.getByTestId("scan-summary")).toContainText("eligible on");
@@ -271,7 +266,6 @@ test("F6: record a corporate action, store a universe, scan liquidity, and use i
 test("F8: F&O margins, lot-size and expiry tables; F4 F&O block enforces a matching timeframe", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("F8");
-  await page.getByRole("button", { name: "FNO", exact: true }).click();
   await expect(page.getByTestId("fno-margins")).toBeVisible();
 
   // margins persist (the inputs are disabled until the saved settings have loaded)
@@ -280,7 +274,6 @@ test("F8: F&O margins, lot-size and expiry tables; F4 F&O block enforces a match
   await page.getByTestId("m-save").click();
   await page.reload();
   await page.keyboard.press("F8");
-  await page.getByRole("button", { name: "FNO", exact: true }).click();
   await expect(page.getByTestId("m-short")).toHaveValue("20");
 
   // lot size entry
@@ -356,7 +349,6 @@ test("F7: the report panel shows totals and queues an email once", async ({ page
 test("F8 FNO: verify against the Dhan master reports a changed lot size", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("F8");
-  await page.getByRole("button", { name: "FNO", exact: true }).click();
   await page.getByTestId("fno-verify-btn").click();
   await expect(page.getByTestId("fno-verify-result")).toContainText("LOT CHANGED BANKNIFTY: 30 → 35");
 });

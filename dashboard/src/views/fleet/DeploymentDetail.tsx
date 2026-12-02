@@ -8,35 +8,27 @@ import { ErrorCard } from "../../components/terminal/QueryStates";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { EquityChart } from "../backtest/EquityChart";
 import { DriftTab } from "./DriftTab";
+import { HCell, HGrid, Panel } from "../../components/ui";
 import { Loading } from "../../components/ui/States";
 
-type Tab = "overview" | "positions" | "orders" | "pnl" | "drift" | "logs";
-const TABS: Tab[] = ["overview", "positions", "orders", "pnl", "drift", "logs"];
 const pnlClass = (s: string | null | undefined) => (Number(s) > 0 ? "pos" : Number(s) < 0 ? "neg" : "");
 
+/** Deployment detail as a hierarchical grid (was six tabs): P&L leads, overview beside it, then positions/orders and drift/logs. */
 export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
-  const [tab, setTab] = useState<Tab>("overview");
   const id = dep.deployment_id;
   const active = ["running", "pausing", "paused"].includes(dep.state);
 
   return (
-    <div className="panel">
-      <div className="panel-head">
-        <span>{dep.strategy_id.toUpperCase()} · {id}</span>
-        <div className="u-d-flex u-gap-4px">
-          {TABS.map((t) => (
-            <button key={t} className={`btn btn-xs ${tab === t ? "btn-amber" : ""}`} onClick={() => setTab(t)}>{t.toUpperCase()}</button>
-          ))}
-        </div>
-      </div>
-      <div className="panel-body u-ov-auto u-maxh-420px">
-        {tab === "overview" && <Overview dep={dep} />}
-        {tab === "positions" && <Positions id={id} flattenable={active} />}
-        {tab === "orders" && <Orders id={id} />}
-        {tab === "pnl" && <Pnl id={id} live={active} />}
-        {tab === "drift" && <DriftTab dep={dep} />}
-        {tab === "logs" && <Logs id={id} />}
-      </div>
+    <div className="stack" data-testid="dep-detail">
+      <div className="hg-title mono"><span className="amber">{dep.strategy_id.toUpperCase()}</span><span className="muted">{id}</span></div>
+      <HGrid>
+        <HCell span={8}><Panel title="P&L"><Pnl id={id} live={active} /></Panel></HCell>
+        <HCell span={4}><Panel title="OVERVIEW"><div className="u-ov-auto u-maxh-320px"><Overview dep={dep} /></div></Panel></HCell>
+        <HCell span={5}><Panel title="POSITIONS"><div className="u-ov-auto u-maxh-320px"><Positions id={id} flattenable={active} /></div></Panel></HCell>
+        <HCell span={7}><Panel title="ORDERS"><div className="u-ov-auto u-maxh-320px"><Orders id={id} /></div></Panel></HCell>
+        <HCell span={6}><Panel title="DRIFT"><div className="u-ov-auto u-maxh-320px"><DriftTab dep={dep} /></div></Panel></HCell>
+        <HCell span={6}><Panel title="LOGS"><div className="u-ov-auto u-maxh-320px"><Logs id={id} /></div></Panel></HCell>
+      </HGrid>
     </div>
   );
 }

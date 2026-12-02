@@ -7,3 +7,4 @@ export { SubTabs, type SubTab } from "./SubTabs";
 export { Toolbar } from "./Toolbar";
 export { toneOf, type Tone } from "./tone";
 export { Empty, Loading } from "./States";
+export { HGrid, HCell } from "./HGrid";

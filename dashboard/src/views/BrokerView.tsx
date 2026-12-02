@@ -6,6 +6,7 @@ import { v1, type BrokerStatus } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { ReconciliationPanel } from "./broker/ReconciliationPanel";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /**
@@ -70,8 +71,9 @@ export function BrokerView() {
   const pf = preflightQ.data;
 
   return (
-    <div className="stack">
-      <ReconciliationPanel />
+    <HGrid>
+      <HCell span={12}><ReconciliationPanel /></HCell>
+      <HCell span={8}>
       {/* connection status */}
       <div className="panel">
         <div className="panel-head">
@@ -125,7 +127,42 @@ export function BrokerView() {
           )}
         </div>
       </div>
-
+      </HCell>
+      <HCell span={4}>
+        {/* pre-flight (legacy bridge endpoint) */}
+        <div className="panel">
+          <div className="panel-head">
+            <span>PRE-FLIGHT</span>
+            <label className="mono u-fs-micro u-d-flex u-gap-6px u-ai-center">
+              <input type="checkbox" checked={requireStaticIp} onChange={(e) => setRequireStaticIp(e.target.checked)} />
+              REQUIRE STATIC IP
+            </label>
+          </div>
+          <div className="panel-body">
+            {preflightQ.isPending && <div className="mono muted">RUNNING…</div>}
+            {preflightQ.isError && <ErrorCard err={preflightQ.error} onRetry={() => void preflightQ.refetch()} />}
+            {pf && (
+              <div className="u-d-flex u-fd-column u-gap-6px">
+                <span className={`badge ${pf.passed ? "badge-pos" : "badge-neg"}`}>
+                  {pf.passed ? "READY FOR LIVE" : "NOT READY"}
+                </span>
+                {Object.entries(pf.checks as Record<string, boolean>).map(([k, ok]) => (
+                  <div key={k} className="mono fs-chrome">
+                    <span className={ok ? "pos" : "neg"}>{ok ? "✓" : "✗"}</span> {k}
+                  </div>
+                ))}
+                {(pf.blockers ?? []).map((b: string) => (
+                  <div key={b} className="mono neg fs-micro">BLOCKER: {b}</div>
+                ))}
+                {(pf.warnings ?? []).map((w: string) => (
+                  <div key={w} className="mono amber fs-micro">WARN: {w}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </HCell>
+      <HCell span={7}>
       {/* credentials — write-only */}
       <div className="panel">
         <div className="panel-head">
@@ -168,9 +205,8 @@ export function BrokerView() {
           </button>
         </div>
       </div>
-
-      {/* static IP */}
-      <div className="grid-2">
+      </HCell>
+      <HCell span={5}>
         <div className="panel">
           <div className="panel-head">
             <span>STATIC IP WHITELIST</span>
@@ -195,40 +231,7 @@ export function BrokerView() {
             )}
           </div>
         </div>
-
-        {/* pre-flight (legacy bridge endpoint) */}
-        <div className="panel">
-          <div className="panel-head">
-            <span>PRE-FLIGHT</span>
-            <label className="mono u-fs-micro u-d-flex u-gap-6px u-ai-center">
-              <input type="checkbox" checked={requireStaticIp} onChange={(e) => setRequireStaticIp(e.target.checked)} />
-              REQUIRE STATIC IP
-            </label>
-          </div>
-          <div className="panel-body">
-            {preflightQ.isPending && <div className="mono muted">RUNNING…</div>}
-            {preflightQ.isError && <ErrorCard err={preflightQ.error} onRetry={() => void preflightQ.refetch()} />}
-            {pf && (
-              <div className="u-d-flex u-fd-column u-gap-6px">
-                <span className={`badge ${pf.passed ? "badge-pos" : "badge-neg"}`}>
-                  {pf.passed ? "READY FOR LIVE" : "NOT READY"}
-                </span>
-                {Object.entries(pf.checks as Record<string, boolean>).map(([k, ok]) => (
-                  <div key={k} className="mono fs-chrome">
-                    <span className={ok ? "pos" : "neg"}>{ok ? "✓" : "✗"}</span> {k}
-                  </div>
-                ))}
-                {(pf.blockers ?? []).map((b: string) => (
-                  <div key={b} className="mono neg fs-micro">BLOCKER: {b}</div>
-                ))}
-                {(pf.warnings ?? []).map((w: string) => (
-                  <div key={w} className="mono amber fs-micro">WARN: {w}</div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+      </HCell>
+    </HGrid>
   );
 }

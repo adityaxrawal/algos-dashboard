@@ -100,7 +100,7 @@ test("P5: Monitor cockpit on a phone — one column, full-width panels, no page-
   await expect(page.getByRole("tab", { name: "COCKPIT" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".monitor .kpi-label", { hasText: "COMBINED P&L" })).toBeVisible();
   const m = await page.evaluate(() => {
-    const panels = [...document.querySelectorAll(".monitor-grid .panel")].map((e) => e.getBoundingClientRect());
+    const panels = [...document.querySelectorAll(".monitor .hgrid .panel")].map((e) => e.getBoundingClientRect());
     return {
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       widths: panels.map((r) => Math.round(r.width)),
@@ -118,10 +118,10 @@ test("P5: Monitor cockpit on a phone — one column, full-width panels, no page-
   expect(new Set(m.widths).size).toBe(1); // every panel spans the column, none shrink to their content
   expect(new Set(m.lefts).size).toBe(1); // and they stack in a single column
   // "needs attention" is hoisted above the tables; the risk gauges are still reachable by scrolling
-  const top = (name: string) => page.locator(".monitor-grid .panel", { has: page.locator(".panel-head", { hasText: name }) })
+  const top = (name: string) => page.locator(".monitor .hgrid .panel", { has: page.locator(".panel-head", { hasText: name }) })
     .first().evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
   expect(await top("NEEDS ATTENTION")).toBeLessThan(await top("DEPLOYMENTS")); // visual order (CSS `order`), not DOM order
-  await page.locator(".monitor-grid .panel-head", { hasText: "RISK HEADROOM" }).scrollIntoViewIfNeeded();
-  await expect(page.locator(".monitor-grid .panel-head", { hasText: "RISK HEADROOM" })).toBeInViewport();
+  await page.locator(".monitor .hgrid .panel-head", { hasText: "RISK HEADROOM" }).scrollIntoViewIfNeeded();
+  await expect(page.locator(".monitor .hgrid .panel-head", { hasText: "RISK HEADROOM" })).toBeInViewport();
   await ctx.close();
 });

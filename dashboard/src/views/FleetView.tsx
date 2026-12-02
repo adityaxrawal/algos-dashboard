@@ -12,6 +12,7 @@ import { CreateDeployment } from "./fleet/CreateDeployment";
 import { LiveStartDialog } from "./fleet/LiveStartDialog";
 import { StopDialog } from "./fleet/StopDialog";
 import { DeploymentDetail } from "./fleet/DeploymentDetail";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /**
@@ -118,6 +119,8 @@ export function FleetView() {
           RECONCILIATION {recon.status.toUpperCase()}{recon.stale ? " (STALE)" : ""} — broker vs local differ ({recon.diffs.length} position diff(s)). Resolve or acknowledge on F9 BROKER.
         </div></div>
       )}
+      <HGrid>
+      <HCell span={showCreate ? 7 : 12}>
       <div className="panel" style={hasLive ? { borderColor: "var(--neg)" } : undefined}>
         <div className="panel-head">
           <span>DEPLOYMENTS{hasLive ? " — LIVE ACTIVE" : " (PAPER)"}</span>
@@ -141,7 +144,9 @@ export function FleetView() {
           </div>
         </div>
       </div>
-      {showCreate && <CreateDeployment onCreated={(id) => { setSelectedId(id); setShowCreate(false); }} />}
+      </HCell>
+      {showCreate && <HCell span={5}><CreateDeployment onCreated={(id) => { setSelectedId(id); setShowCreate(false); }} /></HCell>}
+      </HGrid>
       {selected && <DeploymentDetail dep={selected} />}
     </div>
   );

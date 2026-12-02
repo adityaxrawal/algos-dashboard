@@ -1209,9 +1209,6 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
    Monitor cockpit — redesign P2
    ============================================================ */
 .monitor { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.monitor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-3); align-items: start; min-width: 0; }
-.monitor-main, .monitor-rail { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.monitor-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .monitor .panel .table-wrap { flex: 0 1 auto; max-height: 260px; } /* content-height panels: a flex-basis of 0 would collapse the table */
 .empty-note { padding: var(--sp-3); }
 .term-table tr.clickable { cursor: pointer; }
@@ -1219,15 +1216,8 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 .attention-list li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; min-width: 0; }
 .session-row { justify-content: space-between; }
 .session-next { min-width: 90px; text-align: right; }
-@media (max-width: 1100px) {
-  /* single column: the "needs attention" panel (first in the rail) is hoisted above every table */
-  .monitor-grid { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); } /* stretch: the desktop rule's align-items:start would shrink each panel to its content */
-  .monitor-main, .monitor-rail { display: contents; }
-  .monitor-rail > :first-child { order: -1; }
-  .monitor-pair { grid-template-columns: minmax(0, 1fr); }
-}
 /* panels keep natural height and the page scrolls (a shrunk panel hides its rows under the next one) */
-.monitor > *, .monitor-grid, .monitor-main > *, .monitor-rail > * { flex-shrink: 0; }
+.monitor > *, .hgrid, .hg-cell > * { flex-shrink: 0; }
 
 /* ============================================================
    Mode + screen navigation — redesign P3
@@ -1274,3 +1264,35 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 }
 tr.clickable:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; } }
+
+/* ============================================================
+   Hierarchical grid — one 12-column grid per screen; a cell may hold a panel,
+   a stack of panels, or another HGrid (the hierarchy). Replaces in-screen tab bars.
+   ============================================================ */
+.hgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--sp-3); align-items: stretch; align-content: start; /* start: spare screen height must not inflate the auto rows */ min-width: 0; }
+.hg-cell { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+/* only the last block of a cell stretches, so a short cell never leaves a gap in its middle */
+.hg-cell > .panel, .hg-cell > .stack { flex: 0 0 auto; }
+.hg-cell > :last-child { flex: 1 1 auto; }
+.hg-cell > .stack { gap: var(--sp-3); }
+.hg-cell > .stack > .panel { flex: 0 0 auto; }
+.hg-cell > .stack > .panel:last-child { flex: 1 1 auto; }
+.hg-c3 { grid-column: span 3; }
+.hg-c4 { grid-column: span 4; }
+.hg-c5 { grid-column: span 5; }
+.hg-c6 { grid-column: span 6; }
+.hg-c7 { grid-column: span 7; }
+.hg-c8 { grid-column: span 8; }
+.hg-c9 { grid-column: span 9; }
+.hg-c10 { grid-column: span 10; }
+.hg-c11 { grid-column: span 11; }
+.hg-c12 { grid-column: span 12; }
+.hg-r2 { grid-row: span 2; }
+.hg-r3 { grid-row: span 3; }
+.hg-title { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; min-width: 0; }
+@media (max-width: 1100px) {
+  .hgrid { grid-template-columns: minmax(0, 1fr); }
+  .hgrid > .hg-cell { grid-column: 1 / -1; grid-row: auto; }
+  .hgrid > .hg-first-sm { order: -1; } /* e.g. cockpit "needs attention" leads the single column */
+}
+.recon-mismatch { background: rgba(255, 61, 87, 0.12); }

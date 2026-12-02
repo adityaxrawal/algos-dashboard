@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../api/client";
 import { v1 } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
+import { HCell, HGrid, Panel } from "../components/ui";
 import { useTerminalStore } from "../store/terminalStore";
 import { parseSymbols } from "./universe";
 
-type Tab = "actions" | "universes" | "scan";
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const money = (v: number | null) => (v === null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
 
@@ -190,24 +190,16 @@ function Scan() {
   );
 }
 
-/** F6 section: corporate actions (daily-volume basis), point-in-time universes and the liquidity scanner. */
+/** F6 section: corporate actions (daily-volume basis), point-in-time universes and the liquidity scanner — one nested grid, no tabs. */
 export function DataIntegrityPanel() {
-  const [tab, setTab] = useState<Tab>("actions");
   return (
-    <div className="panel" data-testid="data-integrity">
-      <div className="panel-head">
-        <span>DATA INTEGRITY — CORPORATE ACTIONS · UNIVERSES · LIQUIDITY</span>
-        <div className="u-d-flex u-gap-4px">
-          {([["actions", "CORPORATE ACTIONS"], ["universes", "UNIVERSES"], ["scan", "LIQUIDITY SCAN"]] as const).map(([id, label]) => (
-            <button key={id} className={`btn btn-xs ${tab === id ? "btn-amber" : ""}`} onClick={() => setTab(id)}>{label}</button>
-          ))}
-        </div>
-      </div>
-      <div className="panel-body">
-        {tab === "actions" && <Actions />}
-        {tab === "universes" && <Universes />}
-        {tab === "scan" && <Scan />}
-      </div>
+    <div className="stack" data-testid="data-integrity">
+      <div className="hg-title mono"><span className="amber">DATA INTEGRITY</span><span className="muted">corporate actions · universes · liquidity</span></div>
+      <HGrid>
+        <HCell span={5}><Panel title="CORPORATE ACTIONS"><Actions /></Panel></HCell>
+        <HCell span={7}><Panel title="UNIVERSES"><Universes /></Panel></HCell>
+        <HCell span={12}><Panel title="LIQUIDITY SCAN"><Scan /></Panel></HCell>
+      </HGrid>
     </div>
   );
 }

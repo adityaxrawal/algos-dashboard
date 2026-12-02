@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
-import { Badge, Gauge, Kpi, KpiStrip, Panel, Stat } from "../../components/ui";
+import { Badge, Gauge, HCell, HGrid, Kpi, KpiStrip, Panel, Stat } from "../../components/ui";
 import { Empty } from "../../components/ui/States";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { useNow } from "../../hooks/useNow";
@@ -119,17 +119,21 @@ function OrdersPanels() {
   );
   const head = <thead><tr><th>TIME</th><th>SYMBOL</th><th>SIDE</th><th className="r">FILLED</th><th>MODE</th><th>STATE</th></tr></thead>;
   return (
-    <div className="monitor-pair">
+    <HGrid>
+      <HCell span={6}>
       <Panel title={`WORKING ORDERS (${working.length})`} flush right={<button className="btn btn-xs" onClick={() => setWorkspace("F5_BLOTTER")}>BLOTTER</button>}>
         {q.isError ? <div className="panel-body"><ErrorCard err={q.error} onRetry={() => void q.refetch()} /></div>
           : working.length === 0 ? <Empty>Nothing working.</Empty>
           : <div className="table-wrap"><table className="term-table">{head}<tbody>{working.map(row)}</tbody></table></div>}
       </Panel>
+      </HCell>
+      <HCell span={6}>
       <Panel title="RECENT FILLS" flush>
         {fills.length === 0 ? <Empty>No fills today.</Empty>
           : <div className="table-wrap"><table className="term-table">{head}<tbody>{fills.map(row)}</tbody></table></div>}
       </Panel>
-    </div>
+      </HCell>
+    </HGrid>
   );
 }
 
@@ -233,14 +237,12 @@ export function MonitorView() {
 
       {deployments.isError && <ErrorCard err={deployments.error} onRetry={() => void deployments.refetch()} />}
 
-      <div className="monitor-grid">
-        <div className="monitor-main">
-          <DeploymentsPanel rows={rows} />
-          <PositionsPanel rows={positions} />
-          <OrdersPanels />
-        </div>
-        <div className="monitor-rail">
-          <AttentionPanel items={attention} />
+      <HGrid>
+        <HCell span={8}><DeploymentsPanel rows={rows} /></HCell>
+        {/* hoisted above every table on a phone (CSS order) */}
+        <HCell span={4} className="hg-first-sm"><AttentionPanel items={attention} /></HCell>
+        <HCell span={7}><PositionsPanel rows={positions} /></HCell>
+        <HCell span={5}>
           <Panel title="RISK HEADROOM">
             <div className="stack-sm">
               {risk.gauges.map((g) => {
@@ -249,10 +251,11 @@ export function MonitorView() {
               })}
             </div>
           </Panel>
-          <SessionsPanel />
-          <RiskEventsPanel />
-        </div>
-      </div>
+        </HCell>
+        <HCell span={12}><OrdersPanels /></HCell>
+        <HCell span={4}><SessionsPanel /></HCell>
+        <HCell span={8}><RiskEventsPanel /></HCell>
+      </HGrid>
     </div>
   );
 }

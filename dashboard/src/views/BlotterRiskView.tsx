@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../api/client";
 import { v1, type OrderRow, type RiskEvent } from "../api/v1";
@@ -9,6 +9,7 @@ import { useUrlState } from "../hooks/useUrlState";
 import { useTerminalStore } from "../store/terminalStore";
 import { Headroom } from "./blotter/Headroom";
 import { OrderDrawer } from "./blotter/OrderDrawer";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /**
@@ -104,7 +105,7 @@ function Blotter() {
   );
 }
 
-function RiskPanel() {
+function RiskPanel({ blotter }: { blotter: ReactNode }) {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
   const limitsQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
@@ -147,8 +148,33 @@ function RiskPanel() {
   const dailyUnset = draft.max_daily_loss === "" && limitsQ.data?.limits.max_daily_loss;
 
   return (
-    <div className="stack">
-      <Headroom />
+    <>
+      <HCell span={12}><Headroom /></HCell>
+      {blotter}
+      <HCell span={4}>
+      <div className="panel">
+        <div className="panel-head"><span>RISK EVENTS</span>
+          <div className="u-d-flex u-gap-6px">
+            <select className="select" aria-label="event type" value={evType} onChange={(e) => setEvType(e.target.value)}>
+              <option value="">ALL</option><option value="kill_switch">KILL SWITCH</option><option value="limit_breach">LIMIT BREACH</option><option value="risk_reject">RISK REJECT</option>
+            </select>
+            <button className="btn btn-xs" disabled={events.length === 0} onClick={() => download("risk-events.csv", csv(events as unknown as Record<string, unknown>[]))}>EXPORT CSV</button>
+          </div>
+        </div>
+        <div className="panel-body u-ov-auto u-maxh-240px">
+          {eventsQ.isError && <ErrorCard err={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
+          {eventsQ.isSuccess && events.length === 0 && <div className="mono muted">NO RISK EVENTS — GOOD DAY.</div>}
+          {events.map((e) => (
+            <div key={e.event_id} className="mono fs-micro">
+              <span className="muted">{e.ts.slice(0, 19)}</span>{" "}
+              <span className={e.type === "kill_switch" ? "neg" : "amber"}>{e.type === "kill_switch" ? `KILL ${e.action.toUpperCase()}` : e.type === "limit_breach" ? "LIMIT BREACH" : "RISK REJECT"}</span>{" "}
+              {e.deployment_id ? `${e.deployment_id} ` : ""}{e.symbol ?? ""} — {e.reason} <span className="muted">({e.actor})</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      </HCell>
+      <HCell span={5}>
       <div className="panel">
         <div className="panel-head"><span>KILL SWITCH</span>
           <span className={`badge ${ks?.engaged ? "badge-neg" : "badge-pos"}`}>{ks?.engaged ? "ENGAGED" : "OFF"}</span>
@@ -188,7 +214,8 @@ function RiskPanel() {
           <div className="mono fs-chrome">Deployments stay paused. Recorded in the audit log with this reason: {reason}</div>
         </TypedConfirm>
       )}
-
+      </HCell>
+      <HCell span={7}>
       <div className="panel">
         <div className="panel-head"><span>GLOBAL LIMITS</span>
           <span className="muted mono fs-micro">{limitsQ.data?.usage.active_deployments ?? 0} active deployments · ₹{limitsQ.data?.usage.committed_capital ?? "0"} committed · updated {limitsQ.data?.updated_at ?? "never"}</span>
@@ -212,37 +239,15 @@ function RiskPanel() {
           <div className="mono fs-chrome">Live deployments cannot start without a global max daily loss.</div>
         </TypedConfirm>
       )}
-
-      <div className="panel">
-        <div className="panel-head"><span>RISK EVENTS</span>
-          <div className="u-d-flex u-gap-6px">
-            <select className="select" aria-label="event type" value={evType} onChange={(e) => setEvType(e.target.value)}>
-              <option value="">ALL</option><option value="kill_switch">KILL SWITCH</option><option value="limit_breach">LIMIT BREACH</option><option value="risk_reject">RISK REJECT</option>
-            </select>
-            <button className="btn btn-xs" disabled={events.length === 0} onClick={() => download("risk-events.csv", csv(events as unknown as Record<string, unknown>[]))}>EXPORT CSV</button>
-          </div>
-        </div>
-        <div className="panel-body u-ov-auto u-maxh-240px">
-          {eventsQ.isError && <ErrorCard err={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
-          {eventsQ.isSuccess && events.length === 0 && <div className="mono muted">NO RISK EVENTS — GOOD DAY.</div>}
-          {events.map((e) => (
-            <div key={e.event_id} className="mono fs-micro">
-              <span className="muted">{e.ts.slice(0, 19)}</span>{" "}
-              <span className={e.type === "kill_switch" ? "neg" : "amber"}>{e.type === "kill_switch" ? `KILL ${e.action.toUpperCase()}` : e.type === "limit_breach" ? "LIMIT BREACH" : "RISK REJECT"}</span>{" "}
-              {e.deployment_id ? `${e.deployment_id} ` : ""}{e.symbol ?? ""} — {e.reason} <span className="muted">({e.actor})</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+      </HCell>
+    </>
   );
 }
 
 export function BlotterRiskView() {
   return (
-    <div className="stack">
-      <RiskPanel />
-      <Blotter />
-    </div>
+    <HGrid>
+      <RiskPanel blotter={<HCell span={8}><Blotter /></HCell>} />
+    </HGrid>
   );
 }

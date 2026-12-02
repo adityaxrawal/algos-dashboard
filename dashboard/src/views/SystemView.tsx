@@ -5,6 +5,7 @@ import { v1 } from "../api/v1";
 import { useTerminalStore } from "../store/terminalStore";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { JobsPanel } from "../components/terminal/JobsPanel";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /**
@@ -38,8 +39,9 @@ export function SystemView() {
   const st = statusQ.data;
 
   return (
-    <div className="stack">
+    <HGrid>
       {/* health strip */}
+      <HCell span={12}>
       <div className="panel">
         <div className="panel-head">
           <span>SYSTEM HEALTH</span>
@@ -90,7 +92,8 @@ export function SystemView() {
         </div>
       </div>
 
-      <div className="grid-2">
+      </HCell>
+      <HCell span={7}>
         {/* RT-01 system alerts */}
         <div className="panel">
           <div className="panel-head">
@@ -120,6 +123,8 @@ export function SystemView() {
           </div>
         </div>
 
+      </HCell>
+      <HCell span={5}>
         {/* workers */}
         <div className="panel">
           <div className="panel-head">
@@ -142,15 +147,19 @@ export function SystemView() {
             ))}
           </div>
         </div>
-      </div>
+      </HCell>
 
       {/* jobs */}
+      <HCell span={6}>
       <div className="panel">
         <div className="panel-head"><span>BACKGROUND JOBS</span></div>
         <JobsPanel maxHeight={260} />
       </div>
 
+      </HCell>
+
       {/* logs */}
+      <HCell span={6}>
       <div className="panel">
         <div className="panel-head">
           <span>LOG TAIL</span>
@@ -171,6 +180,7 @@ export function SystemView() {
           ))}
         </div>
       </div>
-    </div>
+      </HCell>
+    </HGrid>
   );
 }
