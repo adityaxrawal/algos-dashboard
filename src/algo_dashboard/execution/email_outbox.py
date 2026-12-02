@@ -153,7 +153,11 @@ class AlertOutbox:
                     msg.set_content(plain)
                     msg.add_alternative(html_part, subtype="html")
                 else:
-                    msg.set_content(body)
+                    from .alert_email import render_alert
+
+                    plain, html_part = render_alert(str(row["severity"]), str(row["subject"]), body)
+                    msg.set_content(plain)
+                    msg.add_alternative(html_part, subtype="html")
 
                 try:
                     send_fn(cfg, msg)
@@ -229,4 +233,10 @@ class AlertOutbox:
         )
         stats = self.flush(transport=transport, settings_override=settings, recipients=recips)
         ok = stats.get("sent", 0) >= 1
-        return {"ok": ok, "alert_id": aid, "recipients": recips, **stats}
+        out: dict[str, Any] = {"ok": ok, "alert_id": aid, "recipients": recips, **stats}
+        if not ok:
+            with self.db.connection() as conn:
+                row = conn.execute("SELECT last_error FROM alerts_outbox WHERE alert_id = ?", (aid,)).fetchone()
+            if row and row["last_error"]:
+                out["error"] = str(row["last_error"])
+        return out

@@ -98,13 +98,14 @@ def test_sending_queues_one_html_email_and_is_idempotent_per_day(db, tmp_path):
     assert "<table" not in plain and "mean-rev" in plain
 
 
-def test_plain_alerts_still_go_out_as_plain_text(db, tmp_path):
+def test_plain_alerts_go_out_as_formatted_html_with_plain_twin(db, tmp_path):
     settings = Settings(smtp_user="u@example.com", smtp_password="x", data_dir=tmp_path)
     box = AlertOutbox(db, settings)
     box.enqueue(severity="info", subject="hello", body="just text")
     sent: list[EmailMessage] = []
     box.flush(transport=lambda cfg, msg: sent.append(msg), recipients=["me@example.com"])
-    assert not sent[0].is_multipart() and "just text" in sent[0].get_content()
+    parts = {p.get_content_type(): p.get_content() for p in sent[0].iter_parts()}
+    assert "just text" in parts["text/plain"] and "just text" in parts["text/html"] and "<table" not in parts["text/plain"]
 
 
 def test_http_report_endpoints(srv):  # noqa: F811

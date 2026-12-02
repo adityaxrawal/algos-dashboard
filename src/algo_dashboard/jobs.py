@@ -362,6 +362,8 @@ class JobRunner:
                                 data_dir=data_dir,
                                 worker=f"job:{kind}",
                                 dedupe_key=f"job-{kind}-{app_err.error_code}",
+                                # A failed test email is already shown on the job; emailing about it is circular noise.
+                                enqueue_outbox=kind != "alert_test",
                             )
             finally:
                 _CANCEL_EVENT.reset(token)

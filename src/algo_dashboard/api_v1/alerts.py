@@ -25,10 +25,12 @@ def send_test_alert(log, params: dict[str, Any]) -> dict[str, Any]:
     log("Sending test email…", 20)
     res = AlertOutbox(database, Settings.load()).send_test_email(recipient=(params.get("recipient") or None))
     if not res.get("ok"):
+        reason = res.get("error")
         raise AppError(
-            res.get("message") or "SMTP delivery failed (check app password / network)",
+            res.get("message") or f"SMTP delivery failed: {reason or 'unknown error'} (check SMTP_HOST / app password / network)",
             error_code="UPSTREAM_ERROR",
             http_status=502,
+            details={"smtp_error": reason, "recipients": res.get("recipients", [])},
         )
     log("Delivered", 100)
     return {"sent_at": now_iso(), "recipients": res.get("recipients", [])}
