@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { TablePanel } from "../components/terminal/TablePanel";
+import { HCell, HGrid } from "../components/ui";
 import { useTerminalStore } from "../store/terminalStore";
 import { AlertHistory } from "./logs/AlertHistory";
 import { ReportPanel } from "./logs/ReportPanel";
@@ -25,7 +26,8 @@ export function LogsView() {
   const events = durableEvents.slice().reverse();
 
   return (
-    <div className="view-logs">
+    <HGrid>
+      <HCell span={8}>
       <TablePanel
         title={`BACKGROUND JOBS (${jobs.length})`}
         columns={["ID", "KIND", "STATUS", { label: "PROGRESS", align: "r" }, "CREATED", "DETAIL"]}
@@ -86,7 +88,10 @@ export function LogsView() {
           )}
         </tbody>
       </TablePanel>
+      </HCell>
+      <HCell span={4}><ReportPanel /></HCell>
 
+      <HCell span={7}>
       <div className="panel">
         <div className="panel-head">
           <span>LIVE WORKER TELEMETRY &amp; ALERT STREAM</span>
@@ -130,8 +135,8 @@ export function LogsView() {
           </table>
         </div>
       </div>
-      <ReportPanel />
-      <AlertHistory />
-    </div>
+      </HCell>
+      <HCell span={5}><AlertHistory /></HCell>
+    </HGrid>
   );
 }

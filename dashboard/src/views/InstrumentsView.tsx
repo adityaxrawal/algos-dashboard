@@ -1,3 +1,4 @@
+import { HCell, HGrid } from "../components/ui";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -87,8 +88,9 @@ export function InstrumentsView() {
   const active = wlDetailQ.data;
 
   return (
-    <div className="stack">
+    <HGrid>
       {/* search */}
+      <HCell span={8}>
       <div className="panel">
         <div className="panel-head">
           <span>INSTRUMENT SEARCH</span>
@@ -151,8 +153,10 @@ export function InstrumentsView() {
         </div>
       </div>
 
+      </HCell>
+
       {/* watchlists */}
-      <div className="grid-2">
+      <HCell span={4}>
         <div className="panel">
           <div className="panel-head"><span>WATCHLISTS</span></div>
           <div className="panel-body u-d-flex u-fd-column u-gap-8px">
@@ -201,7 +205,9 @@ export function InstrumentsView() {
             ))}
           </div>
         </div>
+      </HCell>
 
+      <HCell span={12}>
         <div className="panel">
           <div className="panel-head">
             <span>{active ? `WATCHLIST · ${active.name}` : "WATCHLIST DETAIL"}</span>
@@ -258,7 +264,7 @@ export function InstrumentsView() {
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </HCell>
+    </HGrid>
   );
 }

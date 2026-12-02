@@ -10,6 +10,7 @@ import { useTerminalStore } from "../store/terminalStore";
 import type { BarPoint } from "../types/terminal";
 import { fmtNum } from "../utils/format";
 import { DataIntegrityPanel } from "./DataIntegrityPanel";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /**
@@ -161,7 +162,8 @@ export function DataPipelineView() {
   const st = statusQ.data;
 
   return (
-    <div className="stack">
+    <HGrid>
+      <HCell span={12}>
       {/* ---- status strip ---- */}
       <div className="panel">
         <div className="panel-head">
@@ -189,6 +191,8 @@ export function DataPipelineView() {
       </div>
 
       {/* ---- coverage heatmap ---- */}
+      </HCell>
+      <HCell span={8}>
       <div className="panel">
         <div className="panel-head">
           <span>COVERAGE ({coverageSource === "table" ? "BOOKKEEPING" : "PARQUET SCAN"})</span>
@@ -250,9 +254,8 @@ export function DataPipelineView() {
           )}
         </div>
       </div>
-
-      {/* ---- ingest form + jobs ---- */}
-      <div className="grid-2">
+      </HCell>
+      <HCell span={4}>
         <div className="panel">
           <div className="panel-head"><span>INGEST</span></div>
           <div className="panel-body u-d-flex u-fd-column u-gap-8px">
@@ -336,7 +339,37 @@ export function DataPipelineView() {
             </div>
           </div>
         </div>
-
+      </HCell>
+      <HCell span={8}>
+      <div className="panel u-minh-360px u-d-flex u-fd-column">
+        <div className="panel-head">
+          <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
+          <div className="row">
+            <Search size={11} className="muted" />
+            <input className="input u-w-110px" placeholder="symbol" value={chSym}
+              onChange={(e) => setChSym(e.target.value.toUpperCase())} />
+            <select className="select" value={chTf} onChange={(e) => setChTf(e.target.value)}>
+              {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <select className="select" value={chLimit} onChange={(e) => setChLimit(Number(e.target.value))}>
+              {[100, 300, 500, 1000].map((n) => <option key={n} value={n}>{n} bars</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="panel-body chart-fill u-p-0 u-flex-1 u-minh-300px">
+          {chSym.trim().length === 0 && (
+            <div className="mono muted u-p-12px">PICK A SYMBOL (coverage cell click works).</div>
+          )}
+          {candlesQ.isPending && chSym && <Loading />}
+          {candlesQ.isError && <div className="u-p-12px"><ErrorCard err={candlesQ.error} onRetry={() => void candlesQ.refetch()} /></div>}
+          {candlesQ.data && chartBars.length === 0 && (
+            <div className="mono muted u-p-12px">NO CANDLES for {chSym}/{chTf}.</div>
+          )}
+          {chartBars.length > 0 && <CandlestickChart bars={chartBars} />}
+        </div>
+      </div>
+      </HCell>
+      <HCell span={4}>
         <div className="panel">
           <div className="panel-head">
             <span>JOBS</span>
@@ -346,10 +379,8 @@ export function DataPipelineView() {
           </div>
           <JobsPanel maxHeight={320} />
         </div>
-      </div>
-
-      {/* ---- gaps + quality ---- */}
-      <div className="grid-2">
+      </HCell>
+      <HCell span={6}>
         <div className="panel">
           <div className="panel-head">
             <span>GAPS</span>
@@ -390,7 +421,8 @@ export function DataPipelineView() {
             )}
           </div>
         </div>
-
+      </HCell>
+      <HCell span={6}>
         <div className="panel">
           <div className="panel-head">
             <span>DATA QUALITY</span>
@@ -434,37 +466,8 @@ export function DataPipelineView() {
             )}
           </div>
         </div>
-      </div>
-
-      {/* ---- chart viewer ---- */}
-      <div className="panel u-minh-360px u-d-flex u-fd-column">
-        <div className="panel-head">
-          <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
-          <div className="row">
-            <Search size={11} className="muted" />
-            <input className="input u-w-110px" placeholder="symbol" value={chSym}
-              onChange={(e) => setChSym(e.target.value.toUpperCase())} />
-            <select className="select" value={chTf} onChange={(e) => setChTf(e.target.value)}>
-              {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <select className="select" value={chLimit} onChange={(e) => setChLimit(Number(e.target.value))}>
-              {[100, 300, 500, 1000].map((n) => <option key={n} value={n}>{n} bars</option>)}
-            </select>
-          </div>
-        </div>
-        <div className="panel-body chart-fill u-p-0 u-flex-1 u-minh-300px">
-          {chSym.trim().length === 0 && (
-            <div className="mono muted u-p-12px">PICK A SYMBOL (coverage cell click works).</div>
-          )}
-          {candlesQ.isPending && chSym && <Loading />}
-          {candlesQ.isError && <div className="u-p-12px"><ErrorCard err={candlesQ.error} onRetry={() => void candlesQ.refetch()} /></div>}
-          {candlesQ.data && chartBars.length === 0 && (
-            <div className="mono muted u-p-12px">NO CANDLES for {chSym}/{chTf}.</div>
-          )}
-          {chartBars.length > 0 && <CandlestickChart bars={chartBars} />}
-        </div>
-      </div>
-      <DataIntegrityPanel />
-    </div>
+      </HCell>
+      <HCell span={12}><DataIntegrityPanel /></HCell>
+    </HGrid>
   );
 }

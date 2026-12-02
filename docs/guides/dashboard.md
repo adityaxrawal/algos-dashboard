@@ -10,10 +10,15 @@ watermark and a delta applies only if `seq` is beyond it (reconnect → resume f
 age; every failed query shows an error card with retry; every mutation surfaces `error.code` + `request_id`.
 Dangerous actions use a typed confirmation (`TypedConfirm`): the button stays disabled until the exact phrase is typed.
 
-**UI primitives** (`dashboard/src/components/ui/`): `Panel`, `Kpi`/`KpiStrip`, `Badge`, `Stat`, `Gauge`, `Toolbar`, `SubTabs`. New
+**UI primitives** (`dashboard/src/components/ui/`): `Panel`, `Kpi`/`KpiStrip`, `Badge`, `Stat`, `Gauge`, `Toolbar`, `SubTabs`, `HGrid`/`HCell`. New
 screens use these instead of ad-hoc markup. `Stat` and `utils/decimal.ts` format and sum money from decimal strings (BigInt, never
 float). Colour is semantic only: green/red = sign of a number, amber = warning/stale, red panel border = live. Density
-(`<html data-density="compact">`) is a CSS-variable switch. Repeated inline styles are utility classes (`stack`, `row`, `fs-micro`…).
+(`<html data-density="compact">`) is a CSS-variable switch. Static inline styles are generated utility classes (`utilities.css`, `u-*`, `!important` so the cascade matches the old inline styles); only runtime-computed styles stay inline.
+
+**Layout: hierarchical grid, not in-screen tabs.** A screen is one 12-column `HGrid`; each `HCell` (span 3–12) holds a panel, a stack of
+panels or a nested `HGrid`. Everything that used to hide behind a tab (Settings' six tabs, the deployment detail's six tabs, Account's four broker
+blocks, Data integrity's three tabs) is a panel on screen at once. Below 1100px the grid is one column; `hg-first-sm` hoists a cell to the top
+there (the cockpit's "Needs attention"). The only tab-like navigation left is the four modes with numbered screens (F-keys, digits, `?ws=`).
 
 **Persistent chrome** (every screen): a red **LIVE TRADING ACTIVE** bar while any live deployment is active, a red **KILL SWITCH
 ENGAGED** bar while the kill switch is on, the **trading strip** (paper P&L, live P&L, exposure at cost, worst risk-headroom gauge,
@@ -56,7 +61,7 @@ errors `role="alert"`, the footer status line is `aria-live`; animations stop un
 | F5 | Blotter & risk | ORD-01..04, RSK-01..05 |
 | F6 | Market data | MD-01..06 |
 | F7 | Logs & alert history | SYS, ALR-01 |
-| F8 | Settings (Defaults · Cost model · Calendar · Alerts · Advanced) | SET-01..08 |
+| F8 | Settings (one grid: Defaults · Calendar · Alerts · Cost model · F&O · Advanced) | SET-01..08 |
 | F9 | Broker connection + live reconciliation | BRK-01..04, REC-01..03 |
 | F10 | System health, jobs, stream | SYS-01..07, RT-01 |
 | F11 | Account (funds, holdings, positions, orders, trades) | ACC-01..06 |
@@ -74,8 +79,8 @@ P&L shows `—`, never a made-up 0. "Orders today" is the IST trading day (the U
 ## F1 Deployments
 Create (mode paper/live, strategy + params from the STR-03 schema, preset loader, instruments, capital pre-filled from
 SET-02, per-deployment risk limits, session overrides `entry_start/entry_end/square_off`), then cards with state badge,
-heartbeat age (amber when stale), start / pause / resume / stop. Detail tabs: pre-flight, positions (flatten with typed
-symbol), orders (fill price, **slippage**, per-charge costs, cancel), P&L chart, logs.
+heartbeat age (amber when stale), start / pause / resume / stop. The detail is a grid of panels (no tabs): P&L chart, overview with pre-flight, positions (flatten with typed
+symbol), orders (fill price, **slippage**, per-charge costs, cancel), drift, logs.
 - **Live** cards have a red border and a `LIVE` badge; **GO LIVE** opens the pre-flight (every check with a remediation
   hint). All green → type `<strategy> LIVE` → one-time token (60 s countdown) → start. The dialog states capital,
   params, the global max daily loss and the minimum-size caps.
@@ -152,8 +157,8 @@ Paper running count, Dhan connection, DB status, `RT LIVE/OFF`, `KILL ON` when t
 engages the global kill switch (layer 1); layers 2/3 are in the same modal with their own confirmations.
 Command palette: `⌘K` (FLEET, STRATEGY, BT, BLOTTER, DATA, LOGS, SETTINGS, BROKER, SYSTEM, ACCOUNT, KILL ALL).
 
-## F&O backtesting (F4 / F12 form block, F8 → FNO tab)
-**VERIFY AGAINST DHAN** (F8 → FNO, FNO-08): compares lot sizes and expiry weekdays with the cached Dhan NSE_FNO master (sync instruments in F3 first). The master
+## F&O backtesting (F4 / F12 form block, F8 → F&O panels)
+**VERIFY AGAINST DHAN** (F8, F&O panels, FNO-08): compares lot sizes and expiry weekdays with the cached Dhan NSE_FNO master (sync instruments in F3 first). The master
 describes current contracts only, so it writes verified rows effective **today** and leaves earlier history UNVERIFIED; changed values and thin evidence are listed, not guessed.
 
 - **Form:** tick *Trade F&O*, add underlyings with their Dhan security id (indices are cash-settled; stocks are treated as physically settled and closed
@@ -162,13 +167,13 @@ describes current contracts only, so it writes verified rows effective **today**
   overrides. Equity symbols may be left empty.
 - **Strategies** read the chain through `ctx.contracts` (`spot`, `chain`, `atm`, `nearest_expiry`) and trade the returned contract symbols. Results show
   **warnings**: unhedged short options (undefined risk), unverified lot sizes, days/strikes Dhan had no data for, stock positions closed before expiry.
-- **F8 → FNO** holds the editable margin approximation, the **lot-size history** and the **expiry rules**, each row marked verified/unverified, with an
+- **F8's F&O panels** hold the editable margin approximation, the **lot-size history** and the **expiry rules**, each row marked verified/unverified, with an
   expiry-date preview to compare against NSE's calendar. The seeds are unverified — fill them in before trusting F&O results.
 - **Live:** orders that open or grow F&O exposure are checked against Dhan's margin calculator first (risk-reducing orders are never blocked; if the calculator
   is unreachable the entry is refused).
 
 ## F6 data integrity (MD-07..10, UNI-01..05)
-Below the market-data tables, F6 has a **Data integrity** panel:
+Below the market-data panels, F6 has a **Data integrity** grid (corporate actions, universes and liquidity scan side by side, no tabs):
 - **Corporate actions** — Dhan prices are split/bonus-adjusted but DAILY volume is raw, so record each event (factor = new
   shares per old: 10:1 split → 10, 1:1 bonus → 2). Backtests and research re-base daily volume from them (opt out with the
   "re-base daily volume" box in F4/F12). *Check a symbol* looks for persistent steps in raw daily volume and offers **USE** to
@@ -185,7 +190,7 @@ attribution (bull/bear and high/low-vol days, read from the benchmark or the fir
 (ideal P&L → slippage → each charge → net) and **MAE/MFE** with the P90 adverse excursion of winners (a stop tighter than that
 would have cut 90 % of them). Runs made before M10 lack reference prices, so their slippage reads "unknown" until re-run.
 
-The F1 deployment detail has a **DRIFT** tab: pick a finished backtest of the same strategy and it compares the deployment's
+The F1 deployment detail has a **DRIFT** panel: pick a finished backtest of the same strategy and it compares the deployment's
 own trading days with the backtest's trades in that window — slippage bps, charges per trade, trade count (missed signals),
 win rate, expectancy. Fewer than 5 trades is reported as "not enough to judge", never as a verdict.
 

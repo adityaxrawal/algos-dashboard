@@ -815,16 +815,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   flex: 1 1 auto;
 }
 
-/* --- F7 Logs & Telemetry --- */
-.view-logs {
-  height: 100%;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: minmax(7rem, 0.45fr) minmax(7rem, 0.55fr) minmax(10rem, 2fr);
-  gap: var(--sp-3);
-  overflow: hidden;
-}
-
 /* --- F8 Settings --- */
 .view-settings {
   height: 100%;
@@ -888,13 +878,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     height: auto;
     min-height: 360px;
   }
-  .view-logs {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-rows: minmax(9rem, 0.7fr) minmax(0, 1.4fr);
-  }
-  .view-logs > .panel:nth-child(1) { grid-column: 1 / 7; }
-  .view-logs > .panel:nth-child(2) { grid-column: 7 / -1; }
-  .view-logs > .panel:nth-child(3) { grid-column: 1 / -1; }
 }
 
 /* --- Laptop (901px – 1280px) --- */

@@ -9,6 +9,7 @@ import { useTerminalStore } from "../store/terminalStore";
 import { SchemaForm } from "./backtest/SchemaForm";
 import { PipelinePanel } from "./strategy/PipelinePanel";
 import type { WorkspaceId } from "../types/terminal";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /** Strategy library (F2) — STR-01..07 + the promotion gate (20 paper sessions + approved review before live). */
@@ -77,8 +78,11 @@ function Detail({ strategyId }: { strategyId: string }) {
     setWorkspace(ws);
   };
   return (
-    <div className="stack">
+    <HGrid>
+      <HCell span={12}>
       <PipelinePanel strategyId={strategyId} onGo={(ws) => (ws === "F2_STRATEGY" ? document.querySelector("[aria-label='Promotion gate']")?.scrollIntoView({ block: "center" }) : goto(ws))} />
+      </HCell>
+      <HCell span={8}>
       <div className="panel">
         <div className="panel-head"><span>{strategyId} — PARAMETERS &amp; PRESETS</span>
           <div className="u-d-flex u-gap-6px">
@@ -102,8 +106,9 @@ function Detail({ strategyId }: { strategyId: string }) {
           </div>
         </div>
       </div>
-      <Promotion strategyId={strategyId} />
-    </div>
+      </HCell>
+      <HCell span={4}><Promotion strategyId={strategyId} /></HCell>
+    </HGrid>
   );
 }
 
@@ -112,6 +117,8 @@ export function StrategyTerminalView() {
   const [selected, setSelected] = useUrlState("lib");
   return (
     <div className="stack">
+      <HGrid>
+      <HCell span={8}>
       <div className="panel">
         <div className="panel-head"><span>STRATEGY LIBRARY</span><span className="muted">F2</span></div>
         <div className="panel-body u-d-flex u-fd-column u-gap-8px">
@@ -123,7 +130,7 @@ export function StrategyTerminalView() {
             </div>
           )}
           {q.data?.items.length ? (
-            <table className="term-table">
+            <div className="table-wrap"><table className="term-table">
               <thead><tr><th>ID</th><th>NAME</th><th>VERSION</th><th>SUMMARY</th></tr></thead>
               <tbody>
                 {q.data.items.map((s) => (
@@ -133,12 +140,14 @@ export function StrategyTerminalView() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : null}
         </div>
       </div>
+      </HCell>
+      <HCell span={4}><NewStrategyPanel /></HCell>
+      </HGrid>
       {selected && <Detail key={selected} strategyId={selected} />}
-      <NewStrategyPanel />
     </div>
   );
 }

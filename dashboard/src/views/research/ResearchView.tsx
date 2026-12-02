@@ -16,6 +16,7 @@ import { DEFAULT_UNIVERSE, toUniversePayload, universeError, type UniverseForm }
 import { DEFAULT_FILL, fillError, toFillPayload, type FillForm } from "../fillModel";
 import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
 import { defaultRanges, gridSize, rangesError, toRangesPayload, verdict, type RangeRows } from "./researchForm";
+import { HCell, HGrid } from "../../components/ui";
 import { Loading } from "../../components/ui/States";
 
 const OBJECTIVES = [
@@ -292,7 +293,8 @@ export function ResearchView() {
   const setRange = (name: string, patch: Partial<RangeRows[string]>) => setRanges({ ...ranges, [name]: { ...ranges[name], ...patch } });
 
   return (
-    <div className="stack">
+    <HGrid>
+      <HCell span={12}>
       <div className="panel">
         <div className="panel-head"><span>RESEARCH — OPTIMISER & WALK-FORWARD</span><span className="muted">F12</span></div>
         <div className="panel-body stack">
@@ -413,12 +415,14 @@ export function ResearchView() {
           </fieldset>
         </div>
       </div>
-
+      </HCell>
+      <HCell span={4}>
       <div className="panel">
         <div className="panel-head"><span>QUEUE</span></div>
         <JobsPanel maxHeight={160} />
       </div>
-
+      </HCell>
+      <HCell span={8}>
       <div className="panel">
         <div className="panel-head"><span>RESEARCH HISTORY</span></div>
         <div className="panel-body u-ov-auto">
@@ -446,13 +450,15 @@ export function ResearchView() {
           )}
         </div>
       </div>
-
+      </HCell>
+      <HCell span={12}>
       {selected && (
         <div className="panel">
           <div className="panel-head"><span>RESULTS</span></div>
           <div className="panel-body"><Results runId={selected} /></div>
         </div>
       )}
-    </div>
+      </HCell>
+    </HGrid>
   );
 }

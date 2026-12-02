@@ -25,6 +25,7 @@ import { DEFAULT_FNO, fnoError, fromServerFno, toFnoPayload, type FnoForm } from
 import { DEFAULT_UNIVERSE, fromServerUniverse, toUniversePayload, universeError, type UniverseForm } from "./universe";
 import { DEFAULT_FILL, fillError, fromServerFill, toFillPayload, type FillForm } from "./fillModel";
 import { DEFAULT_SIZING, fromServer, sizingError, toPayload, type SizingForm } from "./sizing";
+import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
 /**
@@ -348,7 +349,8 @@ export function BacktestLabView() {
   const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
   return (
-    <div className="stack">
+    <HGrid>
+      <HCell span={12}>
       <div className="panel">
         <div className="panel-head"><span>BACKTEST LAB — SETUP</span><span className="muted">F4</span></div>
         <div className="panel-body stack">
@@ -430,12 +432,14 @@ export function BacktestLabView() {
           </fieldset>
         </div>
       </div>
-
+      </HCell>
+      <HCell span={4}>
       <div className="panel">
         <div className="panel-head"><span>QUEUE</span></div>
         <JobsPanel maxHeight={180} />
       </div>
-
+      </HCell>
+      <HCell span={8}>
       <div className="panel">
         <div className="panel-head">
           <span>RUN HISTORY</span>
@@ -487,13 +491,15 @@ export function BacktestLabView() {
           <ComparePanel ids={compare} />
         </div>
       </div>
-
+      </HCell>
+      <HCell span={12}>
       {selected && (
         <div className="panel">
           <div className="panel-head"><span>RESULTS</span></div>
           <div className="panel-body"><Results runId={selected} /></div>
         </div>
       )}
-    </div>
+      </HCell>
+    </HGrid>
   );
 }

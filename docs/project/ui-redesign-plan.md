@@ -8,6 +8,10 @@ paper and live separate (no since-open "day P&L"); dark theme only; no drag/resi
 Deviations from the draft below: Fleet cards are unchanged (the cockpit table carries P&L instead); the right rail has no
 "alerts" feed beyond risk events and the needs-attention list; the density toggle lives in the SYS popover.
 
+**Follow-up (2026-12-02): hierarchical grid.** In-screen tabs were replaced by a nestable 12-column grid (`HGrid`/`HCell`) on Settings,
+the deployment detail, Account, Data integrity, and every other screen was re-laid out in it (Cockpit, Fleet, Blotter & Risk, Broker, System,
+Logs, Strategies, Instruments, Market data, Backtest, Research). Numbered screens, F-keys and `?ws=` links are unchanged.
+
 ## 1. Where we are
 
 The UI is already a Bloomberg-style terminal: dark theme, 0px radii, tabular mono numerics, F1–F12 workspaces, a ⌘K
