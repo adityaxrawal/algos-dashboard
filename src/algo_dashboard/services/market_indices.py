@@ -24,15 +24,18 @@ INDICES: tuple[tuple[str, str, str], ...] = (
     ("INDIAVIX", "21", "India VIX"),
 )
 CACHE_TTL_S = 5.0
+FAILURE_TTL_S = 30.0  # after an upstream failure, answer from the failure for this long instead of re-running 3 retries per poll
 
 _lock = threading.Lock()
-_cache: dict[str, Any] = {"at": 0.0, "value": None}
+_cache: dict[str, Any] = {"at": 0.0, "value": None, "error": None, "error_at": 0.0}
 
 
 def invalidate_cache() -> None:
     with _lock:
         _cache["at"] = 0.0
         _cache["value"] = None
+        _cache["error"] = None
+        _cache["error_at"] = 0.0
 
 
 def _dec(v: Any) -> Decimal | None:
@@ -82,8 +85,16 @@ def get_indices() -> dict[str, Any]:
     with _lock:
         if _cache["value"] is not None and time.monotonic() - _cache["at"] < CACHE_TTL_S:
             return _cache["value"]
+        if _cache["error"] is not None and time.monotonic() - _cache["error_at"] < FAILURE_TTL_S:
+            raise _cache["error"]
         client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
-        body = client.ohlc({SEGMENT: [sec for _s, sec, _n in INDICES]})
+        try:
+            body = client.ohlc({SEGMENT: [sec for _s, sec, _n in INDICES]})
+        except AppError as exc:
+            _cache["error"] = exc
+            _cache["error_at"] = time.monotonic()
+            raise
+        _cache["error"] = None
         value = {"items": build_items(body.get("data", {})), "as_of": RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "dhan"}
         _cache["value"] = value
         _cache["at"] = time.monotonic()

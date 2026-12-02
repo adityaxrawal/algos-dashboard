@@ -340,7 +340,8 @@ class DhanClient:
     # ---- live snapshots ----------------------------------------------------
 
     def _marketfeed(self, endpoint: str, securities: dict[str, list[str]]) -> dict[str, Any]:
-        payload = {seg: [str(s) for s in ids] for seg, ids in securities.items()}
+        # Dhan's marketfeed wants NUMERIC security ids ({"IDX_I": [13]}); string ids are rejected with 814 "Invalid Request".
+        payload = {seg: [int(s) if str(s).isdigit() else str(s) for s in ids] for seg, ids in securities.items()}
         body = self._request("POST", f"/marketfeed/{endpoint}", payload, category="marketfeed")
         try:
             MarketFeedResponse.model_validate(body)

@@ -74,3 +74,39 @@ def test_indices_requires_credentials(env, monkeypatch):  # noqa: F811
     with _LocalUvicorn(api_mod.app) as srv:
         res = requests.get(f"{srv.base_url}/api/v1/market/indices", timeout=10)
     assert res.status_code == 412, res.text
+
+
+def test_indices_upstream_failure_is_cached_briefly(env, fake_dhan, indices_svc):  # noqa: F811
+    """An outage must not re-run the 3-retry Dhan call on every UI poll."""
+    from algo_dashboard.errors import AppError
+
+    calls = {"n": 0}
+
+    class Failing:
+        def __init__(self, *a):
+            pass
+
+        def ohlc(self, sec):
+            calls["n"] += 1
+            raise AppError("down", error_code="DHAN_UNAVAILABLE", http_status=502)
+
+    indices_svc.DhanClient = Failing
+    for _ in range(3):
+        with pytest.raises(AppError):
+            indices_svc.get_indices()
+    assert calls["n"] == 1
+    indices_svc.invalidate_cache()
+    with pytest.raises(AppError):
+        indices_svc.get_indices()
+    assert calls["n"] == 2
+
+
+def test_marketfeed_sends_numeric_security_ids(monkeypatch):
+    """Dhan rejects string ids with 814 "Invalid Request" (live-verified 2026-12-02)."""
+    from algo_dashboard.data.dhan_client import DhanClient
+
+    sent = {}
+    c = DhanClient("cid", "tok", "https://example.invalid/v2")
+    monkeypatch.setattr(c, "_request", lambda m, path, payload, **kw: sent.update(p=payload) or {"status": "success", "data": {}})
+    c.ohlc({"IDX_I": ["13", "25"]})
+    assert sent["p"] == {"IDX_I": [13, 25]}
