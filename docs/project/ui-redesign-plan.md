@@ -100,14 +100,15 @@ Four top-level modes with numbered sub-tabs. F-keys stay as aliases, so no muscl
 - Accessibility pass (focus rings, contrast ≥ 4.5:1 for muted text, `aria-live` for the status line and kill state).
 - A density toggle. A mobile review of the Monitor cockpit.
 
-## 5. Open decisions for the owner
+## 5. Decisions (resolved)
 
-1. **Ticker tape / index strip:** do we have a live NIFTY / BANKNIFTY / VIX feed from Dhan Data API in paper/live?
-   If not, I'd skip the tape in P1 rather than show stale numbers.
-2. **Day P&L source:** is it available in the RT-01 stream (`pnl` events) for both paper and live? If not, P1 needs a small additive API field.
-3. **Customizable widgets (drag/resize layouts):** I recommend **no** for v1. It's a lot of code for little trader value in a single-user tool.
-4. **Landing page:** Monitor cockpit by default, or last-visited workspace?
-5. **Light theme:** keep dark only, as now?
+All five questions were answered by the owner (recorded in the status header above) and are implemented.
+
+1. **Ticker tape / index strip:** yes, from the Dhan Data API through the new additive endpoint `MKT-01`. The strip shows an age indicator and goes stale-grey instead of showing old numbers as live.
+2. **Day P&L source:** the owner defined P&L as **realized + unrealized, paper and live separate, with no since-open "day P&L"**. It is built from the existing per-deployment P&L stream (`useDeploymentStream`); the only additive API surface is `MKT-01`.
+3. **Customizable widgets (drag/resize):** no. The Monitor grid is fixed.
+4. **Landing page:** the Monitor cockpit, always (a plain `/` lands there; `?ws=` deep links still open other screens).
+5. **Light theme:** no, dark only.
 
 ## 6. Risks
 
