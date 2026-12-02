@@ -1,3 +1,4 @@
+import { formatError } from "../../api/client";
 import { useIndices } from "../../hooks/useIndices";
 import { useNow } from "../../hooks/useNow";
 import { fmtAge } from "../../utils/format";
@@ -8,11 +9,21 @@ import { toneOf } from "../ui";
 export function IndexStrip() {
   const q = useIndices();
   useNow(5000); // keeps the age label honest
-  if (q.unavailable || (q.isPending && !q.data)) return null;
-  if (q.isError && !q.data) {
-    return <div className="index-strip"><span className="muted">INDEX FEED UNAVAILABLE</span></div>;
+  // No broker credentials: the strip is intentionally absent (stable for the whole session).
+  if (q.unavailable) return null;
+  // Every other state renders a strip of the SAME height, so the chrome — and everything under it — never shifts
+  // when the first response lands, a poll fails, or the feed recovers.
+  if (!q.data) {
+    if (q.isError) {
+      return (
+        <div className="index-strip" role="status" title={formatError(q.error)}>
+          <span className="muted">INDEX FEED UNAVAILABLE · RETRYING</span>
+        </div>
+      );
+    }
+    return <div className="index-strip" aria-busy="true"><span className="muted">INDEX FEED…</span></div>;
   }
-  const d = q.data!;
+  const d = q.data;
   const stale = q.isError; // we still show the last good values, flagged
   return (
     <div className={`index-strip${stale ? " index-stale" : ""}`} aria-label="Index prices">

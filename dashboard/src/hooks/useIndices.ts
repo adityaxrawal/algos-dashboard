@@ -9,6 +9,8 @@ export function useIndices() {
     queryFn: v1.marketIndices,
     refetchInterval: 10_000, // server caches 5 s; Dhan allows 1 req/s account-wide
     retry: false,
+    refetchIntervalInBackground: false,
+    // A failed poll keeps the last good prices on screen (flagged STALE) rather than replacing them.
   });
   const unavailable = q.error instanceof ApiClientError && q.error.status === 412;
   return { ...q, unavailable };

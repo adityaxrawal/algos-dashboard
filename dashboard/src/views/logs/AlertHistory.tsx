@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useUrlState } from "../../hooks/useUrlState";
@@ -11,6 +11,7 @@ export function AlertHistory() {
     queryKey: ["v1", "alerts", status, severity],
     queryFn: () => v1.alerts({ status: status || undefined, severity: severity || undefined, limit: 100 }),
     refetchInterval: 15_000,
+    placeholderData: keepPreviousData, // changing a filter keeps the old rows on screen instead of collapsing the panel
   });
   const rows = q.data?.items ?? [];
   return (

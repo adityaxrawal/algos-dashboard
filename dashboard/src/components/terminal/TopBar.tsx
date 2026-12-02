@@ -18,7 +18,11 @@ function PnlCell({ label, t, tone }: { label: string; t: ModeTotals; tone: "pape
 }
 
 function SystemPopover() {
-  const { health, streamConnected, apiError, density, toggleDensity } = useTerminalStore();
+  const health = useTerminalStore((s) => s.health);
+  const streamConnected = useTerminalStore((s) => s.streamConnected);
+  const apiError = useTerminalStore((s) => s.apiError);
+  const density = useTerminalStore((s) => s.density);
+  const toggleDensity = useTerminalStore((s) => s.toggleDensity);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -51,7 +55,11 @@ function SystemPopover() {
 }
 
 export function TopBar() {
-  const { health, dhanStatus, setCommandOpen, setKillModalOpen, setWorkspace } = useTerminalStore();
+  const health = useTerminalStore((s) => s.health);
+  const dhanStatus = useTerminalStore((s) => s.dhanStatus);
+  const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
+  const setKillModalOpen = useTerminalStore((s) => s.setKillModalOpen);
+  const setWorkspace = useTerminalStore((s) => s.setWorkspace);
   const { portfolio } = usePortfolio();
   const risk = useRiskHeadroom();
 

@@ -23,6 +23,23 @@ function syncWorkspaceToUrl(ws: WorkspaceId): void {
 let _toastTimer: number | undefined;
 let _refreshEpoch = 0;
 let _syncInFlight: Promise<void> | null = null;
+let _refreshFailStreak = 0;
+
+/** A single failed poll is noise (a dropped packet, a 5 s DNS blip): only surface API ERROR after this many consecutive failures. */
+export const API_ERROR_AFTER_FAILS = 2;
+
+/**
+ * Keep the previous reference when a poll returns the same data, so subscribers don't re-render
+ * (and tables don't rebuild) every 5 s just because `fetch` hands back a fresh object.
+ */
+export function keepIfSame<T>(prev: T, next: T): T {
+  if (prev === next) return prev;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+  } catch {
+    return next;
+  }
+}
 
 interface TerminalStore {
   workspace: WorkspaceId;
@@ -150,13 +167,17 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
     const errs = results
       .filter((r): r is PromiseRejectedResult => r.status === "rejected")
       .map((r) => formatError(r.reason));
-    const apiError = errs.length > 0 ? (errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1} more)`) : null;
+    _refreshFailStreak = errs.length > 0 ? _refreshFailStreak + 1 : 0;
+    const rawError = errs.length > 0 ? (errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1} more)`) : null;
+    const st = get();
+    // While under the threshold keep whatever banner state we already had (no flash on, no flash off).
+    const apiError = _refreshFailStreak === 0 ? null : _refreshFailStreak >= API_ERROR_AFTER_FAILS ? rawError : st.apiError;
     set({
-      health: health.status === "fulfilled" ? health.value : get().health,
-      dhanStatus: dhan.status === "fulfilled" ? dhan.value : get().dhanStatus,
-      jobs: jobs.status === "fulfilled" ? jobs.value : get().jobs,
-      logs: logs.status === "fulfilled" ? logs.value : get().logs,
-      apiError,
+      health: health.status === "fulfilled" ? keepIfSame(st.health, health.value) : st.health,
+      dhanStatus: dhan.status === "fulfilled" ? keepIfSame(st.dhanStatus, dhan.value) : st.dhanStatus,
+      jobs: jobs.status === "fulfilled" ? keepIfSame(st.jobs, jobs.value) : st.jobs,
+      logs: logs.status === "fulfilled" ? keepIfSame(st.logs, logs.value) : st.logs,
+      apiError: apiError === st.apiError ? st.apiError : apiError,
     });
   },
 

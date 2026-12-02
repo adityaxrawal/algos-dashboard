@@ -6,7 +6,13 @@ import { getISTClock } from "../../utils/format";
 import { streamAgeLevel } from "../../utils/streamAge";
 
 export function StatusBar() {
-  const { toast, apiError, jobs, wsConnected, streamConnected, streamLastAt, setHelpOpen } = useTerminalStore();
+  const toast = useTerminalStore((s) => s.toast);
+  const apiError = useTerminalStore((s) => s.apiError);
+  const jobs = useTerminalStore((s) => s.jobs);
+  const wsConnected = useTerminalStore((s) => s.wsConnected);
+  const streamConnected = useTerminalStore((s) => s.streamConnected);
+  const streamLastAt = useTerminalStore((s) => s.streamLastAt);
+  const setHelpOpen = useTerminalStore((s) => s.setHelpOpen);
   const now = useNow(1000);
   const lat = useSyncExternalStore(subscribeLatency, getLatency);
   const age = streamLastAt ? Math.max(0, Math.round((now - streamLastAt) / 1000)) : null;

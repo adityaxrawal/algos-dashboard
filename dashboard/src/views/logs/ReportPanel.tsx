@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
@@ -12,7 +12,7 @@ export function ReportPanel() {
   const showToast = useTerminalStore((s) => s.showToast);
   const [period, setPeriod] = useState("daily");
   const [date, setDate] = useState("");
-  const q = useQuery({ queryKey: ["v1", "report", period, date], queryFn: () => v1.report(period, date || undefined) });
+  const q = useQuery({ queryKey: ["v1", "report", period, date], queryFn: () => v1.report(period, date || undefined), placeholderData: keepPreviousData });
   const send = useMutation({
     mutationFn: () => v1.sendReport(period, date || undefined),
     onSuccess: (r) => showToast(r.queued ? `Queued: ${r.subject}` : "Already queued for this period", r.queued ? "ok" : "info"),

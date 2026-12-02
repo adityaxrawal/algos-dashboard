@@ -13,7 +13,9 @@ const SEVERITY_BADGE: Record<string, string> = {
 };
 
 export function LogsView() {
-  const { logs, jobs, durableEvents } = useTerminalStore();
+  const logs = useTerminalStore((s) => s.logs);
+  const jobs = useTerminalStore((s) => s.jobs);
+  const durableEvents = useTerminalStore((s) => s.durableEvents);
   const [workerFilter, setWorkerFilter] = useState("all");
 
   const workers = Array.from(new Set(logs.map((l) => l.worker)));
