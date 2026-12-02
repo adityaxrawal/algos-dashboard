@@ -92,3 +92,36 @@ test("deep links: ?ws= opens that screen, keeps other filters, survives reload; 
   await page.goto("/");
   await expect(page.getByRole("tab", { name: "COCKPIT" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("P5: Monitor cockpit on a phone — one column, full-width panels, no page-level horizontal scroll", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await expect(page.getByRole("tab", { name: "COCKPIT" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".monitor .kpi-label", { hasText: "COMBINED P&L" })).toBeVisible();
+  const m = await page.evaluate(() => {
+    const panels = [...document.querySelectorAll(".monitor-grid .panel")].map((e) => e.getBoundingClientRect());
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      widths: panels.map((r) => Math.round(r.width)),
+      lefts: panels.map((r) => Math.round(r.left)),
+    };
+  });
+  expect(m.overflow).toBeLessThanOrEqual(0);
+  // the index strip scrolls sideways on a phone instead of clipping its last symbol
+  const strip = page.locator(".index-strip");
+  expect(await strip.evaluate((e) => getComputedStyle(e).overflowX)).toBe("auto");
+  await strip.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+  const lastIdx = strip.locator(".idx-item").last();
+  await expect(lastIdx).toBeInViewport({ ratio: 0.99 });
+  expect(m.widths.length).toBeGreaterThanOrEqual(5);
+  expect(new Set(m.widths).size).toBe(1); // every panel spans the column, none shrink to their content
+  expect(new Set(m.lefts).size).toBe(1); // and they stack in a single column
+  // "needs attention" is hoisted above the tables; the risk gauges are still reachable by scrolling
+  const top = (name: string) => page.locator(".monitor-grid .panel", { has: page.locator(".panel-head", { hasText: name }) })
+    .first().evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  expect(await top("NEEDS ATTENTION")).toBeLessThan(await top("DEPLOYMENTS")); // visual order (CSS `order`), not DOM order
+  await page.locator(".monitor-grid .panel-head", { hasText: "RISK HEADROOM" }).scrollIntoViewIfNeeded();
+  await expect(page.locator(".monitor-grid .panel-head", { hasText: "RISK HEADROOM" })).toBeInViewport();
+  await ctx.close();
+});

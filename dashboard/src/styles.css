@@ -1171,12 +1171,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .sys-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--text-muted); }
 
 .index-strip {
-  display: flex; align-items: center; gap: var(--sp-5); height: 22px; padding: 0 var(--sp-3); overflow: hidden;
+  display: flex; align-items: center; gap: var(--sp-5); height: 22px; padding: 0 var(--sp-3); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; /* phone: scroll, never clip VIX */
   background: var(--bg-canvas); border-bottom: 1px solid var(--border);
   font-family: var(--font-mono); font-size: var(--fs-chrome); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .index-stale .idx-px { color: var(--text-muted); }
-.idx-item { display: inline-flex; gap: 8px; align-items: baseline; }
+.index-strip::-webkit-scrollbar { display: none; }
+.idx-item { flex-shrink: 0; display: inline-flex; gap: 8px; align-items: baseline; }
 .idx-sym { color: var(--text-muted); font-size: var(--fs-micro); letter-spacing: 0.08em; }
 .idx-age { margin-left: auto; font-size: var(--fs-micro); }
 
@@ -1220,7 +1221,7 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 .session-next { min-width: 90px; text-align: right; }
 @media (max-width: 1100px) {
   /* single column: the "needs attention" panel (first in the rail) is hoisted above every table */
-  .monitor-grid { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .monitor-grid { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); } /* stretch: the desktop rule's align-items:start would shrink each panel to its content */
   .monitor-main, .monitor-rail { display: contents; }
   .monitor-rail > :first-child { order: -1; }
   .monitor-pair { grid-template-columns: minmax(0, 1fr); }
