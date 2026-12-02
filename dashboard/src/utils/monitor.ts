@@ -1,6 +1,6 @@
 import type { DeploymentPosition, DeploymentV1, OrderRow } from "../api/v1";
 import { absDec, decCmp, mulInt, sumDec } from "./decimal";
-import { ACTIVE_STATES } from "./portfolio";
+import { isActiveState } from "./portfolio";
 
 /** Heartbeat older than this on a running deployment is stale (same threshold as the Fleet cards). */
 export const STALE_HEARTBEAT_S = 15;
@@ -20,8 +20,6 @@ export interface DeploymentRow {
   stale: boolean;
   error: string | null;
 }
-
-const isActive = (s: string) => (ACTIVE_STATES as readonly string[]).includes(s);
 
 function rank(r: DeploymentRow): number {
   // live before paper, then running before everything else
@@ -70,7 +68,7 @@ export interface PositionRow {
 export function flattenPositions(deps: DepLite[], posById: Record<string, DeploymentPosition[] | undefined>): PositionRow[] {
   const out: PositionRow[] = [];
   for (const d of deps) {
-    if (!isActive(d.state)) continue;
+    if (!isActiveState(d.state)) continue;
     for (const p of posById[d.deployment_id] ?? []) {
       out.push({
         deployment_id: d.deployment_id,

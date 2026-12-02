@@ -1,4 +1,4 @@
-import { toScaled } from "../../utils/decimal";
+import { toScaled } from "./decimal";
 
 export type HeadroomLevel = "none" | "ok" | "warn" | "crit";
 

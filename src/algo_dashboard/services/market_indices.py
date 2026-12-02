@@ -12,6 +12,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from ..clock import RealClock
 from ..config import Settings
 from ..data.dhan_client import DhanClient
 from ..errors import AppError
@@ -26,12 +27,6 @@ CACHE_TTL_S = 5.0
 
 _lock = threading.Lock()
 _cache: dict[str, Any] = {"at": 0.0, "value": None}
-
-
-def _now() -> str:
-    from datetime import datetime, timezone
-
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def invalidate_cache() -> None:
@@ -89,7 +84,7 @@ def get_indices() -> dict[str, Any]:
             return _cache["value"]
         client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
         body = client.ohlc({SEGMENT: [sec for _s, sec, _n in INDICES]})
-        value = {"items": build_items(body.get("data", {})), "as_of": _now(), "source": "dhan"}
+        value = {"items": build_items(body.get("data", {})), "as_of": RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "dhan"}
         _cache["value"] = value
         _cache["at"] = time.monotonic()
         return value

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MODES, keyToWorkspace, modeOf, screensOf } from "../nav";
+import { MODES, keyToWorkspace, modeOf, screensOf, workspaceFromSearch, searchWithWorkspace } from "../nav";
 import { WORKSPACES } from "../workspaces";
 
 describe("navigation model", () => {
@@ -37,3 +37,19 @@ describe("navigation model", () => {
     expect(keyToWorkspace("a")).toBeNull();
   });
 });
+
+describe("workspace deep links (?ws=)", () => {
+  it("opens the named workspace; unknown or missing values mean 'no deep link' (the app then lands on Monitor)", () => {
+    expect(workspaceFromSearch("?ws=F5_BLOTTER")).toBe("F5_BLOTTER");
+    expect(workspaceFromSearch("?lib=x&ws=F2_STRATEGY")).toBe("F2_STRATEGY");
+    expect(workspaceFromSearch("?ws=NOPE")).toBeNull();
+    expect(workspaceFromSearch("?lib=x")).toBeNull();
+    expect(workspaceFromSearch("")).toBeNull();
+  });
+  it("writing keeps the other filters and drops ws for the default landing page", () => {
+    expect(searchWithWorkspace("?lib=x", "F2_STRATEGY")).toBe("?lib=x&ws=F2_STRATEGY");
+    expect(searchWithWorkspace("?ws=F2_STRATEGY&status=filled", "F5_BLOTTER")).toBe("?status=filled&ws=F5_BLOTTER");
+    expect(searchWithWorkspace("?ws=F2_STRATEGY", "MONITOR")).toBe("");
+  });
+});
+

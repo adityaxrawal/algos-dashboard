@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headroom } from "../gaugeLevel";
+import { headroom } from "../../../utils/headroom";
 import { isTypingTarget, nextTabIndex, subTabIndexForKey } from "../subTabKeys";
 import { toneOf } from "../tone";
 

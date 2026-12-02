@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { v1, type DeploymentPosition, type PnlResp } from "../api/v1";
-import { ACTIVE_STATES, aggregatePortfolio, type GaugeInput, type Portfolio, worstHeadroom } from "../utils/portfolio";
+import { istDate } from "../utils/istTime";
+import { aggregatePortfolio, isActiveState, type GaugeInput, type Portfolio, worstHeadroom } from "../utils/portfolio";
 import { depKeys } from "./useDeploymentStream";
 
 /**
@@ -11,7 +12,7 @@ import { depKeys } from "./useDeploymentStream";
 export function usePortfolio() {
   const depsQ = useDeploymentList();
   const deps = depsQ.data?.items ?? [];
-  const active = useMemo(() => deps.filter((d) => (ACTIVE_STATES as readonly string[]).includes(d.state)), [deps]);
+  const active = useMemo(() => deps.filter((d) => isActiveState(d.state)), [deps]);
   const pnlQs = useQueries({
     queries: active.map((d) => ({ queryKey: depKeys.pnl(d.deployment_id), queryFn: () => v1.deploymentPnl(d.deployment_id), refetchInterval: 20_000 })),
   });
@@ -39,7 +40,7 @@ function useDeploymentList() {
 }
 
 export interface RiskHeadroom {
-  gauges: (GaugeInput & { readout: string; unit: "inr" | "n" })[];
+  gauges: (GaugeInput & { unit: "inr" | "n" })[];
   worst: ReturnType<typeof worstHeadroom>;
   killEngaged: boolean;
   killReason: string | null;
@@ -53,9 +54,9 @@ export function useRiskHeadroom(): RiskHeadroom {
   const lim = limitsQ.data?.limits;
   const ordersToday = String(ordersQ.rows.filter((o) => o.state !== "rejected").length);
   const gauges: RiskHeadroom["gauges"] = [
-    { label: "DAILY LOSS", used: portfolio.dailyLoss, limit: lim?.max_daily_loss, readout: "", unit: "inr" },
-    { label: "OPEN POSITIONS", used: String(portfolio.openPositions), limit: lim?.max_open_positions, readout: "", unit: "n" },
-    { label: "ORDERS TODAY", used: ordersToday, limit: lim?.max_orders_per_day, readout: "", unit: "n" },
+    { label: "DAILY LOSS", used: portfolio.dailyLoss, limit: lim?.max_daily_loss, unit: "inr" },
+    { label: "OPEN POSITIONS", used: String(portfolio.openPositions), limit: lim?.max_open_positions, unit: "n" },
+    { label: "ORDERS TODAY", used: ordersToday, limit: lim?.max_orders_per_day, unit: "n" },
   ];
   return {
     gauges,
@@ -65,9 +66,9 @@ export function useRiskHeadroom(): RiskHeadroom {
   };
 }
 
-/** Today's orders (UTC date, as the Blotter's range filter uses). Shared by the headroom gauge and the Monitor. */
+/** Today's orders (the IST trading day). Shared by the headroom gauge and the Monitor. */
 export function useOrdersToday() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDate();
   const q = useQuery({
     queryKey: ["v1", "orders", "today", today],
     queryFn: () => v1.orders({ from: today, to: today, limit: 200 }),

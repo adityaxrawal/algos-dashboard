@@ -77,3 +77,18 @@ test("P5: density toggle applies, persists across reload, and toggles back", asy
   await page.getByRole("button", { name: "COMPACT" }).click();
   await expect(html).toHaveAttribute("data-density", "comfortable");
 });
+
+test("deep links: ?ws= opens that screen, keeps other filters, survives reload; plain / lands on Monitor", async ({ page }) => {
+  await page.goto("/?ws=F2_STRATEGY&lib=reference-sma"); // a shared strategy-screen link keeps working
+  await expect(page.locator(".panel-head", { hasText: "STRATEGY LIBRARY" })).toBeVisible();
+  await expect(page.getByLabel("Strategy pipeline")).toBeVisible();
+  await page.keyboard.press("F5");
+  await expect(page).toHaveURL(/ws=F5_BLOTTER/);
+  await expect(page).toHaveURL(/lib=reference-sma/); // other filters untouched
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "BLOTTER & RISK" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("`");
+  await expect(page).not.toHaveURL(/ws=/); // Monitor is the default, so it needs no param
+  await page.goto("/");
+  await expect(page.getByRole("tab", { name: "COCKPIT" })).toHaveAttribute("aria-selected", "true");
+});

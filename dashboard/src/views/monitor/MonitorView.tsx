@@ -10,6 +10,7 @@ import { useTerminalStore } from "../../store/terminalStore";
 import { fmtDec, sumDec } from "../../utils/decimal";
 import { fmtIstTime } from "../../utils/istTime";
 import { attentionItems, buildDeploymentRows, flattenPositions, splitOrders } from "../../utils/monitor";
+import { isActiveState } from "../../utils/portfolio";
 import { marketSessions } from "../../utils/session";
 
 /** Props that make a clickable table row reachable and activatable from the keyboard. */
@@ -201,7 +202,7 @@ export function MonitorView() {
   const risk = useRiskHeadroom();
   const now = useNow(1000);
   const dhanStatus = useTerminalStore((s) => s.dhanStatus);
-  const hasLive = deps.some((d) => d.mode === "live" && ["running", "paused", "pausing", "stopping", "errored"].includes(d.state));
+  const hasLive = deps.some((d) => d.mode === "live" && isActiveState(d.state));
   const reconQ = useQuery({ queryKey: ["v1", "reconciliation"], queryFn: v1.reconciliation, enabled: hasLive, refetchInterval: 15_000 });
   const ordersQ = useOrdersToday();
 

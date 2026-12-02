@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { headroom } from "./gaugeLevel";
+import { headroom } from "../../utils/headroom";
 
 interface GaugeProps {
   label: string;

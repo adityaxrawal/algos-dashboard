@@ -1,9 +1,10 @@
 import type { DeploymentPosition, DeploymentV1, PnlResp } from "../api/v1";
-import { headroom, type HeadroomLevel } from "../components/ui/gaugeLevel";
+import { headroom, type HeadroomLevel } from "./headroom";
 import { absDec, decSign, mulInt, sumDec } from "./decimal";
 
 /** States in which a deployment can still hold positions or P&L that matters right now. */
 export const ACTIVE_STATES = ["running", "paused", "pausing", "stopping", "errored"] as const;
+export const isActiveState = (s: string): boolean => (ACTIVE_STATES as readonly string[]).includes(s);
 
 export interface ModeTotals {
   realized: string;
@@ -42,7 +43,7 @@ export function aggregatePortfolio(
   const losses: string[] = [];
   const acc = { paper: { r: [] as string[], u: [] as string[], e: [] as string[] }, live: { r: [] as string[], u: [] as string[], e: [] as string[] } };
   for (const d of deps) {
-    if (!(ACTIVE_STATES as readonly string[]).includes(d.state)) continue;
+    if (!isActiveState(d.state)) continue;
     const m = d.mode === "live" ? "live" : "paper";
     const t = out[m];
     t.deployments += 1;

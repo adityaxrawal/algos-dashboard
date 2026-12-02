@@ -63,7 +63,7 @@ Each phase follows the repo rules: one milestone at a time, failing test first, 
 - **Exit:** the existing Playwright smoke and flows pass unchanged.
 
 ### P1 — Persistent chrome (answers G1 and G7)
-- **Top bar → trading strip:** day P&L (paper and live separately), open exposure ₹, risk headroom (worst of daily loss,
+- **Top bar → trading strip:** P&L = realized + unrealized (paper and live separately; not a since-open "day P&L"), open exposure ₹, risk headroom (worst of daily loss,
   positions, orders), kill-switch state, broker state, and IST clock with session phase. System details (DB, outbox,
   workers) move into a popover and into F10.
 - **Footer:** data age, RT state, API latency and a single status line. The F-key list goes into a ⌘K / `?` help overlay.
@@ -76,7 +76,7 @@ Each phase follows the repo rules: one milestone at a time, failing test first, 
 - New landing workspace: **Monitor**. Grid: deployments table (state, heartbeat, day P&L, positions, last order),
   open positions, working orders, recent fills and risk events, plus the right rail (headroom gauges, alerts, market hours).
 - Fleet cards are kept for create, start and stop. The cockpit links to the existing detail drawer.
-- Tests: Playwright flow "create paper deployment → appears on Monitor with P&L and positions → flatten".
+- Tests: Playwright flow "create paper deployment → appears on Monitor with state and P&L → row opens its Fleet detail" (the cockpit is read-only by design, so there is no flatten there).
 
 ### P3 — Navigation regroup (answers G3 and G6)
 Four top-level modes with numbered sub-tabs. F-keys stay as aliases, so no muscle memory is broken.
@@ -88,7 +88,7 @@ Four top-level modes with numbered sub-tabs. F-keys stay as aliases, so no muscl
 | DATA | 1 Instruments (F3) · 2 Market data (F6) |
 | SYSTEM | 1 Logs & alerts (F7) · 2 System (F10) · 3 Settings (F8) |
 
-- URL state keeps working (`useUrlState`), and existing deep links redirect.
+- URL state keeps working (`useUrlState`); the workspace itself is now in the URL (`?ws=`), so shared links and reloads reopen the same screen.
 - Tests: Playwright asserts every old F-key lands on the same screen as before.
 
 ### P4 — BUILD flow

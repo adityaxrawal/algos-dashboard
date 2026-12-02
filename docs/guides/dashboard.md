@@ -35,7 +35,8 @@ workspace sits in exactly one mode):
 
 Clicking a mode opens its first screen; digits 1..n switch screen inside the current mode (ignored while typing in a form
 control); every F-key and the backtick still open the same screen as before and switch the mode with it. ⌘K / `/` is the command
-palette, `?` the key help. The browser tab title follows the screen. The old left rail and mobile bottom bar are gone; the mode
+palette, `?` the key help. The browser tab title follows the screen, and the URL carries `?ws=<workspace>` (omitted for the Monitor
+landing page) so a shared link or a reload reopens the same screen with its other filters (`?lib=`, `?status=` …) intact. The old left rail and mobile bottom bar are gone; the mode
 and screen tabs scroll on narrow screens.
 
 **Accessibility & polish.** Every text colour token meets WCAG AA (4.5:1) on every surface — enforced by a unit test that reads
@@ -68,7 +69,7 @@ click opens that deployment's Fleet detail); **Open positions** across active de
 decimal exposure); **Working orders** and **Recent fills** (today); and a right rail: **Needs attention** (kill switch, errored or
 stale deployments, broker reconciliation mismatch/stale, missing credentials; critical first), **Risk headroom** gauges,
 **Market hours** (NSE equity / F&O, IST; weekends only, holidays live in Settings → Calendar) and recent risk events. A missing
-P&L shows `—`, never a made-up 0. Orders-today uses the UTC date, like the Blotter's range filter.
+P&L shows `—`, never a made-up 0. "Orders today" is the IST trading day (the UTC date would still show yesterday until 05:30 IST).
 
 ## F1 Deployments
 Create (mode paper/live, strategy + params from the STR-03 schema, preset loader, instruments, capital pre-filled from

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, formatError } from "../api/client";
 import { v1 } from "../api/v1";
 import type { StreamFrame } from "../api/v1";
+import { searchWithWorkspace, workspaceFromSearch } from "../nav";
 import { loadDensity, nextDensity, saveDensity, type Density } from "../utils/density";
 import type {
   DhanStatus,
@@ -11,6 +12,13 @@ import type {
   TelemetryEvent,
   WorkspaceId,
 } from "../types/terminal";
+
+/** Keep `?ws=` in step with the screen so a copied URL (or a reload) reopens the same screen; other filters are untouched. */
+function syncWorkspaceToUrl(ws: WorkspaceId): void {
+  if (typeof window === "undefined") return;
+  const search = searchWithWorkspace(window.location.search, ws);
+  window.history.replaceState(null, "", `${window.location.pathname}${search}${window.location.hash}`);
+}
 
 let _toastTimer: number | undefined;
 let _refreshEpoch = 0;
@@ -66,7 +74,7 @@ interface TerminalStore {
 }
 
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
-  workspace: "MONITOR",
+  workspace: workspaceFromSearch(typeof window === "undefined" ? "" : window.location.search) ?? "MONITOR",
   focusDeploymentId: null,
   commandOpen: false,
   helpOpen: false,
@@ -93,8 +101,14 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   wsConnected: false,
   streamConnected: false,
 
-  setWorkspace: (workspace) => set({ workspace }),
-  focusDeployment: (id) => set({ workspace: "F1_FLEET", focusDeploymentId: id }),
+  setWorkspace: (workspace) => {
+    syncWorkspaceToUrl(workspace);
+    set({ workspace });
+  },
+  focusDeployment: (id) => {
+    syncWorkspaceToUrl("F1_FLEET");
+    set({ workspace: "F1_FLEET", focusDeploymentId: id });
+  },
   clearFocusDeployment: () => set({ focusDeploymentId: null }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),

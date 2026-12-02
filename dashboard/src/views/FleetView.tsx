@@ -6,6 +6,7 @@ import { v1, type DeploymentState, type DeploymentV1 } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { depKeys } from "../hooks/useDeploymentStream";
 import { useTerminalStore } from "../store/terminalStore";
+import { fmtDec, sumDec } from "../utils/decimal";
 import { fmtAge } from "../utils/format";
 import { CreateDeployment } from "./fleet/CreateDeployment";
 import { LiveStartDialog } from "./fleet/LiveStartDialog";
@@ -99,7 +100,7 @@ export function FleetView() {
   const items = listQ.data?.items ?? [];
   const selected = items.find((d) => d.deployment_id === selectedId) ?? null;
   const running = items.filter((d) => d.state === "running").length;
-  const capital = items.filter((d) => ["running", "paused", "pausing"].includes(d.state)).reduce((a, d) => a + Number(d.capital), 0);
+  const capital = sumDec(items.filter((d) => ["running", "paused", "pausing"].includes(d.state)).map((d) => d.capital));
   const ks = riskQ.data?.kill_switch;
   const hasLive = items.some((d) => d.mode === "live");
   const reconQ = useQuery({ queryKey: ["v1", "reconciliation"], queryFn: v1.reconciliation, enabled: hasLive, refetchInterval: 15_000 });
@@ -125,7 +126,7 @@ export function FleetView() {
         <div className="panel-body stack">
           <div className="kpi-strip">
             <div className="kpi-box"><div className="kpi-label">RUNNING</div><div className="kpi-val">{running}/{items.length}</div></div>
-            <div className="kpi-box"><div className="kpi-label">ACTIVE CAPITAL ₹</div><div className="kpi-val">{capital.toLocaleString("en-IN")}</div></div>
+            <div className="kpi-box"><div className="kpi-label">ACTIVE CAPITAL ₹</div><div className="kpi-val">{fmtDec(capital, { dp: 0 })}</div></div>
             <div className="kpi-box"><div className="kpi-label">KILL SWITCH</div><div className={`kpi-val ${ks?.engaged ? "neg" : "pos"}`}>{ks?.engaged ? "ENGAGED" : "OFF"}</div></div>
           </div>
           {listQ.isPending && <Loading />}
