@@ -23,7 +23,6 @@ const OBJECTIVES = [
   ["calmar", "Calmar"], ["profit_factor", "Profit factor"], ["expectancy", "Expectancy ₹"],
 ] as const;
 
-const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const num = (v: unknown, d = 3): string =>
   typeof v === "number" && Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : "—";
@@ -74,7 +73,7 @@ function OptimizeResults({ r }: { r: ResearchResult }) {
           />
         )}
       </div>
-      <div style={{ overflow: "auto", maxHeight: 340 }}>
+      <div className="u-ov-auto u-maxh-340px">
         <table className="term-table">
           <thead><tr><th>#</th><th>PARAMS</th><th>{r.objective.toUpperCase()}</th><th>TRADES</th><th>RETURN %</th><th>MAX DD %</th><th>SHARPE</th></tr></thead>
           <tbody>
@@ -177,7 +176,7 @@ function Results({ runId }: { runId: string }) {
   const r = q.data;
   return (
     <div>
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 6 }}>
+      <div className="mono muted u-fs-micro u-mb-6px">
         {r.run_id} · {r.kind} · config {r.config_hash.slice(0, 10)} · code {r.code_git_hash.slice(0, 8)} · data {r.data_version_hash.slice(0, 10)}
       </div>
       {r.kind === "optimize" ? <OptimizeResults r={r} /> : <WalkForwardResults r={r} />}
@@ -300,35 +299,35 @@ export function ResearchView() {
           {strategiesQ.isPending && <Loading />}
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
           {noStrategies && <div className="mono muted">NO STRATEGIES REGISTERED — register a plugin first (docs/guides/strategy-plugins.md).</div>}
-          <fieldset disabled={noStrategies || strategiesQ.isPending} style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset disabled={noStrategies || strategiesQ.isPending} className="u-b-0 u-p-0 u-m-0">
             <div className="config-form-grid">
-              <label style={col}>{lbl("STRATEGY")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STRATEGY")}
                 <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
                   {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
                 </select>
               </label>
-              <label style={col}>{lbl("MODE")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MODE")}
                 <select className="select" data-testid="research-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
                   <option value="optimize">Optimise (find best parameters)</option>
                   <option value="walk_forward">Walk-forward (re-optimise on rolling windows)</option>
                 </select>
               </label>
-              <label style={col}>{lbl("SYMBOLS (comma separated)")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOLS (comma separated)")}
                 <input className="input" placeholder="RELIANCE, TCS" value={symbols} onChange={(e) => setSymbols(e.target.value)} />
               </label>
-              <label style={col}>{lbl("TIMEFRAME")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TIMEFRAME")}
                 <select className="select" value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>
                   {TIMEFRAMES.map((t) => <option key={t}>{t}</option>)}
                 </select>
               </label>
-              <label style={col}>{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label style={col}>{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-              <label style={col}>{lbl("CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
-              <label style={col}>{lbl("SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>
-              <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-row u-gap-6px u-ai-center">
                 <input type="checkbox" checked={overnight} onChange={(e) => setOvernight(e.target.checked)} />{lbl("ALLOW OVERNIGHT")}
               </label>
-              <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <label className="u-d-flex u-fd-row u-gap-6px u-ai-center">
                 <input type="checkbox" checked={squareoff} onChange={(e) => setSquareoff(e.target.checked)} />{lbl("FORCE INTRADAY SQUARE-OFF")}
               </label>
             </div>
@@ -336,35 +335,35 @@ export function ResearchView() {
             <div className="mt-3">
               {lbl("SEARCH")}
               <div className="config-form-grid">
-                <label style={col}>{lbl("OBJECTIVE (maximise)")}
+                <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OBJECTIVE (maximise)")}
                   <select className="select" value={objective} onChange={(e) => setObjective(e.target.value)}>
                     {OBJECTIVES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                 </label>
-                <label style={col}>{lbl("METHOD")}
+                <label className="u-d-flex u-fd-column u-gap-3px">{lbl("METHOD")}
                   <select className="select" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
                     <option value="grid">Grid (sampled if larger than max)</option>
                     <option value="random">Random</option>
                   </select>
                 </label>
-                <label style={col}>{lbl("MAX ITERATIONS")}<input className="input" inputMode="numeric" value={maxIter} onChange={(e) => setMaxIter(e.target.value)} /></label>
-                <label style={col}>{lbl("SEED (same seed = same sample)")}<input className="input" inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} /></label>
+                <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MAX ITERATIONS")}<input className="input" inputMode="numeric" value={maxIter} onChange={(e) => setMaxIter(e.target.value)} /></label>
+                <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SEED (same seed = same sample)")}<input className="input" inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} /></label>
                 {kind === "optimize" && (
-                  <label style={col}>{lbl("HOLD-OUT % (unseen tail, 0 = none)")}
+                  <label className="u-d-flex u-fd-column u-gap-3px">{lbl("HOLD-OUT % (unseen tail, 0 = none)")}
                     <input className="input" data-testid="research-holdout" inputMode="decimal" value={holdout} onChange={(e) => setHoldout(e.target.value)} />
                   </label>
                 )}
                 {kind === "walk_forward" && (
                   <>
-                    <label style={col}>{lbl("WINDOWS (2–20)")}<input className="input" inputMode="numeric" value={windows} onChange={(e) => setWindows(e.target.value)} /></label>
-                    <label style={col}>{lbl("FIRST TRAIN SHARE %")}<input className="input" inputMode="decimal" value={trainRatio} onChange={(e) => setTrainRatio(e.target.value)} /></label>
-                    <label style={col}>{lbl("WINDOW TYPE")}
+                    <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WINDOWS (2–20)")}<input className="input" inputMode="numeric" value={windows} onChange={(e) => setWindows(e.target.value)} /></label>
+                    <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FIRST TRAIN SHARE %")}<input className="input" inputMode="decimal" value={trainRatio} onChange={(e) => setTrainRatio(e.target.value)} /></label>
+                    <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WINDOW TYPE")}
                       <select className="select" value={wfMode} onChange={(e) => setWfMode(e.target.value as typeof wfMode)}>
                         <option value="rolling">Rolling (fixed-length train)</option>
                         <option value="anchored">Anchored (expanding train)</option>
                       </select>
                     </label>
-                    <label style={col}>{lbl("PURGE BARS (gap train→test)")}<input className="input" inputMode="numeric" value={purge} onChange={(e) => setPurge(e.target.value)} /></label>
+                    <label className="u-d-flex u-fd-column u-gap-3px">{lbl("PURGE BARS (gap train→test)")}<input className="input" inputMode="numeric" value={purge} onChange={(e) => setPurge(e.target.value)} /></label>
                   </>
                 )}
               </div>
@@ -384,14 +383,14 @@ export function ResearchView() {
                         <td className="mono muted" colSpan={3}>{r.values.map(String).join(", ")}</td>
                       ) : (
                         (["min", "max", "step"] as const).map((k) => (
-                          <td key={k}><input className="input" style={{ width: 90 }} inputMode="decimal" value={r[k]} onChange={(e) => setRange(name, { [k]: e.target.value })} /></td>
+                          <td key={k}><input className="input u-w-90px" inputMode="decimal" value={r[k]} onChange={(e) => setRange(name, { [k]: e.target.value })} /></td>
                         ))
                       )}
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginTop: 4 }} data-testid="combos">
+              <div className="mono muted u-fs-micro u-mt-4px" data-testid="combos">
                 {combos > 0 ? `${combos.toLocaleString()} combinations${combos > maxIterN ? ` — will sample ${maxIterN} (seeded)` : ""}` : "no parameters selected"}
               </div>
             </div>
@@ -405,7 +404,7 @@ export function ResearchView() {
             <div className="mt-3"><UniverseFields value={universe} onChange={setUniverse} adjustVolume={adjustVolume} onAdjustVolume={setAdjustVolume} /></div>
             <div className="mt-3"><FnoFields value={fno} onChange={setFno} /></div>
 
-            <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
+            <div className="u-mt-10px u-d-flex u-gap-10px u-ai-center">
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
                 {runM.isPending ? "QUEUEING…" : kind === "optimize" ? "RUN OPTIMISATION" : "RUN WALK-FORWARD"}
               </button>
@@ -422,7 +421,7 @@ export function ResearchView() {
 
       <div className="panel">
         <div className="panel-head"><span>RESEARCH HISTORY</span></div>
-        <div className="panel-body" style={{ overflow: "auto" }}>
+        <div className="panel-body u-ov-auto">
           {historyQ.isError && <ErrorCard err={historyQ.error} onRetry={() => void historyQ.refetch()} />}
           {historyQ.data && historyQ.data.items.length === 0 && <div className="mono muted">No research runs yet.</div>}
           {historyQ.data && historyQ.data.items.length > 0 && (
@@ -435,7 +434,7 @@ export function ResearchView() {
                     <td className="mono">{r.strategy_id}</td><td className="mono">{r.symbols.join(", ")}</td>
                     <td className="mono r">{num(r.kind === "optimize" ? r.best_objective : r.oos_sharpe)}</td>
                     <td className="mono">{r.created_at?.slice(0, 16).replace("T", " ")}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>
+                    <td className="u-ws-nowrap">
                       <button className="btn btn-xs" onClick={() => setSelected(r.run_id)}>OPEN</button>{" "}
                       <button className="btn btn-xs btn-neg" disabled={deleteM.isPending}
                         onClick={() => { if (window.confirm(`Delete ${r.run_id}?`)) deleteM.mutate(r.run_id); }}>DEL</button>

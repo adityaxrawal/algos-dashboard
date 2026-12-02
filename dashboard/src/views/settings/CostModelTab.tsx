@@ -36,7 +36,7 @@ function Segment({ name, fields, data }: { name: string; fields: string[]; data:
   return (
     <div className="panel">
       <div className="panel-head"><span>{name.replace("_", " ").toUpperCase()}</span>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="u-d-flex u-gap-6px">
           <button className="btn btn-xs btn-amber" disabled={save.isPending} onClick={() => save.mutate()}>SAVE</button>
           <button className="btn btn-xs" disabled={reset.isPending} onClick={() => { if (window.confirm(`Reset ${name} to the built-in defaults?`)) reset.mutate(); }}>RESET</button>
         </div>

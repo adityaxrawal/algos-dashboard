@@ -45,7 +45,7 @@ export function SchemaForm({
           input = <input className="input" value={String(cur ?? "")} onChange={(e) => set(key, e.target.value)} />;
         }
         return (
-          <label key={key} title={p.description} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <label key={key} title={p.description} className="u-d-flex u-fd-column u-gap-3px">
             <span className="muted mono fs-micro">{label}</span>
             {input}
           </label>

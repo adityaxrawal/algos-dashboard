@@ -48,7 +48,7 @@ function PreconditionNotice({
 }) {
   const needsSync = err.message.toLowerCase().includes("no cached");
   return (
-    <div className="mono muted" style={{ fontSize: "var(--fs-chrome)", display: "flex", gap: 10, alignItems: "center" }}>
+    <div className="mono muted u-fs-chrome u-d-flex u-gap-10px u-ai-center">
       <span>{needsSync ? "No cached broker data yet — sync to load your account." : err.message}</span>
       {needsSync && (
         <button className="btn btn-xs btn-amber" disabled={syncPending} onClick={onSync}>
@@ -115,7 +115,7 @@ export function AccountView() {
     if (rows.length === 0) return <div className="mono muted">NO {tab.toUpperCase()}.</div>;
     const cols = Object.keys(rows[0]).slice(0, 10);
     return (
-      <div className="table-wrap" style={{ maxHeight: 420, overflowY: "auto" }}>
+      <div className="table-wrap u-maxh-420px u-ovy-auto">
         <table className="term-table">
           <thead>
             <tr>{cols.map((c) => <th key={c}>{c.replace(/([A-Z])/g, " $1").toUpperCase()}</th>)}</tr>
@@ -154,7 +154,7 @@ export function AccountView() {
             </button>
           </div>
         </div>
-        <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="panel-body u-d-flex u-gap-8px u-fw-wrap">
           {fundsQ.isPending && <Loading />}
           {fundsQ.isError &&
             (fundsQ.error instanceof ApiClientError && fundsQ.error.errorCode === "PRECONDITION_FAILED" ? (
@@ -177,7 +177,7 @@ export function AccountView() {
       {/* tabs */}
       <div className="panel">
         <div className="panel-head">
-          <div className="tab-bar" style={{ display: "flex", gap: 4 }}>
+          <div className="tab-bar u-d-flex u-gap-4px">
             {TABS.map((t) => (
               <button
                 key={t}
@@ -215,7 +215,7 @@ export function AccountView() {
               background: recon.status === "mismatch" ? "rgba(255,61,87,0.12)" : "transparent",
             }}
           >
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <div className="u-d-flex u-gap-10px u-ai-center u-fw-wrap">
               <span className={`badge ${recon.status === "match" ? "badge-pos" : recon.status === "mismatch" ? "badge-neg" : "badge"}`}>
                 {recon.status === "match" ? "RECONCILED · MATCH" : recon.status === "mismatch" ? "⚠ RECONCILIATION MISMATCH" : "NO LOCAL DEPLOYMENTS"}
               </span>
@@ -224,7 +224,7 @@ export function AccountView() {
               </span>
             </div>
             {recon.status === "mismatch" && (
-              <div className="table-wrap" style={{ marginTop: 6 }}>
+              <div className="table-wrap u-mt-6px">
                 <table className="term-table">
                   <thead><tr><th>SYMBOL</th><th>SEC ID</th><th>LOCAL</th><th>BROKER</th><th>Δ</th></tr></thead>
                   <tbody>

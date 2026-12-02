@@ -94,7 +94,6 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
 
   const noStrategies = strategiesQ.isSuccess && strategies.length === 0;
   const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
-  const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 
   return (
     <div className="panel">
@@ -106,20 +105,20 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/guides/strategy-plugins.md).
           </div>
         )}
-        <fieldset disabled={noStrategies || strategiesQ.isPending} style={{ border: 0, padding: 0, margin: 0 }}>
+        <fieldset disabled={noStrategies || strategiesQ.isPending} className="u-b-0 u-p-0 u-m-0">
           <div className="config-form-grid">
-            <label style={col}>{lbl("STRATEGY")}
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STRATEGY")}
               <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
                 {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
               </select>
             </label>
-            <label style={col}>{lbl("MODE")}
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MODE")}
               <select className="select" value={mode} onChange={(e) => setMode(e.target.value as "paper" | "live")}>
                 <option value="paper">PAPER (simulated fills)</option>
                 <option value="live">LIVE (real money)</option>
               </select>
             </label>
-            <label style={col}>{lbl("PRESET")}
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("PRESET")}
               <select
                 className="select"
                 value=""
@@ -132,15 +131,15 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
                 {presetsQ.data?.items.map((x) => <option key={x.preset_id} value={x.preset_id}>{x.name}</option>)}
               </select>
             </label>
-            <label style={col}>{lbl("CAPITAL ₹")}
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CAPITAL ₹")}
               <input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} />
             </label>
-            <label style={{ ...col, gridColumn: "span 2" }}>{lbl("INSTRUMENTS (search ≥ 2 chars)")}
+            <label className="u-d-flex u-fd-column u-gap-3px u-gc-span-2">{lbl("INSTRUMENTS (search ≥ 2 chars)")}
               <input className="input" value={q} placeholder="RELIANCE" onChange={(e) => setQ(e.target.value)} />
             </label>
           </div>
           {searchQ.data && searchQ.data.items.length > 0 && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            <div className="u-d-flex u-gap-6px u-fw-wrap u-mt-6px">
               {searchQ.data.items.map((it) => (
                 <button
                   key={it.instrument_id}
@@ -154,7 +153,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             </div>
           )}
           {picked.length > 0 && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            <div className="u-d-flex u-gap-6px u-fw-wrap u-mt-6px">
               {picked.map((p) => (
                 <button key={p.instrument_id} className="btn btn-xs btn-amber" title="remove"
                   onClick={() => setPicked((x) => x.filter((i) => i.instrument_id !== p.instrument_id))}>
@@ -167,7 +166,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             {lbl("RISK LIMITS FOR THIS DEPLOYMENT (blank = default; the tighter of these and the global limits applies)")}
             <div className="config-form-grid">
               {RISK_FIELDS.map((f) => (
-                <label key={f.key} style={col}>{lbl(f.label)}
+                <label key={f.key} className="u-d-flex u-fd-column u-gap-3px">{lbl(f.label)}
                   <input className="input" type="number" min={0} value={risk[f.key] ?? ""}
                     onChange={(e) => setRisk({ ...risk, [f.key]: e.target.value })} />
                 </label>
@@ -186,7 +185,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
           <div className="mt-3" data-testid="deploy-fno">
             <FnoFields value={fno} onChange={setFno} live />
             {fno.enabled && (
-              <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginTop: 4 }}>
+              <div className="mono muted u-fs-micro u-mt-4px">
                 Live/paper F&amp;O: contracts come from the cached Dhan NSE_FNO master (sync instruments in F3) — the nearest <b>expiry code</b> expiries and
                 <b> offsets</b> strikes either side of at-the-money are loaded and follow spot. Add each underlying to the instruments above for its price.
                 Short options need <b>allow shorts</b>; paper reserves margin as the % of the underlying you set, live asks Dhan's margin calculator.
@@ -197,7 +196,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}
             <div className="config-form-grid">
               {(["entry_start", "entry_end", "square_off"] as const).map((k) => (
-                <label key={k} style={col}>{lbl(k.toUpperCase().replace("_", " "))}
+                <label key={k} className="u-d-flex u-fd-column u-gap-3px">{lbl(k.toUpperCase().replace("_", " "))}
                   <input className="input" placeholder={settingsQ.data?.defaults.session[k] ?? "HH:MM"} value={session[k] ?? ""}
                     onChange={(e) => setSession({ ...session, [k]: e.target.value })} />
                 </label>
@@ -205,7 +204,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             </div>
           </div>
           {mode === "live" && (
-            <div className="mono neg" style={{ marginTop: 8, fontSize: "var(--fs-chrome)" }}>
+            <div className="mono neg u-mt-8px u-fs-chrome">
               LIVE: the deployment is only created here. Starting it requires an all-green pre-flight, a typed confirmation and the promotion gate (F2).
             </div>
           )}
@@ -214,7 +213,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
             {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
           </div>
-          <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
+          <div className="u-mt-10px u-d-flex u-gap-10px u-ai-center">
             <button className="btn btn-amber" disabled={Boolean(formError) || createM.isPending} onClick={() => createM.mutate()}>
               {createM.isPending ? "CREATING…" : mode === "live" ? "CREATE (LIVE)" : "CREATE (PAPER)"}
             </button>

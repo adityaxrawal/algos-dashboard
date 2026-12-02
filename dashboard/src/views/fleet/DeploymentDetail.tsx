@@ -23,13 +23,13 @@ export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
     <div className="panel">
       <div className="panel-head">
         <span>{dep.strategy_id.toUpperCase()} · {id}</span>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div className="u-d-flex u-gap-4px">
           {TABS.map((t) => (
             <button key={t} className={`btn btn-xs ${tab === t ? "btn-amber" : ""}`} onClick={() => setTab(t)}>{t.toUpperCase()}</button>
           ))}
         </div>
       </div>
-      <div className="panel-body" style={{ overflow: "auto", maxHeight: 420 }}>
+      <div className="panel-body u-ov-auto u-maxh-420px">
         {tab === "overview" && <Overview dep={dep} />}
         {tab === "positions" && <Positions id={id} flattenable={active} />}
         {tab === "orders" && <Orders id={id} />}
@@ -47,8 +47,8 @@ function Overview({ dep }: { dep: DeploymentV1 }) {
     queryFn: () => v1.deploymentPreflight(dep.deployment_id),
   });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div className="mono" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.6 }}>
+    <div className="u-d-flex u-fd-column u-gap-8px">
+      <div className="mono u-fs-chrome u-lh-1-6">
         mode {dep.mode} · capital ₹{dep.capital} · instruments {dep.instrument_ids.length}<br />
         params {JSON.stringify(dep.params)}<br />
         risk {Object.keys(dep.risk).length ? JSON.stringify(dep.risk) : "defaults"}<br />
@@ -154,7 +154,7 @@ function Pnl({ id, live }: { id: string; live: boolean }) {
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="u-d-flex u-fd-column u-gap-8px">
       <div className="kpi-strip">
         <div className="kpi-box"><div className="kpi-label">REALIZED</div><div className={`kpi-val ${pnlClass(d.realized)}`}>{d.realized}</div></div>
         <div className="kpi-box"><div className="kpi-label">UNREALIZED</div><div className={`kpi-val ${pnlClass(d.unrealized)}`}>{d.unrealized}</div></div>

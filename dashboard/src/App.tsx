@@ -140,30 +140,30 @@ function App() {
 
       {killModalOpen && (
         <div className="modal-backdrop" onClick={() => { setKillModalOpen(false); setLayer3ConfirmText(""); }}>
-          <div className="modal-box" style={{ maxWidth: 480, borderColor: "var(--neg)" }} onClick={(e) => e.stopPropagation()}>
-            <div className="panel-head" style={{ color: "var(--neg)" }}>
+          <div className="modal-box u-mw-480px u-bc-neg" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-head u-c-neg">
               <span>EMERGENCY 3-LAYER KILL SWITCH</span>
             </div>
-            <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="panel-body u-d-flex u-fd-column u-gap-10px">
               <div className="mono">
                 <b>Layer 1 (Engine):</b> Engage the global kill switch — pause every deployment, square off INTRADAY positions, block start/resume until released on F5.
               </div>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <div className="u-d-flex u-jc-flex-end u-gap-8px">
                 <button className="btn" onClick={() => setKillModalOpen(false)}>CANCEL</button>
                 <button className="btn btn-amber" onClick={killLayer2}>LAYER 2 (DIRECT API FLATTEN)</button>
                 <button className="btn btn-neg" onClick={killAll}>LAYER 1 KILL ALL</button>
               </div>
-              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                <div className="mono muted" style={{ fontSize: "var(--fs-chrome)" }}>
+              <div className="u-bt-1px-solid-border u-pt-8px u-d-flex u-fd-column u-gap-6px">
+                <div className="mono muted u-fs-chrome">
                   <b>Layer 3 (Dhan Account Kill Switch):</b> Disables Dhan trading for the entire day. Type <b>KILL</b> to unlock.
                 </div>
-                <div style={{ display: "flex", gap: 6 }}>
+                <div className="u-d-flex u-gap-6px">
                   <input
-                    className="input"
+                    className="input u-flex-1"
                     placeholder="Type KILL for Layer 3"
                     value={layer3ConfirmText}
                     onChange={(e) => setLayer3ConfirmText(e.target.value)}
-                    style={{ flex: 1 }}
+
                   />
                   <button
                     className="btn btn-neg"

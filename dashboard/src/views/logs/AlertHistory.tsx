@@ -17,7 +17,7 @@ export function AlertHistory() {
     <div className="panel">
       <div className="panel-head">
         <span>ALERT HISTORY (EMAIL OUTBOX)</span>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="u-d-flex u-gap-6px">
           <select className="select" aria-label="alert status" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">ANY STATUS</option><option value="PENDING">PENDING</option><option value="SENT">SENT</option><option value="FAILED">FAILED</option>
           </select>
@@ -26,7 +26,7 @@ export function AlertHistory() {
           </select>
         </div>
       </div>
-      <div className="panel-body" style={{ overflow: "auto", maxHeight: 280 }}>
+      <div className="panel-body u-ov-auto u-maxh-280px">
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {q.isSuccess && rows.length === 0 && <div className="mono muted">NO ALERTS YET.</div>}
         {rows.length > 0 && (

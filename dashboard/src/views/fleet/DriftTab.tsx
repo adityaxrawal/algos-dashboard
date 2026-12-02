@@ -30,7 +30,7 @@ export function DriftTab({ dep }: { dep: DeploymentV1 }) {
   const r = q.data;
   return (
     <div data-testid="drift" className="stack">
-      <label style={{ display: "flex", flexDirection: "column", gap: 3, maxWidth: 420 }}>
+      <label className="u-d-flex u-fd-column u-gap-3px u-mw-420px">
         <span className="muted mono fs-micro">COMPARE AGAINST BACKTEST</span>
         <select className="select" value={runId} onChange={(e) => setRunId(e.target.value)}>
           {runs.map((x) => <option key={x.run_id} value={x.run_id}>{x.run_id} · {x.date_from}→{x.date_to}</option>)}

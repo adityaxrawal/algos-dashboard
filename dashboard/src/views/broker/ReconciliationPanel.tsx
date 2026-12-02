@@ -30,7 +30,7 @@ export function ReconciliationPanel() {
         <span>LIVE RECONCILIATION (BROKER vs LOCAL)</span>
         <button className="btn btn-xs btn-amber" disabled={run.isPending} onClick={() => run.mutate()}>RECONCILE NOW</button>
       </div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div className="panel-body u-d-flex u-fd-column u-gap-6px">
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {s && (
           <div className={`mono ${cls}`} style={{ fontSize: "var(--fs-chrome)" }}>
@@ -48,9 +48,9 @@ export function ReconciliationPanel() {
           <div className="mono neg fs-chrome">Unknown working broker orders: {s.unknown_open_orders.map((o) => o.order_id).join(", ")} — cancel them at the broker (they cannot be acknowledged).</div>
         )}
         {s?.status === "mismatch" && !s.unknown_open_orders?.length && (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <input className="input" placeholder="your name" value={actor} onChange={(e) => setActor(e.target.value)} style={{ width: 140 }} />
-            <input className="input" placeholder="why this difference is accepted (≥ 10 chars)" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
+          <div className="u-d-flex u-gap-6px u-fw-wrap">
+            <input className="input u-w-140px" placeholder="your name" value={actor} onChange={(e) => setActor(e.target.value)} />
+            <input className="input u-flex-1 u-minw-220px" placeholder="why this difference is accepted (≥ 10 chars)" value={note} onChange={(e) => setNote(e.target.value)} />
             <button className="btn btn-xs btn-neg" disabled={!actor.trim() || note.trim().length < 10 || ack.isPending} onClick={() => ack.mutate()}>ACKNOWLEDGE DIFFERENCE</button>
           </div>
         )}

@@ -39,7 +39,7 @@ export function AlertsTab() {
       <div className="panel-head"><span>EMAIL ALERTS</span>
         {c && <span className={`badge ${c.smtp.configured ? "badge-pos" : "badge-neg"}`}>SMTP {c.smtp.configured ? `OK (${c.smtp.host})` : "NOT CONFIGURED"}</span>}
       </div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="panel-body u-d-flex u-fd-column u-gap-8px">
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {c && !c.smtp.configured && <div className="mono amber fs-chrome">Set SMTP_USER and SMTP_PASSWORD (a Gmail app password) in .env, then restart.</div>}
         {Object.entries(EVENT_LABELS).map(([k, label]) => (
@@ -47,12 +47,12 @@ export function AlertsTab() {
             <input type="checkbox" checked={Boolean(events[k])} onChange={(e) => setEvents({ ...events, [k]: e.target.checked })} /> {label}
           </label>
         ))}
-        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}><span className="muted mono fs-micro">RECIPIENTS (comma-separated, ≤ 10; blank = SMTP_TO from .env)</span>
+        <label className="u-d-flex u-fd-column u-gap-3px"><span className="muted mono fs-micro">RECIPIENTS (comma-separated, ≤ 10; blank = SMTP_TO from .env)</span>
           <input className="input" value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="me@example.com" /></label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 3, width: 160 }}><span className="muted mono fs-micro">DAILY SUMMARY (IST)</span>
+        <label className="u-d-flex u-fd-column u-gap-3px u-w-160px"><span className="muted mono fs-micro">DAILY SUMMARY (IST)</span>
           <input className="input" value={time} onChange={(e) => setTime(e.target.value)} /></label>
         <div className="muted mono fs-micro">Last sent: {c?.last_sent_at ?? "never"}</div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="u-d-flex u-gap-8px">
           <button className="btn btn-amber" disabled={save.isPending} onClick={() => (c?.events.kill_switch && !events.kill_switch ? setWarn(true) : save.mutate())}>SAVE</button>
           <button className="btn" disabled={!c?.smtp.configured || test.isPending} onClick={() => test.mutate()}>SEND TEST EMAIL</button>
         </div>

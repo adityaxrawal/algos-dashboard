@@ -54,13 +54,13 @@ export function JobsPanel({ maxHeight = 320 }: { maxHeight?: number }) {
       {jobsQ.isError && <ErrorCard err={jobsQ.error} onRetry={() => void jobsQ.refetch()} />}
       {jobsQ.data && jobsQ.data.items.length === 0 && <div className="mono muted">NO JOBS.</div>}
       {jobsQ.data?.items.map((j: JobV1) => (
-        <div key={j.job_id} style={{ borderTop: "1px solid var(--border)", padding: "6px 0" }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div key={j.job_id} className="u-bt-1px-solid-border u-p-6px-0">
+          <div className="u-d-flex u-gap-8px u-ai-center u-fw-wrap">
             <span className="mono cyan fs-micro">{j.job_id}</span>
             <span className="mono">{j.kind}</span>
             {statusBadge(j.status)}
             <span className="mono muted fs-micro">{j.created_at}</span>
-            <span style={{ flex: 1 }} />
+            <span className="u-flex-1" />
             {ACTIVE.has(j.status) && (
               <button className="btn btn-xs btn-neg" disabled={cancelM.isPending} onClick={() => cancelM.mutate(j.job_id)}>
                 CANCEL
@@ -77,8 +77,8 @@ export function JobsPanel({ maxHeight = 320 }: { maxHeight?: number }) {
               </button>
             )}
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
-            <div style={{ flex: 1, background: "var(--border)", height: 6 }}>
+          <div className="u-d-flex u-gap-8px u-ai-center u-mt-4px">
+            <div className="u-flex-1 u-bg-border u-h-6px">
               <div
                 style={{
                   width: `${j.progress}%`,

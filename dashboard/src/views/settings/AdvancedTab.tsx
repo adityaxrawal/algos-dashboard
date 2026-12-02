@@ -11,7 +11,7 @@ export function AdvancedTab() {
       <ContractNotePanel />
       <div className="panel">
         <div className="panel-head"><span>AUDIT LOG ({q.data?.length ?? 0})</span></div>
-        <div className="panel-body" style={{ overflow: "auto", maxHeight: 320 }}>
+        <div className="panel-body u-ov-auto u-maxh-320px">
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           {q.data?.length === 0 && <div className="mono muted">NO AUDIT ENTRIES.</div>}
           {q.data && q.data.length > 0 && (

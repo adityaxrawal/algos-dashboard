@@ -70,11 +70,11 @@ export function CommandPalette() {
           <span>BLOOMBERG COMMAND &lt;GO&gt;</span>
           <span className="muted">ESC TO CLOSE</span>
         </div>
-        <div style={{ padding: 8, borderBottom: "1px solid var(--border)" }}>
+        <div className="u-p-8px u-bb-1px-solid-border">
           <input
             ref={inputRef}
-            className="input"
-            style={{ width: "100%", fontSize: "var(--fs-table)", padding: "6px 8px" }}
+            className="input u-w-100 u-fs-table u-p-6px-8px"
+
             placeholder="Type mnemonic e.g. FLEET, BT, BLOTTER, KILL ALL..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -84,27 +84,14 @@ export function CommandPalette() {
             }}
           />
         </div>
-        <div style={{ overflowY: "auto", maxHeight: "40vh" }}>
+        <div className="u-ovy-auto u-maxh-40vh">
           {filtered.map((m) => (
             <button
               key={m.cmd}
               onClick={() => execute(m.cmd)}
-              style={{
-                display: "flex",
-                width: "100%",
-                justifyContent: "space-between",
-                padding: "7px 10px",
-                background: "transparent",
-                border: "none",
-                borderBottom: "1px solid var(--border)",
-                color: "var(--text-primary)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "var(--fs-chrome)",
-                cursor: "pointer",
-                textAlign: "left",
-              }}
+              className="u-d-flex u-w-100 u-jc-space-between u-p-7px-10px u-bg-transparent u-b-none u-bb-1px-solid-border u-c-text-primary u-ff-font-mono u-fs-chrome u-cur-pointer u-ta-left"
             >
-              <span className="amber" style={{ fontWeight: 700 }}>{m.cmd} &lt;GO&gt;</span>
+              <span className="amber u-fw--700">{m.cmd} &lt;GO&gt;</span>
               <span className="muted">{m.desc}</span>
             </button>
           ))}

@@ -52,7 +52,7 @@ export function SystemView() {
             </button>
           </div>
         </div>
-        <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="panel-body u-d-flex u-gap-8px u-fw-wrap">
           {statusQ.isPending && <Loading />}
           {statusQ.isError && <ErrorCard err={statusQ.error} onRetry={() => void statusQ.refetch()} />}
           {st && (
@@ -97,7 +97,7 @@ export function SystemView() {
             <span>SYSTEM ALERTS (RT-01)</span>
             <span className="muted mono fs-micro">{stream.systemEvents.length}</span>
           </div>
-          <div className="panel-body" style={{ maxHeight: 240, overflowY: "auto" }}>
+          <div className="panel-body u-maxh-240px u-ovy-auto">
             {stream.systemEvents.length === 0 && (
               <div className="mono muted">NO ALERTS ON THE STREAM.</div>
             )}
@@ -105,8 +105,8 @@ export function SystemView() {
               const d = f.data as unknown as { data?: { code?: string; level?: string; message?: string } };
               const payload = d.data ?? {};
               return (
-                <div key={`${f.seq}-${f.ts}`} style={{ borderTop: "1px solid var(--border)", padding: "5px 0" }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div key={`${f.seq}-${f.ts}`} className="u-bt-1px-solid-border u-p-5px-0">
+                  <div className="u-d-flex u-gap-8px u-ai-center">
                     <span className="mono cyan fs-micro">#{f.seq}</span>
                     <span className={`badge ${payload.level === "critical" ? "badge-neg" : "badge-amber"}`}>
                       {payload.code ?? "ALERT"}
@@ -126,14 +126,14 @@ export function SystemView() {
             <span>WORKERS</span>
             <button className="btn btn-xs" onClick={() => void deploymentsQ.refetch()}><RefreshCw size={11} /></button>
           </div>
-          <div className="panel-body" style={{ maxHeight: 240, overflowY: "auto" }}>
+          <div className="panel-body u-maxh-240px u-ovy-auto">
             {deploymentsQ.isPending && <Loading />}
             {deploymentsQ.isError && <ErrorCard err={deploymentsQ.error} onRetry={() => void deploymentsQ.refetch()} />}
             {deploymentsQ.data && deploymentsQ.data.items.length === 0 && (
               <div className="mono muted">NO DEPLOYMENTS — create one on F1.</div>
             )}
             {deploymentsQ.data?.items.map((d) => (
-              <div key={d.deployment_id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0" }}>
+              <div key={d.deployment_id} className="u-d-flex u-gap-8px u-ai-center u-p-4px-0">
                 <span className="mono amber">{d.strategy_id}</span>
                 <span className="badge">{d.mode.toUpperCase()}</span>
                 <span className={`badge ${d.state === "running" ? "badge-pos" : "badge"}`}>{d.state.toUpperCase()}</span>
@@ -156,12 +156,12 @@ export function SystemView() {
           <span>LOG TAIL</span>
           <button className="btn btn-xs" onClick={() => void logsQ.refetch()}><RefreshCw size={11} /></button>
         </div>
-        <div className="panel-body" style={{ maxHeight: 260, overflowY: "auto" }}>
+        <div className="panel-body u-maxh-260px u-ovy-auto">
           {logsQ.isPending && <Loading />}
           {logsQ.isError && <ErrorCard err={logsQ.error} onRetry={() => void logsQ.refetch()} />}
           {logsQ.data && logsQ.data.length === 0 && <div className="mono muted">NO LOG ENTRIES.</div>}
           {logsQ.data?.map((l, i) => (
-            <div key={i} className="mono" style={{ fontSize: "var(--fs-micro)", padding: "2px 0" }}>
+            <div key={i} className="mono u-fs-micro u-p-2px-0">
               <span className="muted">{(l as { ts?: string }).ts ?? ""}</span>{" "}
               <span className={(l as { level?: string }).level === "error" ? "neg" : "cyan"}>
                 [{(l as { worker?: string }).worker ?? "system"}]

@@ -19,7 +19,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: ()
   return (
     <div className="panel" role="region" aria-label="Order detail">
       <div className="panel-head"><span>ORDER {orderId}</span><button className="btn btn-xs" onClick={onClose}>CLOSE</button></div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="panel-body u-d-flex u-fd-column u-gap-8px">
         {q.isPending && <Loading />}
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {o && (

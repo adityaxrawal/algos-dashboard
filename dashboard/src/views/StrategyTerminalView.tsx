@@ -30,7 +30,7 @@ function Promotion({ strategyId }: { strategyId: string }) {
       <div className="panel-head"><span>PROMOTION GATE (PAPER → LIVE)</span>
         {p && <span className={`badge ${p.passed ? "badge-pos" : "badge-neg"}`}>{p.passed ? "LIVE ALLOWED" : "LIVE BLOCKED"}</span>}
       </div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div className="panel-body u-d-flex u-fd-column u-gap-6px">
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {p && (
           <>
@@ -38,9 +38,9 @@ function Promotion({ strategyId }: { strategyId: string }) {
               Qualifying paper sessions: <b>{p.sessions}/{p.required_sessions}</b> (a trading day with the deployment running ≥ {p.min_session_minutes} min and no error).<br />
               Latest review: {p.review ? <><b className={p.review.decision === "approve" ? "pos" : "neg"}>{p.review.decision.toUpperCase()}</b> by {p.review.reviewer} ({p.review.created_at}) — {p.review.notes}</> : "none"}
             </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <input className="input" placeholder="reviewer" value={reviewer} onChange={(e) => setReviewer(e.target.value)} style={{ width: 140 }} />
-              <input className="input" placeholder="review notes (≥ 10 chars)" value={notes} onChange={(e) => setNotes(e.target.value)} style={{ flex: 1, minWidth: 240 }} />
+            <div className="u-d-flex u-gap-6px u-fw-wrap">
+              <input className="input u-w-140px" placeholder="reviewer" value={reviewer} onChange={(e) => setReviewer(e.target.value)} />
+              <input className="input u-flex-1 u-minw-240px" placeholder="review notes (≥ 10 chars)" value={notes} onChange={(e) => setNotes(e.target.value)} />
               <button className="btn btn-xs btn-amber" disabled={!reviewer.trim() || notes.trim().length < 10 || p.sessions < p.required_sessions || review.isPending} onClick={() => review.mutate("approve")}>APPROVE</button>
               <button className="btn btn-xs btn-neg" disabled={!reviewer.trim() || notes.trim().length < 10 || review.isPending} onClick={() => review.mutate("reject")}>REJECT</button>
             </div>
@@ -81,20 +81,20 @@ function Detail({ strategyId }: { strategyId: string }) {
       <PipelinePanel strategyId={strategyId} onGo={(ws) => (ws === "F2_STRATEGY" ? document.querySelector("[aria-label='Promotion gate']")?.scrollIntoView({ block: "center" }) : goto(ws))} />
       <div className="panel">
         <div className="panel-head"><span>{strategyId} — PARAMETERS &amp; PRESETS</span>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="u-d-flex u-gap-6px">
             <button className="btn btn-xs" onClick={() => goto("F4_BACKTEST")}>USE IN BACKTEST</button>
             <button className="btn btn-xs btn-amber" onClick={() => goto("F1_FLEET")}>DEPLOY</button>
           </div>
         </div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="panel-body u-d-flex u-fd-column u-gap-8px">
           {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
           {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <div className="u-d-flex u-gap-6px u-fw-wrap u-ai-center">
             <select className="select" aria-label="preset" value={presetId} onChange={(e) => { setPresetId(e.target.value); const p = presets.find((x) => x.preset_id === e.target.value); if (p) setParams({ ...(schemaQ.data?.defaults ?? {}), ...p.params }); }}>
               <option value="">— defaults —</option>
               {presets.map((p) => <option key={p.preset_id} value={p.preset_id}>{p.name}</option>)}
             </select>
-            <input className="input" aria-label="preset name" placeholder="preset name" value={name} onChange={(e) => setName(e.target.value)} style={{ width: 180 }} />
+            <input className="input u-w-180px" aria-label="preset name" placeholder="preset name" value={name} onChange={(e) => setName(e.target.value)} />
             <button className="btn btn-xs btn-amber" disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>SAVE AS</button>
             <button className="btn btn-xs" disabled={!current || overwrite.isPending} onClick={() => overwrite.mutate()}>UPDATE SELECTED</button>
             <button className="btn btn-xs" disabled={!current || !name.trim() || rename.isPending} onClick={() => rename.mutate()}>RENAME</button>
@@ -114,11 +114,11 @@ export function StrategyTerminalView() {
     <div className="stack">
       <div className="panel">
         <div className="panel-head"><span>STRATEGY LIBRARY</span><span className="muted">F2</span></div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="panel-body u-d-flex u-fd-column u-gap-8px">
           {q.isPending && <Loading />}
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           {q.isSuccess && q.data.items.length === 0 && (
-            <div className="mono muted" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.6 }}>
+            <div className="mono muted u-fs-chrome u-lh-1-6">
               No strategies registered yet. Strategies install as plugins — see docs/guides/strategy-plugins.md.
             </div>
           )}

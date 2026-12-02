@@ -7,7 +7,6 @@ import { useTerminalStore } from "../store/terminalStore";
 import { parseSymbols } from "./universe";
 
 type Tab = "actions" | "universes" | "scan";
-const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const money = (v: number | null) => (v === null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
 
@@ -46,13 +45,13 @@ function Actions() {
         Factor = new shares per old share: 10:1 split → 10, 1:1 bonus → 2, 1:2 bonus → 1.5.
       </div>
       <div className="config-form-grid">
-        <label style={col}>{lbl("SYMBOL")}<input className="input" data-testid="ca-symbol" value={symbol} onChange={(e) => setSymbol(e.target.value)} /></label>
-        <label style={col}>{lbl("EX-DATE")}<input className="input" type="date" data-testid="ca-date" value={exDate} onChange={(e) => setExDate(e.target.value)} /></label>
-        <label style={col}>{lbl("KIND")}
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOL")}<input className="input" data-testid="ca-symbol" value={symbol} onChange={(e) => setSymbol(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("EX-DATE")}<input className="input" type="date" data-testid="ca-date" value={exDate} onChange={(e) => setExDate(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("KIND")}
           <select className="select" value={kind} onChange={(e) => setKind(e.target.value)}><option value="split">split</option><option value="bonus">bonus</option></select>
         </label>
-        <label style={col}>{lbl("FACTOR")}<input className="input" data-testid="ca-factor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} /></label>
-        <label style={col}>{lbl("NOTE")}<input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FACTOR")}<input className="input" data-testid="ca-factor" inputMode="decimal" value={factor} onChange={(e) => setFactor(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("NOTE")}<input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       <div><button className="btn btn-amber" data-testid="ca-add" disabled={!valid || addM.isPending} onClick={() => addM.mutate()}>RECORD</button></div>
       {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
@@ -72,7 +71,7 @@ function Actions() {
         ))}
       <div>
         {lbl("CHECK A SYMBOL FOR UNRECORDED EVENTS (looks for persistent steps in raw daily volume)")}
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="u-d-flex u-gap-6px">
           <input className="input" placeholder="TATASTEEL" data-testid="anomaly-symbol" onKeyDown={(e) => { if (e.key === "Enter") setCheckSym(e.currentTarget.value.trim().toUpperCase()); }} />
           <button className="btn btn-xs" onClick={(e) => setCheckSym(((e.currentTarget.previousSibling as HTMLInputElement).value || "").trim().toUpperCase())}>CHECK</button>
         </div>
@@ -118,8 +117,8 @@ function Universes() {
         A point-in-time universe is index membership with validity windows (CSV: symbol,valid_from,valid_to). Backtests restricted to one never
         trade a symbol outside its membership window — that is the survivorship-bias control. You maintain the file; the platform enforces it.
       </div>
-      <label style={col}>{lbl("NAME")}<input className="input" data-testid="uni-name" placeholder="nifty50-2024" value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <label style={col}>{lbl("CSV")}<textarea className="input" data-testid="uni-csv" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} style={{ fontFamily: "var(--font-mono)" }} /></label>
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("NAME")}<input className="input" data-testid="uni-name" placeholder="nifty50-2024" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CSV")}<textarea className="input u-ff-font-mono" data-testid="uni-csv" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} /></label>
       <div><button className="btn btn-amber" data-testid="uni-save" disabled={!name.trim() || saveM.isPending} onClick={() => saveM.mutate()}>SAVE UNIVERSE</button></div>
       {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
       {listQ.data && listQ.data.items.length === 0 && <div className="mono muted">No universes stored.</div>}
@@ -130,7 +129,7 @@ function Universes() {
             {listQ.data.items.map((u) => (
               <tr key={u.name}><td className="mono cyan">{u.name}</td><td className="mono r">{u.n_symbols}</td><td className="mono r">{u.n_rows}</td>
                 <td className="mono">{u.from} → {u.to}</td>
-                <td style={{ whiteSpace: "nowrap" }}>
+                <td className="u-ws-nowrap">
                   <button className="btn btn-xs" onClick={() => setOpen(open === u.name ? null : u.name)}>{open === u.name ? "HIDE" : "VIEW"}</button>{" "}
                   <button className="btn btn-xs btn-neg" onClick={() => { if (window.confirm(`Delete universe ${u.name}?`)) delM.mutate(u.name); }}>DEL</button></td></tr>
             ))}
@@ -138,7 +137,7 @@ function Universes() {
         </table>
       )}
       {open && rowsQ.data && (
-        <div style={{ maxHeight: 220, overflow: "auto" }}>
+        <div className="u-maxh-220px u-ov-auto">
           <table className="term-table"><tbody>{rowsQ.data.rows.map((r, i) => <tr key={i}><td className="mono">{r.symbol}</td><td className="mono">{r.valid_from}</td><td className="mono">{r.valid_to}</td></tr>)}</tbody></table>
         </div>
       )}
@@ -161,15 +160,15 @@ function Scan() {
   return (
     <div className="stack" data-testid="scan">
       <div className="mono muted fs-micro">Which candidates are liquid enough on a date, and why not. Uses stored daily bars (volume re-based for recorded actions).</div>
-      <label style={col}>{lbl("CANDIDATE SYMBOLS")}<input className="input" data-testid="scan-symbols" placeholder="RELIANCE, TCS, INFY" value={symbols} onChange={(e) => setSymbols(e.target.value)} /></label>
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CANDIDATE SYMBOLS")}<input className="input" data-testid="scan-symbols" placeholder="RELIANCE, TCS, INFY" value={symbols} onChange={(e) => setSymbols(e.target.value)} /></label>
       <div className="config-form-grid">
-        <label style={col}>{lbl("AS OF (blank = today)")}<input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
-        <label style={col}>{lbl("POINT-IN-TIME INDEX")}
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("AS OF (blank = today)")}<input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("POINT-IN-TIME INDEX")}
           <select className="select" value={name} onChange={(e) => setName(e.target.value)}><option value="">None</option>{(unisQ.data?.items ?? []).map((u) => <option key={u.name}>{u.name}</option>)}</select>
         </label>
-        <label style={col}>{lbl("MIN TURNOVER ₹ / DAY")}<input className="input" inputMode="decimal" value={adv} onChange={(e) => setAdv(e.target.value)} /></label>
-        <label style={col}>{lbl("MIN PRICE ₹")}<input className="input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
-        <label style={col}>{lbl("WINDOW (days)")}<input className="input" inputMode="numeric" value={win} onChange={(e) => setWin(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MIN TURNOVER ₹ / DAY")}<input className="input" inputMode="decimal" value={adv} onChange={(e) => setAdv(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MIN PRICE ₹")}<input className="input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WINDOW (days)")}<input className="input" inputMode="numeric" value={win} onChange={(e) => setWin(e.target.value)} /></label>
       </div>
       <div><button className="btn btn-amber" data-testid="scan-run" disabled={list.length === 0 || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "SCANNING…" : "SCAN"}</button></div>
       {m.isError && <ErrorCard err={m.error} onRetry={() => m.mutate()} />}
@@ -198,7 +197,7 @@ export function DataIntegrityPanel() {
     <div className="panel" data-testid="data-integrity">
       <div className="panel-head">
         <span>DATA INTEGRITY — CORPORATE ACTIONS · UNIVERSES · LIQUIDITY</span>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div className="u-d-flex u-gap-4px">
           {([["actions", "CORPORATE ACTIONS"], ["universes", "UNIVERSES"], ["scan", "LIQUIDITY SCAN"]] as const).map(([id, label]) => (
             <button key={id} className={`btn btn-xs ${tab === id ? "btn-amber" : ""}`} onClick={() => setTab(id)}>{label}</button>
           ))}

@@ -43,16 +43,16 @@ export function ContractNotePanel() {
           <ShieldCheck size={10} /> RECONCILE
         </button>
       </div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="panel-body u-d-flex u-fd-column u-gap-8px">
         {/* Source: journal CSV or a backtest run's trades CSV (POST /api/reports/reconcile) */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="u-d-flex u-gap-6px u-fw-wrap u-ai-center">
           <label className="mono fs-micro">
             SOURCE
             <select
-              className="select"
+              className="select u-d-block"
               value={reconSource}
               onChange={(e) => setReconSource(e.target.value as "journal" | "backtest")}
-              style={{ display: "block" }}
+
             >
               <option value="journal">journal (fills.csv)</option>
               <option value="backtest">backtest run</option>
@@ -62,10 +62,10 @@ export function ContractNotePanel() {
             <label className="mono fs-micro">
               RUN
               <select
-                className="select"
+                className="select u-d-block"
                 value={reconRunId}
                 onChange={(e) => setReconRunId(e.target.value)}
-                style={{ display: "block" }}
+
               >
                 <option value="">SELECT RUN…</option>
                 {backtestNames.map((n) => (
@@ -78,26 +78,26 @@ export function ContractNotePanel() {
 
         {/* Arbitrary actual charge rows → `actual_charges` map */}
         <div>
-          <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 3 }}>ACTUAL CHARGES (INR)</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="mono muted u-fs-micro u-mb-3px">ACTUAL CHARGES (INR)</div>
+          <div className="u-d-flex u-fd-column u-gap-4px">
             {charges.map((c, i) => (
-              <div key={i} style={{ display: "flex", gap: 4 }}>
+              <div key={i} className="u-d-flex u-gap-4px">
                 <select
-                  className="select"
+                  className="select u-w-150px"
                   value={c.key}
                   onChange={(e) => {
                     const next = [...charges];
                     next[i] = { ...next[i], key: e.target.value };
                     setCharges(next);
                   }}
-                  style={{ width: 150 }}
+
                 >
                   {[...new Set([c.key, ...CHARGE_KEYS])].map((k) => (
                     <option key={k} value={k}>{k}</option>
                   ))}
                 </select>
                 <input
-                  className="input"
+                  className="input u-flex-1"
                   type="number"
                   placeholder="0"
                   value={c.value}
@@ -106,7 +106,7 @@ export function ContractNotePanel() {
                     next[i] = { ...next[i], value: e.target.value };
                     setCharges(next);
                   }}
-                  style={{ flex: 1 }}
+
                 />
                 <button
                   className="btn btn-xs"
@@ -127,7 +127,7 @@ export function ContractNotePanel() {
         </div>
 
         {reconcileRes && (
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)", display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="mono u-fs-chrome u-d-flex u-fd-column u-gap-4px">
             <div>
               Modelled: <b>{fmtINR(reconcileRes.modelled_total_inr)}</b> · Actual:{" "}
               <b>{fmtINR(reconcileRes.actual_total_inr)}</b> · Diff:{" "}

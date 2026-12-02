@@ -59,7 +59,7 @@ function Blotter() {
       <div className="panel">
         <div className="panel-head">
           <span>BLOTTER</span>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div className="u-d-flex u-gap-6px u-fw-wrap">
             <select className="select" aria-label="mode" value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="">ALL MODES</option><option value="paper">PAPER</option><option value="live">LIVE</option>
             </select>
@@ -67,13 +67,13 @@ function Blotter() {
               <option value="">ANY STATE</option>
               {["submitted", "filled", "rejected", "cancelled"].map((s) => <option key={s} value={s}>{s.toUpperCase()}</option>)}
             </select>
-            <input className="input" aria-label="symbol" placeholder="SYMBOL" style={{ width: 90 }} value={symbol} onChange={(e) => setSymbol(e.target.value)} />
+            <input className="input u-w-90px" aria-label="symbol" placeholder="SYMBOL" value={symbol} onChange={(e) => setSymbol(e.target.value)} />
             <input className="input" aria-label="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
             <input className="input" aria-label="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
             <button className="btn btn-xs" disabled={rows.length === 0} onClick={() => download("orders.csv", csv(rows as unknown as Record<string, unknown>[]))}>EXPORT CSV</button>
           </div>
         </div>
-        <div className="panel-body" style={{ overflow: "auto", maxHeight: 340 }}>
+        <div className="panel-body u-ov-auto u-maxh-340px">
           {rangeBad && <div className="mono neg">Date range must be ≤ 1 year.</div>}
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           {q.isPending && <Loading />}
@@ -153,18 +153,18 @@ function RiskPanel() {
         <div className="panel-head"><span>KILL SWITCH</span>
           <span className={`badge ${ks?.engaged ? "badge-neg" : "badge-pos"}`}>{ks?.engaged ? "ENGAGED" : "OFF"}</span>
         </div>
-        <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="panel-body u-d-flex u-fd-column u-gap-8px">
           {limitsQ.isError && <ErrorCard err={limitsQ.error} onRetry={() => void limitsQ.refetch()} />}
           {ks?.engaged && <div className="mono neg fs-chrome">since {ks.since} by {ks.actor}: {ks.reason}</div>}
-          <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>{lbl("REASON (required, audited)")}
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("REASON (required, audited)")}
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="why?" />
           </label>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)", display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <div className="mono u-fs-chrome u-d-flex u-gap-14px u-fw-wrap">
             <span>Layer 1 — engine: pause all, flatten intraday (always)</span>
             <label><input type="checkbox" checked={layers.l2} onChange={(e) => setLayers({ ...layers, l2: e.target.checked })} /> Layer 2 — cancel all + close all via broker API</label>
             <label><input type="checkbox" checked={layers.l3} onChange={(e) => setLayers({ ...layers, l3: e.target.checked })} /> Layer 3 — Dhan account kill switch (blocks the account for the day; only when flat)</label>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="u-d-flex u-gap-8px">
             <button className="btn btn-neg" disabled={!reason.trim() || Boolean(ks?.engaged) || engageM.isPending} onClick={() => setDialog("engage")}>ENGAGE</button>
             <button className="btn btn-amber" disabled={!reason.trim() || !ks?.engaged || releaseM.isPending} onClick={() => setDialog("release")}>RELEASE</button>
           </div>
@@ -175,7 +175,7 @@ function RiskPanel() {
       </div>
       {dialog === "engage" && (
         <TypedConfirm title="ENGAGE KILL SWITCH" phrase="KILL" actionLabel="ENGAGE" busy={engageM.isPending} onConfirm={() => engageM.mutate()} onCancel={() => setDialog(null)}>
-          <div className="mono" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.6 }}>
+          <div className="mono u-fs-chrome u-lh-1-6">
             Layer 1: every deployment pauses, new entries are blocked and intraday positions are flattened.<br />
             {layers.l2 && <>Layer 2: all working broker orders are cancelled and all broker positions closed.<br /></>}
             {layers.l3 && <span className="neg">Layer 3: the Dhan account kill switch is activated — trading is disabled for the rest of the day.<br /></span>}
@@ -196,14 +196,14 @@ function RiskPanel() {
         <div className="panel-body">
           <div className="config-form-grid">
             {LIMIT_FIELDS.map((f) => (
-              <label key={f.key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>{lbl(f.label)}
+              <label key={f.key} className="u-d-flex u-fd-column u-gap-3px">{lbl(f.label)}
                 <input className="input" inputMode="decimal" value={draft[f.key] ?? ""} placeholder="no limit" onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} />
               </label>
             ))}
           </div>
-          <div style={{ marginTop: 8 }}>
+          <div className="u-mt-8px">
             <button className="btn btn-amber" disabled={saveM.isPending} onClick={() => (dailyUnset ? setLimitsConfirm(true) : saveM.mutate())}>SAVE LIMITS</button>
-            <span className="muted mono" style={{ fontSize: "var(--fs-micro)", marginLeft: 10 }}>applied when a deployment starts; the tighter of global and per-deployment caps wins</span>
+            <span className="muted mono u-fs-micro u-ml-10px">applied when a deployment starts; the tighter of global and per-deployment caps wins</span>
           </div>
         </div>
       </div>
@@ -215,14 +215,14 @@ function RiskPanel() {
 
       <div className="panel">
         <div className="panel-head"><span>RISK EVENTS</span>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="u-d-flex u-gap-6px">
             <select className="select" aria-label="event type" value={evType} onChange={(e) => setEvType(e.target.value)}>
               <option value="">ALL</option><option value="kill_switch">KILL SWITCH</option><option value="limit_breach">LIMIT BREACH</option><option value="risk_reject">RISK REJECT</option>
             </select>
             <button className="btn btn-xs" disabled={events.length === 0} onClick={() => download("risk-events.csv", csv(events as unknown as Record<string, unknown>[]))}>EXPORT CSV</button>
           </div>
         </div>
-        <div className="panel-body" style={{ overflow: "auto", maxHeight: 240 }}>
+        <div className="panel-body u-ov-auto u-maxh-240px">
           {eventsQ.isError && <ErrorCard err={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
           {eventsQ.isSuccess && events.length === 0 && <div className="mono muted">NO RISK EVENTS — GOOD DAY.</div>}
           {events.map((e) => (

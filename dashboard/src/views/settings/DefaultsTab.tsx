@@ -26,7 +26,6 @@ export function DefaultsTab() {
     onError: (e) => showToast(formatError(e), "err"),
   });
   const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
-  const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
   const st = q.data?.settings as Record<string, unknown> | undefined;
   return (
     <div className="stack">
@@ -35,20 +34,20 @@ export function DefaultsTab() {
         <div className="panel-body">
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           <div className="config-form-grid">
-            <label style={col}>{lbl("TIMEZONE DISPLAY")}<input className="input" value="IST" disabled /></label>
-            <label style={col}>{lbl("DEFAULT CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
-            <label style={col}>{lbl("DEFAULT SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slip} onChange={(e) => setSlip(e.target.value)} /></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TIMEZONE DISPLAY")}<input className="input" value="IST" disabled /></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("DEFAULT CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("DEFAULT SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slip} onChange={(e) => setSlip(e.target.value)} /></label>
             {(["entry_start", "entry_end", "square_off"] as const).map((k) => (
-              <label key={k} style={col}>{lbl(k.toUpperCase().replace("_", " ") + " (HH:MM)")}<input className="input" value={sess[k]} onChange={(e) => setSess({ ...sess, [k]: e.target.value })} /></label>
+              <label key={k} className="u-d-flex u-fd-column u-gap-3px">{lbl(k.toUpperCase().replace("_", " ") + " (HH:MM)")}<input className="input" value={sess[k]} onChange={(e) => setSess({ ...sess, [k]: e.target.value })} /></label>
             ))}
           </div>
-          <div style={{ marginTop: 8 }}><button className="btn btn-amber" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE DEFAULTS</button></div>
+          <div className="u-mt-8px"><button className="btn btn-amber" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE DEFAULTS</button></div>
         </div>
       </div>
       {st && (
         <div className="panel">
           <div className="panel-head"><span>ENVIRONMENT (SECRETS NEVER SHOWN)</span></div>
-          <div className="panel-body mono" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.7 }}>
+          <div className="panel-body mono u-fs-chrome u-lh-1-7">
             Dhan credentials: {st.dhan_credentials_configured ? `configured (${String(st.dhan_client_id_masked)})` : "missing"} · live trading flag: {String(st.live_trading_enabled)} ·
             SMTP: {st.smtp_configured ? "configured" : "not configured"} · API token required: {String(st.api_token_required)}
           </div>

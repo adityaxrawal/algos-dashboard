@@ -23,10 +23,10 @@ export function EquityChart({ points }: { points: { ts: string; equity: number }
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Equity curve">
         <polyline fill="none" stroke="var(--cyan, #4fd1c5)" strokeWidth="1.5" points={line} />
       </svg>
-      <svg viewBox={`0 0 ${W} 40`} width="100%" role="img" aria-label="Drawdown" style={{ display: "block" }}>
+      <svg viewBox={`0 0 ${W} 40`} width="100%" role="img" aria-label="Drawdown" className="u-d-block">
         <path d={ddPath} fill="var(--neg, #e5484d)" opacity="0.45" />
       </svg>
-      <div className="mono muted" style={{ fontSize: "var(--fs-micro)", display: "flex", justifyContent: "space-between" }}>
+      <div className="mono muted u-fs-micro u-d-flex u-jc-space-between">
         <span>{points[0].ts.slice(0, 10)}</span>
         <span>
           equity {eq[0].toFixed(0)} → {eq[eq.length - 1].toFixed(0)} · max DD {(Math.min(...dd) * 100).toFixed(2)}%

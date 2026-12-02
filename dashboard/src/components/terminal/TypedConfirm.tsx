@@ -36,11 +36,11 @@ export function TypedConfirm({
         <div className="panel-head" style={{ color: danger ? "var(--neg)" : undefined }}><span>{title}</span></div>
         <div className="panel-body stack">
           {children}
-          <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <label className="u-d-flex u-fd-column u-gap-3px">
             <span className="muted mono fs-micro">TYPE <b>{phrase}</b> TO CONFIRM</span>
             <input className="input" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={phrase} />
           </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <div className="u-d-flex u-jc-flex-end u-gap-8px">
             <button className="btn" onClick={onCancel}>CANCEL</button>
             <button className={`btn ${danger ? "btn-neg" : "btn-amber"}`} disabled={!ok || busy} onClick={onConfirm}>{actionLabel}</button>
           </div>

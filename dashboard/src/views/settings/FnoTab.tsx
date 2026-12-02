@@ -5,7 +5,6 @@ import { v1, type FnoSyncResult } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
 
-const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const Badge = ({ ok }: { ok: boolean }) => <span className={`badge ${ok ? "badge-pos" : "badge-neg"}`}>{ok ? "VERIFIED" : "UNVERIFIED"}</span>;
@@ -28,20 +27,20 @@ function Margins() {
     <div className="panel" data-testid="fno-margins">
       <div className="panel-head"><span>F&amp;O BACKTEST DEFAULTS</span></div>
       <div className="panel-body">
-        <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 6 }}>
+        <div className="mono muted u-fs-micro u-mb-6px">
           Backtest margin is an APPROXIMATION, not Dhan's SPAN: short options tie up this % of the UNDERLYING's value, futures this % of notional; hedged spreads get no
           benefit (margin is overstated for them). Live entries are checked against Dhan's real margin calculator instead.
         </div>
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
-        <fieldset disabled={!q.data} style={{ border: 0, padding: 0, margin: 0 }}>
+        <fieldset disabled={!q.data} className="u-b-0 u-p-0 u-m-0">
         <div className="config-form-grid">
-          <label style={col}>{lbl("SHORT-OPTION MARGIN % OF UNDERLYING")}<input className="input" data-testid="m-short" inputMode="decimal" value={f.short} onChange={(e) => setF({ ...f, short: e.target.value })} /></label>
-          <label style={col}>{lbl("FUTURES MARGIN % OF NOTIONAL")}<input className="input" inputMode="decimal" value={f.fut} onChange={(e) => setF({ ...f, fut: e.target.value })} /></label>
-          <label style={col}>{lbl("STOCK F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.exit} onChange={(e) => setF({ ...f, exit: e.target.value })} /></label>
-          <label style={col}>{lbl("INDEX F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.idx} onChange={(e) => setF({ ...f, idx: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SHORT-OPTION MARGIN % OF UNDERLYING")}<input className="input" data-testid="m-short" inputMode="decimal" value={f.short} onChange={(e) => setF({ ...f, short: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FUTURES MARGIN % OF NOTIONAL")}<input className="input" inputMode="decimal" value={f.fut} onChange={(e) => setF({ ...f, fut: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STOCK F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.exit} onChange={(e) => setF({ ...f, exit: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INDEX F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.idx} onChange={(e) => setF({ ...f, idx: e.target.value })} /></label>
         </div>
         </fieldset>
-        <div style={{ marginTop: 8 }}><button className="btn btn-amber" data-testid="m-save" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE</button></div>
+        <div className="u-mt-8px"><button className="btn btn-amber" data-testid="m-save" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE</button></div>
       </div>
     </div>
   );
@@ -64,18 +63,18 @@ function LotSizes() {
     <div className="panel" data-testid="fno-lots">
       <div className="panel-head"><span>LOT-SIZE HISTORY</span></div>
       <div className="panel-body">
-        <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 6 }}>
+        <div className="mono muted u-fs-micro u-mb-6px">
           Seeds are today's sizes applied to ALL dates and are UNVERIFIED. Lot sizes changed several times — enter each change from the NSE circular with its effective date and tick verified.
           A backtest touching an unverified entry says so in its warnings.
         </div>
         <div className="config-form-grid">
-          <label style={col}>{lbl("SYMBOL")}<input className="input" data-testid="lot-symbol" value={r.symbol} onChange={(e) => setR({ ...r, symbol: e.target.value })} /></label>
-          <label style={col}>{lbl("EFFECTIVE FROM")}<input className="input" type="date" data-testid="lot-date" value={r.effective_from} onChange={(e) => setR({ ...r, effective_from: e.target.value })} /></label>
-          <label style={col}>{lbl("LOT SIZE")}<input className="input" data-testid="lot-size" inputMode="numeric" value={r.lot_size} onChange={(e) => setR({ ...r, lot_size: e.target.value })} /></label>
-          <label style={col}>{lbl("SOURCE NOTE")}<input className="input" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} /></label>
-          <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}><input type="checkbox" checked={r.verified} onChange={(e) => setR({ ...r, verified: e.target.checked })} />{lbl("VERIFIED")}</label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOL")}<input className="input" data-testid="lot-symbol" value={r.symbol} onChange={(e) => setR({ ...r, symbol: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("EFFECTIVE FROM")}<input className="input" type="date" data-testid="lot-date" value={r.effective_from} onChange={(e) => setR({ ...r, effective_from: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("LOT SIZE")}<input className="input" data-testid="lot-size" inputMode="numeric" value={r.lot_size} onChange={(e) => setR({ ...r, lot_size: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SOURCE NOTE")}<input className="input" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-row u-gap-6px u-ai-center"><input type="checkbox" checked={r.verified} onChange={(e) => setR({ ...r, verified: e.target.checked })} />{lbl("VERIFIED")}</label>
         </div>
-        <div style={{ margin: "8px 0" }}><button className="btn btn-amber" data-testid="lot-save" disabled={!ok || put.isPending} onClick={() => put.mutate()}>SAVE ENTRY</button></div>
+        <div className="u-m-8px-0"><button className="btn btn-amber" data-testid="lot-save" disabled={!ok || put.isPending} onClick={() => put.mutate()}>SAVE ENTRY</button></div>
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {q.data && (
           <table className="term-table">
@@ -113,18 +112,18 @@ function Expiries() {
     <div className="panel" data-testid="fno-expiries">
       <div className="panel-head"><span>EXPIRY RULES</span></div>
       <div className="panel-body">
-        <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 6 }}>
+        <div className="mono muted u-fs-micro u-mb-6px">
           Weekday rules decide which date each contract expires (weekly: every such weekday; monthly: the last such weekday of the month), moved back over NSE holidays
           (only 2024–2026 holidays are known). Use <b>*</b> as the underlying for the stock-F&amp;O default. Seeds are UNVERIFIED — preview the dates and compare with NSE.
         </div>
         <div className="config-form-grid">
-          <label style={col}>{lbl("UNDERLYING (* = stocks)")}<input className="input" data-testid="exp-underlying" value={r.underlying} onChange={(e) => setR({ ...r, underlying: e.target.value })} /></label>
-          <label style={col}>{lbl("KIND")}<select className="select" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value })}><option>weekly</option><option>monthly</option></select></label>
-          <label style={col}>{lbl("EFFECTIVE FROM")}<input className="input" type="date" value={r.effective_from} onChange={(e) => setR({ ...r, effective_from: e.target.value })} /></label>
-          <label style={col}>{lbl("WEEKDAY")}<select className="select" value={r.weekday} onChange={(e) => setR({ ...r, weekday: e.target.value })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>
-          <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}><input type="checkbox" checked={r.verified} onChange={(e) => setR({ ...r, verified: e.target.checked })} />{lbl("VERIFIED")}</label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("UNDERLYING (* = stocks)")}<input className="input" data-testid="exp-underlying" value={r.underlying} onChange={(e) => setR({ ...r, underlying: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("KIND")}<select className="select" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value })}><option>weekly</option><option>monthly</option></select></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("EFFECTIVE FROM")}<input className="input" type="date" value={r.effective_from} onChange={(e) => setR({ ...r, effective_from: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WEEKDAY")}<select className="select" value={r.weekday} onChange={(e) => setR({ ...r, weekday: e.target.value })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>
+          <label className="u-d-flex u-fd-row u-gap-6px u-ai-center"><input type="checkbox" checked={r.verified} onChange={(e) => setR({ ...r, verified: e.target.checked })} />{lbl("VERIFIED")}</label>
         </div>
-        <div style={{ margin: "8px 0" }}><button className="btn btn-amber" data-testid="exp-save" disabled={!ok || put.isPending} onClick={() => put.mutate()}>SAVE RULE</button></div>
+        <div className="u-m-8px-0"><button className="btn btn-amber" data-testid="exp-save" disabled={!ok || put.isPending} onClick={() => put.mutate()}>SAVE RULE</button></div>
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {q.data && (
           <table className="term-table">
@@ -141,14 +140,14 @@ function Expiries() {
         <div className="mt-3">
           {lbl("PREVIEW GENERATED EXPIRY DATES (compare with NSE's calendar)")}
           <div className="config-form-grid">
-            <label style={col}>{lbl("UNDERLYING")}<input className="input" value={prev.underlying} onChange={(e) => setPrev({ ...prev, underlying: e.target.value })} /></label>
-            <label style={col}>{lbl("KIND")}<select className="select" value={prev.kind} onChange={(e) => setPrev({ ...prev, kind: e.target.value })}><option>weekly</option><option>monthly</option></select></label>
-            <label style={col}>{lbl("FROM")}<input className="input" type="date" data-testid="prev-start" value={prev.start} onChange={(e) => setPrev({ ...prev, start: e.target.value })} /></label>
-            <label style={col}>{lbl("TO")}<input className="input" type="date" data-testid="prev-end" value={prev.end} onChange={(e) => setPrev({ ...prev, end: e.target.value })} /></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("UNDERLYING")}<input className="input" value={prev.underlying} onChange={(e) => setPrev({ ...prev, underlying: e.target.value })} /></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("KIND")}<select className="select" value={prev.kind} onChange={(e) => setPrev({ ...prev, kind: e.target.value })}><option>weekly</option><option>monthly</option></select></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FROM")}<input className="input" type="date" data-testid="prev-start" value={prev.start} onChange={(e) => setPrev({ ...prev, start: e.target.value })} /></label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" data-testid="prev-end" value={prev.end} onChange={(e) => setPrev({ ...prev, end: e.target.value })} /></label>
           </div>
-          <button className="btn btn-xs" data-testid="prev-run" style={{ marginTop: 6 }} disabled={!prev.start || !prev.end || preview.isPending} onClick={() => preview.mutate()}>PREVIEW</button>
+          <button className="btn btn-xs u-mt-6px" data-testid="prev-run" disabled={!prev.start || !prev.end || preview.isPending} onClick={() => preview.mutate()}>PREVIEW</button>
           {preview.isError && <div className="mono neg">{formatError(preview.error)}</div>}
-          {preview.data && <div className="mono" data-testid="prev-out" style={{ marginTop: 6 }}>{preview.data.items.length ? preview.data.items.map((d) => `${d} (${DAYS[(new Date(d).getUTCDay() + 6) % 7]})`).join(" · ") : "no expiries in range"}</div>}
+          {preview.data && <div className="mono u-mt-6px" data-testid="prev-out">{preview.data.items.length ? preview.data.items.map((d) => `${d} (${DAYS[(new Date(d).getUTCDay() + 6) % 7]})`).join(" · ") : "no expiries in range"}</div>}
         </div>
       </div>
     </div>
@@ -169,13 +168,13 @@ function DhanVerify() {
     <div className="panel" data-testid="fno-verify">
       <div className="panel-head"><span>VERIFY AGAINST DHAN</span></div>
       <div className="panel-body">
-        <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginBottom: 6 }}>
+        <div className="mono muted u-fs-micro u-mb-6px">
           Compares lot sizes and expiry weekdays with the cached Dhan NSE_FNO instrument master (sync instruments in F3 first). The master only describes
           <b> current</b> contracts, so verified rows start today; earlier history stays UNVERIFIED until you confirm it from NSE circulars.
         </div>
         <button className="btn btn-amber" data-testid="fno-verify-btn" disabled={m.isPending} onClick={() => m.mutate()}>VERIFY NOW</button>
         {r && lots && rules && (
-          <div className="mono" data-testid="fno-verify-result" style={{ marginTop: 8, fontSize: "var(--fs-chrome)", lineHeight: 1.7 }}>
+          <div className="mono u-mt-8px u-fs-chrome u-lh-1-7" data-testid="fno-verify-result">
             <div>As of {r.as_of} · lot sizes: {lots.confirmed.length} confirmed, {lots.added.length} added, {lots.unchanged.length} already verified</div>
             {lots.changed.map((c) => <div key={c.symbol} className="neg">LOT CHANGED {c.symbol}: {c.was} → {c.now}</div>)}
             {lots.conflicts.length > 0 && <div className="neg">Mixed lot sizes (not changed): {lots.conflicts.join(", ")}</div>}

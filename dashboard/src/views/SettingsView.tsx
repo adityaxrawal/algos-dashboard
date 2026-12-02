@@ -18,7 +18,7 @@ export function SettingsView() {
       <div className="panel">
         <div className="panel-head">
           <span>SETTINGS</span>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div className="u-d-flex u-gap-4px">
             {TABS.map((t) => <button key={t} className={`btn btn-xs ${tab === t ? "btn-amber" : ""}`} onClick={() => setTab(t)}>{t.replace("-", " ").toUpperCase()}</button>)}
           </div>
         </div>

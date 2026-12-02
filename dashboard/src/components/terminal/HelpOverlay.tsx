@@ -13,7 +13,7 @@ export function HelpOverlay() {
   if (!helpOpen) return null;
   return (
     <div className="modal-backdrop" onClick={() => setHelpOpen(false)}>
-      <div className="modal-box" style={{ maxWidth: 560 }} role="dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-box u-mw-560px" role="dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head"><span>KEYBOARD SHORTCUTS</span><button className="btn btn-xs" onClick={() => setHelpOpen(false)}>ESC</button></div>
         <div className="panel-body stack-sm">
           <div className="help-grid">

@@ -63,18 +63,18 @@ export function LiveStartDialog({ dep, onClose }: { dep: DeploymentV1; onClose: 
   if (!ready) {
     return (
       <div className="modal-backdrop" onClick={onClose}>
-        <div className="modal-box" role="dialog" aria-label="Live pre-flight" style={{ maxWidth: 560, borderColor: "var(--neg)" }} onClick={(e) => e.stopPropagation()}>
-          <div className="panel-head" style={{ color: "var(--neg)" }}><span>LIVE PRE-FLIGHT — {dep.strategy_id}</span></div>
-          <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="modal-box u-mw-560px u-bc-neg" role="dialog" aria-label="Live pre-flight" onClick={(e) => e.stopPropagation()}>
+          <div className="panel-head u-c-neg"><span>LIVE PRE-FLIGHT — {dep.strategy_id}</span></div>
+          <div className="panel-body u-d-flex u-fd-column u-gap-6px">
             {pf.isPending && <div className="mono muted">CHECKING BROKER…</div>}
             {pf.isError && <ErrorCard err={pf.error} onRetry={() => void pf.refetch()} />}
             {checks.map((c) => (
               <div key={c.id} className="mono fs-chrome">
                 <span className={c.passed ? "pos" : "neg"}>{c.passed ? "PASS" : "FAIL"}</span> {c.id} — <span className="muted">{c.detail}</span>
-                {!c.passed && REMEDIATION[c.id] && <div className="amber" style={{ marginLeft: 36 }}>→ {REMEDIATION[c.id]}</div>}
+                {!c.passed && REMEDIATION[c.id] && <div className="amber u-ml-36px">→ {REMEDIATION[c.id]}</div>}
               </div>
             ))}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div className="u-d-flex u-jc-flex-end u-gap-8px">
               <button className="btn" onClick={() => void pf.refetch()}>RE-CHECK</button>
               <button className="btn" onClick={onClose}>CLOSE</button>
             </div>
@@ -86,7 +86,7 @@ export function LiveStartDialog({ dep, onClose }: { dep: DeploymentV1; onClose: 
 
   return (
     <TypedConfirm title={`GO LIVE — ${dep.strategy_id}`} phrase={phrase} actionLabel="START LIVE TRADING" busy={goM.isPending} onConfirm={() => goM.mutate()} onCancel={onClose}>
-      <div className="mono" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.7 }}>
+      <div className="mono u-fs-chrome u-lh-1-7">
         <span className="pos">All {checks.length} pre-flight checks passed.</span><br />
         REAL-MONEY orders will be sent to Dhan.<br />
         Capital ₹{dep.capital} · {dep.instrument_ids.length} instrument(s) · params {JSON.stringify(dep.params)}<br />

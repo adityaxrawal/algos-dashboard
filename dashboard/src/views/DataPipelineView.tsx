@@ -166,7 +166,7 @@ export function DataPipelineView() {
       <div className="panel">
         <div className="panel-head">
           <span>MARKET DATA — SYSTEM</span>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="u-d-flex u-gap-6px">
             <span className={`badge ${st?.dhan.credentials_configured ? "badge-pos" : "badge-neg"}`}>
               DHAN {st?.dhan.credentials_configured ? "CONFIGURED" : "MISSING"}
             </span>
@@ -176,7 +176,7 @@ export function DataPipelineView() {
             </button>
           </div>
         </div>
-        <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="panel-body u-d-flex u-gap-8px u-fw-wrap">
           <div className="kpi-box"><div className="kpi-label">INSTRUMENTS</div><div className="kpi-val">{fmtNum(st?.instruments.rows ?? 0, 0)}</div></div>
           <div className="kpi-box"><div className="kpi-label">COVERAGE CELLS</div><div className="kpi-val">{fmtNum(st?.data.coverage_cells ?? 0, 0)}</div></div>
           {TIMEFRAMES.map((t) => (
@@ -255,9 +255,9 @@ export function DataPipelineView() {
       <div className="grid-2">
         <div className="panel">
           <div className="panel-head"><span>INGEST</span></div>
-          <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ position: "relative" }}>
-              <div style={{ display: "flex", gap: 6 }}>
+          <div className="panel-body u-d-flex u-fd-column u-gap-8px">
+            <div className="u-pos-relative">
+              <div className="u-d-flex u-gap-6px">
                 <input
                   className="input"
                   placeholder="search symbol (min 2 chars)…"
@@ -266,12 +266,12 @@ export function DataPipelineView() {
                 />
               </div>
               {searchQ.data && searchQ.data.items.length > 0 && symQuery.trim().length >= 2 && (
-                <div style={{ border: "1px solid var(--border)", marginTop: 4, maxHeight: 160, overflowY: "auto" }}>
+                <div className="u-b-1px-solid-border u-mt-4px u-maxh-160px u-ovy-auto">
                   {searchQ.data.items.map((it) => (
                     <button
                       key={it.instrument_id}
-                      className="btn btn-xs"
-                      style={{ display: "flex", width: "100%", justifyContent: "space-between" }}
+                      className="btn btn-xs u-d-flex u-w-100 u-jc-space-between"
+
                       onClick={() => {
                         setIngestSymbols((prev) =>
                           prev.some((p) => p.instrument_id === it.instrument_id) ? prev : [...prev, it],
@@ -286,16 +286,16 @@ export function DataPipelineView() {
                 </div>
               )}
               {searchQ.data && searchQ.data.items.length === 0 && symQuery.trim().length >= 2 && (
-                <div className="mono muted" style={{ fontSize: "var(--fs-micro)", marginTop: 4 }}>
+                <div className="mono muted u-fs-micro u-mt-4px">
                   no matches — SYNC MASTER first?
                 </div>
               )}
             </div>
 
             {ingestSymbols.length > 0 && (
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              <div className="u-d-flex u-gap-4px u-fw-wrap">
                 {ingestSymbols.map((s) => (
-                  <span key={s.instrument_id} className="badge badge-amber" style={{ cursor: "pointer" }}
+                  <span key={s.instrument_id} className="badge badge-amber u-cur-pointer"
                     onClick={() => setIngestSymbols((prev) => prev.filter((p) => p.instrument_id !== s.instrument_id))}
                     title="remove">
                     {s.symbol} ✕
@@ -304,31 +304,31 @@ export function DataPipelineView() {
               </div>
             )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <div className="u-d-grid u-gtc-1fr-1fr u-gap-6px">
               <label className="mono fs-micro">
                 TIMEFRAME
-                <select className="select" style={{ display: "block", width: "100%" }} value={tf} onChange={(e) => setTf(e.target.value)}>
+                <select className="select u-d-block u-w-100" value={tf} onChange={(e) => setTf(e.target.value)}>
                   {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
               <label className="mono fs-micro">
                 ON GAP
-                <select className="select" style={{ display: "block", width: "100%" }} value={onGap} onChange={(e) => setOnGap(e.target.value as "fill" | "skip")}>
+                <select className="select u-d-block u-w-100" value={onGap} onChange={(e) => setOnGap(e.target.value as "fill" | "skip")}>
                   <option value="fill">fill (merge)</option>
                   <option value="skip">skip</option>
                 </select>
               </label>
               <label className="mono fs-micro">
                 FROM
-                <input className="input" type="date" style={{ display: "block", width: "100%" }} value={from} onChange={(e) => setFrom(e.target.value)} />
+                <input className="input u-d-block u-w-100" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
               </label>
               <label className="mono fs-micro">
                 TO
-                <input className="input" type="date" style={{ display: "block", width: "100%" }} value={to} onChange={(e) => setTo(e.target.value)} />
+                <input className="input u-d-block u-w-100" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
               </label>
             </div>
 
-            <div style={{ display: "flex", gap: 6 }}>
+            <div className="u-d-flex u-gap-6px">
               <button className="btn btn-amber" disabled={!canSubmit} onClick={submitIngest}>
                 <Download size={11} /> {ingestM.isPending ? "QUEUEING…" : "START INGEST"}
               </button>
@@ -353,15 +353,15 @@ export function DataPipelineView() {
         <div className="panel">
           <div className="panel-head">
             <span>GAPS</span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input className="input" placeholder="symbol (opt)" style={{ width: 110 }} value={gapSym}
+            <div className="u-d-flex u-gap-6px">
+              <input className="input u-w-110px" placeholder="symbol (opt)" value={gapSym}
                 onChange={(e) => setGapSym(e.target.value.toUpperCase())} />
               <select className="select" value={gapTf} onChange={(e) => setGapTf(e.target.value)}>
                 {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
           </div>
-          <div className="panel-body" style={{ maxHeight: 260, overflowY: "auto" }}>
+          <div className="panel-body u-maxh-260px u-ovy-auto">
             {gapsQ.isPending && <div className="mono muted">SCANNING…</div>}
             {gapsQ.isError && <ErrorCard err={gapsQ.error} onRetry={() => void gapsQ.refetch()} />}
             {gapsQ.data && gapsQ.data.items.length === 0 && (
@@ -394,8 +394,8 @@ export function DataPipelineView() {
         <div className="panel">
           <div className="panel-head">
             <span>DATA QUALITY</span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input className="input" placeholder="symbol" style={{ width: 110 }} value={qSym}
+            <div className="u-d-flex u-gap-6px">
+              <input className="input u-w-110px" placeholder="symbol" value={qSym}
                 onChange={(e) => setQSym(e.target.value.toUpperCase())} />
               <select className="select" value={qTf} onChange={(e) => setQTf(e.target.value)}>
                 {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -408,7 +408,7 @@ export function DataPipelineView() {
               </select>
             </div>
           </div>
-          <div className="panel-body" style={{ maxHeight: 260, overflowY: "auto" }}>
+          <div className="panel-body u-maxh-260px u-ovy-auto">
             {qSym.trim().length === 0 && <div className="mono muted">PICK A SYMBOL (or click a coverage cell).</div>}
             {qualityQ.isPending && qSym && <div className="mono muted">SCANNING…</div>}
             {qualityQ.isError && <ErrorCard err={qualityQ.error} onRetry={() => void qualityQ.refetch()} />}
@@ -437,12 +437,12 @@ export function DataPipelineView() {
       </div>
 
       {/* ---- chart viewer ---- */}
-      <div className="panel" style={{ minHeight: 360, display: "flex", flexDirection: "column" }}>
+      <div className="panel u-minh-360px u-d-flex u-fd-column">
         <div className="panel-head">
           <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
           <div className="row">
             <Search size={11} className="muted" />
-            <input className="input" placeholder="symbol" style={{ width: 110 }} value={chSym}
+            <input className="input u-w-110px" placeholder="symbol" value={chSym}
               onChange={(e) => setChSym(e.target.value.toUpperCase())} />
             <select className="select" value={chTf} onChange={(e) => setChTf(e.target.value)}>
               {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -452,14 +452,14 @@ export function DataPipelineView() {
             </select>
           </div>
         </div>
-        <div className="panel-body chart-fill" style={{ padding: 0, flex: 1, minHeight: 300 }}>
+        <div className="panel-body chart-fill u-p-0 u-flex-1 u-minh-300px">
           {chSym.trim().length === 0 && (
-            <div className="mono muted" style={{ padding: 12 }}>PICK A SYMBOL (coverage cell click works).</div>
+            <div className="mono muted u-p-12px">PICK A SYMBOL (coverage cell click works).</div>
           )}
           {candlesQ.isPending && chSym && <Loading />}
-          {candlesQ.isError && <div style={{ padding: 12 }}><ErrorCard err={candlesQ.error} onRetry={() => void candlesQ.refetch()} /></div>}
+          {candlesQ.isError && <div className="u-p-12px"><ErrorCard err={candlesQ.error} onRetry={() => void candlesQ.refetch()} /></div>}
           {candlesQ.data && chartBars.length === 0 && (
-            <div className="mono muted" style={{ padding: 12 }}>NO CANDLES for {chSym}/{chTf}.</div>
+            <div className="mono muted u-p-12px">NO CANDLES for {chSym}/{chTf}.</div>
           )}
           {chartBars.length > 0 && <CandlestickChart bars={chartBars} />}
         </div>

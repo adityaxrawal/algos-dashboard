@@ -23,13 +23,13 @@ export class ErrorBoundary extends React.Component<Props, State> {
   render() {
     if (this.state.error) {
       return (
-        <div className="panel" style={{ borderColor: "var(--neg)", margin: 12 }}>
-          <div className="panel-head" style={{ color: "var(--neg)" }}>
+        <div className="panel u-bc-neg u-m-12px">
+          <div className="panel-head u-c-neg">
             <span>UI RENDER ERROR {this.props.label ? `(${this.props.label})` : ""}</span>
           </div>
-          <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="panel-body u-d-flex u-fd-column u-gap-8px">
             <div className="mono neg">{this.state.error.message || "Unexpected render failure"}</div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="u-d-flex u-gap-8px">
               <button className="btn btn-amber" onClick={() => this.setState({ error: null })}>
                 RETRY VIEW
               </button>

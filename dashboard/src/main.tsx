@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
 import "./styles.css";
+import "./utilities.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

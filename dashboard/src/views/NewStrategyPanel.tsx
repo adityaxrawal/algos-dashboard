@@ -4,7 +4,6 @@ import { formatError } from "../api/client";
 import { v1 } from "../api/v1";
 import { useTerminalStore } from "../store/terminalStore";
 
-const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -18,15 +17,15 @@ export function NewStrategyPanel() {
   return (
     <div className="panel" data-testid="new-strategy">
       <div className="panel-head"><span>NEW STRATEGY</span></div>
-      <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="panel-body u-d-flex u-fd-column u-gap-8px">
         <div className="mono muted fs-micro">
           A strategy is a Python plugin. This previews what the generator writes (params model with the form schema, a HYPOTHESIS block to fill in, a golden-fixture
           test that skips until you verify it by hand). Run the command in your terminal — the web app never writes code to disk. You can also write a plugin by hand
           from docs/guides/strategy-plugins.md.
         </div>
         <div className="config-form-grid">
-          <label style={col}>{lbl("STRATEGY ID (lowercase, hyphens)")}<input className="input" data-testid="ns-name" placeholder="vwap-fade" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label style={col}>{lbl("TEMPLATE")}
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STRATEGY ID (lowercase, hyphens)")}<input className="input" data-testid="ns-name" placeholder="vwap-fade" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TEMPLATE")}
             <select className="select" data-testid="ns-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="mean-reversion">Mean reversion (z-score, long-only)</option>
               <option value="momentum">Momentum (channel breakout, long-only)</option>
@@ -35,14 +34,14 @@ export function NewStrategyPanel() {
           </label>
         </div>
         <div><button className="btn btn-amber" data-testid="ns-preview" disabled={!valid || m.isPending} onClick={() => m.mutate()}>PREVIEW</button>
-          {!valid && name.trim() !== "" && <span className="mono muted" style={{ marginLeft: 8, fontSize: "var(--fs-micro)" }}>3–40 chars, lowercase letters/digits/single hyphens</span>}</div>
+          {!valid && name.trim() !== "" && <span className="mono muted u-ml-8px u-fs-micro">3–40 chars, lowercase letters/digits/single hyphens</span>}</div>
         {m.data && (
           <div data-testid="ns-result">
-            <div className="mono" style={{ margin: "6px 0" }}>Run: <b data-testid="ns-command">{m.data.command}</b></div>
+            <div className="mono u-m-6px-0">Run: <b data-testid="ns-command">{m.data.command}</b></div>
             {m.data.files.map((f) => (
-              <details key={f.path} style={{ marginBottom: 4 }}>
+              <details key={f.path} className="u-mb-4px">
                 <summary className="mono">{f.path}</summary>
-                <pre className="mono" style={{ fontSize: "var(--fs-micro)", overflow: "auto", maxHeight: 280 }}>{f.content}</pre>
+                <pre className="mono u-fs-micro u-ov-auto u-maxh-280px">{f.content}</pre>
               </details>
             ))}
           </div>

@@ -48,11 +48,11 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
     <div className="kpi-box" style={{ cursor: "pointer", outline: selected ? "1px solid var(--amber)" : undefined, borderColor: live ? "var(--neg)" : undefined }} onClick={onSelect}>
       {liveOpen && <LiveStartDialog dep={d} onClose={() => setLiveOpen(false)} />}
       {stopOpen && <StopDialog dep={d} onClose={() => setStopOpen(false)} />}
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="u-d-flex u-gap-8px u-ai-center u-fw-wrap">
         <span className="mono cyan">{d.strategy_id}</span>
         <span className={`badge ${STATE_BADGE[d.state]}`}>{d.state.toUpperCase()}</span>
         <span className={`badge ${live ? "badge-neg" : "badge-muted"}`}>{live ? "LIVE" : "PAPER"}</span>
-        <span style={{ flex: 1 }} />
+        <span className="u-flex-1" />
         <span className={`mono ${stale ? "amber" : "muted"}`} style={{ fontSize: "var(--fs-micro)" }}>
           {d.last_heartbeat_at ? `hb ${fmtAge(d.last_heartbeat_at)}${stale ? " STALE" : ""}` : "no heartbeat"}
         </span>
@@ -61,7 +61,7 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
         {d.deployment_id} · ₹{d.capital} · {d.instrument_ids.length} instr.
       </div>
       {d.error && <div className="mono neg fs-micro">{d.error}</div>}
-      <div style={{ display: "flex", gap: 6, marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
+      <div className="u-d-flex u-gap-6px u-mt-6px" onClick={(e) => e.stopPropagation()}>
         {STARTABLE.includes(d.state) && (
           <button className={`btn btn-xs ${live ? "btn-neg" : "btn-amber"}`} disabled={busy} onClick={() => (live ? setLiveOpen(true) : act.mutate("start"))}>
             <Play size={11} /> {live ? "GO LIVE" : d.state === "failed" ? "RETRY" : "START"}
@@ -134,7 +134,7 @@ export function FleetView() {
           {listQ.isSuccess && items.length === 0 && (
             <div className="mono muted fs-chrome">No deployments yet — create one with “+ NEW”.</div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8 }}>
+          <div className="u-d-grid u-gtc-repeat-auto-fill-minmax-280px-1fr u-gap-8px">
             {items.map((d) => (
               <Card key={d.deployment_id} d={d} selected={d.deployment_id === selectedId} onSelect={() => setSelectedId(d.deployment_id)} />
             ))}

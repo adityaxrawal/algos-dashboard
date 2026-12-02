@@ -23,7 +23,7 @@ export function ReportPanel() {
     <div className="panel" data-testid="report-panel">
       <div className="panel-head">
         <span>REPORT</span>
-        <span style={{ display: "flex", gap: 6 }}>
+        <span className="u-d-flex u-gap-6px">
           <select className="select" data-testid="report-period" value={period} onChange={(e) => setPeriod(e.target.value)}>
             <option value="daily">DAILY</option><option value="weekly">WEEKLY (7 DAYS)</option>
           </select>
@@ -35,7 +35,7 @@ export function ReportPanel() {
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {r && (
           <>
-            <div className="mono" data-testid="report-total" style={{ marginBottom: 6 }}>
+            <div className="mono u-mb-6px" data-testid="report-total">
               {r.window.from === r.window.to ? r.window.to : `${r.window.from} to ${r.window.to}`} · net <b className={r.totals.net_pnl >= 0 ? "pos" : "neg"}>{money(r.totals.net_pnl)}</b> · {r.totals.n_trades} trades · costs {r.totals.costs.toFixed(2)}
               {" · "}kill-switch events {r.kill_switch_events.length} · error lines {r.error_logs}
             </div>

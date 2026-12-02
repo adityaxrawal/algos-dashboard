@@ -46,10 +46,10 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
   const a = q.data;
   return (
     <div data-testid="analytics" className="stack">
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
+      <div className="u-d-flex u-gap-10px u-ai-flex-end">
         <div className="muted mono fs-micro">ANALYTICS</div>
-        <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>{lbl("ROLLING WINDOW (days)")}
-          <input className="input" style={{ width: 90 }} inputMode="numeric" value={window} onChange={(e) => setWindow(e.target.value)} />
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("ROLLING WINDOW (days)")}
+          <input className="input u-w-90px" inputMode="numeric" value={window} onChange={(e) => setWindow(e.target.value)} />
         </label>
         {!ok && <span className="mono muted">2–500</span>}
       </div>
@@ -125,7 +125,7 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
                   <Tile label="MEDIAN CAPTURE %" value={n(a.excursions.summary.median_capture_pct, 0)} sub="realised ÷ best available" />
                   <Tile label="WINNERS' MAE P90 %" value={n(a.excursions.summary.winners_mae_p90_pct)} sub="a stop tighter than this cuts 90% of winners" />
                 </div>
-                <div style={{ overflow: "auto", maxHeight: 220, marginTop: 6 }}>
+                <div className="u-ov-auto u-maxh-220px u-mt-6px">
                   <table className="term-table">
                     <thead><tr><th>SYMBOL</th><th>SIDE</th><th>EXIT</th><th>NET P&amp;L</th><th>MAE %</th><th>MFE %</th><th>CAPTURE %</th></tr></thead>
                     <tbody>

@@ -15,27 +15,26 @@ export function MonteCarloPanel({ runId }: { runId: string }) {
     mutationFn: () => v1.monteCarlo(runId, { method, source, n_sims: Number(sims) }),
   });
   const out: MonteCarloResult | undefined = m.data;
-  const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
   const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
   const simsOk = Number(sims) >= 1 && Number(sims) <= 100000;
   return (
     <div data-testid="monte-carlo">
-      <div className="muted mono" style={{ fontSize: "var(--fs-micro)", marginBottom: 4 }}>MONTE CARLO</div>
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-        <label style={col}>{lbl("METHOD")}
+      <div className="muted mono u-fs-micro u-mb-4px">MONTE CARLO</div>
+      <div className="u-d-flex u-gap-10px u-ai-flex-end u-fw-wrap">
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("METHOD")}
           <select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
             <option value="bootstrap">Bootstrap (resample with replacement)</option>
             <option value="shuffle">Shuffle (re-order same returns)</option>
             <option value="block">Block bootstrap (keeps streaks)</option>
           </select>
         </label>
-        <label style={col}>{lbl("RETURNS")}
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("RETURNS")}
           <select className="select" value={source} onChange={(e) => setSource(e.target.value)}>
             <option value="trades">Per trade</option>
             <option value="daily">Daily</option>
           </select>
         </label>
-        <label style={col}>{lbl("SIMULATIONS")}
+        <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SIMULATIONS")}
           <input className="input" inputMode="numeric" value={sims} onChange={(e) => setSims(e.target.value)} />
         </label>
         <button className="btn btn-amber" disabled={!simsOk || m.isPending} onClick={() => m.mutate()}>
@@ -43,7 +42,7 @@ export function MonteCarloPanel({ runId }: { runId: string }) {
         </button>
       </div>
       {out && (
-        <table className="term-table" style={{ marginTop: 8 }}>
+        <table className="term-table u-mt-8px">
           <thead><tr><th />{PCTS.map((p) => <th key={p}>{p.toUpperCase()}</th>)}</tr></thead>
           <tbody>
             <tr><td className="mono">FINAL RETURN</td>{PCTS.map((p) => <td key={p} className="mono r">{pct(out.final_return[p])}</td>)}</tr>

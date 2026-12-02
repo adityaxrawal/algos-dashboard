@@ -62,7 +62,7 @@ function Bars({ title, data }: { title: string; data: Record<string, number> }) 
       <div className="muted mono fs-micro">{title}</div>
       {entries.map(([k, v]) => (
         <div key={k} className="mono row">
-          <span style={{ width: 70 }}>{k}</span>
+          <span className="u-w-70px">{k}</span>
           <span
             style={{
               display: "inline-block",
@@ -113,11 +113,11 @@ function Results({ runId }: { runId: string }) {
         {runId} · cfg {d.config_hash?.slice(0, 10)} · code {d.code_git_hash?.slice(0, 8)} · data {d.data_version_hash?.slice(0, 10)}
         {" · "}
         {(["trades", "equity", "metrics"] as const).map((w) => (
-          <a key={w} href={v1.backtestExportUrl(runId, w)} style={{ marginRight: 8 }}>CSV:{w}</a>
+          <a key={w} href={v1.backtestExportUrl(runId, w)} className="u-mr-8px">CSV:{w}</a>
         ))}
       </div>
       {(d.warnings ?? []).length > 0 && (
-        <div data-testid="run-warnings" style={{ borderLeft: "3px solid #f5a524", paddingLeft: 8 }}>
+        <div data-testid="run-warnings" className="u-bl-3px-solid-f5a524 u-pl-8px">
           {(d.warnings ?? []).map((w, i) => <div key={i} className="mono fs-chrome">⚠ {w}</div>)}
         </div>
       )}
@@ -159,7 +159,7 @@ function Results({ runId }: { runId: string }) {
       <MonteCarloPanel runId={runId} />
       {trades.length === 0 && tradesQ.data && <div className="mono muted">NO TRADES.</div>}
       {trades.length > 0 && (
-        <div style={{ overflow: "auto", maxHeight: 280 }}>
+        <div className="u-ov-auto u-maxh-280px">
           <table className="term-table">
             <thead><tr>{tradeCols.map((c) => <th key={c}>{c.toUpperCase()}</th>)}</tr></thead>
             <tbody>
@@ -183,7 +183,7 @@ function ComparePanel({ ids }: { ids: string[] }) {
     q.data.items.some((i) => ["number", "string"].includes(typeof (i.metrics ?? {})[k])),
   );
   return (
-    <div style={{ overflow: "auto" }}>
+    <div className="u-ov-auto">
       <table className="term-table">
         <thead><tr><th>METRIC</th>{q.data.items.map((i) => <th key={i.run_id}>{i.run_id}</th>)}</tr></thead>
         <tbody>
@@ -346,7 +346,6 @@ export function BacktestLabView() {
 
   const noStrategies = strategiesQ.isSuccess && strategies.length === 0;
   const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
-  const col = { display: "flex", flexDirection: "column", gap: 3 } as const;
 
   return (
     <div className="stack">
@@ -361,37 +360,37 @@ export function BacktestLabView() {
               enabled as soon as one is registered. Past runs below remain viewable.
             </div>
           )}
-          <fieldset disabled={noStrategies || strategiesQ.isPending} style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset disabled={noStrategies || strategiesQ.isPending} className="u-b-0 u-p-0 u-m-0">
             <div className="config-form-grid">
-              <label style={col}>{lbl("STRATEGY")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STRATEGY")}
                 <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
                   {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
                 </select>
               </label>
-              <label style={col}>{lbl("PRESET")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("PRESET")}
                 <select className="select" value="" onChange={(e) => { const pr = presetsQ.data?.items.find((x) => x.preset_id === e.target.value); if (pr) setParams({ ...(schemaQ.data?.defaults ?? {}), ...pr.params }); }}>
                   <option value="">— load a saved preset —</option>
                   {presetsQ.data?.items.map((x) => <option key={x.preset_id} value={x.preset_id}>{x.name}</option>)}
                 </select>
               </label>
-              <label style={col}>{lbl("SYMBOLS (NSE EQUITY, comma-separated)")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOLS (NSE EQUITY, comma-separated)")}
                 <input className="input" value={symbols} placeholder="RELIANCE, TCS" onChange={(e) => setSymbols(e.target.value)} />
               </label>
-              <label style={col}>{lbl("TIMEFRAME")}
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TIMEFRAME")}
                 <select className="select" value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>
                   {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
-              <label style={col}>{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label style={col}>{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-              <label style={col}>{lbl("BENCHMARK SYMBOL (optional, bars must be ingested)")}<input className="input" data-testid="benchmark" placeholder="NIFTY" value={benchmark} onChange={(e) => setBenchmark(e.target.value)} /></label>
-              <label style={col}>{lbl("OOS SPLIT DATE (optional)")}<input className="input" type="date" value={oosSplit} onChange={(e) => setOosSplit(e.target.value)} /></label>
-              <label style={col}>{lbl("INITIAL CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
-              <label style={col}>{lbl("SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>
-              <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("BENCHMARK SYMBOL (optional, bars must be ingested)")}<input className="input" data-testid="benchmark" placeholder="NIFTY" value={benchmark} onChange={(e) => setBenchmark(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OOS SPLIT DATE (optional)")}<input className="input" type="date" value={oosSplit} onChange={(e) => setOosSplit(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INITIAL CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-row u-gap-6px u-ai-center">
                 <input type="checkbox" checked={overnight} onChange={(e) => setOvernight(e.target.checked)} />{lbl("ALLOW OVERNIGHT")}
               </label>
-              <label style={{ ...col, flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <label className="u-d-flex u-fd-row u-gap-6px u-ai-center">
                 <input type="checkbox" checked={squareoff} onChange={(e) => setSquareoff(e.target.checked)} />{lbl("FORCE INTRADAY SQUARE-OFF")}
               </label>
             </div>
@@ -399,7 +398,7 @@ export function BacktestLabView() {
               {lbl("RISK LIMITS (blank = not enforced; every order is still routed through the risk gate)")}
               <div className="config-form-grid">
                 {RISK_FIELDS.map((f) => (
-                  <label key={f.key} style={col}>{lbl(f.label)}
+                  <label key={f.key} className="u-d-flex u-fd-column u-gap-3px">{lbl(f.label)}
                     <input className="input" type="number" min={0} value={risk[f.key] ?? ""} onChange={(e) => setRisk({ ...risk, [f.key]: e.target.value })} />
                   </label>
                 ))}
@@ -422,7 +421,7 @@ export function BacktestLabView() {
               {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
               {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
             </div>
-            <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center" }}>
+            <div className="u-mt-10px u-d-flex u-gap-10px u-ai-center">
               <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
                 {runM.isPending ? "QUEUEING…" : "RUN BACKTEST"}
               </button>
@@ -442,7 +441,7 @@ export function BacktestLabView() {
           <span>RUN HISTORY</span>
           <span className="muted mono fs-micro">select 2–6 to compare</span>
         </div>
-        <div className="panel-body" style={{ overflow: "auto" }}>
+        <div className="panel-body u-ov-auto">
           {historyQ.isPending && <Loading />}
           {historyQ.isError && <ErrorCard err={historyQ.error} onRetry={() => void historyQ.refetch()} />}
           {historyQ.data && historyQ.data.items.length === 0 && (
@@ -469,7 +468,7 @@ export function BacktestLabView() {
                     <td className="mono">{r.date_from}→{r.date_to}</td>
                     <td className="mono">{r.status}</td>
                     <td className="mono r">{fmt((r.metrics ?? {})["total_return_pct"] ?? (r.metrics ?? {})["total_return"])}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>
+                    <td className="u-ws-nowrap">
                       <button className="btn btn-xs" onClick={() => setSelected(r.run_id)}>OPEN</button>{" "}
                       <button className="btn btn-xs" disabled={noStrategies} onClick={() => void loadIntoForm(r)}>CLONE</button>{" "}
                       <button

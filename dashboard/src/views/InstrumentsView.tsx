@@ -105,15 +105,15 @@ export function InstrumentsView() {
           </div>
         </div>
         <div className="panel-body">
-          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+          <div className="u-d-flex u-gap-6px u-mb-8px">
             <input
-              className="input"
+              className="input u-flex-1"
               placeholder="symbol or name…"
               value={q}
               onChange={(e) => setQ(e.target.value.toUpperCase())}
-              style={{ flex: 1 }}
+
             />
-            <span className="mono muted" style={{ fontSize: "var(--fs-micro)", alignSelf: "center" }}>
+            <span className="mono muted u-fs-micro u-as-center">
               {searchQ.data ? `${searchQ.data.items.length} results` : ""}
             </span>
           </div>
@@ -122,7 +122,7 @@ export function InstrumentsView() {
             <div className="mono muted">NO MATCHES — try SYNC MASTER (cached CSVs work offline too).</div>
           )}
           {searchQ.data && searchQ.data.items.length > 0 && (
-            <div className="table-wrap" style={{ maxHeight: 300, overflowY: "auto" }}>
+            <div className="table-wrap u-maxh-300px u-ovy-auto">
               <table className="term-table">
                 <thead>
                   <tr><th>SYMBOL</th><th>SEGMENT</th><th>TYPE</th><th>SEC ID</th><th>LOT</th><th>EXPIRY</th><th>KIND</th><th /></tr>
@@ -155,14 +155,14 @@ export function InstrumentsView() {
       <div className="grid-2">
         <div className="panel">
           <div className="panel-head"><span>WATCHLISTS</span></div>
-          <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", gap: 6 }}>
+          <div className="panel-body u-d-flex u-fd-column u-gap-8px">
+            <div className="u-d-flex u-gap-6px">
               <input
-                className="input"
+                className="input u-flex-1"
                 placeholder="new watchlist name…"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                style={{ flex: 1 }}
+
               />
               <button
                 className="btn btn-amber"
@@ -189,7 +189,7 @@ export function InstrumentsView() {
               >
                 <span className="amber mono">{w.name}</span>
                 <span className="mono muted fs-micro">{w.item_count} items</span>
-                <span style={{ flex: 1 }} />
+                <span className="u-flex-1" />
                 <button
                   className="btn btn-xs btn-neg"
                   title="Delete"
@@ -207,8 +207,8 @@ export function InstrumentsView() {
             <span>{active ? `WATCHLIST · ${active.name}` : "WATCHLIST DETAIL"}</span>
             {active && (
               <input
-                className="input"
-                style={{ width: 140 }}
+                className="input u-w-140px"
+
                 defaultValue={active.name}
                 key={active.updated_at}
                 onBlur={(e) => {
@@ -219,7 +219,7 @@ export function InstrumentsView() {
               />
             )}
           </div>
-          <div className="panel-body" style={{ maxHeight: 300, overflowY: "auto" }}>
+          <div className="panel-body u-maxh-300px u-ovy-auto">
             {!active && <div className="mono muted">SELECT A WATCHLIST ON THE LEFT.</div>}
             {active && active.items.length === 0 && (
               <div className="mono muted">EMPTY — add instruments from search results with the ＋ WL button.</div>

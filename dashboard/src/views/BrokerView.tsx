@@ -90,7 +90,7 @@ export function BrokerView() {
           {statusQ.isPending && <Loading />}
           {statusQ.isError && <ErrorCard err={statusQ.error} onRetry={() => void statusQ.refetch()} />}
           {st && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="u-d-flex u-gap-8px u-fw-wrap">
               <div className="kpi-box">
                 <div className="kpi-label">CLIENT ID</div>
                 <div className="kpi-val">{st.credentials_configured ? st.client_id_masked : "—"}</div>
@@ -134,29 +134,29 @@ export function BrokerView() {
             stored in .env · never displayed · Dhan has no renew API — paste a fresh token from web.dhan.co
           </span>
         </div>
-        <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <div className="panel-body u-d-flex u-gap-8px u-fw-wrap u-ai-flex-end">
           <label className="mono fs-micro">
             DHAN CLIENT ID
             <input
-              className="input"
+              className="input u-d-block u-w-220px"
               type="password"
               autoComplete="off"
               placeholder="client id"
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
-              style={{ display: "block", width: 220 }}
+
             />
           </label>
           <label className="mono fs-micro">
             ACCESS TOKEN
             <input
-              className="input"
+              className="input u-d-block u-w-340px"
               type="password"
               autoComplete="off"
               placeholder="access token"
               value={accessToken}
               onChange={(e) => setAccessToken(e.target.value)}
-              style={{ display: "block", width: 340 }}
+
             />
           </label>
           <button
@@ -180,8 +180,8 @@ export function BrokerView() {
             {ipQ.isPending && <div className="mono muted">CHECKING…</div>}
             {ipQ.isError && <ErrorCard err={ipQ.error} onRetry={() => void ipQ.refetch()} />}
             {ip && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <div className="u-d-flex u-fd-column u-gap-6px">
+                <div className="u-d-flex u-gap-8px u-ai-center">
                   <span className={`badge ${ip.whitelisted === true ? "badge-pos" : ip.whitelisted === false ? "badge-neg" : "badge-amber"}`}>
                     {ip.whitelisted === true ? "WHITELISTED" : ip.whitelisted === false ? "NOT WHITELISTED" : "UNKNOWN"}
                   </span>
@@ -200,7 +200,7 @@ export function BrokerView() {
         <div className="panel">
           <div className="panel-head">
             <span>PRE-FLIGHT</span>
-            <label className="mono" style={{ fontSize: "var(--fs-micro)", display: "flex", gap: 6, alignItems: "center" }}>
+            <label className="mono u-fs-micro u-d-flex u-gap-6px u-ai-center">
               <input type="checkbox" checked={requireStaticIp} onChange={(e) => setRequireStaticIp(e.target.checked)} />
               REQUIRE STATIC IP
             </label>
@@ -209,7 +209,7 @@ export function BrokerView() {
             {preflightQ.isPending && <div className="mono muted">RUNNING…</div>}
             {preflightQ.isError && <ErrorCard err={preflightQ.error} onRetry={() => void preflightQ.refetch()} />}
             {pf && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="u-d-flex u-fd-column u-gap-6px">
                 <span className={`badge ${pf.passed ? "badge-pos" : "badge-neg"}`}>
                   {pf.passed ? "READY FOR LIVE" : "NOT READY"}
                 </span>
