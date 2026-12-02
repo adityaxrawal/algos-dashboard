@@ -18,7 +18,7 @@ function PnlCell({ label, t, tone }: { label: string; t: ModeTotals; tone: "pape
 }
 
 function SystemPopover() {
-  const { health, streamConnected, apiError } = useTerminalStore();
+  const { health, streamConnected, apiError, density, toggleDensity } = useTerminalStore();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -43,6 +43,7 @@ function SystemPopover() {
           <div className="sys-row"><span>WORKERS</span><Badge tone="muted">{health?.workers_running ?? "—"}</Badge></div>
           <div className="sys-row"><span>REALTIME</span><Badge tone={streamConnected ? "pos" : "muted"}>{streamConnected ? "LIVE" : "OFF"}</Badge></div>
           {apiError && <div className="sys-row neg" title={apiError}>API ERROR</div>}
+          <div className="sys-row"><span>DENSITY</span><button className="btn btn-xs" onClick={toggleDensity} aria-pressed={density === "compact"}>{density.toUpperCase()}</button></div>
         </div>
       )}
     </div>

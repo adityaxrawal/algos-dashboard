@@ -6,6 +6,7 @@ import { v1, type AccountListResp } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { downloadCsv } from "../utils/csv";
+import { Loading } from "../components/ui/States";
 
 /**
  * Account overview (DASHBOARD_SPEC page 2): broker is the source of truth;
@@ -104,7 +105,7 @@ export function AccountView() {
   const recon = list?.reconciliation;
 
   const renderTable = () => {
-    if (listQ.isPending) return <div className="mono muted">LOADING…</div>;
+    if (listQ.isPending) return <Loading />;
     if (listQ.isError) {
       if (listQ.error instanceof ApiClientError && listQ.error.errorCode === "PRECONDITION_FAILED") {
         return <PreconditionNotice err={listQ.error} syncPending={syncAll.isPending} onSync={() => syncAll.mutate()} />;
@@ -154,7 +155,7 @@ export function AccountView() {
           </div>
         </div>
         <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {fundsQ.isPending && <div className="mono muted">LOADING…</div>}
+          {fundsQ.isPending && <Loading />}
           {fundsQ.isError &&
             (fundsQ.error instanceof ApiClientError && fundsQ.error.errorCode === "PRECONDITION_FAILED" ? (
               <PreconditionNotice err={fundsQ.error} syncPending={syncAll.isPending} onSync={() => syncAll.mutate()} />

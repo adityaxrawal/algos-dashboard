@@ -3,6 +3,7 @@ import { formatError } from "../../api/client";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
+import { Loading } from "../../components/ui/States";
 
 /** ORD-02: full lifecycle of one order (state transitions, fills with costs + slippage) and ORD-03 cancel. */
 export function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => void }) {
@@ -19,7 +20,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: ()
     <div className="panel" role="region" aria-label="Order detail">
       <div className="panel-head"><span>ORDER {orderId}</span><button className="btn btn-xs" onClick={onClose}>CLOSE</button></div>
       <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {q.isPending && <div className="mono muted">LOADING…</div>}
+        {q.isPending && <Loading />}
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         {o && (
           <>

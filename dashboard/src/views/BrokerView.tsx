@@ -6,6 +6,7 @@ import { v1, type BrokerStatus } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
 import { ReconciliationPanel } from "./broker/ReconciliationPanel";
+import { Loading } from "../components/ui/States";
 
 /**
  * Broker connection (DASHBOARD_SPEC page 1): token status/expiry, renewal,
@@ -86,7 +87,7 @@ export function BrokerView() {
           </div>
         </div>
         <div className="panel-body">
-          {statusQ.isPending && <div className="mono muted">LOADING…</div>}
+          {statusQ.isPending && <Loading />}
           {statusQ.isError && <ErrorCard err={statusQ.error} onRetry={() => void statusQ.refetch()} />}
           {st && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

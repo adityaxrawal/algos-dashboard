@@ -5,6 +5,7 @@ import { v1 } from "../api/v1";
 import { useTerminalStore } from "../store/terminalStore";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { JobsPanel } from "../components/terminal/JobsPanel";
+import { Loading } from "../components/ui/States";
 
 /**
  * System health & logs (DASHBOARD_SPEC page 12): health strip, RT-01 stream
@@ -52,7 +53,7 @@ export function SystemView() {
           </div>
         </div>
         <div className="panel-body" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {statusQ.isPending && <div className="mono muted">LOADING…</div>}
+          {statusQ.isPending && <Loading />}
           {statusQ.isError && <ErrorCard err={statusQ.error} onRetry={() => void statusQ.refetch()} />}
           {st && (
             <>
@@ -126,7 +127,7 @@ export function SystemView() {
             <button className="btn btn-xs" onClick={() => void deploymentsQ.refetch()}><RefreshCw size={11} /></button>
           </div>
           <div className="panel-body" style={{ maxHeight: 240, overflowY: "auto" }}>
-            {deploymentsQ.isPending && <div className="mono muted">LOADING…</div>}
+            {deploymentsQ.isPending && <Loading />}
             {deploymentsQ.isError && <ErrorCard err={deploymentsQ.error} onRetry={() => void deploymentsQ.refetch()} />}
             {deploymentsQ.data && deploymentsQ.data.items.length === 0 && (
               <div className="mono muted">NO DEPLOYMENTS — create one on F1.</div>
@@ -156,7 +157,7 @@ export function SystemView() {
           <button className="btn btn-xs" onClick={() => void logsQ.refetch()}><RefreshCw size={11} /></button>
         </div>
         <div className="panel-body" style={{ maxHeight: 260, overflowY: "auto" }}>
-          {logsQ.isPending && <div className="mono muted">LOADING…</div>}
+          {logsQ.isPending && <Loading />}
           {logsQ.isError && <ErrorCard err={logsQ.error} onRetry={() => void logsQ.refetch()} />}
           {logsQ.data && logsQ.data.length === 0 && <div className="mono muted">NO LOG ENTRIES.</div>}
           {logsQ.data?.map((l, i) => (

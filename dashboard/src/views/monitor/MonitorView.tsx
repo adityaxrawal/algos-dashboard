@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { Badge, Gauge, Kpi, KpiStrip, Panel, Stat } from "../../components/ui";
+import { Empty } from "../../components/ui/States";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { useNow } from "../../hooks/useNow";
 import { useOrdersToday, usePortfolio, useRiskHeadroom } from "../../hooks/usePortfolio";
@@ -11,13 +12,21 @@ import { fmtIstTime } from "../../utils/istTime";
 import { attentionItems, buildDeploymentRows, flattenPositions, splitOrders } from "../../utils/monitor";
 import { marketSessions } from "../../utils/session";
 
+/** Props that make a clickable table row reachable and activatable from the keyboard. */
+const rowActivate = (fn: () => void) => ({
+  tabIndex: 0,
+  onClick: fn,
+  onKeyDown: (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fn();
+    }
+  },
+});
+
 const STATE_TONE: Record<string, "pos" | "amber" | "neg" | "muted"> = {
   running: "pos", paused: "amber", pausing: "amber", stopping: "amber", preflight: "amber", errored: "neg", failed: "neg",
 };
-
-function Empty({ children }: { children: string }) {
-  return <div className="mono muted fs-chrome empty-note">{children}</div>;
-}
 
 function DeploymentsPanel({ rows }: { rows: ReturnType<typeof buildDeploymentRows> }) {
   const focusDeployment = useTerminalStore((s) => s.focusDeployment);
@@ -40,7 +49,7 @@ function DeploymentsPanel({ rows }: { rows: ReturnType<typeof buildDeploymentRow
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className="clickable" onClick={() => focusDeployment(r.id)} title={`${r.id} — open on Fleet`}>
+                <tr key={r.id} className="clickable" {...rowActivate(() => focusDeployment(r.id))} title={`${r.id} — open on Fleet`}>
                   <td className="mono">{r.strategy}</td>
                   <td><Badge tone={r.mode === "live" ? "neg" : "paper"}>{r.mode.toUpperCase()}</Badge></td>
                   <td><Badge tone={STATE_TONE[r.state] ?? "muted"}>{r.state.toUpperCase()}</Badge></td>
@@ -74,7 +83,7 @@ function PositionsPanel({ rows }: { rows: ReturnType<typeof flattenPositions> })
             </thead>
             <tbody>
               {rows.map((p) => (
-                <tr key={`${p.deployment_id}:${p.symbol}`} className="clickable" onClick={() => focusDeployment(p.deployment_id)}>
+                <tr key={`${p.deployment_id}:${p.symbol}`} className="clickable" {...rowActivate(() => focusDeployment(p.deployment_id))}>
                   <td className="mono">{p.symbol}</td>
                   <td className={`mono ${p.side === "LONG" ? "pos" : "neg"}`}>{p.side}</td>
                   <td className="r mono">{Math.abs(p.qty)}</td>

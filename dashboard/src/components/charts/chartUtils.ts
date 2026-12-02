@@ -4,17 +4,8 @@ export function toChartTime(iso: string): Time {
   return Math.floor(Date.parse(iso) / 1000) as Time;
 }
 
-/** Terminal palette — kept in sync with styles.css tokens. */
-export const CHART_COLORS = {
-  bg: "#0a0a0a",
-  text: "#8a8a8a",
-  grid: "#1c1c1c",
-  border: "#2a2a2a",
-  up: "#00c853",
-  down: "#ff3d57",
-  accent: "#ff9500",
-  cyan: "#00e5ff",
-} as const;
+export { CHART_COLORS } from "./chartPalette";
+import { CHART_COLORS } from "./chartPalette";
 
 export function mountTerminalChart(
   el: HTMLElement,

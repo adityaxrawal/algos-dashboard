@@ -16,6 +16,7 @@ import { DEFAULT_UNIVERSE, toUniversePayload, universeError, type UniverseForm }
 import { DEFAULT_FILL, fillError, toFillPayload, type FillForm } from "../fillModel";
 import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
 import { defaultRanges, gridSize, rangesError, toRangesPayload, verdict, type RangeRows } from "./researchForm";
+import { Loading } from "../../components/ui/States";
 
 const OBJECTIVES = [
   ["sharpe", "Sharpe"], ["sortino", "Sortino"], ["total_return", "Total return %"],
@@ -28,7 +29,7 @@ const num = (v: unknown, d = 3): string =>
   typeof v === "number" && Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : "—";
 const paramText = (p: Record<string, unknown> | null | undefined) =>
   p ? Object.entries(p).map(([k, v]) => `${k}=${String(v)}`).join(" ") : "—";
-const LEVEL_COLOR = { good: "var(--pos, #3fb950)", warn: "#f5a524", bad: "var(--neg, #e5484d)" } as const;
+const LEVEL_COLOR = { good: "var(--pos, #3fb950)", warn: "var(--amber)", bad: "var(--neg, #e5484d)" } as const;
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -171,7 +172,7 @@ function Results({ runId }: { runId: string }) {
     retry: false,
     refetchInterval: (query) => (query.state.status === "error" ? 2_000 : false),
   });
-  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isPending) return <Loading />;
   if (q.isError) return <div className="mono muted" data-testid="research-waiting">WAITING FOR THE RUN TO FINISH — see the queue above. ({formatError(q.error)})</div>;
   const r = q.data;
   return (
@@ -296,7 +297,7 @@ export function ResearchView() {
       <div className="panel">
         <div className="panel-head"><span>RESEARCH — OPTIMISER & WALK-FORWARD</span><span className="muted">F12</span></div>
         <div className="panel-body stack">
-          {strategiesQ.isPending && <div className="mono muted">LOADING…</div>}
+          {strategiesQ.isPending && <Loading />}
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
           {noStrategies && <div className="mono muted">NO STRATEGIES REGISTERED — register a plugin first (docs/guides/strategy-plugins.md).</div>}
           <fieldset disabled={noStrategies || strategiesQ.isPending} style={{ border: 0, padding: 0, margin: 0 }}>

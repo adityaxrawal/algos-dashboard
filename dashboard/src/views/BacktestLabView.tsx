@@ -25,6 +25,7 @@ import { DEFAULT_FNO, fnoError, fromServerFno, toFnoPayload, type FnoForm } from
 import { DEFAULT_UNIVERSE, fromServerUniverse, toUniversePayload, universeError, type UniverseForm } from "./universe";
 import { DEFAULT_FILL, fillError, fromServerFill, toFillPayload, type FillForm } from "./fillModel";
 import { DEFAULT_SIZING, fromServer, sizingError, toPayload, type SizingForm } from "./sizing";
+import { Loading } from "../components/ui/States";
 
 /**
  * Backtest Lab (F4) — DASHBOARD_SPEC §6. Offers only what the engine/API
@@ -92,7 +93,7 @@ function Results({ runId }: { runId: string }) {
   const equityQ = useQuery({ queryKey: ["v1", "bt", runId, "e"], queryFn: () => v1.backtestEquity(runId), enabled: done });
   const tradesQ = useQuery({ queryKey: ["v1", "bt", runId, "t"], queryFn: () => v1.backtestTrades(runId), enabled: done });
 
-  if (detailQ.isPending) return <div className="mono muted">LOADING…</div>;
+  if (detailQ.isPending) return <Loading />;
   if (detailQ.isError) return <ErrorCard err={detailQ.error} onRetry={() => void detailQ.refetch()} />;
   const d = detailQ.data;
   if (d.status) {
@@ -176,7 +177,7 @@ function Results({ runId }: { runId: string }) {
 function ComparePanel({ ids }: { ids: string[] }) {
   const q = useQuery({ queryKey: ["v1", "bt", "cmp", ids.join(",")], queryFn: () => v1.compareBacktests(ids), enabled: ids.length >= 2 });
   if (ids.length < 2) return null;
-  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   const keys = Array.from(new Set(q.data.items.flatMap((i) => Object.keys(i.metrics ?? {})))).filter((k) =>
     q.data.items.some((i) => ["number", "string"].includes(typeof (i.metrics ?? {})[k])),
@@ -352,7 +353,7 @@ export function BacktestLabView() {
       <div className="panel">
         <div className="panel-head"><span>BACKTEST LAB — SETUP</span><span className="muted">F4</span></div>
         <div className="panel-body stack">
-          {strategiesQ.isPending && <div className="mono muted">LOADING…</div>}
+          {strategiesQ.isPending && <Loading />}
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
           {noStrategies && (
             <div className="mono muted fs-chrome">
@@ -442,7 +443,7 @@ export function BacktestLabView() {
           <span className="muted mono fs-micro">select 2–6 to compare</span>
         </div>
         <div className="panel-body" style={{ overflow: "auto" }}>
-          {historyQ.isPending && <div className="mono muted">LOADING…</div>}
+          {historyQ.isPending && <Loading />}
           {historyQ.isError && <ErrorCard err={historyQ.error} onRetry={() => void historyQ.refetch()} />}
           {historyQ.data && historyQ.data.items.length === 0 && (
             <div className="mono muted">No runs yet — configure your first backtest.</div>

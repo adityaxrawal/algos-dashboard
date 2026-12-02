@@ -15,8 +15,8 @@
   --border-bright: #3a3a3a;
 
   --text-primary: #e8e8e8;
-  --text-muted: #8a8a8a;
-  --text-dim: #5a5a5a;
+  --text-muted: #9a9a9a;
+  --text-dim: #868686;
 
   --amber: #ff9500;
   --amber-dim: rgba(255, 149, 0, 0.14);
@@ -1218,7 +1218,13 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 .attention-list li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; min-width: 0; }
 .session-row { justify-content: space-between; }
 .session-next { min-width: 90px; text-align: right; }
-@media (max-width: 1100px) { .monitor-grid { grid-template-columns: minmax(0, 1fr); } .monitor-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) {
+  /* single column: the "needs attention" panel (first in the rail) is hoisted above every table */
+  .monitor-grid { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .monitor-main, .monitor-rail { display: contents; }
+  .monitor-rail > :first-child { order: -1; }
+  .monitor-pair { grid-template-columns: minmax(0, 1fr); }
+}
 /* panels keep natural height and the page scrolls (a shrunk panel hides its rows under the next one) */
 .monitor > *, .monitor-grid, .monitor-main > *, .monitor-rail > * { flex-shrink: 0; }
 
@@ -1255,3 +1261,15 @@ kbd { border: 1px solid var(--border-bright); padding: 0 5px; font-family: var(-
 .pipe-todo .pipe-label, .pipe-unknown .pipe-label { color: var(--text-muted); }
 .pipe-step .btn { align-self: flex-start; }
 @media (max-width: 900px) { .pipe { grid-template-columns: minmax(0, 1fr); } .pipe-step { margin-left: 0; margin-top: -1px; } .pipe-detail { min-height: 0; } }
+
+/* ============================================================
+   Polish — redesign P5
+   ============================================================ */
+.loading-note { padding: var(--sp-2) 0; }
+/* one visible keyboard focus ring everywhere (inputs previously only changed border colour) */
+.input:focus-visible, .select:focus-visible, .textarea:focus-visible, a:focus-visible, .cmd-trigger:focus-visible, .strip-btn:focus-visible, .foot-link:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: 1px;
+}
+tr.clickable:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; } }

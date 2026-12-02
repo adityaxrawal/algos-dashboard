@@ -9,6 +9,7 @@ import { useUrlState } from "../hooks/useUrlState";
 import { useTerminalStore } from "../store/terminalStore";
 import { Headroom } from "./blotter/Headroom";
 import { OrderDrawer } from "./blotter/OrderDrawer";
+import { Loading } from "../components/ui/States";
 
 /**
  * Blotter & Risk (F5) — DASHBOARD_SPEC §9/§10 on ORD-01..03, RSK-01..05.
@@ -75,7 +76,7 @@ function Blotter() {
         <div className="panel-body" style={{ overflow: "auto", maxHeight: 340 }}>
           {rangeBad && <div className="mono neg">Date range must be ≤ 1 year.</div>}
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
-          {q.isPending && <div className="mono muted">LOADING…</div>}
+          {q.isPending && <Loading />}
           {q.isSuccess && rows.length === 0 && <div className="mono muted">NO ORDERS MATCH THE FILTERS.</div>}
           {rows.length > 0 && (
             <table className="term-table">

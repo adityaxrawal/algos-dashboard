@@ -38,6 +38,13 @@ control); every F-key and the backtick still open the same screen as before and 
 palette, `?` the key help. The browser tab title follows the screen. The old left rail and mobile bottom bar are gone; the mode
 and screen tabs scroll on narrow screens.
 
+**Accessibility & polish.** Every text colour token meets WCAG AA (4.5:1) on every surface — enforced by a unit test that reads
+the real `styles.css` tokens (and a second test pins the chart palette to the same tokens). One visible focus ring for
+buttons, inputs, tabs and clickable rows; clickable Monitor rows are keyboard-activatable (Enter/Space); loading uses `role="status"`,
+errors `role="alert"`, the footer status line is `aria-live`; animations stop under `prefers-reduced-motion`. **Density**
+(comfortable / compact) is toggled in the SYS popover and persisted in `localStorage`. Loading and empty states are the shared
+`Loading` / `Empty` components. On narrow screens the Monitor puts "Needs attention" above the tables.
+
 | Key | Page | Main API |
 |---|---|---|
 | ` | Monitor cockpit (landing page) | DEP-01/10, ORD-01, RSK-01/05, BRK reconciliation, MKT-01 |

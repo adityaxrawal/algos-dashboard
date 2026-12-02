@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### UI redesign P0–P5 (frontend + one additive endpoint)
+
+- **Monitor cockpit** is now the landing page: P&L (paper / live), exposure, positions, working orders, fills, a
+  needs-attention list, risk headroom, NSE session clock. Row click opens the deployment on Fleet.
+- **Persistent chrome**: trading strip (P&L, exposure, worst risk gauge, kill, broker, IST clock), index strip
+  (NIFTY / BANKNIFTY / INDIA VIX), red live and kill-switch banners on every screen, status bar (RT age, API latency).
+- **Navigation**: four modes (Monitor / Build / Data / System) with numbered screens; every F-key still works. Side rail
+  and mobile bottom bar removed.
+- **Strategy pipeline** panel: backtest → research → paper (n/20) → review → live, from existing API facts only.
+- **API**: `MKT-01 GET /api/v1/market/indices` (Dhan `marketfeed/ohlc` on `IDX_I`, 5 s cache, decimal strings).
+- **Quality**: Decimal-exact money sums in the UI (no float), WCAG AA contrast test on the real tokens, compact density,
+  keyboard-activatable rows, shared Loading/Empty/Error states, 161 inline styles → utility classes.
+- Plan and rationale: `docs/project/ui-redesign-plan.md`. Fincept Terminal (AGPL-3.0) was used for layout ideas only; no
+  code or assets were copied.
+
 ### M6 + remaining spec items (built; live path verified on the fake Dhan only)
 
 - **Live trading**: `LiveWorker` (isolated thread + `DhanBroker` through the shared limiter); start requires

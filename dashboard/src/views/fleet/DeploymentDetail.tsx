@@ -8,6 +8,7 @@ import { ErrorCard } from "../../components/terminal/QueryStates";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { EquityChart } from "../backtest/EquityChart";
 import { DriftTab } from "./DriftTab";
+import { Loading } from "../../components/ui/States";
 
 type Tab = "overview" | "positions" | "orders" | "pnl" | "drift" | "logs";
 const TABS: Tab[] = ["overview", "positions", "orders", "pnl", "drift", "logs"];
@@ -76,7 +77,7 @@ function Positions({ id, flattenable }: { id: string; flattenable: boolean }) {
     onError: (e) => showToast(formatError(e), "err"),
   });
   const q = useQuery({ queryKey: depKeys.positions(id), queryFn: () => v1.deploymentPositions(id), refetchInterval: 15_000 });
-  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   if (q.data.items.length === 0) return <div className="mono muted">NO OPEN POSITIONS.</div>;
   return (
@@ -113,7 +114,7 @@ function Orders({ id }: { id: string }) {
     onError: (e) => showToast(formatError(e), "err"),
   });
   const q = useQuery({ queryKey: depKeys.orders(id), queryFn: () => v1.deploymentOrders(id, { limit: 100 }), refetchInterval: 15_000 });
-  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   if (q.data.items.length === 0) return <div className="mono muted">NO ORDERS YET.</div>;
   return (
@@ -149,7 +150,7 @@ function Orders({ id }: { id: string }) {
 
 function Pnl({ id, live }: { id: string; live: boolean }) {
   const q = useQuery({ queryKey: depKeys.pnl(id), queryFn: () => v1.deploymentPnl(id), refetchInterval: live ? 20_000 : false });
-  if (q.isPending) return <div className="mono muted">LOADING…</div>;
+  if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
   return (

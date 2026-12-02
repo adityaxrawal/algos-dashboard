@@ -85,7 +85,8 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   const mrow = page.locator(".monitor .term-table tr", { hasText: "reference-sma" }).first();
   await expect(mrow).toContainText("RUNNING");
   await expect(page.locator(".monitor .kpi-label", { hasText: "PAPER P&L" })).toBeVisible();
-  await mrow.click();
+  await mrow.focus(); // P5: rows are keyboard-reachable — Enter activates like a click
+  await page.keyboard.press("Enter");
   await expect(page.locator(".panel-head", { hasText: "DEPLOYMENTS" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "POSITIONS", exact: true })).toBeVisible(); // detail opened by the deep link
   // detail tabs render with live data paths

@@ -10,6 +10,7 @@ import { useTerminalStore } from "../store/terminalStore";
 import type { BarPoint } from "../types/terminal";
 import { fmtNum } from "../utils/format";
 import { DataIntegrityPanel } from "./DataIntegrityPanel";
+import { Loading } from "../components/ui/States";
 
 /**
  * Market Data manager (F6) — docs/guides/dashboard.md page 4:
@@ -205,7 +206,7 @@ export function DataPipelineView() {
           </div>
         </div>
         <div className="panel-body">
-          {coverageQ.isPending && <div className="mono muted">LOADING…</div>}
+          {coverageQ.isPending && <Loading />}
           {coverageQ.isError && <ErrorCard err={coverageQ.error} onRetry={() => void coverageQ.refetch()} />}
           {coverageQ.data && coverageRows.syms.length === 0 && (
             <div className="mono muted">NO DATA — queue an ingest below, or run an instrument sync.</div>
@@ -455,7 +456,7 @@ export function DataPipelineView() {
           {chSym.trim().length === 0 && (
             <div className="mono muted" style={{ padding: 12 }}>PICK A SYMBOL (coverage cell click works).</div>
           )}
-          {candlesQ.isPending && chSym && <div className="mono muted" style={{ padding: 12 }}>LOADING…</div>}
+          {candlesQ.isPending && chSym && <Loading />}
           {candlesQ.isError && <div style={{ padding: 12 }}><ErrorCard err={candlesQ.error} onRetry={() => void candlesQ.refetch()} /></div>}
           {candlesQ.data && chartBars.length === 0 && (
             <div className="mono muted" style={{ padding: 12 }}>NO CANDLES for {chSym}/{chTf}.</div>

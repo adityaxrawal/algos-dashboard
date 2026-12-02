@@ -1,6 +1,12 @@
 # UI redesign plan (draft, 2026-12-02)
 
-Status: **proposal, nothing implemented.** Scope: `dashboard/` only. No backend, API or migration changes unless a phase says so.
+Status: **P0–P5 implemented (2026-12-02), one commit per phase on `dev`.** Scope was `dashboard/` plus one additive endpoint
+(`MKT-01`, the index strip — the owner chose Dhan as the source). No migrations.
+
+Owner decisions: index strip from Dhan (new `MKT-01`); Monitor cockpit is always the landing page; P&L = realized + unrealized,
+paper and live separate (no since-open "day P&L"); dark theme only; no drag/resize widgets; F-keys kept as aliases.
+Deviations from the draft below: Fleet cards are unchanged (the cockpit table carries P&L instead); the right rail has no
+"alerts" feed beyond risk events and the needs-attention list; the density toggle lives in the SYS popover.
 
 ## 1. Where we are
 

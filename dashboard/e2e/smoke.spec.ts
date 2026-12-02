@@ -63,3 +63,17 @@ test("P3: four modes with numbered screens; digits switch screen, F-keys still w
   // screen titles follow the screen
   await expect(page).toHaveTitle(/BLOTTER & RISK · ALGOD/);
 });
+
+test("P5: density toggle applies, persists across reload, and toggles back", async ({ page }) => {
+  await page.goto("/");
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-density", "comfortable");
+  await page.getByRole("button", { name: /^SYS/ }).click();
+  await page.getByRole("button", { name: "COMFORTABLE" }).click();
+  await expect(html).toHaveAttribute("data-density", "compact");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-density", "compact");
+  await page.getByRole("button", { name: /^SYS/ }).click();
+  await page.getByRole("button", { name: "COMPACT" }).click();
+  await expect(html).toHaveAttribute("data-density", "comfortable");
+});

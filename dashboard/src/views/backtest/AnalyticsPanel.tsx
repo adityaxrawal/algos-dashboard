@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { sparkPoints, zeroLineY } from "./spark";
+import { Loading } from "../../components/ui/States";
 
 const n = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
 const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
@@ -52,7 +53,7 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
         </label>
         {!ok && <span className="mono muted">2–500</span>}
       </div>
-      {q.isPending && ok && <div className="mono muted">LOADING…</div>}
+      {q.isPending && ok && <Loading />}
       {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
       {a && (
         <>

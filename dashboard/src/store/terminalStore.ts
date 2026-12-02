@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, formatError } from "../api/client";
 import { v1 } from "../api/v1";
 import type { StreamFrame } from "../api/v1";
+import { loadDensity, nextDensity, saveDensity, type Density } from "../utils/density";
 import type {
   DhanStatus,
   DurableEventDTO,
@@ -19,6 +20,8 @@ interface TerminalStore {
   workspace: WorkspaceId;
   commandOpen: boolean;
   helpOpen: boolean;
+  density: Density;
+  toggleDensity: () => void;
   killModalOpen: boolean;
 
   health: HealthDTO | null;
@@ -67,6 +70,13 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   focusDeploymentId: null,
   commandOpen: false,
   helpOpen: false,
+  density: loadDensity(),
+  toggleDensity: () =>
+    set((s) => {
+      const density = nextDensity(s.density);
+      saveDensity(density);
+      return { density };
+    }),
   killModalOpen: false,
 
   health: null,

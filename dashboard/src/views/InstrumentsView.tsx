@@ -5,6 +5,7 @@ import { formatError } from "../api/client";
 import { v1, type InstrumentV1 } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { useTerminalStore } from "../store/terminalStore";
+import { Loading } from "../components/ui/States";
 
 /**
  * Instruments & watchlists (DASHBOARD_SPEC page 3): master sync, symbol/name
@@ -171,7 +172,7 @@ export function InstrumentsView() {
                 CREATE
               </button>
             </div>
-            {wlQ.isPending && <div className="mono muted">LOADING…</div>}
+            {wlQ.isPending && <Loading />}
             {wlQ.isError && <ErrorCard err={wlQ.error} onRetry={() => void wlQ.refetch()} />}
             {wlQ.data && wlQ.data.items.length === 0 && (
               <div className="mono muted">NO WATCHLISTS YET.</div>

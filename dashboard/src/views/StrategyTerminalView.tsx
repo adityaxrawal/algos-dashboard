@@ -9,6 +9,7 @@ import { useTerminalStore } from "../store/terminalStore";
 import { SchemaForm } from "./backtest/SchemaForm";
 import { PipelinePanel } from "./strategy/PipelinePanel";
 import type { WorkspaceId } from "../types/terminal";
+import { Loading } from "../components/ui/States";
 
 /** Strategy library (F2) — STR-01..07 + the promotion gate (20 paper sessions + approved review before live). */
 
@@ -114,7 +115,7 @@ export function StrategyTerminalView() {
       <div className="panel">
         <div className="panel-head"><span>STRATEGY LIBRARY</span><span className="muted">F2</span></div>
         <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {q.isPending && <div className="mono muted">LOADING…</div>}
+          {q.isPending && <Loading />}
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
           {q.isSuccess && q.data.items.length === 0 && (
             <div className="mono muted" style={{ fontSize: "var(--fs-chrome)", lineHeight: 1.6 }}>

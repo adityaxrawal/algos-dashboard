@@ -11,6 +11,7 @@ import { CreateDeployment } from "./fleet/CreateDeployment";
 import { LiveStartDialog } from "./fleet/LiveStartDialog";
 import { StopDialog } from "./fleet/StopDialog";
 import { DeploymentDetail } from "./fleet/DeploymentDetail";
+import { Loading } from "../components/ui/States";
 
 /**
  * Deployments (F1) — DASHBOARD_SPEC §7/§8 on DEP-01..11 + RT-01: paper, and live behind the typed pre-flight gate.
@@ -127,7 +128,7 @@ export function FleetView() {
             <div className="kpi-box"><div className="kpi-label">ACTIVE CAPITAL ₹</div><div className="kpi-val">{capital.toLocaleString("en-IN")}</div></div>
             <div className="kpi-box"><div className="kpi-label">KILL SWITCH</div><div className={`kpi-val ${ks?.engaged ? "neg" : "pos"}`}>{ks?.engaged ? "ENGAGED" : "OFF"}</div></div>
           </div>
-          {listQ.isPending && <div className="mono muted">LOADING…</div>}
+          {listQ.isPending && <Loading />}
           {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
           {listQ.isSuccess && items.length === 0 && (
             <div className="mono muted fs-chrome">No deployments yet — create one with “+ NEW”.</div>

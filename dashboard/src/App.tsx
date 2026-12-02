@@ -25,6 +25,10 @@ import { StrategyTerminalView } from "./views/StrategyTerminalView";
 
 function App() {
   useDeploymentStream(); // RT-01: deployment/positions/pnl/orders → query caches
+  const density = useTerminalStore((s) => s.density);
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+  }, [density]);
   const workspace = useTerminalStore((s) => s.workspace);
   const setWorkspace = useTerminalStore((s) => s.setWorkspace);
   const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
