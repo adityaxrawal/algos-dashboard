@@ -1260,6 +1260,12 @@ tr.clickable:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1p
 .hg-cell > .stack { gap: var(--sp-3); }
 .hg-cell > .stack > .panel { flex: 0 0 auto; }
 .hg-cell > .stack > .panel:last-child { flex: 1 1 auto; }
+/* Panels in a grid cell are content-height: a flex-basis of 0 (the default for .table-wrap / .panel-body) would collapse tables to their header.
+   Tall tables scroll inside the panel instead of stretching the page. */
+.hgrid .panel { min-height: min-content; }
+.hgrid .table-wrap { flex: 0 1 auto; max-height: 420px; }
+.hgrid .panel-body { flex: 0 1 auto; }
+.hg-cell > :last-child .panel-body, .hg-cell > :last-child > .panel-body { flex: 1 1 auto; }
 .hg-c3 { grid-column: span 3; }
 .hg-c4 { grid-column: span 4; }
 .hg-c5 { grid-column: span 5; }

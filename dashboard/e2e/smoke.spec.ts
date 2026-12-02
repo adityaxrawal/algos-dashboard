@@ -125,3 +125,21 @@ test("P5: Monitor cockpit on a phone — one column, full-width panels, no page-
   await expect(page.locator(".monitor .hgrid .panel-head", { hasText: "RISK HEADROOM" })).toBeInViewport();
   await ctx.close();
 });
+
+test("grid panels keep their content visible: no table or panel body collapsed to its header on any screen", async ({ page }) => {
+  await page.goto("/");
+  for (const key of ["`", "F1", "F5", "F11", "F9", "F2", "F4", "F12", "F3", "F6", "F7", "F10", "F8"]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(500);
+    const collapsed = await page.evaluate(() =>
+      [...document.querySelectorAll(".term-main .table-wrap, .term-main .panel-body")]
+        .filter((e) => {
+          const el = e as HTMLElement;
+          const hasContent = (el.textContent ?? "").trim().length > 0 || el.querySelector("tbody tr");
+          return hasContent && el.getBoundingClientRect().height < 20; // a body that is only padding, or a table squeezed away
+        })
+        .map((e) => `${(e as HTMLElement).className}: ${(e.textContent ?? "").slice(0, 30)}`),
+    );
+    expect(collapsed, `screen ${key}`).toEqual([]);
+  }
+});

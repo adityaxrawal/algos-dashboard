@@ -341,7 +341,7 @@ export function DataPipelineView() {
         </div>
       </HCell>
       <HCell span={8}>
-      <div className="panel u-minh-360px u-d-flex u-fd-column">
+      <div className="panel u-d-flex u-fd-column">
         <div className="panel-head">
           <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
           <div className="row">
@@ -356,7 +356,7 @@ export function DataPipelineView() {
             </select>
           </div>
         </div>
-        <div className="panel-body chart-fill u-p-0 u-flex-1 u-minh-300px">
+        <div className={`panel-body chart-fill u-p-0 u-flex-1${chSym.trim() ? " u-minh-300px" : ""}`}>
           {chSym.trim().length === 0 && (
             <div className="mono muted u-p-12px">PICK A SYMBOL (coverage cell click works).</div>
           )}
