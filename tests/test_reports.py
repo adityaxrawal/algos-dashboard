@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 
 import pytest
@@ -86,7 +86,7 @@ def test_sending_queues_one_html_email_and_is_idempotent_per_day(db, tmp_path):
     again = reports.send_report(db, settings, date(2026, 12, 1), "daily")
     assert first["queued"] is True and again["queued"] is False  # same report twice = one email
     sent: list[EmailMessage] = []
-    out = AlertOutbox(db, settings).flush(transport=lambda cfg, msg: sent.append(msg), now=datetime(2026, 12, 2, tzinfo=timezone.utc), recipients=["me@example.com"])
+    out = AlertOutbox(db, settings).flush(transport=lambda cfg, msg: sent.append(msg), now=datetime.now(timezone.utc) + timedelta(days=1), recipients=["me@example.com"])  # send_report enqueues at the real clock; flush must be later than that, whatever today is
     assert out["sent"] == 1
     msg = sent[0]
     assert msg.is_multipart() and "Daily report" in msg["Subject"]
