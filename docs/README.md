@@ -20,5 +20,5 @@ contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔
 | **Reference** | [Dhan integration](reference/dhan-integration.md) | you touch the broker adapter |
 | | [Dhan API docs (vendored)](reference/dhan-api-docs.md) | you need Dhan's own documentation (third-party, unmodified) |
 
-Repository-level files: [README](../README.md) · [CHANGELOG](../CHANGELOG.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
-[SECURITY](../SECURITY.md).
+Repository-level files: [README](../README.md) · [CHANGELOG](CHANGELOG.md) · [CONTRIBUTING](CONTRIBUTING.md) ·
+[SECURITY](SECURITY.md).

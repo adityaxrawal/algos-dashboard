@@ -68,7 +68,7 @@ Start at [docs/README.md](docs/README.md). Highlights: [project status](docs/pro
 what is not) · [architecture](docs/architecture/overview.md) · [API reference](docs/api/reference.md) ·
 [dashboard guide](docs/guides/dashboard.md) · [strategy plugins](docs/guides/strategy-plugins.md) ·
 [runbook](docs/operations/runbook.md) · [decisions](docs/architecture/decisions/README.md). Also:
-[CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md), [CHANGELOG](CHANGELOG.md).
+[CONTRIBUTING](docs/CONTRIBUTING.md), [SECURITY](docs/SECURITY.md), [CHANGELOG](docs/CHANGELOG.md).
 
 ## Testing
 
@@ -86,7 +86,7 @@ Tests run fully offline against synthetic data and an in-process fake Dhan — n
 - Paper first. Live needs `LIVE_TRADING_ENABLED=true`, an all-green pre-flight, a typed confirmation and a one-time
   token, an approved promotion review (20 paper sessions), and starts at minimum size — see
   [ADR 0003](docs/architecture/decisions/0003-live-start-gate.md) and the [runbook](docs/operations/runbook.md).
-- Secrets live in `.env` (gitignored); the API never returns them. See [SECURITY.md](SECURITY.md).
+- Secrets live in `.env` (gitignored); the API never returns them. See [SECURITY.md](docs/SECURITY.md).
 - Dhan order APIs require a **static IP whitelist**; `algod preflight` and the live pre-flight check it.
 
 ## License

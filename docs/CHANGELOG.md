@@ -14,7 +14,7 @@
 - **API**: `MKT-01 GET /api/v1/market/indices` (Dhan `marketfeed/ohlc` on `IDX_I`, 5 s cache, decimal strings).
 - **Quality**: Decimal-exact money sums in the UI (no float), WCAG AA contrast test on the real tokens, compact density,
   keyboard-activatable rows, shared Loading/Empty/Error states, 161 inline styles → utility classes.
-- Plan and rationale: `docs/project/ui-redesign-plan.md`. Fincept Terminal (AGPL-3.0) was used for layout ideas only; no
+- The plan doc was removed once fully implemented (see git history). Fincept Terminal (AGPL-3.0) was used for layout ideas only; no
   code or assets were copied.
 
 ### M6 + remaining spec items (built; live path verified on the fake Dhan only)
@@ -44,7 +44,7 @@
 - **Tooling/CI**: Vitest, Playwright (isolated seeded stack, fake Dhan only), OpenAPI-generated TS types, CI checks
   (strategy-agnostic, OpenAPI drift, audits advisory). pytest still runs locally only (`/tests` untracked).
 - **Docs restructured** to a standard layout: `docs/{project,architecture(+decisions/ADRs),api,guides,operations,development,reference}`,
-  new runbook, testing guide, 8 ADRs, root `CONTRIBUTING.md` and `SECURITY.md`; superseded specs, per-milestone reports
+  new runbook, testing guide, 8 ADRs, `CONTRIBUTING.md` and `SECURITY.md`; superseded specs, per-milestone reports
   and `checkpoint.md` removed (backup: `backups/docs-archive-20261201.tar.gz`, untracked).
 
 Suite: 267 backend tests, 3 Vitest, 8 Playwright flows.
