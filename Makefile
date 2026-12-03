@@ -82,7 +82,11 @@ verify-all: verify ui-build
 
 # --- Market data (docs/operations/commands.md) ------------------------------------------------------------------
 # Every command is safe to re-run: stored days are skipped, failed or missing days are retried.
-# Output goes to data/logs/<command>-<date>.log. The Mac is kept awake while a command runs.
+# Output is shown on screen and saved to data/logs/<command>-<date>.log. The Mac is kept awake while a command runs.
+# pipefail: a failed command still fails `make` even though its output goes through tee.
+SHELL := /bin/bash
+.SHELLFLAGS := -o pipefail -c
+export PYTHONUNBUFFERED := 1
 
 .PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-everything
 
@@ -116,7 +120,7 @@ data-update:
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from $(WEEK_AGO); \
-	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY)' > $(LOG) 2>&1
+	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY)' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-nse:
@@ -127,7 +131,7 @@ data-nse:
 	  $(ALGOD) nse-fetch bhavcopy --from 2019-10-01 --to $(TODAY); \
 	  $(ALGOD) nse-fetch delivery_mto --from 2002-01-01 --to $(TODAY); \
 	  $(ALGOD) nse-fetch fo_ban --from 2008-01-01 --to $(TOMORROW); \
-	  $(ALGOD) nse-fetch bhavcopy_legacy --from 1995-01-01 --to 2024-07-05' > $(LOG) 2>&1
+	  $(ALGOD) nse-fetch bhavcopy_legacy --from 1995-01-01 --to 2024-07-05' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-dhan:
@@ -136,12 +140,12 @@ data-dhan:
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from 1990-01-01; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from 2000-01-01; \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from 1990-01-01; \
-	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01' > $(LOG) 2>&1
+	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-releases:
 	@mkdir -p data/logs
-	$(AWAKE) $(ALGOD) constituents-scan --from 2005-01-01 --to $(TODAY) > $(LOG) 2>&1
+	$(AWAKE) $(ALGOD) constituents-scan --from 2005-01-01 --to $(TODAY) 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-universe:
@@ -151,7 +155,7 @@ data-universe:
 	  $(ALGOD) constituents-snapshot nifty500; \
 	  $(ALGOD) dhan-ids nifty500 > /dev/null; \
 	  $(ALGOD) constituents-extract nifty500 --names "Nifty 500" "CNX 500" "S&P CNX 500"; \
-	  $(ALGOD) constituents-check nifty500' 2>&1 | tee $(LOG)
+	  $(ALGOD) constituents-check nifty500' 2>&1 | tee -a $(LOG)
 
 data-check:
 	@mkdir -p data/reports
@@ -162,7 +166,7 @@ data-check:
 	  $(ALGOD) nse-holidays --from 2001-01-01 --to $(TODAY); \
 	  $(ALGOD) index-close-check --symbol NIFTY --from 2012-06-01 --to $(TODAY); \
 	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY)' \
-	  > data/reports/data-check-$(TODAY).txt 2>&1
+	  2>&1 | tee data/reports/data-check-$(TODAY).txt
 	@echo "report: data/reports/data-check-$(TODAY).txt"
 
 data-everything: data-nse data-dhan data-releases data-check

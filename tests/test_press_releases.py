@@ -89,7 +89,7 @@ def test_cli_extract_writes_draft_and_review_files_not_the_change_log(tmp_path, 
     assert not (base / "changes.csv").exists()
 
 
-def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path):
+def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path, caplog):
     from algo_dashboard.clock import SimulatedClock
     from algo_dashboard.data.constituents import scan_press_releases
 
@@ -104,10 +104,12 @@ def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path):
             return 200, (pdf if "04102024" in url else b"<html>not found</html>")
 
     f = Fetch()
+    caplog.set_level("INFO", logger="algo_dashboard.data.constituents")
     res = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
     assert res == {"scanned": 3, "pdfs": 1, "errors": 0}
     assert (tmp_path / "ind_prs04102024.pdf").read_bytes() == pdf
     assert "IDFC" in (tmp_path / "ind_prs04102024.txt").read_text()
+    assert "press release 2024-10-04: pdf" in caplog.text  # progress is visible while it runs
     again = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
     assert again["scanned"] == 0 and len(f.calls) == 3
 

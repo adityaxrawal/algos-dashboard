@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -323,6 +324,8 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
     return PressReleaseExtract(changes, review)
 
 
+log = logging.getLogger(__name__)
+
 PRESS_RELEASE_URL = "https://www.niftyindices.com/Press_Release/ind_prs{ddmmyyyy}.pdf"
 
 
@@ -359,8 +362,9 @@ def scan_press_releases(
         if key not in done:
             try:
                 _status, body = fetcher.get(PRESS_RELEASE_URL.format(ddmmyyyy=key))
-            except (requests.RequestException, OSError):
+            except (requests.RequestException, OSError) as exc:
                 counts["errors"] += 1
+                log.warning("press release %s: error %s (retried next run)", d, type(exc).__name__)
             else:
                 if body[:4] == b"%PDF":
                     (out / f"ind_prs{key}.pdf").write_bytes(body)
@@ -370,9 +374,12 @@ def scan_press_releases(
                         text = f"<<text extraction failed: {exc}>>"
                     (out / f"ind_prs{key}.txt").write_text(text)
                     counts["pdfs"] += 1
+                    log.info("press release %s: pdf", d)
                 with done_file.open("a") as fh:
                     fh.write(key + "\n")
                 counts["scanned"] += 1
+                if d.day == 1:
+                    log.info("press releases: scanned back to %s (%d new PDFs this run)", d, counts["pdfs"])
             if delay_s:
                 clock.sleep(delay_s)
         d -= timedelta(days=1)

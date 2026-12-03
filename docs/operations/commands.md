@@ -34,7 +34,8 @@ The database is one SQLite file, `data/algo.db`. There is no separate database s
 ## Market data
 
 Every data command is **safe to re-run**: days already stored are skipped and failed or
-missing days are retried. Each writes a log to `data/logs/<command>-<date>.log` and keeps the Mac awake while it runs.
+missing days are retried. Progress is shown on screen and also appended to `data/logs/<command>-<date>.log`; the Mac is kept awake while a
+command runs.
 `make data-help` prints just this list.
 
 | Command | What it does | Time |
