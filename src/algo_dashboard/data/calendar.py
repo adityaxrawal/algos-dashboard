@@ -126,6 +126,9 @@ ALL_NSE_HOLIDAYS: dict[date, str] = {
 
 # Special sessions (DR sessions, Budget weekend sessions, Muhurat Trading)
 DEFAULT_SPECIAL_SESSIONS: dict[date, tuple[time, time, str]] = {
+    date(2021, 11, 4): (time(18, 15), time(19, 15), "Muhurat Trading 2021 (time unverified: before Dhan's 5-year minute history)"),
+    date(2022, 10, 24): (time(18, 15), time(19, 15), "Muhurat Trading 2022 (time from Dhan 1-min bars)"),
+    date(2023, 11, 12): (time(18, 15), time(19, 15), "Muhurat Trading 2023 (time from Dhan 1-min bars)"),
     date(2024, 1, 20): (time(9, 15), time(15, 30), "Special Live Session"),
     date(2024, 3, 2): (time(9, 15), time(12, 30), "DR Special Live Session"),
     date(2024, 5, 18): (time(9, 15), time(12, 30), "DR Special Live Session"),

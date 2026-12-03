@@ -75,6 +75,14 @@ def sanitize_intraday_frame(
     f = ensure_ist_index(frame)
     t = f.index.time
     keep = (t >= session_open) & (t <= session_close)
+    # Special sessions (Muhurat, evening) are kept inside their own calendar window.
+    from .calendar import DEFAULT_SPECIAL_SESSIONS
+
+    days = f.index.date
+    for day, (sp_open, sp_close, _label) in DEFAULT_SPECIAL_SESSIONS.items():
+        on_day = days == day
+        if on_day.any():
+            keep |= on_day & (t >= sp_open) & (t <= sp_close)
     mins = f.index.hour * 60 + f.index.minute
     keep &= (mins % tf_min == 0) & (f.index.second == 0)
     return f.loc[keep]
