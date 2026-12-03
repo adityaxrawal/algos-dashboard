@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-02 · branch `dev` · backend 586 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-03 · branch `dev` · backend 663 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
@@ -14,6 +14,7 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M6 live trading, kill switch, first plugin | built and tested against the **fake Dhan only** |
 | M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
 | M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
+| M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; quant system track M18–M23 next — see [quant system requirements](quant-system-requirements.md) |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
@@ -51,6 +52,13 @@ from secondary sources, flagged unverified.
    pip-audit/npm-audit). `tests/` and `docs/` are tracked since 2026-12-01.
 6. F&O in PAPER/LIVE is built (M16; fake Dhan only): contracts from the Dhan master, option-chain OI/IV, short-option margin, expiry exits. Not built: Greeks/payoff screens; auto-adopting a held contract that left the strike window after a restart. F&O reference data (lot sizes, expiry rules) can now be cross-checked against the Dhan master (F8 → FNO → VERIFY NOW) for CURRENT values; earlier history stays UNVERIFIED until confirmed against NSE circulars.
    (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
+
+7. **M17 research data — needs the owner.** (a) Run `algod index-close-check` after fetching real NIFTY daily bars
+   (QS-DATA-07, open question 1). (b) Type NIFTY 500 / NIFTY 200 changes from NSE Indices press releases into
+   `data/nse/constituents/<slug>/changes.csv`; until then universe history starts at the first snapshot.
+   (c) Holidays 2021–2023 and four special closures (2024-01-22, 2024-05-20, 2024-11-20, 2026-01-15) were derived
+   from the NSE archive on 2026-12-03, not read from circulars; Muhurat sessions of 2021–2023 are not in the calendar.
+   (d) NSE served an Excel file for the 2022-08-08 bhavcopy; that day has no delivery data.
 
 ## Known caveats
 

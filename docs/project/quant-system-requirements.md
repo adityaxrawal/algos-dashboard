@@ -260,7 +260,7 @@ M21 can run in parallel with M20 research but must be done before any strategy g
 ## 10. Open questions
 
 1. Does the Dhan NIFTY daily close match NSE's official closing value on expiry days? (QS-DATA-07)
-2. Why are expiry-day option bars missing for 2026-11-24, and for how many other expiries? (QS-DATA-04)
+2. ~~Why are expiry-day option bars missing for 2026-11-24?~~ **Answered (M17):** 2026-11-24 was an NSE holiday (the archive logs it `no_session`), so that expiry moved to the previous trading day. Still to check in M19: other expiries for bars missing on real sessions. (QS-DATA-04)
 3. Bias from missing delisted names: how many universe members over 2021–2026 have no Dhan history? (QS-DATA-02)
 4. Dhan `algoId` and static-IP requirements for this account under the SEBI retail-algo framework. (QS-EXE-04)
 5. Tax treatment: delivery gains (capital gains) vs F&O (business income) — affects which sleeve is worth more after tax.
