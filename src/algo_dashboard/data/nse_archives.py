@@ -229,7 +229,7 @@ def parse_index_close(raw: bytes, trade_date: date) -> pd.DataFrame:
         raise ParseError("index close header not recognised")
     records = []
     for rec in reader:
-        _require_date(datetime.strptime(rec["Index Date"].strip(), "%d-%m-%Y").date(), trade_date, "index close")
+        _require_date(_parse_day(rec["Index Date"], ("%d-%m-%Y", "%d/%m/%Y")), trade_date, "index close")
         records.append(
             {dst: (rec[src].strip() if dst == "index_name" else _num(rec.get(src) or "")) for src, dst in _INDEX_COLUMNS.items()}
         )

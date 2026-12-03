@@ -410,3 +410,8 @@ def test_404s_outside_a_datasets_lifetime_do_not_make_holidays(archive):
     arc.ingest("participant_oi", date(2015, 1, 27))
     arc.ingest("bhavcopy", D)  # bhavcopy's first stored file is 2026-12-02, so its 2015 404 is outside its lifetime
     assert arc.derived_holidays(date(2015, 1, 1), date(2015, 1, 31)) == []
+
+
+def test_parse_index_close_2015_slash_dates():
+    df = na.parse_index_close(_b("ind_close_all_30042015.csv"), date(2015, 4, 30))
+    assert len(df) == 3 and df["close"].notna().all()

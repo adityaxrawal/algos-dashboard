@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..config import ensure_within, validate_safe_name
+from ..config import ensure_within, validate_safe_name, validate_symbol
 from .quality import (
     QualityReport,
     analyze_frame_quality,
@@ -62,7 +62,7 @@ class BarStore:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, symbol: str, timeframe: str) -> Path:
-        validate_safe_name(symbol, "symbol")
+        validate_symbol(symbol)
         validate_safe_name(timeframe, "timeframe")
         path = self.root / timeframe / f"{symbol}.parquet"
         return ensure_within(path, self.root)

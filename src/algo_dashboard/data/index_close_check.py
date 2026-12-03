@@ -2,6 +2,7 @@
 
 Index options settle against NSE's official closing value, so an F&O backtest that settles on Dhan's close is only
 right if the two agree. NSE's value comes from the ``index_close`` archive (``ind_close_all_DDMMYYYY.csv``).
+Index names change over time (Nifty 50 was "CNX Nifty" until Nov 2015, "S&P CNX Nifty" before), so pass every name.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ def compare_index_close(
     bars: BarStore,
     archive: NSEArchive,
     symbol: str,
-    index_name: str,
+    index_name: str | tuple[str, ...],
     start: date,
     end: date,
     *,
@@ -32,7 +33,8 @@ def compare_index_close(
     nse_rows = archive.load("index_close", start, end)
     nse: dict[str, float] = {}
     if not nse_rows.empty:
-        rows = nse_rows[nse_rows["index_name"].str.lower() == index_name.lower()]
+        names = {index_name.lower()} if isinstance(index_name, str) else {n.lower() for n in index_name}
+        rows = nse_rows[nse_rows["index_name"].str.lower().isin(names)]
         nse = {ts.date().isoformat(): float(c) for ts, c in zip(rows["trade_date"], rows["close"], strict=True)}
     both = sorted(set(dhan) & set(nse))
     mismatches = [
@@ -42,7 +44,7 @@ def compare_index_close(
     ]
     return {
         "symbol": symbol,
-        "index_name": index_name,
+        "index_name": index_name if isinstance(index_name, str) else list(index_name),
         "start": start.isoformat(),
         "end": end.isoformat(),
         "tolerance": tolerance,
