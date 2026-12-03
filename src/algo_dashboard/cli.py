@@ -10,6 +10,7 @@ Commands:
   nse-holidays    Weekdays the NSE archive proves were market holidays
   constituents-snapshot  Save today's NSE index constituent list
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -228,6 +229,14 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     )
 
 
+def cmd_index_close_check(args, settings: Settings) -> None:
+    from .data.index_close_check import compare_index_close
+
+    start, end = _date_range(args)
+    rep = compare_index_close(BarStore(settings.data_dir), _nse_archive(settings), args.symbol, args.index, start, end)
+    print(json.dumps(rep, indent=2))
+
+
 def cmd_db_init(args, settings: Settings) -> None:
     from .db import Database, current_schema_version
 
@@ -397,6 +406,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None)
     p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
     p.set_defaults(func=cmd_constituents_build)
+
+    p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
+    p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")
+    p.add_argument("--index", default="Nifty 50", help="index name in the NSE index_close archive")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_index_close_check)
 
     p = sub.add_parser("db-init", help="initialize/migrate SQLite WAL database")
     p.set_defaults(func=cmd_db_init)
