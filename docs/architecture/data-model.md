@@ -1,7 +1,7 @@
 # Data model
 
 SQLite (WAL, `data/algo.db`) for state; parquet (`data/<timeframe>/<SYMBOL>.parquet`) for candles; JSON/CSV artifacts
-under `data/backtests/`. Migrations are append-only (`db/migrations.py`, currently v1–v10); money in SQLite is stored as
+under `data/backtests/`. Migrations are append-only (`db/migrations.py`, currently v1–v17); money in SQLite is stored as
 decimal TEXT where it crosses the API (capital, P&L snapshots, limits) and REAL only in legacy order/fill tables.
 
 ## Tables by migration
@@ -17,6 +17,12 @@ decimal TEXT where it crosses the API (capital, P&L snapshots, limits) and REAL 
 | 8 | `deployment_pnl`, `deployment_logs` | P&L series, per-deployment logs |
 | 9 | `strategy_presets` | named parameter sets |
 | 10 | `live_confirmations`, `paper_sessions`, `promotion_reviews` | one-time live tokens (hashed), qualifying-session tracking, promotion reviews |
+| 11 | `corporate_actions` | volume-basis adjustment factors (M11) |
+| 12 | `lot_sizes`, `expiry_rules` | F&O reference history (M12) |
+| 13 | `risk_limits` + `max_total_capital`, `max_symbol_concentration_pct` | portfolio limits (M13) |
+| 14–15 | `data_series` (created, then dropped) | removed alt-data store; kept in history (append-only) |
+| 16 | `nse_ingests` | one row per (NSE dataset, trade date): `status` ok / no_session / not_published / error, rows, raw-file SHA-256 (M17) |
+| 17 | `signal_versions` | signal registry: (signal id, version) → code hash, parameters, row count, date range (M17) |
 
 ## Key relations & rules
 
@@ -38,6 +44,11 @@ decimal TEXT where it crosses the API (capital, P&L snapshots, limits) and REAL 
 Candles: `open, high, low, close, volume` (+ `oi` when requested), UTC index. Backtest run `<run_id>`:
 `<id>-summary.json` (config, hashes, metrics, skip log), `-trades.csv`, `-equity.csv`, orders/fills diagnostics.
 `data_version_hash` covers exactly the bars the run read.
+
+Research data (M17): NSE archives raw `data/nse/<dataset>/raw/<date>.csv` and parsed
+`data/nse/<dataset>/parsed/<year>.parquet` (`trade_date`, dataset columns, `available_at` UTC); constituent snapshots
+and change log under `data/nse/constituents/<slug>/`; signals `data/signals/<id>/v<n>.parquet`
+(`date, symbol, value, available_at`). See the `quant-data` project skill.
 
 ## Retention
 

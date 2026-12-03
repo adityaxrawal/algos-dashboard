@@ -1,0 +1,163 @@
+"""M17 / QS-DATA-02, QS-DATA-06 — index constituents: snapshots + change log -> point-in-time universe."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from algo_dashboard.data import constituents as c
+from algo_dashboard.data.universe import PointInTimeUniverse
+
+FIX = Path(__file__).parent / "fixtures" / "nse_samples"
+
+
+def _list(*symbols: str) -> bytes:
+    rows = "".join(f"{s} Ltd.,Industry,{s},EQ,INE{s[:6]:0<6}01\n" for s in symbols)
+    return ("Company Name,Industry,Symbol,Series,ISIN Code\n" + rows).encode()
+
+
+def test_parse_constituent_list_reads_real_file():
+    df = c.parse_constituent_list((FIX / "ind_nifty500list.csv").read_bytes())
+    assert list(df.columns) == ["symbol", "company", "industry", "series", "isin"]
+    assert df["symbol"].iloc[0] == "360ONE" and len(df) == 5
+
+
+def test_parse_constituent_list_rejects_html():
+    with pytest.raises(c.ParseError):
+        c.parse_constituent_list((FIX / "not_found.html").read_bytes())
+
+
+def test_index_slug_is_validated(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    with pytest.raises(ValueError):
+        store.save_snapshot("../nifty", date(2026, 1, 1), _list("A"))
+
+
+def test_single_snapshot_without_changes_is_valid_from_its_date_only(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A", "B"))
+    res = store.build_universe("nifty50", start=date(2022, 1, 1), end=date(2026, 12, 31))
+    # Without a change log nothing is known before the snapshot: history starts at the snapshot, not at `start`.
+    assert res.coverage_from == date(2026, 6, 1)
+    assert set(res.frame["symbol"]) == {"A", "B"}
+    assert (res.frame["valid_from"] == date(2026, 6, 1)).all() and (res.frame["valid_to"] == date(2026, 12, 31)).all()
+
+
+def test_change_log_reconstructs_membership_before_the_snapshot(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A", "B", "NEW"))
+    store.save_changes(
+        "nifty50",
+        pd.DataFrame(
+            [
+                {"effective_date": "2024-03-28", "symbol": "NEW", "action": "add", "source": "prs 2024-02-23"},
+                {"effective_date": "2024-03-28", "symbol": "OLD", "action": "remove", "source": "prs 2024-02-23"},
+            ]
+        ),
+    )
+    res = store.build_universe("nifty50", start=date(2022, 1, 1), end=date(2026, 12, 31))
+    uni = res.frame.set_index("symbol")
+    assert uni.loc["OLD", "valid_from"] == date(2022, 1, 1) and uni.loc["OLD", "valid_to"] == date(2024, 3, 27)
+    assert uni.loc["NEW", "valid_from"] == date(2024, 3, 28)
+    assert uni.loc["A", "valid_from"] == date(2022, 1, 1)
+    assert res.coverage_from == date(2022, 1, 1) and res.inferred == []
+
+
+def test_unexplained_difference_between_snapshots_is_inferred_and_flagged(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 1, 1), _list("A", "B"))
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A", "C"))
+    res = store.build_universe("nifty50", start=date(2026, 1, 1), end=date(2026, 12, 31))
+    uni = res.frame.set_index("symbol")
+    assert uni.loc["B", "valid_to"] == date(2026, 5, 31) and uni.loc["C", "valid_from"] == date(2026, 6, 1)
+    assert {(e["symbol"], e["action"]) for e in res.inferred} == {("B", "remove"), ("C", "add")}
+
+
+def test_logged_change_between_snapshots_uses_the_logged_date(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 1, 1), _list("A", "B"))
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A", "C"))
+    store.save_changes(
+        "nifty50",
+        pd.DataFrame(
+            [
+                {"effective_date": "2026-03-30", "symbol": "C", "action": "add", "source": "prs"},
+                {"effective_date": "2026-03-30", "symbol": "B", "action": "remove", "source": "prs"},
+            ]
+        ),
+    )
+    res = store.build_universe("nifty50", start=date(2026, 1, 1), end=date(2026, 12, 31))
+    uni = res.frame.set_index("symbol")
+    assert uni.loc["B", "valid_to"] == date(2026, 3, 29) and uni.loc["C", "valid_from"] == date(2026, 3, 30)
+    assert res.inferred == []
+
+
+def test_symbol_that_leaves_and_rejoins_gets_two_windows(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A"))
+    store.save_changes(
+        "nifty50",
+        pd.DataFrame(
+            [
+                {"effective_date": "2023-01-02", "symbol": "A", "action": "remove", "source": "x"},
+                {"effective_date": "2025-01-02", "symbol": "A", "action": "add", "source": "x"},
+            ]
+        ),
+    )
+    res = store.build_universe("nifty50", start=date(2022, 1, 1), end=date(2026, 12, 31))
+    windows = sorted(zip(res.frame["valid_from"], res.frame["valid_to"], strict=True))
+    assert windows == [(date(2022, 1, 1), date(2023, 1, 1)), (date(2025, 1, 2), date(2026, 12, 31))]
+
+
+def test_change_log_inconsistent_with_snapshot_is_reported(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A"))
+    # Log says A was removed in 2025 and never re-added, yet the 2026 snapshot has it.
+    store.save_changes("nifty50", pd.DataFrame([{"effective_date": "2025-01-02", "symbol": "A", "action": "remove", "source": "x"}]))
+    res = store.build_universe("nifty50", start=date(2022, 1, 1), end=date(2026, 12, 31))
+    assert any("A" in w for w in res.warnings)
+
+
+def test_written_universe_loads_in_point_in_time_universe(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list("A", "NEW"))
+    store.save_changes(
+        "nifty50",
+        pd.DataFrame(
+            [
+                {"effective_date": "2024-03-28", "symbol": "NEW", "action": "add", "source": "x"},
+                {"effective_date": "2024-03-28", "symbol": "OLD", "action": "remove", "source": "x"},
+            ]
+        ),
+    )
+    res = store.build_universe("nifty50", start=date(2022, 1, 1), end=date(2026, 12, 31))
+    path = res.write(tmp_path / "u.csv")
+    uni = PointInTimeUniverse(path)
+    assert set(uni.members_at(date(2023, 1, 2))) == {"A", "OLD"}
+    assert set(uni.members_at(date(2025, 1, 2))) == {"A", "NEW"}
+
+
+def test_missing_history_lists_members_without_stored_bars(tmp_path, daily_frame):
+    from algo_dashboard.data.store import BarStore
+
+    bars = BarStore(tmp_path / "bars")
+    bars.save("A", daily_frame.tz_localize("Asia/Kolkata"), "daily")
+    frame = pd.DataFrame({"symbol": ["A", "GONE"], "valid_from": [date(2022, 1, 1)] * 2, "valid_to": [date(2026, 1, 1)] * 2})
+    assert c.missing_history(frame, bars) == ["GONE"]
+
+
+def test_cli_build_saves_a_universe_the_api_can_list(tmp_path, monkeypatch, capsys):
+    import json
+
+    from algo_dashboard import cli
+    from algo_dashboard.services.universes import list_universes
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    c.ConstituentStore(tmp_path).save_snapshot("nifty50", date(2026, 6, 1), _list("A", "B"))
+    cli.main(["constituents-build", "nifty50", "--from", "2022-01-01", "--to", "2026-12-31"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["universe"] == "nifty50-pit" and out["symbols"] == 2 and out["missing_daily_history"] == ["A", "B"]
+    assert [u["name"] for u in list_universes(tmp_path)] == ["nifty50-pit"]

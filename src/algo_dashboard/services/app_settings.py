@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ..config import Settings
-from ..data.calendar import NSE_HOLIDAYS_2024, NSE_HOLIDAYS_2025, NSE_HOLIDAYS_2026
+from ..data.calendar import ALL_NSE_HOLIDAYS
 from ..errors import AppError
 from .kv import kv_get, kv_put
 
@@ -42,7 +42,7 @@ def get_defaults(db) -> dict[str, Any]:
 
 
 def calendar_slice(days: int = 120) -> dict[str, Any]:
-    all_holidays = {**NSE_HOLIDAYS_2024, **NSE_HOLIDAYS_2025, **NSE_HOLIDAYS_2026}
+    all_holidays = ALL_NSE_HOLIDAYS
     today = date.today()
     horizon = today + timedelta(days=days)
     return {

@@ -15,7 +15,8 @@ def test_fresh_database_ends_without_the_table_and_history_is_contiguous():
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     applied = m.apply_migrations(conn)
-    assert applied == list(range(1, 16)) and [v for v, _, _ in m.MIGRATIONS] == list(range(1, 16))
+    versions = [v for v, _, _ in m.MIGRATIONS]
+    assert applied == versions == list(range(1, len(versions) + 1)) and 15 in applied
     assert {v: n for v, n, _ in m.MIGRATIONS}[14] == "data_series"
     assert "data_series" not in _tables(conn)
 
@@ -31,5 +32,5 @@ def test_upgrade_from_v14_with_data_drops_it_and_keeps_everything_else():
     conn.commit()
     conn.execute("INSERT INTO data_series (name, date, value, updated_at) VALUES ('x', '2025-01-01', 1.0, 'x')")
     conn.commit()
-    assert m.apply_migrations(conn) == [15]
+    assert m.apply_migrations(conn)[0] == 15
     assert "data_series" not in _tables(conn) and {"orders", "fills", "lot_sizes"} <= _tables(conn)

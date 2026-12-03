@@ -5,6 +5,12 @@ Commands:
   collect-bars    Append recent minute bars (run daily to build history)
   instruments     Refresh the instrument master CSV for a segment
   data-report     Coverage and data quality report for stored bars
+  nse-fetch       Fetch NSE public archive files (bhavcopy, ban list, participant OI, index close)
+  nse-report      Quality report for one NSE archive dataset
+  nse-holidays    Weekdays the NSE archive proves were market holidays
+  constituents-snapshot  Save today's NSE index constituent list
+  constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -15,6 +21,7 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
 import sys
@@ -149,6 +156,85 @@ def cmd_data_report(args, settings: Settings) -> None:
     reports = store.quality_report(symbols=symbols, timeframe=args.timeframe, as_of_date=date.today())
     payload = [r.as_dict() for r in reports]
     print(json.dumps(payload, indent=2))
+
+
+def _nse_archive(settings: Settings):
+    from .data.nse_archives import NSEArchive
+    from .db import Database
+
+    return NSEArchive(settings.data_dir, Database(settings.data_dir / "algo.db"))
+
+
+def _date_range(args) -> tuple[date, date]:
+    end = date.fromisoformat(args.to) if args.to else date.today()
+    return date.fromisoformat(args.from_), end
+
+
+def cmd_nse_fetch(args, settings: Settings) -> None:
+    archive = _nse_archive(settings)
+    start, end = _date_range(args)
+    summary = {}
+    for dataset in args.datasets:
+        results = archive.ingest_range(dataset, start, end, force=args.force)
+        counts: dict[str, int] = {}
+        for r in results:
+            counts[r.status] = counts.get(r.status, 0) + 1
+        summary[dataset] = counts
+    print(json.dumps(summary, indent=2))
+
+
+def cmd_nse_report(args, settings: Settings) -> None:
+    start, end = _date_range(args)
+    report = _nse_archive(settings).quality_report(args.dataset, start, end)
+    print(json.dumps(report, indent=2, default=str))
+
+
+def cmd_nse_holidays(args, settings: Settings) -> None:
+    start, end = _date_range(args)
+    for d in _nse_archive(settings).derived_holidays(start, end):
+        print(d.isoformat())
+
+
+def cmd_constituents_snapshot(args, settings: Settings) -> None:
+    from .data.constituents import ConstituentStore
+
+    frame = ConstituentStore(settings.data_dir).fetch_snapshot(args.index, date.today())
+    print(json.dumps({"index": args.index, "as_of": date.today().isoformat(), "members": len(frame)}))
+
+
+def cmd_constituents_build(args, settings: Settings) -> None:
+    from .data.constituents import ConstituentStore, missing_history
+    from .services.universes import save_universe
+
+    start, end = _date_range(args)
+    build = ConstituentStore(settings.data_dir).build_universe(args.index, start, end)
+    name = args.name or f"{args.index}-pit"
+    out = io.StringIO()
+    build.write_to(out)
+    save_universe(settings.data_dir, name, out.getvalue())
+    print(
+        json.dumps(
+            {
+                "universe": name,
+                "windows": len(build.frame),
+                "symbols": int(build.frame["symbol"].nunique()),
+                "coverage_from": build.coverage_from.isoformat(),
+                "inferred": build.inferred,
+                "warnings": build.warnings,
+                "missing_daily_history": missing_history(build.frame, BarStore(settings.data_dir)),
+            },
+            indent=2,
+            default=str,
+        )
+    )
+
+
+def cmd_index_close_check(args, settings: Settings) -> None:
+    from .data.index_close_check import compare_index_close
+
+    start, end = _date_range(args)
+    rep = compare_index_close(BarStore(settings.data_dir), _nse_archive(settings), args.symbol, args.index, start, end)
+    print(json.dumps(rep, indent=2))
 
 
 def cmd_db_init(args, settings: Settings) -> None:
@@ -289,6 +375,44 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeframe", default="daily")
     p.add_argument("--symbols", nargs="+", default=None)
     p.set_defaults(func=cmd_data_report)
+
+    from .data.nse_archives import DATASETS
+
+    p = sub.add_parser("nse-fetch", help="fetch NSE public archive files for a date range (1 request/s)")
+    p.add_argument("datasets", nargs="+", choices=sorted(DATASETS))
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
+    p.set_defaults(func=cmd_nse_fetch)
+
+    p = sub.add_parser("nse-report", help="quality report for one NSE archive dataset")
+    p.add_argument("dataset", choices=sorted(DATASETS))
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_nse_report)
+
+    p = sub.add_parser("nse-holidays", help="weekdays the NSE bhavcopy archive proves were holidays")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_nse_holidays)
+
+    p = sub.add_parser("constituents-snapshot", help="save today's NSE constituent list for an index (e.g. nifty500)")
+    p.add_argument("index", help="NSE list slug: nifty50, nifty100, nifty200, nifty500, ...")
+    p.set_defaults(func=cmd_constituents_snapshot)
+
+    p = sub.add_parser("constituents-build", help="rebuild a point-in-time universe from snapshots + change log")
+    p.add_argument("index")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
+    p.set_defaults(func=cmd_constituents_build)
+
+    p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
+    p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")
+    p.add_argument("--index", default="Nifty 50", help="index name in the NSE index_close archive")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_index_close_check)
 
     p = sub.add_parser("db-init", help="initialize/migrate SQLite WAL database")
     p.set_defaults(func=cmd_db_init)

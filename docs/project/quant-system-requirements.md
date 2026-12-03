@@ -78,14 +78,14 @@ this conversation and must be confirmed against the code when the milestone star
 | ID | Requirement | State | Notes |
 |---|---|---|---|
 | QS-DATA-01 | Daily and 1-min OHLCV for equities and NIFTY from Dhan, cached | ✅ | M1; Dhan intraday = last 5 years, active instruments only |
-| QS-DATA-02 | Point-in-time universe (no survivorship) | 🟡 | M11 point-in-time universes exist; **delisted names have no Dhan history** — record which names are missing and measure the bias |
+| QS-DATA-02 | Point-in-time universe (no survivorship) | 🟡 | M17: universe rebuilt from constituent snapshots + change log (`constituents-build`), which lists members with no bars. **Delisted names still have no Dhan history**; the change log must be typed in from NSE press releases |
 | QS-DATA-03 | Corporate actions / adjusted prices | ✅ | Dhan prices adjusted; volume fixed in M11; dividend adjustment untested |
 | QS-DATA-04 | Expired NIFTY options 1-min with IV/OI/spot (ATM±10, weekly, Dec 2021→) | ✅ | M12 `/charts/rollingoption`; **expiry-day bars missing** for 2026-11-24 — gap check required |
-| QS-DATA-05 | India VIX daily history | 🟡 | Available from Dhan (verified 2026-12-03); confirm it is ingested and stored |
-| QS-DATA-06 | NSE public archives: daily bhavcopy with **delivery %**, index constituent changes, F&O ban list, participant-wise OI, holiday calendar before 2024 | ❌ | Approved (D4). Each source: fetch, store raw, parse, quality check, point-in-time date |
-| QS-DATA-07 | Official NIFTY closing index value for expiry settlement | 🟡 | Dhan index daily close; confirm it equals NSE's official close used for settlement |
-| QS-DATA-08 | Signal store: computed signal values per (date, symbol, signal id, version), point-in-time | ❌ | Needed so signals are computed once, versioned and re-used by research and strategies |
-| QS-DATA-09 | Data-quality report per dataset (gaps, stale bars, duplicates, outliers) | 🟡 | M1 quality checks exist for bars; extend to new datasets |
+| QS-DATA-05 | India VIX daily history | ✅ | M17: `fetch-history` IDX_I id 21 into the bar store (round-trip test); fetch command in the runbook |
+| QS-DATA-06 | NSE public archives: daily bhavcopy with **delivery %**, index constituent changes, F&O ban list, participant-wise OI, holiday calendar before 2024 | ✅ | M17: `data/nse_archives.py`, `data/constituents.py`; raw kept with SHA-256, `available_at` per row; holidays derived from the bhavcopy archive |
+| QS-DATA-07 | Official NIFTY closing index value for expiry settlement | 🟡 | M17: NSE official close stored (`index_close`) and `index-close-check` compares it with Dhan; **not yet run against real Dhan bars** |
+| QS-DATA-08 | Signal store: computed signal values per (date, symbol, signal id, version), point-in-time | ✅ | M17: `data/signal_store.py`, registry v17 | Needed so signals are computed once, versioned and re-used by research and strategies |
+| QS-DATA-09 | Data-quality report per dataset (gaps, stale bars, duplicates, outliers) | ✅ | M1 for bars; M17 `nse-report` per NSE dataset (status counts, days not attempted, duplicates, sanity violations) |
 
 ### 4.2 Signal research (role: quant researcher)
 
@@ -260,7 +260,7 @@ M21 can run in parallel with M20 research but must be done before any strategy g
 ## 10. Open questions
 
 1. Does the Dhan NIFTY daily close match NSE's official closing value on expiry days? (QS-DATA-07)
-2. Why are expiry-day option bars missing for 2026-11-24, and for how many other expiries? (QS-DATA-04)
+2. ~~Why are expiry-day option bars missing for 2026-11-24?~~ **Answered (M17):** 2026-11-24 was an NSE holiday (the archive logs it `no_session`), so that expiry moved to the previous trading day. Still to check in M19: other expiries for bars missing on real sessions. (QS-DATA-04)
 3. Bias from missing delisted names: how many universe members over 2021–2026 have no Dhan history? (QS-DATA-02)
 4. Dhan `algoId` and static-IP requirements for this account under the SEBI retail-algo framework. (QS-EXE-04)
 5. Tax treatment: delivery gains (capital gains) vs F&O (business income) — affects which sleeve is worth more after tax.
