@@ -534,6 +534,25 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         CREATE INDEX IF NOT EXISTS idx_nse_ingests_status ON nse_ingests(dataset, status, trade_date);
         """,
     ),
+    (
+        17,
+        "signal_versions",
+        """
+        CREATE TABLE IF NOT EXISTS signal_versions (
+            signal_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            code_hash TEXT NOT NULL,
+            params_json TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            rows INTEGER NOT NULL DEFAULT 0,
+            first_date TEXT,
+            last_date TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (signal_id, version)
+        );
+        """,
+    ),
 ]
 
 
