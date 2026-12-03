@@ -21,7 +21,7 @@ import csv
 import io
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -224,3 +224,86 @@ def missing_history(universe: pd.DataFrame, bars: BarStore, timeframe: str = "da
     """Universe members with no stored bars — the survivorship gap to measure (QS-DATA-02)."""
     have = set(bars.symbols(timeframe))
     return sorted(set(universe["symbol"]) - have)
+
+
+# --- NSE Indices press releases -> change-log candidates -----------------------------------------------------------
+
+_SECTION = re.compile(r"^\s*(\d{1,2}|[a-z]{1,2})\)\s*(.+?)\s*$")  # "2) Nifty 500" or "b) Nifty 500"
+_ROW = re.compile(r"^\s*\d+\s+(.+?)\s+([A-Z0-9][A-Z0-9&\-]*)\s*$")
+_EFFECTIVE = re.compile(r"effective\s+from\s+([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})", re.IGNORECASE)
+
+
+@dataclass
+class PressReleaseExtract:
+    changes: list[dict]  # effective_date, symbol, action, source, company
+    review: str | None  # set when the release concerns the index but needs a human (demergers, spin-off exclusions)
+
+
+def _effective_dates(text: str) -> list[date]:
+    out: list[date] = []
+    for m in _EFFECTIVE.finditer(" ".join(text.split())):
+        raw = " ".join(m.group(1).replace(".", "").replace(",", ", ").split())
+        for fmt in ("%B %d, %Y", "%b %d, %Y"):
+            try:
+                d = datetime.strptime(raw, fmt).date()
+            except ValueError:
+                continue
+            if d not in out:
+                out.append(d)
+            break
+    return out
+
+
+def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    mode = None
+    for line in lines:
+        low = line.lower()
+        if "being excluded" in low:
+            mode = "remove"
+        elif "being included" in low:
+            mode = "add"
+        elif low.strip().startswith(("note", "the above", "no exclusion", "no inclusion")):
+            mode = None
+        elif mode and (m := _ROW.match(line)):
+            out.append((mode, m.group(2), m.group(1)))
+    return out
+
+
+def extract_press_release_changes(text: str, index_names: tuple[str, ...], source: str) -> PressReleaseExtract:
+    """Changes to one index (given by its names over time, e.g. 'Nifty 500', 'CNX 500') announced in one release.
+
+    Reads the numbered section headed exactly by the index name (``2) Nifty 500``), or the whole release when it is
+    about that index alone. Releases that list the index among those affected by a demerger or a spin-off exclusion
+    return no changes but a ``review`` note: their symbols are placeholders or appear only in prose.
+    """
+    names = {n.lower() for n in index_names}
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    content = [ln.strip() for ln in lines if ln.strip()]
+    after_dateline = next((i + 1 for i, ln in enumerate(content[:6]) if ln.startswith("Mumbai")), 0)
+    headline = content[after_dateline] if after_dateline < len(content) else ""
+    dates = _effective_dates(text)
+    effective = dates[0] if dates else None
+    sections = [(i, m.group(2)) for i, ln in enumerate(lines) if (m := _SECTION.match(ln))]
+    rows: list[tuple[str, str, str]] = []
+    for k, (i, title) in enumerate(sections):
+        if title.strip().lower() in names:
+            end = sections[k + 1][0] if k + 1 < len(sections) else len(lines)
+            rows += _table_rows(lines[i + 1 : end])
+    if not sections:
+        intro = " ".join(" ".join(lines[:15]).split()).lower()
+        if any(f"in {n} index" in intro for n in names):
+            rows = _table_rows(lines)
+    changes = [
+        {"effective_date": effective, "symbol": sym, "action": action, "source": source, "company": company}
+        for action, sym, company in rows
+    ]
+    if changes and effective is None:
+        return PressReleaseExtract([], f"{headline}: changes found but no effective date")
+    review = None
+    if not changes:
+        listed = any(re.fullmatch(rf"\s*\d+\s+{re.escape(n)}\s*", ln, re.IGNORECASE) for ln in lines for n in index_names)
+        if listed and "launch" not in headline.lower():
+            when = ", ".join(d.isoformat() for d in dates) or "unknown"
+            review = f"{headline} [lists {index_names[0]}; dates in release: {when}]"
+    return PressReleaseExtract(changes, review)

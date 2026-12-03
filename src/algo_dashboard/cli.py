@@ -10,6 +10,7 @@ Commands:
   nse-holidays    Weekdays the NSE archive proves were market holidays
   constituents-snapshot  Save today's NSE index constituent list
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  constituents-extract   Draft an index change log from NSE Indices press releases (for review)
   index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -235,6 +236,35 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     )
 
 
+def cmd_constituents_extract(args, settings: Settings) -> None:
+    import csv as _csv
+
+    from .data.constituents import extract_press_release_changes
+
+    src = settings.data_dir / "nse" / "constituents" / "press_releases"
+    changes, review = [], []
+    for path in sorted(src.glob("ind_prs*.txt")):
+        res = extract_press_release_changes(path.read_text(), tuple(args.names), source=f"{path.stem}.pdf")
+        changes += res.changes
+        if res.review:
+            review.append({"source": f"{path.stem}.pdf", "note": res.review})
+    changes.sort(key=lambda c: (c["effective_date"], c["action"] != "remove", c["source"]))
+    base = settings.data_dir / "nse" / "constituents" / args.index
+    base.mkdir(parents=True, exist_ok=True)
+    with (base / "changes_draft.csv").open("w", newline="") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "source", "company"])
+        w.writeheader()
+        w.writerows({**c, "effective_date": c["effective_date"].isoformat()} for c in changes)
+    review.sort(key=lambda r: (r["source"][-8:-4], r["source"][-10:-8], r["source"][-12:-10]))
+    with (base / "review.csv").open("w", newline="") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["source", "note"])
+        w.writeheader()
+        w.writerows(review)
+    print(json.dumps({"index": args.index, "releases_read": len(list(src.glob("ind_prs*.txt"))),
+                      "changes": len(changes), "review": len(review),
+                      "draft": str(base / "changes_draft.csv"), "review_file": str(base / "review.csv")}, indent=2))
+
+
 def cmd_index_close_check(args, settings: Settings) -> None:
     from .data.index_close_check import compare_index_close
 
@@ -413,6 +443,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None)
     p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
     p.set_defaults(func=cmd_constituents_build)
+
+    p = sub.add_parser("constituents-extract", help="draft an index change log from stored NSE Indices press releases")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.add_argument("--names", nargs="+", required=True, help="the index's names over time, e.g. 'Nifty 500' 'CNX 500'")
+    p.set_defaults(func=cmd_constituents_extract)
 
     p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
     p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")

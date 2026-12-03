@@ -1,0 +1,89 @@
+"""M17 follow-up — extract index changes from NSE Indices press releases (real texts, trimmed before "About")."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+from algo_dashboard.data.constituents import extract_press_release_changes
+
+FIX = Path(__file__).parent / "fixtures" / "nse_samples" / "press_releases"
+NAMES = ("Nifty 500", "CNX 500", "S&P CNX 500")
+
+
+def _x(name: str):
+    return extract_press_release_changes((FIX / f"{name}.txt").read_text(), NAMES, source=name)
+
+
+def test_semi_annual_review_section_gives_all_changes_with_effective_date():
+    res = _x("ind_prs22082025")
+    removes = {c["symbol"] for c in res.changes if c["action"] == "remove"}
+    adds = {c["symbol"] for c in res.changes if c["action"] == "add"}
+    assert len(removes) == 18 and len(adds) == 18
+    assert {"GNFC", "RAYMOND", "WESTLIFE"} <= removes and {"ABLBL", "ENRIN", "MAHSCOOTER", "PGHH"} <= adds
+    assert {c["effective_date"] for c in res.changes} == {date(2025, 9, 30)}
+    assert all(c["source"] == "ind_prs22082025" for c in res.changes) and res.review is None
+
+
+def test_other_index_sections_are_not_read():
+    adds = {c["symbol"] for c in _x("ind_prs22082025").changes if c["action"] == "add"}
+    assert "HINDZINC" not in adds and "INDIGO" not in adds  # Nifty 100 / Nifty 50 sections
+
+
+def test_ad_hoc_replacement_on_amalgamation():
+    res = _x("ind_prs04102024")
+    assert [(c["action"], c["symbol"], c["effective_date"]) for c in res.changes] == [
+        ("remove", "IDFC", date(2024, 10, 10)),
+        ("add", "EMCURE", date(2024, 10, 10)),
+    ]
+
+
+def test_spin_off_exclusion_and_corporate_action_go_to_review_not_changes():
+    for name in ("ind_prs05092023", "ind_prs05072024"):
+        res = _x(name)
+        assert res.changes == [] and res.review and "Nifty 500" in res.review
+
+
+def test_index_launch_and_unrelated_index_are_ignored():
+    for name in ("ind_prs31052024", "ind_prs01122026"):
+        res = _x(name)
+        assert res.changes == [] and res.review is None
+
+
+def test_lettered_sections_are_read():
+    res = _x("ind_prs23082024")  # "c) Nifty 500"
+    adds = [c for c in res.changes if c["action"] == "add"]
+    removes = [c for c in res.changes if c["action"] == "remove"]
+    assert adds and len(adds) == len(removes)
+    assert {c["effective_date"] for c in res.changes} == {date(2024, 9, 30)}
+
+
+def test_review_note_shows_headline_and_every_effective_date():
+    note = _x("ind_prs05092023").review
+    assert note.startswith("Exclusion of Jio Financial Services Limited")
+    assert "2023-07-20" in note and "2023-09-07" in note
+
+
+def test_cli_extract_writes_draft_and_review_files_not_the_change_log(tmp_path, monkeypatch, capsys):
+    import csv
+    import json
+    import shutil
+
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    prs = tmp_path / "nse" / "constituents" / "press_releases"
+    prs.mkdir(parents=True)
+    for name in ("ind_prs04102024", "ind_prs05092023", "ind_prs31052024"):
+        shutil.copy(FIX / f"{name}.txt", prs / f"{name}.txt")
+    cli.main(["constituents-extract", "nifty500", "--names", "Nifty 500", "CNX 500"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["changes"] == 2 and out["review"] == 1
+    base = tmp_path / "nse" / "constituents" / "nifty500"
+    rows = list(csv.DictReader((base / "changes_draft.csv").open()))
+    assert [(r["effective_date"], r["symbol"], r["action"], r["source"]) for r in rows] == [
+        ("2024-10-10", "IDFC", "remove", "ind_prs04102024.pdf"),
+        ("2024-10-10", "EMCURE", "add", "ind_prs04102024.pdf"),
+    ]
+    assert "ind_prs05092023.pdf" in (base / "review.csv").read_text()
+    assert not (base / "changes.csv").exists()
