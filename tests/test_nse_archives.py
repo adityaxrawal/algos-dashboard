@@ -297,11 +297,19 @@ def test_migration_v16_upgrades_a_v15_database_with_data():
     assert conn.execute("SELECT COUNT(*) FROM nse_ingests").fetchone()[0] == 0
 
 
+def _redated(name: str, old: bytes, new: bytes) -> bytes:
+    return _b(name).replace(old, new)
+
+
 def test_old_day_with_404_for_both_bhavcopy_and_index_close_is_a_holiday(archive):
     # 2025 holidays: NSE answers 404 for both files instead of serving a stale bhavcopy.
-    arc, _ = archive({})
-    arc.ingest("bhavcopy", date(2025, 12, 25))
-    arc.ingest("index_close", date(2025, 12, 25))
+    files = {}
+    for dd in ("24", "26"):
+        files[f"sec_bhavdata_full_{dd}122025"] = (200, _redated("sec_bhavdata_full_02122026.csv", b"02-Dec-2026", f"{dd}-Dec-2025".encode()))
+        files[f"ind_close_all_{dd}122025"] = (200, _redated("ind_close_all_02122026.csv", b"02-12-2026", f"{dd}-12-2025".encode()))
+    arc, _ = archive(files)
+    for dataset in ("bhavcopy", "index_close"):
+        arc.ingest_range(dataset, date(2025, 12, 24), date(2025, 12, 26))
     assert arc.derived_holidays(date(2025, 12, 1), date(2025, 12, 31)) == [date(2025, 12, 25)]
 
 
@@ -319,3 +327,86 @@ def test_t0_series_close_is_not_flagged_as_inconsistent(archive):
     arc, _ = archive({"sec_bhavdata_full_02122026": (200, _b("sec_bhavdata_full_02122026.csv") + t0)})
     arc.ingest("bhavcopy", D)
     assert arc.quality_report("bhavcopy", D, D)["violations"] == []
+
+
+# --- older formats (back-fill as far as NSE goes) ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "day", "symbols"),
+    [
+        ("fo_secban_02012008.csv", date(2008, 1, 2), {"ARVINDMILL", "ESSAROIL", "HINDOILEXP", "PARSVNATH", "RAJESHEXPO"}),
+        ("fo_secban_01042008_nil.csv", date(2008, 4, 1), set()),
+        ("fo_secban_04012010_nil.csv", date(2010, 1, 4), set()),
+        ("fo_secban_03012011.csv", date(2011, 1, 3), set()),
+        ("fo_secban_01012014.csv", date(2014, 1, 1), {"APOLLOTYRE"}),
+    ],
+)
+def test_parse_fo_ban_old_header_formats(name, day, symbols):
+    assert set(na.parse_fo_ban(_b(name), day)["symbol"]) == symbols
+
+
+def test_parse_bhavcopy_from_an_excel_file():
+    df = na.parse_bhavcopy(_b("sec_bhavdata_full_08082022.xlsx"), date(2022, 8, 8)).set_index("symbol")
+    assert df.loc["20MICRONS", "close"] == 111.15 and df.loc["20MICRONS", "deliv_per"] == 33.89
+    assert df.loc["20MICRONS", "series"] == "EQ"
+
+
+def test_excel_bhavcopy_for_another_date_is_no_session():
+    with pytest.raises(na.NoSession):
+        na.parse_bhavcopy(_b("sec_bhavdata_full_08082022.xlsx"), date(2022, 8, 9))
+
+
+def test_parse_legacy_bhavcopy_2015_and_1995():
+    new = na.parse_bhavcopy_legacy(_b("cm01JAN2015bhav.csv.zip"), date(2015, 1, 1)).set_index("symbol")
+    assert new.loc["RELIANCE", "close"] == 887.9 and new.loc["RELIANCE", "volume"] == 677439
+    assert new.loc["RELIANCE", "isin"] == "INE002A01018"
+    old = na.parse_bhavcopy_legacy(_b("cm02JAN1995bhav.csv.zip"), date(1995, 1, 2)).set_index("symbol")
+    assert old.loc["RELIANCE", "close"] == 341.2 and math.isnan(old.loc["RELIANCE", "trades"])
+
+
+def test_parse_legacy_bhavcopy_wrong_date_is_no_session():
+    with pytest.raises(na.NoSession):
+        na.parse_bhavcopy_legacy(_b("cm01JAN2015bhav.csv.zip"), date(2015, 1, 2))
+
+
+def test_legacy_bhavcopy_url_uses_year_month_folders():
+    assert na.url_for("bhavcopy_legacy", date(1995, 1, 2)).endswith("/EQUITIES/1995/JAN/cm02JAN1995bhav.csv.zip")
+
+
+def test_parse_delivery_mto():
+    df = na.parse_delivery_mto(_b("MTO_01012015.DAT"), date(2015, 1, 1)).set_index("symbol")
+    assert df.loc["20MICRONS", "deliv_qty"] == 25374 and df.loc["20MICRONS", "deliv_per"] == 67.48
+    assert df.loc["20MICRONS", "volume"] == 37604 and df.loc["20MICRONS", "series"] == "EQ"
+    with pytest.raises(na.NoSession):
+        na.parse_delivery_mto(_b("MTO_01012015.DAT"), date(2015, 1, 2))
+
+
+def test_legacy_years_holiday_from_two_independent_404s(archive):
+    files = {
+        f"MTO_{dd}012015": (200, _redated("MTO_01012015.DAT", b"01-JAN-2015", f"{dd}-JAN-2015".encode())) for dd in ("23", "27")
+    } | {
+        f"ind_close_all_{dd}012015": (200, _redated("ind_close_all_02122026.csv", b"02-12-2026", f"{dd}-01-2015".encode()))
+        for dd in ("23", "27")
+    }
+    arc, _ = archive(files)
+    for dataset in ("delivery_mto", "index_close"):
+        arc.ingest_range(dataset, date(2015, 1, 23), date(2015, 1, 27))
+    assert arc.derived_holidays(date(2015, 1, 1), date(2015, 1, 31)) == [date(2015, 1, 26)]
+
+
+def test_a_day_with_any_file_present_is_never_a_holiday(archive):
+    arc, _ = archive({"MTO_26012015": (200, _b("MTO_01012015.DAT").replace(b"01-JAN-2015", b"26-JAN-2015"))})
+    arc.ingest("bhavcopy_legacy", date(2015, 1, 26))
+    arc.ingest("index_close", date(2015, 1, 26))
+    arc.ingest("delivery_mto", date(2015, 1, 26))
+    assert arc.derived_holidays(date(2015, 1, 1), date(2015, 1, 31)) == []
+
+
+def test_404s_outside_a_datasets_lifetime_do_not_make_holidays(archive):
+    # bhavcopy (full) did not exist in 2015; index_close did not answer either -> nothing is known, no holiday.
+    arc, _ = archive({"sec_bhavdata_full_02122026": (200, _b("sec_bhavdata_full_02122026.csv"))})
+    arc.ingest("bhavcopy", date(2015, 1, 27))
+    arc.ingest("participant_oi", date(2015, 1, 27))
+    arc.ingest("bhavcopy", D)  # bhavcopy's first stored file is 2026-12-02, so its 2015 404 is outside its lifetime
+    assert arc.derived_holidays(date(2015, 1, 1), date(2015, 1, 31)) == []
