@@ -47,6 +47,8 @@ India VIX: `algod fetch-history --symbols INDIAVIX --security-id 21 --segment ID
   BE). `-` becomes NaN, never 0.
 - Participant OI's first line is a title wrapped in doubled quotes; the date comes from that line.
 - An empty ban list is the header line ending `: NIL` with no rows.
+- **NSE sometimes serves an Excel (.xlsx) workbook at a `.csv` URL** (bhavcopy 2022-08-08). It is logged as `error`
+  ("Excel/zip file") and listed by `nse-report`; one bad file never stops a range.
 - Constituent lists exist only for **today**. Without a change log, history starts at the first snapshot. Each
   inferred change (a difference between snapshots that no logged change explains) has an uncertain date: look it up
   in the NSE Indices press release and add it to `changes.csv`.

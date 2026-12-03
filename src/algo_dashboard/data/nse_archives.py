@@ -56,6 +56,8 @@ class NoSession(ValueError):
 
 
 def _text(raw: bytes) -> str:
+    if raw[:4] == b"PK\x03\x04":
+        raise ParseError("got an Excel/zip file, not a CSV (NSE sometimes serves .xlsx under a .csv name)")
     text = raw.decode("utf-8-sig", errors="replace")
     if text.lstrip().lower().startswith(("<!doctype", "<html")):
         raise ParseError("got an HTML page, not a CSV")
@@ -302,7 +304,8 @@ class NSEArchive:
             frame = ds.parse(raw, trade_date)
         except NoSession as exc:
             return self._record(IngestResult(dataset, trade_date, "no_session", error=str(exc)))
-        except (ParseError, KeyError, ValueError) as exc:
+        except (ParseError, KeyError, ValueError, IndexError, TypeError, csv.Error) as exc:
+            # A bad file is logged for this date (nse-report lists it); it never stops a range.
             return self._record(IngestResult(dataset, trade_date, "error", error=f"parse: {exc}"[:500]))
         sha = hashlib.sha256(raw).hexdigest()
         raw_path = self._dir(dataset) / "raw" / f"{trade_date.isoformat()}.csv"

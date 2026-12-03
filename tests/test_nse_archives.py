@@ -159,6 +159,23 @@ def test_ingest_does_not_refetch_a_known_no_session_day(archive):
     assert arc.ingest("bhavcopy", date(2026, 11, 24)).status == "no_session" and len(fetcher.calls) == 1
 
 
+def test_excel_file_served_under_a_csv_name_is_a_parse_error():
+    # NSE served an .xlsx workbook at the bhavcopy .csv URL for 2022-08-08.
+    with pytest.raises(na.ParseError, match="Excel"):
+        na.parse_bhavcopy(b"PK\x03\x04\x14\x00[Content_Types].xml", date(2022, 8, 8))
+
+
+def test_any_parser_failure_is_logged_and_the_range_continues(archive):
+    arc, _ = archive(
+        {
+            "sec_bhavdata_full_01122026": (200, b"SYMBOL, SERIES, DATE1\nA, EQ, \"x\ry\"z\r\n"),
+            "sec_bhavdata_full_02122026": (200, _b("sec_bhavdata_full_02122026.csv")),
+        }
+    )
+    results = arc.ingest_range("bhavcopy", date(2026, 12, 1), D)
+    assert [r.status for r in results] == ["error", "ok"]
+
+
 def test_ingest_404_is_not_published(archive):
     arc, _ = archive({})
     assert arc.ingest("index_close", D).status == "not_published"
