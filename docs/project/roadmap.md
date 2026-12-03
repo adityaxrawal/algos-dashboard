@@ -53,6 +53,22 @@ milestone (`feat/mN-…` off `dev`), merged to `dev` after `make verify-all`, al
 | M15 alt data | Built then **removed on owner request (2026-12-02)**: the data-series store, `ctx.series`, SER-* endpoints and UI are gone; migration v14 stays (append-only) and v15 drops its table. Dhan has no market-wide FII/DII feed |
 | M15 reports | HTML email via the SMTP outbox + in-app page |
 
+## Quant system track (M17–M23) — decided 2026-12-03
+
+Spec: [quant system requirements](quant-system-requirements.md) (QS-* ids, owner decisions D1–D9, pass/fail
+thresholds §6). Order matters: research tooling before strategies; F&O engine fixes before any F&O result is trusted.
+M21 can run alongside M20 research but must be done before any strategy goes live.
+
+| # | Milestone | Scope (acceptance = a named test or command) | State |
+|---|---|---|---|
+| M17 | Data extension | QS-DATA-05..09: India VIX stored; NSE archives (bhavcopy + delivery %, index constituent changes, F&O ban list, participant OI, pre-2024 holidays) each fetched, stored raw, parsed, quality-checked, with point-in-time dates; official NIFTY close check; versioned signal store; quality report per dataset; tests per dataset | not started |
+| M18 | Signal research workflow | QS-SIG-01..07: signal contract + lookahead test; evaluation report (IC, t-stat, decay, quantile spread, turnover, net-of-cost) reproduces hand-computed IC on a toy signal; overlap check; research ledger; accepted-signal register; enforced hold-out | not started |
+| M19 | F&O engine correctness | QS-STR-06..09, QS-DATA-04/07: expiry settlement at official close with exercise STT; spread in ticks; delta in `ctx`; atomic multi-leg; golden tests on a known expiry | not started |
+| M20 | Equity sleeve → first strategy | QS-STR-01..04: 2–4 signals pass §6.1; one plugin passes §6.2–6.3 (intraday, multi-day and monthly horizons all candidates, D3); enters M7 paper | not started |
+| M21 | Portfolio risk | QS-RISK-03, 05..07: drawdown breaker (account 15 %, equity sleeve 15 %, F&O sleeve 20 %) with negative tests; F&O max-loss sizing; stress replay report; ES in analytics | not started |
+| M22 | F&O sleeve → first strategy | QS-STR-05, 10: one plugin passes §6.2–6.3 on the corrected engine; enters M7 paper | not started |
+| M23 | Monitoring | QS-MON-02, 04, 05: edge-decay monitor with alerts and auto-halving; sleeve and signal sections in reports; intervention reasons in the journal | not started |
+
 ## Cross-cutting (all done unless noted)
 
 CI (lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright; audits advisory) ·

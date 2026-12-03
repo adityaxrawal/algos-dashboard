@@ -7,6 +7,7 @@ contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔
 |---|---|---|
 | **Project** | [status](project/status.md) | you need to know what is built, verified and still open |
 | | [roadmap](project/roadmap.md) | you want milestones, acceptance criteria and evidence |
+| | [quant system requirements](project/quant-system-requirements.md) | you work on signals, sleeves, research or validation (draft, M17+) |
 | **Architecture** | [overview](architecture/overview.md) | you are changing how components fit together |
 | | [data model](architecture/data-model.md) | you are touching the SQLite schema or artifacts |
 | | [decisions (ADRs)](architecture/decisions/README.md) | you wonder *why* it is built this way |
