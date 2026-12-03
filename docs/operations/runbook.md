@@ -19,6 +19,8 @@ For whoever operates the platform. Commands run from the repo root with the venv
 
 ## Start / stop
 
+Short form: `make app` (backend + frontend), `make api`, `make ui`, `make db-status` — see [commands](commands.md).
+
 ```bash
 uvicorn algo_dashboard.api:app --port 8000        # API + OpenAPI at /docs
 cd dashboard && npm run dev                        # UI at http://localhost:5173 (proxies /api and the WebSocket)
@@ -36,7 +38,7 @@ On restart every active deployment is marked `stopped` ("interrupted by restart"
 
 ## Research data (M17)
 
-Short form: [data commands](data-commands.md) (`make data-help`). The commands below are what they run.
+Short form: [data commands](commands.md) (`make data-help`). The commands below are what they run.
 
 - NSE archives, after 22:00 IST on trading days (1 request/s; re-runs skip stored days):
   `algod nse-fetch bhavcopy fo_ban participant_oi index_close --from <last run>`; check with

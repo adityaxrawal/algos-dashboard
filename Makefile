@@ -1,8 +1,71 @@
-.PHONY: verify verify-all lint test ui-build
+.PHONY: help setup app api ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
 PYTEST := .venv/bin/pytest
+
+help:
+	@echo "App"
+	@echo "  make setup        Install everything (Python venv + packages, frontend packages)  - first time only"
+	@echo "  make app          Start backend + frontend together (Ctrl-C stops both) -> http://localhost:5173"
+	@echo "  make api          Start only the backend (Python API)   -> http://localhost:8000/docs"
+	@echo "  make ui           Start only the frontend (dashboard)   -> http://localhost:5173"
+	@echo "Database"
+	@echo "  make db-init      Create / upgrade the database (the API also does this on start)"
+	@echo "  make db-status    Show database size, schema version and NSE download progress"
+	@echo "  make db-shell     Open an SQL prompt on the database (type .quit to leave)"
+	@echo "  make db-backup    Back up the database and config, and check the backup restores"
+	@echo "Checks"
+	@echo "  make verify       Lint + backend tests (before every commit)"
+	@echo "  make verify-all   verify + frontend build (before merging)"
+	@echo "  make ui-test      Frontend unit tests"
+	@echo "  make e2e          Browser tests (starts its own fake-broker stack)"
+	@echo "Market data"
+	@echo "  make data-help    List the data commands (update, nse, dhan, releases, universe, check)"
+
+# --- App -----------------------------------------------------------------------------------------------------------
+
+setup:
+	test -d .venv || python3 -m venv .venv
+	.venv/bin/pip install -e ".[dashboard,dev,live]"
+	cd dashboard && npm install
+
+api:
+	.venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
+
+ui:
+	cd dashboard && npm run dev
+
+app:
+	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"
+	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 & (cd dashboard && npm run dev); wait'
+
+ui-test:
+	cd dashboard && npm test
+
+e2e:
+	cd dashboard && npm run test:e2e
+
+# --- Database --------------------------------------------------------------------------------------------------------
+
+DB := data/algo.db
+
+db-init:
+	.venv/bin/algod db-init
+
+db-status:
+	@.venv/bin/algod db-init > /dev/null
+	@echo "database: $(DB) ($$(du -h $(DB) | cut -f1))"
+	@sqlite3 $(DB) "SELECT 'schema version: ' || MAX(version) FROM schema_migrations;"
+	@sqlite3 $(DB) "SELECT 'tables: ' || COUNT(*) FROM sqlite_master WHERE type='table';"
+	@echo "NSE files downloaded, by status:"
+	@sqlite3 -header -column $(DB) "SELECT dataset, status, COUNT(*) AS days, MIN(trade_date) AS first, MAX(trade_date) AS last FROM nse_ingests GROUP BY 1, 2;"
+
+db-shell:
+	sqlite3 -header -column $(DB)
+
+db-backup:
+	.venv/bin/algod backup --restore-check
 
 lint:
 	$(RUFF) check src tests
@@ -17,7 +80,7 @@ verify: lint test
 
 verify-all: verify ui-build
 
-# --- Market data (docs/operations/data-commands.md) ------------------------------------------------------------------
+# --- Market data (docs/operations/commands.md) ------------------------------------------------------------------
 # Every command is safe to re-run: stored days are skipped, failed or missing days are retried.
 # Output goes to data/logs/<command>-<date>.log. The Mac is kept awake while a command runs.
 

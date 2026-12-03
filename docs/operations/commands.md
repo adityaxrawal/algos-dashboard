@@ -1,8 +1,41 @@
-# Data commands
+# Commands
 
-Run from the repository folder. Every command is **safe to re-run**: days already stored are skipped and failed or
+Run everything from the repository folder. `make help` lists all commands.
+
+## App
+
+| Command | What it does |
+|---|---|
+| `make setup` | Installs everything: Python environment and packages, frontend packages. First time only (or after pulling new dependencies). |
+| `make app` | Starts the backend and the frontend together; open http://localhost:5173. Ctrl-C stops both. |
+| `make api` | Starts only the backend (Python API); its interactive docs are at http://localhost:8000/docs. |
+| `make ui` | Starts only the frontend (dashboard) at http://localhost:5173; it needs the backend running. |
+
+## Database
+
+The database is one SQLite file, `data/algo.db`. There is no separate database server to start.
+
+| Command | What it does |
+|---|---|
+| `make db-init` | Creates or upgrades the database (the backend also does this when it starts). |
+| `make db-status` | Shows the database size, schema version, and NSE download progress by dataset. |
+| `make db-shell` | Opens an SQL prompt on the database. `.tables` lists tables, `.quit` leaves. |
+| `make db-backup` | Backs up the database and settings to `~/Backups/algo-dashboard` and checks the backup restores. |
+
+## Checks
+
+| Command | What it does |
+|---|---|
+| `make verify` | Lint + backend tests: before every commit. |
+| `make verify-all` | `verify` + frontend build: before merging. |
+| `make ui-test` | Frontend unit tests. |
+| `make e2e` | Browser tests; starts its own stack against a fake broker. |
+
+## Market data
+
+Every data command is **safe to re-run**: days already stored are skipped and failed or
 missing days are retried. Each writes a log to `data/logs/<command>-<date>.log` and keeps the Mac awake while it runs.
-`make data-help` prints this list.
+`make data-help` prints just this list.
 
 | Command | What it does | Time |
 |---|---|---|
