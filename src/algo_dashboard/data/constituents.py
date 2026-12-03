@@ -257,7 +257,16 @@ def _effective_dates(text: str) -> list[date]:
 def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
     out: list[tuple[str, str, str]] = []
     mode = None
+    pending = ""  # a row whose company name wrapped: "15" / "Johnson Controls ... India" / "Ltd. JCHAC"
     for line in lines:
+        if pending and line.strip():
+            pending = f"{pending} {line.strip()}"
+            if m := _ROW.match(pending):
+                out.append((mode, m.group(2), m.group(1)))
+                pending = ""
+            elif pending.count(" ") > 12:
+                pending = ""
+            continue
         low = line.lower()
         if "being excluded" in low:
             mode = "remove"
@@ -267,6 +276,8 @@ def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
             mode = None
         elif mode and (m := _ROW.match(line)):
             out.append((mode, m.group(2), m.group(1)))
+        elif mode and re.match(r"^\s*\d+\b(?!\))", line):
+            pending = line.strip()
     return out
 
 
@@ -301,6 +312,9 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
     if changes and effective is None:
         return PressReleaseExtract([], f"{headline}: changes found but no effective date")
     review = None
+    n_add = sum(c["action"] == "add" for c in changes)
+    if n_add != len(changes) - n_add:
+        review = f"{headline} [{n_add} adds vs {len(changes) - n_add} removes: check the other side]"
     if not changes:
         listed = any(re.fullmatch(rf"\s*\d+\s+{re.escape(n)}\s*", ln, re.IGNORECASE) for ln in lines for n in index_names)
         if listed and "launch" not in headline.lower():
@@ -378,3 +392,52 @@ def dhan_security_ids(store: ConstituentStore, slug: str, master_csv: str | Path
     pairs = sorted(f"{s}:{ids[i]}" for s, i in zip(members["symbol"], members["isin"], strict=True) if i in ids)
     missing = sorted(s for s, i in zip(members["symbol"], members["isin"], strict=True) if i not in ids)
     return pairs, missing
+
+
+def parse_symbol_changes(raw: bytes) -> list[tuple[date, str, str]]:
+    """NSE ``symbolchange.csv``: (effective date, old symbol, new symbol), oldest first."""
+    df = pd.read_csv(io.BytesIO(raw), dtype=str, encoding="latin-1")
+    df.columns = [col.strip().upper() for col in df.columns]
+    out = [
+        (datetime.strptime(d.strip(), "%d-%b-%Y").date(), old.strip(), new.strip())
+        for d, old, new in zip(df["EFFECTIVE DATE"], df["OLD SYMBOL"], df["NEW SYMBOL"], strict=True)
+        if isinstance(d, str) and isinstance(old, str) and isinstance(new, str)
+    ]
+    return sorted(out)
+
+
+@dataclass
+class ReplayCheck:
+    conflicts: list[dict]
+    members_at_start: set[str]
+    earliest: date | None
+
+
+def replay_check(members: set[str], changes: list[dict], renames: list[tuple[date, str, str]]) -> ReplayCheck:
+    """Walk a change log backward from today's member list. An ``add`` whose symbol is not a member at that point, or
+    a ``remove`` whose symbol still is, is a conflict: a wrong, missing, revoked or deferred change. Symbols are
+    followed through NSE renames (a member called NEWCO today was OLDCO before the rename date)."""
+    cur = set(members)
+    by_day: dict[date, list[dict]] = {}
+    for ch in changes:
+        by_day.setdefault(ch["effective_date"], []).append(ch)
+    renames_desc = sorted(renames, reverse=True)
+    conflicts: list[dict] = []
+    r = 0
+    for day in sorted(by_day, reverse=True):
+        while r < len(renames_desc) and renames_desc[r][0] > day:
+            _, old, new = renames_desc[r]
+            if new in cur:
+                cur.discard(new)
+                cur.add(old)
+            r += 1
+        todays = by_day[day]
+        for ch in (x for x in todays if x["action"] == "add"):
+            if ch["symbol"] not in cur:
+                conflicts.append({**ch, "problem": "added but not a member after this date"})
+            cur.discard(ch["symbol"])
+        for ch in (x for x in todays if x["action"] == "remove"):
+            if ch["symbol"] in cur:
+                conflicts.append({**ch, "problem": "removed but still a member before this date"})
+            cur.add(ch["symbol"])
+    return ReplayCheck(conflicts, cur, min(by_day) if by_day else None)

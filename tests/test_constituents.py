@@ -181,3 +181,27 @@ def test_dhan_ids_maps_latest_snapshot_by_isin_any_series(tmp_path):
     )
     pairs, missing = c.dhan_security_ids(store, "nifty500", master)
     assert pairs == ["BIRET:9999", "M&M:2031"] and missing == ["NOPE"]
+
+
+def test_replay_check_walks_back_from_snapshot_and_follows_renames():
+    members = {"NEWCO", "KEEP", "ADDED"}
+    changes = [
+        {"effective_date": date(2024, 3, 28), "symbol": "ADDED", "action": "add", "source": "a.pdf"},
+        {"effective_date": date(2024, 3, 28), "symbol": "GONE", "action": "remove", "source": "a.pdf"},
+        {"effective_date": date(2022, 9, 30), "symbol": "OLDCO", "action": "add", "source": "b.pdf"},  # renamed later
+        {"effective_date": date(2022, 9, 30), "symbol": "X", "action": "remove", "source": "b.pdf"},
+        {"effective_date": date(2021, 3, 31), "symbol": "NEVER", "action": "add", "source": "c.pdf"},  # conflict
+        {"effective_date": date(2021, 3, 31), "symbol": "KEEP", "action": "remove", "source": "c.pdf"},  # conflict
+    ]
+    renames = [(date(2023, 5, 2), "OLDCO", "NEWCO")]
+    res = c.replay_check(members, changes, renames)
+    assert [(x["effective_date"], x["symbol"], x["problem"]) for x in res.conflicts] == [
+        (date(2021, 3, 31), "NEVER", "added but not a member after this date"),
+        (date(2021, 3, 31), "KEEP", "removed but still a member before this date"),
+    ]
+    assert res.members_at_start == {"KEEP", "GONE", "X"}
+
+
+def test_parse_symbol_changes_reads_nse_file():
+    raw = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\n Foo Ltd,OLDCO,NEWCO,02-MAY-2023\n"
+    assert c.parse_symbol_changes(raw) == [(date(2023, 5, 2), "OLDCO", "NEWCO")]

@@ -12,6 +12,7 @@ Commands:
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
   dhan-ids               SYMBOL:SECURITY_ID pairs for an index's members (for fetch-history)
   constituents-scan      Download NSE Indices press releases (PDF + text)
+  constituents-check     Replay a change log from the latest snapshot; write conflicts.csv
   constituents-extract   Draft an index change log from NSE Indices press releases (for review)
   index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
@@ -257,6 +258,47 @@ def cmd_constituents_scan(args, settings: Settings) -> None:
     print(json.dumps(scan_press_releases(out, start, end), indent=2))
 
 
+def cmd_constituents_check(args, settings: Settings) -> None:
+    import csv as _csv
+
+    import pandas as pd
+
+    from .data.constituents import (
+        ConstituentStore,
+        _normalise_changes,
+        parse_symbol_changes,
+        replay_check,
+    )
+    from .data.nse_archives import HttpFetcher
+
+    store = ConstituentStore(settings.data_dir)
+    snaps = store.snapshots(args.index)
+    if not snaps:
+        raise SystemExit(f"no snapshots for {args.index}; run `algod constituents-snapshot {args.index}` first")
+    as_of = max(snaps)
+    base = settings.data_dir / "nse" / "constituents" / args.index
+    frame = _normalise_changes(pd.read_csv(base / args.file, dtype=str).fillna(""))
+    changes = [c for c in frame.to_dict("records") if c["effective_date"] <= as_of]
+    ref = settings.data_dir / "nse" / "reference" / "symbolchange.csv"
+    if not ref.exists():
+        status, raw = HttpFetcher().get("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
+        if status != 200:
+            raise SystemExit(f"could not fetch NSE symbol changes (HTTP {status})")
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_bytes(raw)
+    res = replay_check(snaps[as_of], changes, parse_symbol_changes(ref.read_bytes()))
+    with (base / "conflicts.csv").open("w", newline="") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "problem", "source", "company"],
+                            extrasaction="ignore")
+        w.writeheader()
+        w.writerows({**c, "effective_date": c["effective_date"].isoformat()} for c in res.conflicts)
+    print(json.dumps({"index": args.index, "file": args.file, "snapshot": as_of.isoformat(),
+                      "changes": len(changes), "conflicts": len(res.conflicts),
+                      "earliest": res.earliest.isoformat() if res.earliest else None,
+                      "members_at_start": len(res.members_at_start),
+                      "conflicts_file": str(base / "conflicts.csv")}, indent=2))
+
+
 def cmd_constituents_extract(args, settings: Settings) -> None:
     import csv as _csv
 
@@ -475,6 +517,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
     p.set_defaults(func=cmd_constituents_scan)
+
+    p = sub.add_parser("constituents-check", help="replay a change log back from the latest snapshot; list conflicts")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.add_argument("--file", default="changes_draft.csv", help="change log in the index folder (default the draft)")
+    p.set_defaults(func=cmd_constituents_check)
 
     p = sub.add_parser("constituents-extract", help="draft an index change log from stored NSE Indices press releases")
     p.add_argument("index", help="constituent slug, e.g. nifty500")

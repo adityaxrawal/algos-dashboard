@@ -43,7 +43,7 @@ missing days are retried. Each writes a log to `data/logs/<command>-<date>.log` 
 | `make data-nse` | NSE archives, full history: bhavcopy 1995 → today (with delivery %), delivery file 2002 →, ban list 2008 →, participant OI 2012 →, official index closes 2012 →. | ~10 h |
 | `make data-dhan` | Dhan prices for NIFTY, BANKNIFTY, India VIX and the NIFTY 500 stocks: daily (full history, split/bonus-adjusted) and 5-minute (last 5 years). | ~1–2 h |
 | `make data-releases` | NSE Indices press releases since 2005, kept as PDF + text: the record of index membership changes. | ~6 h |
-| `make data-universe` | Refreshes the Dhan instrument list and today's NIFTY 500 list, then redrafts the NIFTY 500 change log for review. | ~1 min |
+| `make data-universe` | Refreshes the Dhan instrument list and today's NIFTY 500 list, then redrafts the NIFTY 500 change log and replays it against today's list (`conflicts.csv`). | ~1 min |
 | `make data-check` | Quality report for every NSE dataset, holidays found in the archive, Dhan vs NSE official closes for NIFTY and BANKNIFTY. Writes `data/reports/data-check-<date>.txt`. | ~2 min |
 | `make data-everything` | `data-nse`, `data-dhan`, `data-releases` one after another, then `data-check`. | ~18 h |
 
@@ -54,8 +54,9 @@ missing days are retried. Each writes a log to `data/logs/<command>-<date>.log` 
 - **Routine:** `make data-update` in the evening, or install the nightly job once (NSE files only):
   `.venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nse-nightly.plist`.
 - **After an index rebalance (March / September):** `make data-universe`, then review
-  `data/nse/constituents/nifty500/changes_draft.csv` and `review.csv`; save the reviewed file as `changes.csv` and
-  run `.venv/bin/algod constituents-build nifty500 --from 2005-01-01`.
+  `data/nse/constituents/nifty500/changes_draft.csv`, `review.csv` and `conflicts.csv`; save the reviewed file as
+  `changes.csv`, check it with `.venv/bin/algod constituents-check nifty500 --file changes.csv` (aim: no conflicts),
+  then run `.venv/bin/algod constituents-build nifty500 --from 2005-01-01`.
 
 ## Where things land
 

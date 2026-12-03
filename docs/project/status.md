@@ -53,11 +53,16 @@ from secondary sources, flagged unverified.
 6. F&O in PAPER/LIVE is built (M16; fake Dhan only): contracts from the Dhan master, option-chain OI/IV, short-option margin, expiry exits. Not built: Greeks/payoff screens; auto-adopting a held contract that left the strike window after a restart. F&O reference data (lot sizes, expiry rules) can now be cross-checked against the Dhan master (F8 → FNO → VERIFY NOW) for CURRENT values; earlier history stays UNVERIFIED until confirmed against NSE circulars.
    (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
 
-7. **M17 research data — needs the owner.** (a) Run `algod index-close-check` after fetching real NIFTY daily bars
-   (QS-DATA-07, open question 1). (b) Type NIFTY 500 / NIFTY 200 changes from NSE Indices press releases into
-   `data/nse/constituents/<slug>/changes.csv`; until then universe history starts at the first snapshot.
+7. **M17 research data — needs the owner.** (a) Run `make data-check` once the overnight back-fill
+   (`make data-nse`, `make data-dhan`, `make data-releases`) has finished (QS-DATA-07, open question 1).
+   (b) NIFTY 500 change log: `algod constituents-extract` drafted 823 changes from press releases back to
+   2018-09 (`changes_draft.csv`, 21 notes in `review.csv`). Replayed back from the 2026-12-03 list with NSE symbol
+   renames, `algod constituents-check` reports 72 conflicts (`conflicts.csv`): 38 come from the March 2020 review that
+   NSE voided on 2020-05-13 (drop releases 18-02, 12-03 and 19-03-2020), 2 from the IREDA/VGUARD revocation of
+   2024-03-19, and 32 are changes still missing (some releases from 2021, 2025 and 2026 had not downloaded).
+   The owner reviews and saves `changes.csv`; until then universe history starts at the first snapshot.
    (c) Holidays 2021–2023 and four special closures (2024-01-22, 2024-05-20, 2024-11-20, 2026-01-15) were derived
-   from the NSE archive on 2026-12-03, not read from circulars; Muhurat sessions of 2021–2023 are not in the calendar.
+   from the NSE archive on 2026-12-03, not read from circulars. 2022–2023 Muhurat sessions match Dhan bars; 2021 is unverified.
    (d) NSE served an Excel file for the 2022-08-08 bhavcopy; that day has no delivery data.
 
 ## Known caveats

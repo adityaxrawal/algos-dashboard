@@ -56,6 +56,11 @@ India VIX: `algod fetch-history --symbols INDIAVIX --security-id 21 --segment ID
 - Constituent lists exist only for **today**. Without a change log, history starts at the first snapshot. Each
   inferred change (a difference between snapshots that no logged change explains) has an uncertain date: look it up
   in the NSE Indices press release and add it to `changes.csv`.
+- **Drafted change logs are not facts.** `constituents-extract` reads release tables only: it cannot see a review
+  NSE later voided (March 2020, voided 2020-05-13), a revoked inclusion (IREDA, 2024-03-19), or a change described
+  only in prose. Always run `constituents-check` (replay from the newest snapshot, following
+  `data/nse/reference/symbolchange.csv` renames) and treat every conflict as a missing or wrong row.
+- Release tables wrap long company names over several lines ("15" / name / "Ltd. JCHAC"); the extractor joins them.
 - Muhurat sessions are short special sessions on holidays; derived holidays do not see them — they live in
   `calendar.DEFAULT_SPECIAL_SESSIONS`.
 

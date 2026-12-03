@@ -110,3 +110,44 @@ def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path):
     assert "IDFC" in (tmp_path / "ind_prs04102024.txt").read_text()
     again = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
     assert again["scanned"] == 0 and len(f.calls) == 3
+
+
+def test_rows_whose_company_name_wraps_onto_next_lines_are_kept():
+    # 2019–2020 layout: "15", then "Johnson Controls - Hitachi Air Conditioning India", then "Ltd. JCHAC".
+    res = _x("ind_prs25022019")
+    removes = [c["symbol"] for c in res.changes if c["action"] == "remove"]
+    adds = [c["symbol"] for c in res.changes if c["action"] == "add"]
+    assert len(removes) == len(adds) == 25 and "JCHAC" in removes and res.review is None
+
+
+def test_unbalanced_section_is_kept_and_flagged_for_review():
+    # Fills a vacancy left by an earlier removal (Yes Bank): one add, no remove.
+    res = _x("ind_prs19032020")
+    assert [(c["action"], c["symbol"]) for c in res.changes] == [("add", "ALKYLAMINE")]
+    assert res.review and "1 add" in res.review and "0 remove" in res.review
+
+
+def test_cli_check_writes_conflicts_for_the_draft(tmp_path, monkeypatch, capsys):
+    import csv
+    import json
+
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    base = tmp_path / "nse" / "constituents" / "nifty500"
+    (base / "snapshots").mkdir(parents=True)
+    (base / "snapshots" / "2026-12-03.csv").write_text(
+        "Company Name,Industry,Symbol,Series,ISIN Code\nA Ltd,X,NEWCO,EQ,INE000000001\n"
+    )
+    (base / "changes_draft.csv").write_text(
+        "effective_date,symbol,action,source,company\n"
+        "2024-03-28,OLDCO,add,a.pdf,A\n2024-03-28,B,remove,a.pdf,B\n2020-03-27,NEVER,add,b.pdf,N\n"
+    )
+    ref = tmp_path / "nse" / "reference"
+    ref.mkdir(parents=True)
+    (ref / "symbolchange.csv").write_text("NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nA,OLDCO,NEWCO,01-JAN-2025\n")
+    cli.main(["constituents-check", "nifty500"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["conflicts"] == 1 and out["members_at_start"] == 1
+    rows = list(csv.DictReader((base / "conflicts.csv").open()))
+    assert [(r["symbol"], r["source"]) for r in rows] == [("NEVER", "b.pdf")]
