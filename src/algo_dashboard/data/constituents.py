@@ -363,3 +363,18 @@ def scan_press_releases(
                 clock.sleep(delay_s)
         d -= timedelta(days=1)
     return counts
+
+
+def dhan_security_ids(store: ConstituentStore, slug: str, master_csv: str | Path) -> tuple[list[str], list[str]]:
+    """``SYMBOL:SECURITY_ID`` pairs for the latest snapshot, matched to the Dhan instrument master by ISIN (any
+    series: REITs and BE-series stocks are index members too). Returns (pairs, symbols with no match)."""
+    snaps = sorted((store._dir(slug) / "snapshots").glob("*.csv"))
+    if not snaps:
+        raise ValueError(f"no snapshots for {slug}; run `algod constituents-snapshot {slug}` first")
+    members = parse_constituent_list(snaps[-1].read_bytes())
+    master = pd.read_csv(master_csv, dtype=str, low_memory=False)
+    master = master[master["instrument"] == "EQUITY"].drop_duplicates("isin")
+    ids = dict(zip(master["isin"], master["security_id"], strict=True))
+    pairs = sorted(f"{s}:{ids[i]}" for s, i in zip(members["symbol"], members["isin"], strict=True) if i in ids)
+    missing = sorted(s for s, i in zip(members["symbol"], members["isin"], strict=True) if i not in ids)
+    return pairs, missing

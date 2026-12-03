@@ -36,6 +36,8 @@ On restart every active deployment is marked `stopped` ("interrupted by restart"
 
 ## Research data (M17)
 
+Short form: [data commands](data-commands.md) (`make data-help`). The commands below are what they run.
+
 - NSE archives, after 22:00 IST on trading days (1 request/s; re-runs skip stored days):
   `algod nse-fetch bhavcopy fo_ban participant_oi index_close --from <last run>`; check with
   `algod nse-report <dataset> --from ...`. Back-fill from 2021-01-01 takes ~25 min per dataset.

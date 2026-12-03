@@ -161,3 +161,23 @@ def test_cli_build_saves_a_universe_the_api_can_list(tmp_path, monkeypatch, caps
     out = json.loads(capsys.readouterr().out)
     assert out["universe"] == "nifty50-pit" and out["symbols"] == 2 and out["missing_daily_history"] == ["A", "B"]
     assert [u["name"] for u in list_universes(tmp_path)] == ["nifty50-pit"]
+
+
+def test_dhan_ids_maps_latest_snapshot_by_isin_any_series(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty500", date(2026, 1, 1), _list("OLDONLY"))
+    raw = (
+        b"Company Name,Industry,Symbol,Series,ISIN Code\n"
+        b"Mahindra & Mahindra Ltd.,Auto,M&M,EQ,INE101A01026\n"
+        b"Some REIT,Realty,BIRET,RR,INE0FDU25010\n"
+        b"Missing Ltd.,X,NOPE,EQ,INE000000000\n"
+    )
+    store.save_snapshot("nifty500", date(2026, 12, 3), raw)
+    master = tmp_path / "NSE_EQ.csv"
+    master.write_text(
+        "security_id,isin,instrument,series,underlying_symbol\n"
+        "2031,INE101A01026,EQUITY,EQ,M&M\n"
+        "9999,INE0FDU25010,EQUITY,RR,BIRET\n"
+    )
+    pairs, missing = c.dhan_security_ids(store, "nifty500", master)
+    assert pairs == ["BIRET:9999", "M&M:2031"] and missing == ["NOPE"]

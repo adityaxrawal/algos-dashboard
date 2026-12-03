@@ -10,6 +10,7 @@ Commands:
   nse-holidays    Weekdays the NSE archive proves were market holidays
   constituents-snapshot  Save today's NSE index constituent list
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  dhan-ids               SYMBOL:SECURITY_ID pairs for an index's members (for fetch-history)
   constituents-scan      Download NSE Indices press releases (PDF + text)
   constituents-extract   Draft an index change log from NSE Indices press releases (for review)
   index-close-check      Compare Dhan's daily index close with NSE's official close
@@ -237,6 +238,17 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     )
 
 
+def cmd_dhan_ids(args, settings: Settings) -> None:
+    from .data.constituents import ConstituentStore, dhan_security_ids
+
+    pairs, missing = dhan_security_ids(
+        ConstituentStore(settings.data_dir), args.index, settings.data_dir / "instruments" / "NSE_EQ.csv"
+    )
+    if missing:
+        print(f"no Dhan id for: {' '.join(missing)}", file=sys.stderr)
+    print(" ".join(pairs))
+
+
 def cmd_constituents_scan(args, settings: Settings) -> None:
     from .data.constituents import scan_press_releases
 
@@ -454,6 +466,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None)
     p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
     p.set_defaults(func=cmd_constituents_build)
+
+    p = sub.add_parser("dhan-ids", help="print SYMBOL:SECURITY_ID pairs for an index's latest constituent list")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.set_defaults(func=cmd_dhan_ids)
 
     p = sub.add_parser("constituents-scan", help="download NSE Indices press releases (PDF + text) for a date range")
     p.add_argument("--from", dest="from_", required=True)
