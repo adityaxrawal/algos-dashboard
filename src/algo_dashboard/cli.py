@@ -172,7 +172,13 @@ def _date_range(args) -> tuple[date, date]:
 
 def cmd_nse_fetch(args, settings: Settings) -> None:
     archive = _nse_archive(settings)
-    start, end = _date_range(args)
+    if args.days is not None:
+        # Nightly window: the last N days through tomorrow (tomorrow's ban list is published tonight).
+        start, end = date.today() - timedelta(days=args.days), date.today() + timedelta(days=1)
+    elif args.from_:
+        start, end = _date_range(args)
+    else:
+        sys.exit("nse-fetch needs --from or --days")
     summary = {}
     for dataset in args.datasets:
         results = archive.ingest_range(dataset, start, end, force=args.force)
@@ -380,7 +386,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("nse-fetch", help="fetch NSE public archive files for a date range (1 request/s)")
     p.add_argument("datasets", nargs="+", choices=sorted(DATASETS))
-    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--from", dest="from_", default=None)
+    p.add_argument("--days", type=int, default=None, help="instead of --from: the last N days through tomorrow")
     p.add_argument("--to", default=None)
     p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
     p.set_defaults(func=cmd_nse_fetch)
