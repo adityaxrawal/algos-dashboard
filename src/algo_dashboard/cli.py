@@ -5,6 +5,9 @@ Commands:
   collect-bars    Append recent minute bars (run daily to build history)
   instruments     Refresh the instrument master CSV for a segment
   data-report     Coverage and data quality report for stored bars
+  nse-fetch       Fetch NSE public archive files (bhavcopy, ban list, participant OI, index close)
+  nse-report      Quality report for one NSE archive dataset
+  nse-holidays    Weekdays the NSE archive proves were market holidays
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -151,6 +154,43 @@ def cmd_data_report(args, settings: Settings) -> None:
     print(json.dumps(payload, indent=2))
 
 
+def _nse_archive(settings: Settings):
+    from .data.nse_archives import NSEArchive
+    from .db import Database
+
+    return NSEArchive(settings.data_dir, Database(settings.data_dir / "algo.db"))
+
+
+def _date_range(args) -> tuple[date, date]:
+    end = date.fromisoformat(args.to) if args.to else date.today()
+    return date.fromisoformat(args.from_), end
+
+
+def cmd_nse_fetch(args, settings: Settings) -> None:
+    archive = _nse_archive(settings)
+    start, end = _date_range(args)
+    summary = {}
+    for dataset in args.datasets:
+        results = archive.ingest_range(dataset, start, end, force=args.force)
+        counts: dict[str, int] = {}
+        for r in results:
+            counts[r.status] = counts.get(r.status, 0) + 1
+        summary[dataset] = counts
+    print(json.dumps(summary, indent=2))
+
+
+def cmd_nse_report(args, settings: Settings) -> None:
+    start, end = _date_range(args)
+    report = _nse_archive(settings).quality_report(args.dataset, start, end)
+    print(json.dumps(report, indent=2, default=str))
+
+
+def cmd_nse_holidays(args, settings: Settings) -> None:
+    start, end = _date_range(args)
+    for d in _nse_archive(settings).derived_holidays(start, end):
+        print(d.isoformat())
+
+
 def cmd_db_init(args, settings: Settings) -> None:
     from .db import Database, current_schema_version
 
@@ -289,6 +329,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeframe", default="daily")
     p.add_argument("--symbols", nargs="+", default=None)
     p.set_defaults(func=cmd_data_report)
+
+    from .data.nse_archives import DATASETS
+
+    p = sub.add_parser("nse-fetch", help="fetch NSE public archive files for a date range (1 request/s)")
+    p.add_argument("datasets", nargs="+", choices=sorted(DATASETS))
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
+    p.set_defaults(func=cmd_nse_fetch)
+
+    p = sub.add_parser("nse-report", help="quality report for one NSE archive dataset")
+    p.add_argument("dataset", choices=sorted(DATASETS))
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_nse_report)
+
+    p = sub.add_parser("nse-holidays", help="weekdays the NSE bhavcopy archive proves were holidays")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_nse_holidays)
 
     p = sub.add_parser("db-init", help="initialize/migrate SQLite WAL database")
     p.set_defaults(func=cmd_db_init)

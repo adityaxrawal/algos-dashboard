@@ -1,0 +1,452 @@
+"""NSE public archives (QS-DATA-06): fetch, keep the raw file, parse, log, and stamp point-in-time availability.
+
+Datasets (one file per trade date, all verified live 2026-12-03):
+
+| name           | file                                   | content                                         |
+|----------------|----------------------------------------|-------------------------------------------------|
+| bhavcopy       | sec_bhavdata_full_DDMMYYYY.csv         | every NSE cash security: OHLC, volume, delivery |
+| fo_ban         | fo_secban_DDMMYYYY.csv                 | securities in the F&O ban period for that date  |
+| participant_oi | fao_participant_oi_DDMMYYYY.csv        | open interest by Client / DII / FII / Pro       |
+| index_close    | ind_close_all_DDMMYYYY.csv             | official OHLC of every NSE index                |
+
+Pitfalls this module handles:
+- On a holiday or weekend NSE answers the bhavcopy URL with **200 and the previous session's file**. Every parser
+  checks the date inside the file; a mismatch raises ``NoSession``. Other files answer 404 (an HTML page).
+- 404 is ``not_published``, not a holiday: it can also mean "not out yet" or "missing at source".
+- ``available_at`` is the earliest UTC time a strategy may use a row. End-of-day files: 21:00 IST on the trade
+  date (they appear ~18:00–19:30). The ban list for date D is published the evening before: 08:00 IST on D.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import logging
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Protocol
+
+import pandas as pd
+import requests
+
+from ..clock import IST, UTC, Clock, RealClock
+from ..config import ensure_within
+from ..db import Database
+from .store import _atomic_write_parquet, _file_lock
+
+logger = logging.getLogger(__name__)
+
+BASE_URL = "https://nsearchives.nseindia.com"
+USER_AGENT = "Mozilla/5.0 (compatible; research-client)"
+
+
+class ParseError(ValueError):
+    """The response is not the expected file (e.g. an HTML error page or a changed layout)."""
+
+
+class NoSession(ValueError):
+    """The file is for a different date than requested: the market was closed on the requested date."""
+
+
+# --- parsers ---------------------------------------------------------------------------------------------------------
+
+
+def _text(raw: bytes) -> str:
+    text = raw.decode("utf-8-sig", errors="replace")
+    if text.lstrip().lower().startswith(("<!doctype", "<html")):
+        raise ParseError("got an HTML page, not a CSV")
+    return text
+
+
+def _require_date(found: date, wanted: date, what: str) -> None:
+    if found != wanted:
+        raise NoSession(f"{what} is dated {found}, requested {wanted}")
+
+
+def _num(value: str) -> float:
+    value = value.strip().replace(",", "")
+    if value in {"", "-", "NA", "N/A"}:
+        return float("nan")
+    return float(value)
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+
+
+_BHAV_COLUMNS = {
+    "SYMBOL": "symbol",
+    "SERIES": "series",
+    "PREV_CLOSE": "prev_close",
+    "OPEN_PRICE": "open",
+    "HIGH_PRICE": "high",
+    "LOW_PRICE": "low",
+    "LAST_PRICE": "last",
+    "CLOSE_PRICE": "close",
+    "AVG_PRICE": "vwap",
+    "TTL_TRD_QNTY": "volume",
+    "TURNOVER_LACS": "turnover_lacs",
+    "NO_OF_TRADES": "trades",
+    "DELIV_QTY": "deliv_qty",
+    "DELIV_PER": "deliv_per",
+}
+
+
+def parse_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
+    rows = list(csv.reader(io.StringIO(_text(raw))))
+    if not rows or [c.strip() for c in rows[0]][:3] != ["SYMBOL", "SERIES", "DATE1"]:
+        raise ParseError("bhavcopy header not recognised")
+    header = [c.strip() for c in rows[0]]
+    records = []
+    for row in rows[1:]:
+        if not any(c.strip() for c in row):
+            continue
+        rec = dict(zip(header, (c.strip() for c in row), strict=False))
+        _require_date(datetime.strptime(rec["DATE1"], "%d-%b-%Y").date(), trade_date, "bhavcopy")
+        out: dict[str, object] = {}
+        for src, dst in _BHAV_COLUMNS.items():
+            out[dst] = rec[src] if dst in ("symbol", "series") else _num(rec[src])
+        records.append(out)
+    if not records:
+        raise ParseError("bhavcopy has no rows")
+    return pd.DataFrame.from_records(records)
+
+
+_BAN_HEADER = re.compile(r"Securities in Ban For Trade Date (\d{2}-[A-Z]{3}-\d{4})\s*:?\s*(NIL)?", re.IGNORECASE)
+
+
+def parse_fo_ban(raw: bytes, trade_date: date) -> pd.DataFrame:
+    lines = [ln.strip() for ln in _text(raw).splitlines() if ln.strip()]
+    m = _BAN_HEADER.match(lines[0]) if lines else None
+    if not m:
+        raise ParseError("ban list header not recognised")
+    _require_date(datetime.strptime(m.group(1).title(), "%d-%b-%Y").date(), trade_date, "ban list")
+    symbols = []
+    for ln in lines[1:]:
+        parts = [p.strip().upper() for p in ln.split(",") if p.strip()]
+        if parts:
+            symbols.append(parts[-1])
+    return pd.DataFrame({"symbol": pd.Series(symbols, dtype="object")})
+
+
+_OI_TITLE = re.compile(r"as on ([A-Za-z]{3} \d{1,2}, \d{4})")
+
+
+def parse_participant_oi(raw: bytes, trade_date: date) -> pd.DataFrame:
+    text = _text(raw)
+    title, _, body = text.partition("\n")
+    m = _OI_TITLE.search(title)
+    rows = list(csv.reader(io.StringIO(body)))
+    if not m or len(rows) < 2:
+        raise ParseError("participant OI title not recognised")
+    _require_date(datetime.strptime(m.group(1), "%b %d, %Y").date(), trade_date, "participant OI")
+    header = [_snake(c) for c in rows[0]]
+    if header[0] != "client_type":
+        raise ParseError("participant OI header not recognised")
+    records = []
+    for row in rows[1:]:
+        if not row or not row[0].strip():
+            continue
+        rec: dict[str, object] = {"client_type": row[0].strip()}
+        for name, value in zip(header[1:], row[1:], strict=False):
+            rec[name] = _num(value)
+        records.append(rec)
+    return pd.DataFrame.from_records(records)
+
+
+_INDEX_COLUMNS = {
+    "Index Name": "index_name",
+    "Open Index Value": "open",
+    "High Index Value": "high",
+    "Low Index Value": "low",
+    "Closing Index Value": "close",
+    "Volume": "volume",
+    "Turnover (Rs. Cr.)": "turnover_cr",
+    "P/E": "pe",
+    "P/B": "pb",
+    "Div Yield": "div_yield",
+}
+
+
+def parse_index_close(raw: bytes, trade_date: date) -> pd.DataFrame:
+    reader = csv.DictReader(io.StringIO(_text(raw)))
+    if not reader.fieldnames or "Closing Index Value" not in reader.fieldnames:
+        raise ParseError("index close header not recognised")
+    records = []
+    for rec in reader:
+        _require_date(datetime.strptime(rec["Index Date"].strip(), "%d-%m-%Y").date(), trade_date, "index close")
+        records.append(
+            {dst: (rec[src].strip() if dst == "index_name" else _num(rec.get(src) or "")) for src, dst in _INDEX_COLUMNS.items()}
+        )
+    if not records:
+        raise ParseError("index close has no rows")
+    return pd.DataFrame.from_records(records)
+
+
+# --- dataset registry --------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Dataset:
+    name: str
+    path: str  # under BASE_URL, with {ddmmyyyy}
+    parse: Callable[[bytes, date], pd.DataFrame]
+    available: time  # IST time on the trade date from which rows may be used
+    key: tuple[str, ...]  # unique within one trade date
+
+
+DATASETS: dict[str, Dataset] = {
+    d.name: d
+    for d in (
+        Dataset("bhavcopy", "/products/content/sec_bhavdata_full_{ddmmyyyy}.csv", parse_bhavcopy, time(21, 0), ("symbol", "series")),
+        Dataset("fo_ban", "/archives/fo/sec_ban/fo_secban_{ddmmyyyy}.csv", parse_fo_ban, time(8, 0), ("symbol",)),
+        Dataset("participant_oi", "/content/nsccl/fao_participant_oi_{ddmmyyyy}.csv", parse_participant_oi, time(21, 0), ("client_type",)),
+        Dataset("index_close", "/content/indices/ind_close_all_{ddmmyyyy}.csv", parse_index_close, time(21, 0), ("index_name",)),
+    )
+}
+
+
+def _dataset(name: str) -> Dataset:
+    try:
+        return DATASETS[name]
+    except KeyError:
+        raise ValueError(f"unknown NSE dataset {name!r}; choose from {sorted(DATASETS)}") from None
+
+
+def available_at(dataset: str, trade_date: date) -> datetime:
+    return datetime.combine(trade_date, _dataset(dataset).available, tzinfo=IST).astimezone(UTC)
+
+
+def url_for(dataset: str, trade_date: date) -> str:
+    return BASE_URL + _dataset(dataset).path.format(ddmmyyyy=trade_date.strftime("%d%m%Y"))
+
+
+# --- fetching and storage ----------------------------------------------------------------------------------------------
+
+
+class Fetcher(Protocol):
+    def get(self, url: str) -> tuple[int, bytes]: ...
+
+
+class HttpFetcher:
+    def __init__(self, timeout_s: float = 30.0) -> None:
+        self.session = requests.Session()
+        self.session.headers["User-Agent"] = USER_AGENT
+        self.timeout_s = timeout_s
+
+    def get(self, url: str) -> tuple[int, bytes]:
+        resp = self.session.get(url, timeout=self.timeout_s)
+        return resp.status_code, resp.content
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    dataset: str
+    trade_date: date
+    status: str  # ok | no_session | not_published | error
+    rows: int = 0
+    sha256: str = ""
+    error: str = ""
+
+
+class NSEArchive:
+    """Raw files under ``<root>/nse/<dataset>/raw/``, parsed rows in ``<root>/nse/<dataset>/parsed/<year>.parquet``."""
+
+    def __init__(
+        self,
+        root: str | Path,
+        db: Database,
+        *,
+        fetcher: Fetcher | None = None,
+        clock: Clock | None = None,
+        delay_s: float = 1.0,
+    ) -> None:
+        self.root = Path(root)
+        self.db = db
+        self.fetcher = fetcher or HttpFetcher()
+        self.clock = clock or RealClock()
+        self.delay_s = delay_s
+
+    def _dir(self, dataset: str) -> Path:
+        _dataset(dataset)
+        return ensure_within(self.root / "nse" / dataset, self.root)
+
+    # ingest
+
+    def ingest(self, dataset: str, trade_date: date, *, force: bool = False) -> IngestResult:
+        ds = _dataset(dataset)
+        if trade_date.weekday() >= 5 and not force:
+            # Weekend: no request. Special weekend sessions (e.g. budget day) need force=True.
+            return IngestResult(dataset, trade_date, "no_session")
+        if not force:
+            prev = self._log_row(dataset, trade_date)
+            if prev and prev["status"] == "ok":
+                return IngestResult(dataset, trade_date, "ok", prev["rows"], prev["sha256"])
+        url = url_for(dataset, trade_date)
+        try:
+            status_code, raw = self.fetcher.get(url)
+        except (requests.RequestException, OSError) as exc:  # logged, never fatal for a range
+            return self._record(IngestResult(dataset, trade_date, "error", error=f"{type(exc).__name__}: {exc}"[:500]))
+        finally:
+            if self.delay_s:
+                self.clock.sleep(self.delay_s)
+        if status_code == 404:
+            return self._record(IngestResult(dataset, trade_date, "not_published"))
+        if status_code != 200:
+            return self._record(IngestResult(dataset, trade_date, "error", error=f"HTTP {status_code}"))
+        try:
+            frame = ds.parse(raw, trade_date)
+        except NoSession as exc:
+            return self._record(IngestResult(dataset, trade_date, "no_session", error=str(exc)))
+        except (ParseError, KeyError, ValueError) as exc:
+            return self._record(IngestResult(dataset, trade_date, "error", error=f"parse: {exc}"[:500]))
+        sha = hashlib.sha256(raw).hexdigest()
+        raw_path = self._dir(dataset) / "raw" / f"{trade_date.isoformat()}.csv"
+        raw_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_path.write_bytes(raw)
+        self._write_parsed(dataset, trade_date, frame)
+        return self._record(IngestResult(dataset, trade_date, "ok", len(frame), sha), raw_path)
+
+    def ingest_range(self, dataset: str, start: date, end: date, *, force: bool = False) -> list[IngestResult]:
+        results = []
+        for d in _days(start, end):
+            if d.weekday() >= 5:
+                continue
+            res = self.ingest(dataset, d, force=force)
+            logger.info("nse %s %s: %s (%d rows)%s", dataset, d, res.status, res.rows, f" {res.error}" if res.error else "")
+            results.append(res)
+        return results
+
+    def _write_parsed(self, dataset: str, trade_date: date, frame: pd.DataFrame) -> None:
+        frame = frame.copy()
+        frame.insert(0, "trade_date", pd.Timestamp(trade_date))
+        frame["available_at"] = pd.Timestamp(available_at(dataset, trade_date))
+        path = self._dir(dataset) / "parsed" / f"{trade_date.year}.parquet"
+        with _file_lock(path.with_suffix(".parquet.lock")):
+            if path.exists():
+                existing = pd.read_parquet(path)
+                existing = existing[existing["trade_date"] != pd.Timestamp(trade_date)]
+                frame = pd.concat([existing, frame], ignore_index=True) if not existing.empty else frame
+            frame = frame.sort_values(["trade_date", *_dataset(dataset).key], kind="stable").reset_index(drop=True)
+            _atomic_write_parquet(frame, path)
+
+    def _record(self, res: IngestResult, raw_path: Path | None = None) -> IngestResult:
+        with self.db.transaction() as conn:
+            conn.execute(
+                """INSERT INTO nse_ingests (dataset, trade_date, status, rows, sha256, raw_path, error, fetched_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(dataset, trade_date) DO UPDATE SET status=excluded.status, rows=excluded.rows,
+                     sha256=excluded.sha256, raw_path=excluded.raw_path, error=excluded.error,
+                     fetched_at=excluded.fetched_at""",
+                (
+                    res.dataset,
+                    res.trade_date.isoformat(),
+                    res.status,
+                    res.rows,
+                    res.sha256,
+                    str(raw_path or ""),
+                    res.error,
+                    self.clock.now_utc().isoformat(),
+                ),
+            )
+        return res
+
+    # read
+
+    def _log_row(self, dataset: str, trade_date: date):
+        with self.db.connection() as conn:
+            return conn.execute(
+                "SELECT * FROM nse_ingests WHERE dataset = ? AND trade_date = ?", (dataset, trade_date.isoformat())
+            ).fetchone()
+
+    def log(self, dataset: str, start: date | None = None, end: date | None = None) -> list[dict]:
+        _dataset(dataset)
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM nse_ingests WHERE dataset = ? AND trade_date BETWEEN ? AND ? ORDER BY trade_date",
+                (dataset, (start or date.min).isoformat(), (end or date.max).isoformat()),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def load(self, dataset: str, start: date, end: date, *, as_of: datetime | None = None) -> pd.DataFrame:
+        """Parsed rows for trade dates in [start, end]; with ``as_of`` only rows available by then (point-in-time)."""
+        frames = []
+        for year in range(start.year, end.year + 1):
+            path = self._dir(dataset) / "parsed" / f"{year}.parquet"
+            if path.exists():
+                with _file_lock(path.with_suffix(".parquet.lock")):
+                    frames.append(pd.read_parquet(path))
+        if not frames:
+            return pd.DataFrame()
+        df = pd.concat(frames, ignore_index=True)
+        df = df[(df["trade_date"] >= pd.Timestamp(start)) & (df["trade_date"] <= pd.Timestamp(end))]
+        if as_of is not None:
+            df = df[df["available_at"] <= pd.Timestamp(as_of).tz_convert(UTC)]
+        return df.reset_index(drop=True)
+
+    def quality_report(self, dataset: str, start: date, end: date) -> dict:
+        """QS-DATA-09: status counts, weekdays never attempted, errors, duplicate keys and per-row sanity violations."""
+        ds = _dataset(dataset)
+        log = self.log(dataset, start, end)
+        counts = {s: 0 for s in ("ok", "no_session", "not_published", "error")}
+        for r in log:
+            counts[r["status"]] += 1
+        seen = {r["trade_date"] for r in log}
+        not_attempted = [d for d in _days(start, end) if d.weekday() < 5 and d.isoformat() not in seen]
+        frame = self.load(dataset, start, end)
+        dups = int(frame.duplicated(["trade_date", *ds.key]).sum()) if not frame.empty else 0
+        return {
+            "dataset": dataset,
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "counts": counts,
+            "not_attempted": not_attempted,
+            "not_published": [r["trade_date"] for r in log if r["status"] == "not_published"],
+            "errors": [{"trade_date": r["trade_date"], "error": r["error"]} for r in log if r["status"] == "error"],
+            "rows": len(frame),
+            "duplicates": dups,
+            "violations": _violations(dataset, frame),
+        }
+
+    def derived_holidays(self, start: date, end: date) -> list[date]:
+        """Weekdays the bhavcopy proved closed (NSE served another session's file). 404s stay unknown."""
+        return [
+            date.fromisoformat(r["trade_date"])
+            for r in self.log("bhavcopy", start, end)
+            if r["status"] == "no_session" and date.fromisoformat(r["trade_date"]).weekday() < 5
+        ]
+
+
+def _violations(dataset: str, frame: pd.DataFrame, limit: int = 50) -> list[str]:
+    if frame.empty:
+        return []
+    out: list[str] = []
+    day = frame["trade_date"].dt.date.astype(str)
+    if dataset in ("bhavcopy", "index_close"):
+        name = frame["symbol"] if dataset == "bhavcopy" else frame["index_name"]
+        bad = (frame["high"] < frame[["open", "close", "low"]].max(axis=1)) | (
+            frame["low"] > frame[["open", "close", "high"]].min(axis=1)
+        )
+        out += [f"{d} {n}: OHLC inconsistent" for d, n in zip(day[bad], name[bad], strict=True)]
+    if dataset == "bhavcopy":
+        bad = (frame["deliv_per"] < 0) | (frame["deliv_per"] > 100) | (frame["deliv_qty"] > frame["volume"])
+        out += [f"{d} {n}: delivery out of range" for d, n in zip(day[bad], frame["symbol"][bad], strict=True)]
+    if dataset == "participant_oi":
+        tot = frame[frame["client_type"] == "TOTAL"]
+        for col in [c for c in frame.columns if c.endswith("_long") and c.replace("_long", "_short") in frame.columns]:
+            short = col.replace("_long", "_short")
+            for d, lo, sh in zip(tot["trade_date"].dt.date, tot[col], tot[short], strict=True):
+                if lo != sh:
+                    out.append(f"{d} TOTAL {col} {lo:g} != {short} {sh:g}")
+    return out[:limit]
+
+
+def _days(start: date, end: date) -> Iterator[date]:
+    d = start
+    while d <= end:
+        yield d
+        d += timedelta(days=1)

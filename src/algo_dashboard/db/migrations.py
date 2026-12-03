@@ -516,6 +516,24 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         DROP TABLE IF EXISTS data_series;
         """,
     ),
+    (
+        16,
+        "nse_ingests",
+        """
+        CREATE TABLE IF NOT EXISTS nse_ingests (
+            dataset TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('ok', 'no_session', 'not_published', 'error')),
+            rows INTEGER NOT NULL DEFAULT 0,
+            sha256 TEXT NOT NULL DEFAULT '',
+            raw_path TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            fetched_at TEXT NOT NULL,
+            PRIMARY KEY (dataset, trade_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_nse_ingests_status ON nse_ingests(dataset, status, trade_date);
+        """,
+    ),
 ]
 
 
