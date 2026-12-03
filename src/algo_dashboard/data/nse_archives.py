@@ -284,8 +284,8 @@ class NSEArchive:
             return IngestResult(dataset, trade_date, "no_session")
         if not force:
             prev = self._log_row(dataset, trade_date)
-            if prev and prev["status"] == "ok":
-                return IngestResult(dataset, trade_date, "ok", prev["rows"], prev["sha256"])
+            if prev and prev["status"] in ("ok", "no_session"):  # both are final answers; 404s and errors retry
+                return IngestResult(dataset, trade_date, prev["status"], prev["rows"], prev["sha256"], prev["error"])
         url = url_for(dataset, trade_date)
         try:
             status_code, raw = self.fetcher.get(url)

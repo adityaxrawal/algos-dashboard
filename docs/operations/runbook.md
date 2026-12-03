@@ -34,6 +34,18 @@ On restart every active deployment is marked `stopped` ("interrupted by restart"
 3. F1: start deployments (paper: START; live: GO LIVE flow). Watch heartbeat age and the log tab.
 4. After the close: F5 events, F7 alert history, `algod eod-report` (summary, backup, log rotation).
 
+## Research data (M17)
+
+- NSE archives, after 22:00 IST on trading days (1 request/s; re-runs skip stored days):
+  `algod nse-fetch bhavcopy fo_ban participant_oi index_close --from <last run>`; check with
+  `algod nse-report <dataset> --from ...`. Back-fill from 2021-01-01 takes ~25 min per dataset.
+- India VIX: `algod fetch-history --symbols INDIAVIX --security-id 21 --segment IDX_I --instrument INDEX --from 2010-01-04`.
+- Constituents: `algod constituents-snapshot nifty500` after each index rebalance (and monthly); add each change from
+  the NSE Indices press release to `data/nse/constituents/<slug>/changes.csv`
+  (`effective_date,symbol,action,source`); then `algod constituents-build nifty500 --from 2021-01-01`. Resolve every
+  `inferred` entry and `warnings` line it prints.
+- Before trusting F&O settlement: `algod index-close-check --from 2021-01-01`.
+
 ## Going live (first time, and for every new strategy)
 
 1. The strategy has ≥ 20 paper sessions and an approved review (F2 shows `LIVE ALLOWED`).

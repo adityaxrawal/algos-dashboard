@@ -153,6 +153,12 @@ def test_ingest_stale_holiday_file_is_logged_no_session_and_not_stored(archive, 
     assert arc.load("bhavcopy", date(2026, 11, 24), date(2026, 11, 24)).empty
 
 
+def test_ingest_does_not_refetch_a_known_no_session_day(archive):
+    arc, fetcher = archive({"sec_bhavdata_full_24112026": (200, _b("sec_bhavdata_full_24112026_stale.csv"))})
+    arc.ingest("bhavcopy", date(2026, 11, 24))
+    assert arc.ingest("bhavcopy", date(2026, 11, 24)).status == "no_session" and len(fetcher.calls) == 1
+
+
 def test_ingest_404_is_not_published(archive):
     arc, _ = archive({})
     assert arc.ingest("index_close", D).status == "not_published"
