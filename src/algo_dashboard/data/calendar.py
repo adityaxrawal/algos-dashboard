@@ -1,4 +1,4 @@
-"""Official NSE trading calendar, special sessions (Muhurat), and half-day support."""
+"""NSE trading calendar: 2024-2026 holidays from NSE circulars, 2021-2023 derived from the NSE archive; special sessions."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 
 # Official 2024-2026 NSE Trading Holidays (NSE Circulars)
 NSE_HOLIDAYS_2024: dict[date, str] = {
+    date(2024, 1, 22): "Special holiday (Ram Mandir consecration; derived from NSE archive 2026-12-03)",
     date(2024, 1, 26): "Republic Day",
     date(2024, 3, 8): "Mahashivratri",
     date(2024, 3, 25): "Holi",
@@ -16,11 +17,13 @@ NSE_HOLIDAYS_2024: dict[date, str] = {
     date(2024, 4, 11): "Id-Ul-Fitr",
     date(2024, 4, 17): "Shri Ram Navami",
     date(2024, 5, 1): "Maharashtra Day",
+    date(2024, 5, 20): "Lok Sabha election, Mumbai (derived from NSE archive 2026-12-03)",
     date(2024, 6, 17): "Bakri Id",
     date(2024, 7, 17): "Moharram",
     date(2024, 8, 15): "Independence Day",
     date(2024, 10, 2): "Mahatma Gandhi Jayanti",
     date(2024, 11, 15): "Gurunanak Jayanti",
+    date(2024, 11, 20): "Maharashtra assembly election (derived from NSE archive 2026-12-03)",
     date(2024, 12, 25): "Christmas",
 }
 
@@ -41,6 +44,7 @@ NSE_HOLIDAYS_2025: dict[date, str] = {
 }
 
 NSE_HOLIDAYS_2026: dict[date, str] = {
+    date(2026, 1, 15): "Special holiday (derived from NSE archive 2026-12-03; reason unverified)",
     date(2026, 1, 26): "Republic Day",
     date(2026, 3, 3): "Holi",
     date(2026, 3, 26): "Shri Ram Navami",
@@ -56,6 +60,68 @@ NSE_HOLIDAYS_2026: dict[date, str] = {
     date(2026, 11, 10): "Diwali-Balipratipada",
     date(2026, 11, 24): "Prakash Gurpurb Sri Guru Nanak Dev",
     date(2026, 12, 25): "Christmas",
+}
+
+# 2021-2023: derived from the NSE bhavcopy archive on 2026-12-03 (QS-DATA-06; `NSEArchive.derived_holidays`).
+# Each weekday where NSE served another session's file, or 404 for both bhavcopy and index close. Names not in the
+# archive; Muhurat sessions of these years are not listed (times unverified).
+NSE_HOLIDAYS_2021: dict[date, str] = {
+    date(2021, 1, 26): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 3, 11): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 3, 29): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 4, 2): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 4, 14): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 4, 21): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 5, 13): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 7, 21): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 8, 19): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 9, 10): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 10, 15): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 11, 4): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 11, 5): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2021, 11, 19): "Trading holiday (derived from NSE bhavcopy archive)",
+}
+
+NSE_HOLIDAYS_2022: dict[date, str] = {
+    date(2022, 1, 26): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 3, 1): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 3, 18): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 4, 14): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 4, 15): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 5, 3): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 8, 9): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 8, 15): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 8, 31): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 10, 5): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 10, 26): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2022, 11, 8): "Trading holiday (derived from NSE bhavcopy archive)",
+}
+
+NSE_HOLIDAYS_2023: dict[date, str] = {
+    date(2023, 1, 26): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 3, 7): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 3, 30): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 4, 4): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 4, 7): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 4, 14): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 5, 1): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 6, 29): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 8, 15): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 9, 19): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 10, 2): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 10, 24): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 11, 14): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 11, 27): "Trading holiday (derived from NSE bhavcopy archive)",
+    date(2023, 12, 25): "Trading holiday (derived from NSE bhavcopy archive)",
+}
+
+ALL_NSE_HOLIDAYS: dict[date, str] = {
+    **NSE_HOLIDAYS_2021,
+    **NSE_HOLIDAYS_2022,
+    **NSE_HOLIDAYS_2023,
+    **NSE_HOLIDAYS_2024,
+    **NSE_HOLIDAYS_2025,
+    **NSE_HOLIDAYS_2026,
 }
 
 # Special sessions (DR sessions, Budget weekend sessions, Muhurat Trading)
@@ -89,11 +155,7 @@ class NSECalendar:
         holidays: dict[date, str] | None = None,
         special_sessions: dict[date, tuple[time, time, str]] | None = None,
     ) -> None:
-        self.holidays: dict[date, str] = {
-            **NSE_HOLIDAYS_2024,
-            **NSE_HOLIDAYS_2025,
-            **NSE_HOLIDAYS_2026,
-        }
+        self.holidays: dict[date, str] = dict(ALL_NSE_HOLIDAYS)
         if holidays:
             self.holidays.update(holidays)
         self.special_sessions: dict[date, tuple[time, time, str]] = dict(DEFAULT_SPECIAL_SESSIONS)

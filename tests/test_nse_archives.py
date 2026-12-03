@@ -295,3 +295,27 @@ def test_migration_v16_upgrades_a_v15_database_with_data():
     assert 16 in m.apply_migrations(conn)
     assert conn.execute("SELECT lot_size FROM lot_sizes WHERE symbol='X'").fetchone()[0] == 10
     assert conn.execute("SELECT COUNT(*) FROM nse_ingests").fetchone()[0] == 0
+
+
+def test_old_day_with_404_for_both_bhavcopy_and_index_close_is_a_holiday(archive):
+    # 2025 holidays: NSE answers 404 for both files instead of serving a stale bhavcopy.
+    arc, _ = archive({})
+    arc.ingest("bhavcopy", date(2025, 12, 25))
+    arc.ingest("index_close", date(2025, 12, 25))
+    assert arc.derived_holidays(date(2025, 12, 1), date(2025, 12, 31)) == [date(2025, 12, 25)]
+
+
+def test_404_on_bhavcopy_alone_or_a_recent_day_is_not_a_holiday(archive):
+    arc, _ = archive({"ind_close_all_24122025": (200, _b("ind_close_all_02122026.csv"))})
+    arc.ingest("bhavcopy", date(2025, 12, 24))  # index_close never fetched -> unknown
+    arc.ingest("bhavcopy", date(2026, 12, 1))
+    arc.ingest("index_close", date(2026, 12, 1))  # both 404 but only 2 days before the clock (2026-12-03)
+    assert arc.derived_holidays(date(2025, 12, 1), date(2026, 12, 31)) == []
+
+
+def test_t0_series_close_is_not_flagged_as_inconsistent(archive):
+    # T+0 rows carry the regular EQ close as CLOSE_PRICE (verified on 2024-03-28 files).
+    t0 = b"TCS, T0, 02-Dec-2026, 2625.10, 2500.00, 2501.00, 2500.00, 2501.00, 2522.30, 2500.50, 4, 0.10, 3, 4, 100.00\n"
+    arc, _ = archive({"sec_bhavdata_full_02122026": (200, _b("sec_bhavdata_full_02122026.csv") + t0)})
+    arc.ingest("bhavcopy", D)
+    assert arc.quality_report("bhavcopy", D, D)["violations"] == []

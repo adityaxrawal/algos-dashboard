@@ -415,14 +415,25 @@ class NSEArchive:
             "violations": _violations(dataset, frame),
         }
 
-    def derived_holidays(self, start: date, end: date) -> list[date]:
-        """Weekdays the bhavcopy proved closed (NSE served another session's file). 404s stay unknown."""
-        return [
-            date.fromisoformat(r["trade_date"])
-            for r in self.log("bhavcopy", start, end)
-            if r["status"] == "no_session" and date.fromisoformat(r["trade_date"]).weekday() < 5
-        ]
+    def derived_holidays(self, start: date, end: date, *, settle_days: int = 7) -> list[date]:
+        """Weekdays the archive shows the market was closed.
 
+        Either the bhavcopy URL served another session's file (``no_session``), or — how NSE answers in some
+        years, e.g. 2025 — both the bhavcopy and the index-close file are 404 for a date at least ``settle_days``
+        old (so "not published yet" is never mistaken for a holiday). A 404 on one file alone stays unknown.
+        """
+        cutoff = self.clock.now_utc().date() - timedelta(days=settle_days)
+        bhav = {r["trade_date"]: r["status"] for r in self.log("bhavcopy", start, end)}
+        idx = {r["trade_date"]: r["status"] for r in self.log("index_close", start, end)}
+        out = []
+        for day, status in bhav.items():
+            d = date.fromisoformat(day)
+            if d.weekday() >= 5:
+                continue
+            double_404 = status == "not_published" and idx.get(day) == "not_published" and d <= cutoff
+            if status == "no_session" or double_404:
+                out.append(d)
+        return sorted(out)
 
 def _violations(dataset: str, frame: pd.DataFrame, limit: int = 50) -> list[str]:
     if frame.empty:
@@ -434,6 +445,8 @@ def _violations(dataset: str, frame: pd.DataFrame, limit: int = 50) -> list[str]
         bad = (frame["high"] < frame[["open", "close", "low"]].max(axis=1)) | (
             frame["low"] > frame[["open", "close", "high"]].min(axis=1)
         )
+        if dataset == "bhavcopy":
+            bad &= frame["series"] != "T0"  # T+0 rows carry the regular EQ close as their CLOSE_PRICE
         out += [f"{d} {n}: OHLC inconsistent" for d, n in zip(day[bad], name[bad], strict=True)]
     if dataset == "bhavcopy":
         bad = (frame["deliv_per"] < 0) | (frame["deliv_per"] > 100) | (frame["deliv_qty"] > frame["volume"])
