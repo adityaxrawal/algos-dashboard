@@ -1,0 +1,226 @@
+"""Index constituents -> point-in-time universe (QS-DATA-02, QS-DATA-06).
+
+NSE publishes only the **current** list (``ind_<slug>list.csv``). History is rebuilt from two inputs kept under
+``<root>/nse/constituents/<slug>/``:
+
+- ``snapshots/<YYYY-MM-DD>.csv`` — the list as fetched on that date (``algod constituents-snapshot``, run after each
+  semi-annual rebalance at least);
+- ``changes.csv`` — ``effective_date,symbol,action,source`` with ``action`` = add | remove, typed in from NSE Indices
+  press releases (a symbol rename = remove old + add new on the same date).
+
+``build_universe`` starts from the earliest snapshot, undoes logged changes back to ``start``, then replays forward
+and checks the replay against every later snapshot. A difference no logged change explains becomes an **inferred**
+change dated on the later snapshot (the true date is somewhere in between — listed in ``inferred`` so it can be
+looked up and logged). With an empty change log nothing is known before the first snapshot, so history starts there.
+The output is the CSV that ``universe.PointInTimeUniverse`` reads.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+
+from ..config import ensure_within
+from .nse_archives import BASE_URL, Fetcher, HttpFetcher, ParseError, _text
+from .store import BarStore
+
+_SLUG = re.compile(r"^[a-z0-9]{2,40}$")
+CHANGE_COLUMNS = ["effective_date", "symbol", "action", "source"]
+
+
+def parse_constituent_list(raw: bytes) -> pd.DataFrame:
+    reader = csv.DictReader(io.StringIO(_text(raw)))
+    if not reader.fieldnames or "Symbol" not in reader.fieldnames:
+        raise ParseError("constituent list header not recognised")
+    rows = [
+        {
+            "symbol": r["Symbol"].strip().upper(),
+            "company": (r.get("Company Name") or "").strip(),
+            "industry": (r.get("Industry") or "").strip(),
+            "series": (r.get("Series") or "").strip(),
+            "isin": (r.get("ISIN Code") or "").strip(),
+        }
+        for r in reader
+        if (r.get("Symbol") or "").strip()
+    ]
+    if not rows:
+        raise ParseError("constituent list is empty")
+    return pd.DataFrame(rows, columns=["symbol", "company", "industry", "series", "isin"])
+
+
+def snapshot_url(slug: str) -> str:
+    return f"{BASE_URL}/content/indices/ind_{_check_slug(slug)}list.csv"
+
+
+def _check_slug(slug: str) -> str:
+    if not _SLUG.match(slug):
+        raise ValueError(f"index slug must be lowercase letters/digits like 'nifty500', got {slug!r}")
+    return slug
+
+
+@dataclass
+class UniverseBuild:
+    frame: pd.DataFrame  # symbol, valid_from, valid_to (dates)
+    coverage_from: date
+    inferred: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def write_to(self, target) -> None:
+        out = self.frame.copy()
+        out["valid_from"] = [d.isoformat() for d in out["valid_from"]]
+        out["valid_to"] = [d.isoformat() for d in out["valid_to"]]
+        out[["symbol", "valid_from", "valid_to"]].to_csv(target, index=False)
+
+    def write(self, path: str | Path) -> Path:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.write_to(path)
+        return path
+
+
+class ConstituentStore:
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root)
+
+    def _dir(self, slug: str) -> Path:
+        return ensure_within(self.root / "nse" / "constituents" / _check_slug(slug), self.root)
+
+    def save_snapshot(self, slug: str, as_of: date, raw: bytes) -> pd.DataFrame:
+        frame = parse_constituent_list(raw)  # validate before keeping anything
+        path = self._dir(slug) / "snapshots" / f"{as_of.isoformat()}.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        return frame
+
+    def fetch_snapshot(self, slug: str, as_of: date, fetcher: Fetcher | None = None) -> pd.DataFrame:
+        status, raw = (fetcher or HttpFetcher()).get(snapshot_url(slug))
+        if status != 200:
+            raise ParseError(f"constituent list for {slug}: HTTP {status}")
+        return self.save_snapshot(slug, as_of, raw)
+
+    def snapshots(self, slug: str) -> dict[date, set[str]]:
+        folder = self._dir(slug) / "snapshots"
+        out: dict[date, set[str]] = {}
+        for p in sorted(folder.glob("*.csv")) if folder.exists() else []:
+            out[date.fromisoformat(p.stem)] = set(parse_constituent_list(p.read_bytes())["symbol"])
+        return out
+
+    def save_changes(self, slug: str, changes: pd.DataFrame) -> Path:
+        frame = _normalise_changes(changes)
+        path = self._dir(slug) / "changes.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        out = frame.copy()
+        out["effective_date"] = [d.isoformat() for d in out["effective_date"]]
+        out.to_csv(path, index=False)
+        return path
+
+    def changes(self, slug: str) -> pd.DataFrame:
+        path = self._dir(slug) / "changes.csv"
+        if not path.exists():
+            return pd.DataFrame(columns=CHANGE_COLUMNS)
+        return _normalise_changes(pd.read_csv(path, dtype=str).fillna(""))
+
+    def build_universe(self, slug: str, start: date, end: date) -> UniverseBuild:
+        snaps = self.snapshots(slug)
+        if not snaps:
+            raise ValueError(f"no snapshots for {slug}; run `algod constituents-snapshot {slug}` first")
+        changes = self.changes(slug)
+        warnings: list[str] = []
+        inferred: list[dict] = []
+        first_date = min(snaps)
+        members = set(snaps[first_date])
+
+        if changes.empty:
+            replay_from = max(first_date, start)
+        else:
+            replay_from = start
+            earliest = min(changes["effective_date"])
+            if earliest > start:
+                warnings.append(
+                    f"membership from {start} to {earliest} assumes the change log is complete back to {start}"
+                )
+            # Undo logged changes between start and the first snapshot, newest first.
+            undo = changes[(changes["effective_date"] > start) & (changes["effective_date"] <= first_date)]
+            for _, ch in undo.iloc[::-1].iterrows():
+                sym = ch["symbol"]
+                if ch["action"] == "add":
+                    if sym not in members:
+                        warnings.append(f"{ch['effective_date']} add {sym}: not in the {first_date} snapshot")
+                    members.discard(sym)
+                else:
+                    if sym in members:
+                        warnings.append(f"{ch['effective_date']} remove {sym}: still in the {first_date} snapshot")
+                    members.add(sym)
+
+        open_since = {s: replay_from for s in members}
+        windows: list[tuple[str, date, date]] = []
+
+        def add(sym: str, when: date, why: str) -> None:
+            if sym in open_since:
+                warnings.append(f"{when} add {sym}: already a member ({why})")
+                return
+            open_since[sym] = when
+
+        def remove(sym: str, when: date, why: str) -> None:
+            since = open_since.pop(sym, None)
+            if since is None:
+                warnings.append(f"{when} remove {sym}: not a member ({why})")
+                return
+            if when > since:
+                windows.append((sym, since, when - timedelta(days=1)))
+
+        later = changes[changes["effective_date"] > replay_from] if not changes.empty else changes
+        points = sorted(set(later["effective_date"]) | {d for d in snaps if d > replay_from})
+        for when in points:
+            if when > end:
+                break
+            for _, ch in later[later["effective_date"] == when].iterrows():
+                (add if ch["action"] == "add" else remove)(ch["symbol"], when, f"logged: {ch['source']}")
+            if when in snaps:
+                snap = snaps[when]
+                current = set(open_since)
+                for sym in sorted(snap - current):
+                    inferred.append({"symbol": sym, "action": "add", "between": [_prev(snaps, when, replay_from), when]})
+                    add(sym, when, "inferred")
+                for sym in sorted(current - snap):
+                    inferred.append({"symbol": sym, "action": "remove", "between": [_prev(snaps, when, replay_from), when]})
+                    remove(sym, when, "inferred")
+
+        windows += [(s, since, end) for s, since in open_since.items() if since <= end]
+        frame = pd.DataFrame(windows, columns=["symbol", "valid_from", "valid_to"])
+        frame = frame.sort_values(["symbol", "valid_from"]).reset_index(drop=True)
+        return UniverseBuild(frame, replay_from, inferred, warnings)
+
+
+def _prev(snaps: dict[date, set[str]], when: date, default: date) -> date:
+    return max((d for d in snaps if d < when), default=default)
+
+
+def _normalise_changes(changes: pd.DataFrame) -> pd.DataFrame:
+    missing = set(CHANGE_COLUMNS) - set(changes.columns)
+    if missing:
+        raise ValueError(f"change log needs columns {CHANGE_COLUMNS}; missing {sorted(missing)}")
+    frame = changes[CHANGE_COLUMNS].copy()
+    frame["effective_date"] = [
+        d if isinstance(d, date) else date.fromisoformat(str(d).strip()) for d in frame["effective_date"]
+    ]
+    frame["symbol"] = frame["symbol"].astype(str).str.strip().str.upper()
+    frame["action"] = frame["action"].astype(str).str.strip().str.lower()
+    bad = frame[~frame["action"].isin(["add", "remove"])]
+    if not bad.empty:
+        raise ValueError(f"change log action must be add|remove, got {sorted(set(bad['action']))}")
+    # Removes before adds on the same date, so a same-day rename never double-counts.
+    frame["_order"] = (frame["action"] == "add").astype(int)
+    return frame.sort_values(["effective_date", "_order", "symbol"]).drop(columns="_order").reset_index(drop=True)
+
+
+def missing_history(universe: pd.DataFrame, bars: BarStore, timeframe: str = "daily") -> list[str]:
+    """Universe members with no stored bars — the survivorship gap to measure (QS-DATA-02)."""
+    have = set(bars.symbols(timeframe))
+    return sorted(set(universe["symbol"]) - have)

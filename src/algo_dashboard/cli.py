@@ -8,6 +8,8 @@ Commands:
   nse-fetch       Fetch NSE public archive files (bhavcopy, ban list, participant OI, index close)
   nse-report      Quality report for one NSE archive dataset
   nse-holidays    Weekdays the NSE archive proves were market holidays
+  constituents-snapshot  Save today's NSE index constituent list
+  constituents-build     Rebuild a point-in-time universe from snapshots + change log
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -18,6 +20,7 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
 import sys
@@ -191,6 +194,40 @@ def cmd_nse_holidays(args, settings: Settings) -> None:
         print(d.isoformat())
 
 
+def cmd_constituents_snapshot(args, settings: Settings) -> None:
+    from .data.constituents import ConstituentStore
+
+    frame = ConstituentStore(settings.data_dir).fetch_snapshot(args.index, date.today())
+    print(json.dumps({"index": args.index, "as_of": date.today().isoformat(), "members": len(frame)}))
+
+
+def cmd_constituents_build(args, settings: Settings) -> None:
+    from .data.constituents import ConstituentStore, missing_history
+    from .services.universes import save_universe
+
+    start, end = _date_range(args)
+    build = ConstituentStore(settings.data_dir).build_universe(args.index, start, end)
+    name = args.name or f"{args.index}-pit"
+    out = io.StringIO()
+    build.write_to(out)
+    save_universe(settings.data_dir, name, out.getvalue())
+    print(
+        json.dumps(
+            {
+                "universe": name,
+                "windows": len(build.frame),
+                "symbols": int(build.frame["symbol"].nunique()),
+                "coverage_from": build.coverage_from.isoformat(),
+                "inferred": build.inferred,
+                "warnings": build.warnings,
+                "missing_daily_history": missing_history(build.frame, BarStore(settings.data_dir)),
+            },
+            indent=2,
+            default=str,
+        )
+    )
+
+
 def cmd_db_init(args, settings: Settings) -> None:
     from .db import Database, current_schema_version
 
@@ -349,6 +386,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
     p.set_defaults(func=cmd_nse_holidays)
+
+    p = sub.add_parser("constituents-snapshot", help="save today's NSE constituent list for an index (e.g. nifty500)")
+    p.add_argument("index", help="NSE list slug: nifty50, nifty100, nifty200, nifty500, ...")
+    p.set_defaults(func=cmd_constituents_snapshot)
+
+    p = sub.add_parser("constituents-build", help="rebuild a point-in-time universe from snapshots + change log")
+    p.add_argument("index")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
+    p.set_defaults(func=cmd_constituents_build)
 
     p = sub.add_parser("db-init", help="initialize/migrate SQLite WAL database")
     p.set_defaults(func=cmd_db_init)
