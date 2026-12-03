@@ -415,3 +415,25 @@ def test_404s_outside_a_datasets_lifetime_do_not_make_holidays(archive):
 def test_parse_index_close_2015_slash_dates():
     df = na.parse_index_close(_b("ind_close_all_30042015.csv"), date(2015, 4, 30))
     assert len(df) == 3 and df["close"].notna().all()
+
+
+@pytest.mark.parametrize(
+    ("name", "day"),
+    [("fao_participant_oi_16012012.csv", date(2012, 1, 16)), ("fao_participant_oi_15042025.csv", date(2025, 4, 15))],
+)
+def test_parse_participant_oi_full_month_and_no_space_titles(name, day):
+    df = na.parse_participant_oi(_b(name), day)
+    assert list(df["client_type"])[-1] == "TOTAL" and "future_stock_short" in df.columns
+
+
+def test_parse_delivery_mto_2002_layout_without_headers():
+    df = na.parse_delivery_mto(_b("MTO_15012002.DAT"), date(2002, 1, 15)).set_index("symbol")
+    assert df.loc["ABB", "deliv_qty"] == 6290 and math.isnan(df.loc["ABB", "volume"])
+    with pytest.raises(na.NoSession):
+        na.parse_delivery_mto(_b("MTO_15012002.DAT"), date(2002, 1, 16))
+
+
+def test_index_close_with_month_first_date_is_accepted():
+    # April 2023 files carry e.g. "04-06-2023" for 6 April.
+    df = na.parse_index_close(_b("ind_close_all_06042023_mmdd.csv"), date(2023, 4, 6))
+    assert df.loc[0, "close"] == 17557.05

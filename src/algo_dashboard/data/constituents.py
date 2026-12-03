@@ -307,3 +307,59 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
             when = ", ".join(d.isoformat() for d in dates) or "unknown"
             review = f"{headline} [lists {index_names[0]}; dates in release: {when}]"
     return PressReleaseExtract(changes, review)
+
+
+PRESS_RELEASE_URL = "https://www.niftyindices.com/Press_Release/ind_prs{ddmmyyyy}.pdf"
+
+
+def scan_press_releases(
+    out_dir: str | Path,
+    start: date,
+    end: date,
+    *,
+    fetcher: Fetcher | None = None,
+    clock=None,
+    delay_s: float = 1.0,
+) -> dict:
+    """Fetch NSE Indices press releases ``ind_prsDDMMYYYY.pdf`` for every calendar day in [start, end], newest first.
+
+    The site answers missing dates with 200 and an HTML page, so only bodies starting ``%PDF`` are kept, with their
+    extracted text next to them. Dates already scanned (``scanned.txt``) are skipped; network errors are retried on
+    the next run. One request per ``delay_s`` seconds.
+    """
+    import pypdf
+    import requests
+
+    from ..clock import RealClock
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fetcher = fetcher or HttpFetcher()
+    clock = clock or RealClock()
+    done_file = out / "scanned.txt"
+    done = set(done_file.read_text().split()) if done_file.exists() else set()
+    counts = {"scanned": 0, "pdfs": 0, "errors": 0}
+    d = end
+    while d >= start:
+        key = d.strftime("%d%m%Y")
+        if key not in done:
+            try:
+                _status, body = fetcher.get(PRESS_RELEASE_URL.format(ddmmyyyy=key))
+            except (requests.RequestException, OSError):
+                counts["errors"] += 1
+            else:
+                if body[:4] == b"%PDF":
+                    (out / f"ind_prs{key}.pdf").write_bytes(body)
+                    try:
+                        text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(body)).pages)
+                    except Exception as exc:  # noqa: BLE001 - keep the PDF; flag the text for a human
+                        text = f"<<text extraction failed: {exc}>>"
+                    (out / f"ind_prs{key}.txt").write_text(text)
+                    counts["pdfs"] += 1
+                with done_file.open("a") as fh:
+                    fh.write(key + "\n")
+                counts["scanned"] += 1
+            if delay_s:
+                clock.sleep(delay_s)
+        d -= timedelta(days=1)
+    return counts

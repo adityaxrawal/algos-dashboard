@@ -87,3 +87,26 @@ def test_cli_extract_writes_draft_and_review_files_not_the_change_log(tmp_path, 
     ]
     assert "ind_prs05092023.pdf" in (base / "review.csv").read_text()
     assert not (base / "changes.csv").exists()
+
+
+def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path):
+    from algo_dashboard.clock import SimulatedClock
+    from algo_dashboard.data.constituents import scan_press_releases
+
+    pdf = (FIX / "ind_prs04102024.pdf").read_bytes()
+
+    class Fetch:
+        def __init__(self):
+            self.calls: list[str] = []
+
+        def get(self, url):
+            self.calls.append(url)
+            return 200, (pdf if "04102024" in url else b"<html>not found</html>")
+
+    f = Fetch()
+    res = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
+    assert res == {"scanned": 3, "pdfs": 1, "errors": 0}
+    assert (tmp_path / "ind_prs04102024.pdf").read_bytes() == pdf
+    assert "IDFC" in (tmp_path / "ind_prs04102024.txt").read_text()
+    again = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
+    assert again["scanned"] == 0 and len(f.calls) == 3

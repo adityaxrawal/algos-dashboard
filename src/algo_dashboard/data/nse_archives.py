@@ -184,7 +184,7 @@ def parse_fo_ban(raw: bytes, trade_date: date) -> pd.DataFrame:
     return pd.DataFrame({"symbol": pd.Series(symbols, dtype="object")})
 
 
-_OI_TITLE = re.compile(r"as on ([A-Za-z]{3} \d{1,2}, \d{4})")
+_OI_TITLE = re.compile(r"as on ([A-Za-z]{3,9})\.? (\d{1,2}),\s*(\d{4})")  # "Dec 02, 2026", "January 16, 2012", "Apr 15,2025"
 
 
 def parse_participant_oi(raw: bytes, trade_date: date) -> pd.DataFrame:
@@ -194,7 +194,7 @@ def parse_participant_oi(raw: bytes, trade_date: date) -> pd.DataFrame:
     rows = list(csv.reader(io.StringIO(body)))
     if not m or len(rows) < 2:
         raise ParseError("participant OI title not recognised")
-    _require_date(datetime.strptime(m.group(1), "%b %d, %Y").date(), trade_date, "participant OI")
+    _require_date(_parse_day(f"{int(m.group(2)):02d}-{m.group(1)}-{m.group(3)}"), trade_date, "participant OI")
     header = [_snake(c) for c in rows[0]]
     if header[0] != "client_type":
         raise ParseError("participant OI header not recognised")
@@ -229,7 +229,10 @@ def parse_index_close(raw: bytes, trade_date: date) -> pd.DataFrame:
         raise ParseError("index close header not recognised")
     records = []
     for rec in reader:
-        _require_date(_parse_day(rec["Index Date"], ("%d-%m-%Y", "%d/%m/%Y")), trade_date, "index close")
+        found = _parse_day(rec["Index Date"], ("%d-%m-%Y", "%d/%m/%Y"))
+        if found != trade_date and found.day <= 12 and date(found.year, found.day, found.month) == trade_date:
+            found = trade_date  # some April 2023 files write the date month-first ("04-06-2023" = 6 April)
+        _require_date(found, trade_date, "index close")
         records.append(
             {dst: (rec[src].strip() if dst == "index_name" else _num(rec.get(src) or "")) for src, dst in _INDEX_COLUMNS.items()}
         )
@@ -285,13 +288,24 @@ def parse_delivery_mto(raw: bytes, trade_date: date) -> pd.DataFrame:
     """Security-wise delivery position ``MTO_DDMMYYYY.DAT``: record type 20 rows = symbol, series, traded qty,
     deliverable qty, deliverable %."""
     text = _text(raw)
+    rows = list(csv.reader(io.StringIO(text)))
     m = _MTO_DATE.search(text)
-    if not m or "Security Wise Delivery Position" not in text[:200]:
+    if m and "Security Wise Delivery Position" in text[:200]:
+        file_day = _parse_day(m.group(1))
+    elif rows and len(rows[0]) >= 3 and rows[0][0].strip() == "10" and rows[0][1].strip() == "MTO":
+        # Early-2002 layout: no title lines, date in record 10, rows "20,SYMBOL,SERIES,DELIV_QTY".
+        file_day = datetime.strptime(rows[0][2].strip(), "%d%m%Y").date()
+    else:
         raise ParseError("MTO header not recognised")
-    _require_date(_parse_day(m.group(1)), trade_date, "MTO delivery")
+    _require_date(file_day, trade_date, "MTO delivery")
+    nan = float("nan")
     records = []
-    for row in csv.reader(io.StringIO(text)):
-        if len(row) >= 7 and row[0].strip() == "20":
+    for row in rows:
+        if len(row) == 4 and row[0].strip() == "20":
+            records.append(
+                {"symbol": row[1].strip(), "series": row[2].strip(), "volume": nan, "deliv_qty": _num(row[3]), "deliv_per": nan}
+            )
+        elif len(row) >= 7 and row[0].strip() == "20":
             records.append(
                 {
                     "symbol": row[2].strip(),

@@ -10,6 +10,7 @@ Commands:
   nse-holidays    Weekdays the NSE archive proves were market holidays
   constituents-snapshot  Save today's NSE index constituent list
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  constituents-scan      Download NSE Indices press releases (PDF + text)
   constituents-extract   Draft an index change log from NSE Indices press releases (for review)
   index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
@@ -236,6 +237,14 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     )
 
 
+def cmd_constituents_scan(args, settings: Settings) -> None:
+    from .data.constituents import scan_press_releases
+
+    start, end = _date_range(args)
+    out = settings.data_dir / "nse" / "constituents" / "press_releases"
+    print(json.dumps(scan_press_releases(out, start, end), indent=2))
+
+
 def cmd_constituents_extract(args, settings: Settings) -> None:
     import csv as _csv
 
@@ -445,6 +454,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None)
     p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
     p.set_defaults(func=cmd_constituents_build)
+
+    p = sub.add_parser("constituents-scan", help="download NSE Indices press releases (PDF + text) for a date range")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_constituents_scan)
 
     p = sub.add_parser("constituents-extract", help="draft an index change log from stored NSE Indices press releases")
     p.add_argument("index", help="constituent slug, e.g. nifty500")
