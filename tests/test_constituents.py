@@ -157,9 +157,13 @@ def test_cli_build_saves_a_universe_the_api_can_list(tmp_path, monkeypatch, caps
 
     monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
     c.ConstituentStore(tmp_path).save_snapshot("nifty50", date(2026, 6, 1), _list("A", "B"))
+    ref = tmp_path / "nse" / "reference" / "symbolchange.csv"  # present, so the build makes no network call
+    ref.parent.mkdir(parents=True)
+    ref.write_text("SM_NAME_OF_COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nB Ltd.,B,NEWB,01-AUG-2026\n")
     cli.main(["constituents-build", "nifty50", "--from", "2022-01-01", "--to", "2026-12-31"])
     out = json.loads(capsys.readouterr().out)
-    assert out["universe"] == "nifty50-pit" and out["symbols"] == 2 and out["missing_daily_history"] == ["A", "B"]
+    # B became NEWB on 2026-08-01, inside the coverage, so the universe holds three symbols.
+    assert out["universe"] == "nifty50-pit" and out["symbols"] == 3 and out["missing_daily_history"] == ["A", "B", "NEWB"]
     assert [u["name"] for u in list_universes(tmp_path)] == ["nifty50-pit"]
 
 
@@ -205,3 +209,19 @@ def test_replay_check_walks_back_from_snapshot_and_follows_renames():
 def test_parse_symbol_changes_reads_nse_file():
     raw = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\n Foo Ltd,OLDCO,NEWCO,02-MAY-2023\n"
     assert c.parse_symbol_changes(raw) == [(date(2023, 5, 2), "OLDCO", "NEWCO")]
+
+
+def test_renames_carry_membership_to_the_old_symbol_before_the_rename(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty500", date(2026, 6, 1), _list("A", "NEWCO"))
+    store.save_changes(
+        "nifty500",
+        pd.DataFrame([{"effective_date": "2023-03-31", "symbol": "OLDCO", "action": "add", "source": "prs"}]),
+    )
+    renames = [(date(2025, 1, 10), "OLDCO", "NEWCO"), (date(2024, 1, 1), "ZZ", "YY")]  # YY never a member
+    res = store.build_universe("nifty500", start=date(2022, 1, 1), end=date(2026, 12, 31), renames=renames)
+    uni = res.frame.set_index("symbol")
+    assert (uni.loc["OLDCO", "valid_from"], uni.loc["OLDCO", "valid_to"]) == (date(2023, 3, 31), date(2025, 1, 9))
+    assert (uni.loc["NEWCO", "valid_from"], uni.loc["NEWCO", "valid_to"]) == (date(2025, 1, 10), date(2026, 12, 31))
+    assert "ZZ" not in uni.index and "YY" not in uni.index
+    assert not any("OLDCO" in w or "NEWCO" in w for w in res.warnings) and res.inferred == []

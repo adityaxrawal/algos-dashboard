@@ -127,8 +127,13 @@ class ConstituentStore:
             return pd.DataFrame(columns=CHANGE_COLUMNS)
         return _normalise_changes(pd.read_csv(path, dtype=str).fillna(""))
 
-    def build_universe(self, slug: str, start: date, end: date) -> UniverseBuild:
+    def build_universe(
+        self, slug: str, start: date, end: date, renames: list[tuple[date, str, str]] | None = None
+    ) -> UniverseBuild:
+        """``renames`` (from ``parse_symbol_changes``) move a member from its old symbol to its new one on the rename
+        date, before that day's logged changes, as ``replay_check`` does."""
         snaps = self.snapshots(slug)
+        renames = sorted(renames or [])
         if not snaps:
             raise ValueError(f"no snapshots for {slug}; run `algod constituents-snapshot {slug}` first")
         changes = self.changes(slug)
@@ -146,9 +151,16 @@ class ConstituentStore:
                 warnings.append(
                     f"membership from {start} to {earliest} assumes the change log is complete back to {start}"
                 )
-            # Undo logged changes between start and the first snapshot, newest first.
+            # Undo logged changes and renames between start and the first snapshot, newest first; a day's changes
+            # are undone before its renames.
             undo = changes[(changes["effective_date"] > start) & (changes["effective_date"] <= first_date)]
+            back = [r for r in renames if start < r[0] <= first_date]
             for _, ch in undo.iloc[::-1].iterrows():
+                while back and back[-1][0] > ch["effective_date"]:
+                    _, old, new = back.pop()
+                    if new in members:
+                        members.discard(new)
+                        members.add(old)
                 sym = ch["symbol"]
                 if ch["action"] == "add":
                     if sym not in members:
@@ -158,6 +170,10 @@ class ConstituentStore:
                     if sym in members:
                         warnings.append(f"{ch['effective_date']} remove {sym}: still in the {first_date} snapshot")
                     members.add(sym)
+            for _, old, new in reversed(back):
+                if new in members:
+                    members.discard(new)
+                    members.add(old)
 
         open_since = {s: replay_from for s in members}
         windows: list[tuple[str, date, date]] = []
@@ -177,10 +193,18 @@ class ConstituentStore:
                 windows.append((sym, since, when - timedelta(days=1)))
 
         later = changes[changes["effective_date"] > replay_from] if not changes.empty else changes
-        points = sorted(set(later["effective_date"]) | {d for d in snaps if d > replay_from})
+        renamed: dict[date, list[tuple[str, str]]] = {}
+        for d, old, new in renames:
+            if d > replay_from:
+                renamed.setdefault(d, []).append((old, new))
+        points = sorted(set(later["effective_date"]) | {d for d in snaps if d > replay_from} | set(renamed))
         for when in points:
             if when > end:
                 break
+            for old, new in renamed.get(when, []):
+                if old in open_since:
+                    remove(old, when, "renamed")
+                    add(new, when, "renamed")
             for _, ch in later[later["effective_date"] == when].iterrows():
                 (add if ch["action"] == "add" else remove)(ch["symbol"], when, f"logged: {ch['source']}")
             if when in snaps:

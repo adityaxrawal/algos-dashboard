@@ -218,7 +218,7 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     from .services.universes import save_universe
 
     start, end = _date_range(args)
-    build = ConstituentStore(settings.data_dir).build_universe(args.index, start, end)
+    build = ConstituentStore(settings.data_dir).build_universe(args.index, start, end, _symbol_changes(settings))
     name = args.name or f"{args.index}-pit"
     out = io.StringIO()
     build.write_to(out)
@@ -259,6 +259,21 @@ def cmd_constituents_scan(args, settings: Settings) -> None:
     print(json.dumps(scan_press_releases(out, start, end), indent=2))
 
 
+def _symbol_changes(settings: Settings) -> list:
+    """NSE symbol renames, downloaded once to data/nse/reference/symbolchange.csv."""
+    from .data.constituents import parse_symbol_changes
+    from .data.nse_archives import HttpFetcher
+
+    ref = settings.data_dir / "nse" / "reference" / "symbolchange.csv"
+    if not ref.exists():
+        status, raw = HttpFetcher().get("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
+        if status != 200:
+            raise SystemExit(f"could not fetch NSE symbol changes (HTTP {status})")
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_bytes(raw)
+    return parse_symbol_changes(ref.read_bytes())
+
+
 def cmd_constituents_check(args, settings: Settings) -> None:
     import csv as _csv
 
@@ -267,10 +282,8 @@ def cmd_constituents_check(args, settings: Settings) -> None:
     from .data.constituents import (
         ConstituentStore,
         _normalise_changes,
-        parse_symbol_changes,
         replay_check,
     )
-    from .data.nse_archives import HttpFetcher
 
     store = ConstituentStore(settings.data_dir)
     snaps = store.snapshots(args.index)
@@ -280,14 +293,7 @@ def cmd_constituents_check(args, settings: Settings) -> None:
     base = settings.data_dir / "nse" / "constituents" / args.index
     frame = _normalise_changes(pd.read_csv(base / args.file, dtype=str).fillna(""))
     changes = [c for c in frame.to_dict("records") if c["effective_date"] <= as_of]
-    ref = settings.data_dir / "nse" / "reference" / "symbolchange.csv"
-    if not ref.exists():
-        status, raw = HttpFetcher().get("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
-        if status != 200:
-            raise SystemExit(f"could not fetch NSE symbol changes (HTTP {status})")
-        ref.parent.mkdir(parents=True, exist_ok=True)
-        ref.write_bytes(raw)
-    res = replay_check(snaps[as_of], changes, parse_symbol_changes(ref.read_bytes()))
+    res = replay_check(snaps[as_of], changes, _symbol_changes(settings))
     with (base / "conflicts.csv").open("w", newline="") as fh:
         w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "problem", "source", "company"],
                             extrasaction="ignore")
