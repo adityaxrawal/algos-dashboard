@@ -263,9 +263,13 @@ def test_a_page_number_between_tables_does_not_swallow_the_included_heading():
 
 
 def test_effective_date_without_from_and_from_the_close_date():
-    # "effective June 21, 2013" (no "from")
-    res = _x("ind_prs14062013")
-    assert res.changes and {c["effective_date"] for c in res.changes} == {date(2013, 6, 21)}
+    from algo_dashboard.data.constituents import _effective_dates
+
+    # "effective June 21, 2013" (no "from"); the release's garbled tables give no change, never a bogus one
+    # ("1 3i Infotech Limited" once ran on into "INDIA INDEX SERVICES & PRODUCTS LIMITED": symbol LIMITED).
+    text = (FIX / "ind_prs14062013.txt").read_text()
+    assert _effective_dates(text)[0] == date(2013, 6, 21)
+    assert "LIMITED" not in {c["symbol"] for c in _x("ind_prs14062013").changes}
     # The text layer lost the date after "effective from"; only "(close of March 27, 2014)" is left: next weekday.
     res = _x("ind_prs27022014")
     assert {c["effective_date"] for c in res.changes} == {date(2014, 3, 28)}

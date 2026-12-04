@@ -280,19 +280,25 @@ def _dates_in(pattern: re.Pattern, flat: str) -> list[date]:
     return out
 
 
+_NOT_A_ROW = ("place:", "date:", "press release", "sr. no", "india index services", "the following")
+
+
 def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
     out: list[tuple[str, str, str]] = []
     mode = None
     pending = ""  # a row whose company name wrapped: "15" / "Johnson Controls ... India" / "Ltd. JCHAC"
+    wrapped = 0  # lines joined to the pending row; real wraps take at most 2
     for line in lines:
-        if pending and ("being excluded" in line.lower() or "being included" in line.lower()):
+        low = line.strip().lower()
+        if pending and ("being excluded" in low or "being included" in low or low.startswith(_NOT_A_ROW)):
             pending = ""  # a page number alone on a line ("12") is not the start of a wrapped row
         if pending and line.strip():
             pending = f"{pending} {line.strip()}"
+            wrapped += 1
             if m := _ROW.match(pending):
                 out.append((mode, m.group(2), m.group(1)))
                 pending = ""
-            elif pending.count(" ") > 12:
+            elif pending.count(" ") > 12 or wrapped >= 3:
                 pending = ""
             continue
         low = line.lower()
@@ -305,7 +311,7 @@ def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
         elif mode and (m := _ROW.match(line)):
             out.append((mode, m.group(2), m.group(1)))
         elif mode and re.match(r"^\s*\d+\b(?!\))", line):
-            pending = line.strip()
+            pending, wrapped = line.strip(), 0
     return out
 
 
