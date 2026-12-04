@@ -28,23 +28,23 @@ help:
 setup:
 	test -d .venv || python3 -m venv .venv
 	.venv/bin/pip install -e ".[dashboard,dev,live]"
-	cd dashboard && npm install
+	cd dashboard && pnpm install
 
 api:
 	.venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
 
 ui:
-	cd dashboard && npm run dev
+	cd dashboard && pnpm run dev
 
 app:
 	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"
-	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 & (cd dashboard && npm run dev); wait'
+	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 & (cd dashboard && pnpm run dev); wait'
 
 ui-test:
-	cd dashboard && npm test
+	cd dashboard && pnpm test
 
 e2e:
-	cd dashboard && npm run test:e2e
+	cd dashboard && pnpm run test:e2e
 
 # --- Database --------------------------------------------------------------------------------------------------------
 
@@ -74,7 +74,7 @@ test:
 	$(PYTEST) -q
 
 ui-build:
-	cd dashboard && npm run build
+	cd dashboard && pnpm run build
 
 verify: lint test
 
