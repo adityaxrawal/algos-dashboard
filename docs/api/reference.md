@@ -480,7 +480,9 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
 - **Data** is fetched on demand from Dhan and cached per day. Options: expired rolling series regrouped into fixed-strike contracts
   `UNDERLYING-DDMMMYYYY-STRIKE-CE|PE`; only strikes inside the fetched ATM±`offsets` window have bars (Dhan: ±10 near-expiry index options, ±3 otherwise).
   **Futures are daily only** (Dhan's expired intraday endpoint takes no expiry code): `UNDERLYING-FUT-DDMMMYYYY`, near-month series split at each expiry.
-- **Strategies** use `ctx.contracts` (`spot`, `chain`, `atm(underlying, 'CE'|'PE', expiry?, offset?)`, `nearest_expiry`) and trade the returned symbols.
+- **Strategies** use `ctx.contracts` (`spot`, `chain`, `atm(underlying, 'CE'|'PE', expiry?, offset?)`, `by_delta(underlying, 'CE'|'PE', target, expiry?)`,
+  `nearest_expiry`) and trade the returned symbols. Each chain quote has `delta`: Black-Scholes from the bar's `spot` and Dhan's `iv`, zero rate, time to
+  15:30 IST on expiry day; `None` without IV.
 - **Margin (backtest):** an editable approximation — short options tie up `short_option_margin_pct` × the *underlying's* value, futures `futures_margin_pct` × notional;
   long options pay the premium. Hedged spreads are NOT given a margin benefit (so margin is overstated for spreads). **Live/paper entries** are checked against Dhan's
   margin calculator before the order is sent (risk-reducing orders are never blocked; if the calculator is unreachable the entry is refused).

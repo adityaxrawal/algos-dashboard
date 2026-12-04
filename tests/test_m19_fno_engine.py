@@ -226,3 +226,46 @@ def test_option_spread_ticks_is_a_request_field_defaulted_from_settings():
     assert bt.normalise_fno({**block, "option_spread_ticks": 4})["option_spread_ticks"] == 4
     with pytest.raises(AppError):
         bt.normalise_fno({**block, "option_spread_ticks": 101})
+
+
+# ---- delta in ctx.contracts (QS-STR-05 support) --------------------------------------------------------------------
+
+
+def _chain_book(iv=14.0, now="2025-03-18 15:25"):
+    from algo_dashboard.backtest.contracts import ContractBook
+    from algo_dashboard.data.fno_reference import format_option_symbol
+
+    ts = pd.Timestamp(now, tz="Asia/Kolkata")
+    insts, hist = {}, {}
+    for k in range(24_500, 25_550, 50):
+        for t in ("CE", "PE"):
+            sym = format_option_symbol("NIFTY", date(2025, 3, 20), k, t)
+            insts[sym] = Instrument("", sym, Segment.NSE_FNO, "OPTIDX", lot_size=75, underlying="NIFTY", expiry=date(2025, 3, 20))
+            hist[sym] = pd.DataFrame({"open": 10.0, "high": 10.0, "low": 10.0, "close": 10.0, "volume": 1.0, "oi": 1.0, "iv": iv,
+                                      "spot": 25_000.0, "strike": float(k)}, index=pd.DatetimeIndex([ts]))
+    return ContractBook(insts, hist, ts)
+
+
+def test_chain_quotes_carry_black_scholes_delta_from_dhans_iv():
+    from algo_dashboard.backtest.options_model import bs_greeks
+
+    book = _chain_book()
+    calls = {c.strike: c for c in book.chain("NIFTY", option_type="CE")}
+    puts = {c.strike: c for c in book.chain("NIFTY", option_type="PE")}
+    t_years = (pd.Timestamp("2025-03-20 15:30", tz="Asia/Kolkata") - pd.Timestamp("2025-03-18 15:25", tz="Asia/Kolkata")) / pd.Timedelta(days=365)
+    want = bs_greeks(25_000.0, 25_200.0, t_years, 0.0, 0.14, "CE")["delta"]
+    assert calls[25_200].delta == pytest.approx(want, rel=1e-9)
+    assert 0.45 < calls[25_000].delta < 0.55 and -0.55 < puts[25_000].delta < -0.45
+    deltas = [calls[k].delta for k in sorted(calls)]
+    assert deltas == sorted(deltas, reverse=True)  # call delta falls as the strike rises
+    assert calls[25_000].delta - puts[25_000].delta == pytest.approx(1.0)  # put-call parity at r = 0
+
+
+def test_delta_is_none_without_iv_and_by_delta_picks_the_nearest_absolute_delta():
+    assert all(c.delta is None for c in _chain_book(iv=float("nan")).chain("NIFTY"))
+    assert _chain_book(iv=float("nan")).by_delta("NIFTY", "CE", 0.25) is None
+    book = _chain_book()
+    pick = book.by_delta("NIFTY", "PE", 0.25)
+    best = min(book.chain("NIFTY", option_type="PE"), key=lambda c: abs(abs(c.delta) - 0.25))
+    assert pick == best.symbol and best.strike < 25_000  # an OTM put
+    assert book.by_delta("NIFTY", "PE", -0.25) == pick  # the sign of the target is ignored

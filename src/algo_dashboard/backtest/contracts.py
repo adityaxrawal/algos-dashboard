@@ -3,18 +3,26 @@
 Contracts are fixed-strike symbols rebuilt from Dhan's relative-strike series (data/fno_data.py). A contract is part of
 the chain only while it has a bar AT `now`: when spot moves, strikes enter and leave the fetched ATM window, and the
 book never reports a price older than the current bar.
+
+Each quote carries a Black-Scholes `delta` from the bar's `spot` and Dhan's `iv` (percent), with time to expiry measured to
+15:30 IST on expiry day in 365-day years and a zero rate; `None` when spot or IV is missing. The same book backs paper/live.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from typing import Any
 
 import pandas as pd
 
 from ..data.fno_reference import parse_contract_symbol
 from ..types import Instrument
+from .options_model import bs_greeks
+
+_EXPIRY_CLOSE = time(15, 30)
+_IST = "Asia/Kolkata"
 
 
 def _opt(row: pd.Series, col: str) -> float | None:
@@ -34,6 +42,16 @@ class ContractQuote:
     iv: float | None
     spot: float | None
     lot_size: int
+    delta: float | None = None
+
+
+def option_delta(spot: float | None, strike: float, iv_pct: float | None, now: pd.Timestamp, expiry: date, option_type: str) -> float | None:
+    """Black-Scholes delta (zero rate) to 15:30 IST on expiry day; None without a positive spot and IV."""
+    if spot is None or iv_pct is None or not (spot > 0) or not (iv_pct > 0) or math.isnan(iv_pct):
+        return None
+    ts = now.tz_convert(_IST) if now.tzinfo is not None else now.tz_localize(_IST)
+    t_years = (pd.Timestamp(datetime.combine(expiry, _EXPIRY_CLOSE), tz=_IST) - ts) / pd.Timedelta(days=365)
+    return bs_greeks(spot, strike, max(float(t_years), 0.0), 0.0, iv_pct / 100.0, option_type)["delta"]
 
 
 class ContractBook:
@@ -51,8 +69,10 @@ class ContractBook:
             if info is None or info["kind"] != "OPT" or frame is None or frame.empty or frame.index[-1] != self.now:
                 continue
             row = frame.iloc[-1]
+            iv, spot = _opt(row, "iv"), _opt(row, "spot")
             out.append(ContractQuote(sym, info["underlying"], info["expiry"], float(info["strike"]), info["option_type"],
-                                     float(row["close"]), float(row.get("volume", 0.0) or 0.0), _opt(row, "oi"), _opt(row, "iv"), _opt(row, "spot"), inst.lot_size))
+                                     float(row["close"]), float(row.get("volume", 0.0) or 0.0), _opt(row, "oi"), iv, spot, inst.lot_size,
+                                     option_delta(spot, float(info["strike"]), iv, self.now, info["expiry"], info["option_type"])))
         return sorted(out, key=lambda c: (c.expiry, c.option_type, c.strike))
 
     def spot(self, underlying: str) -> float | None:
@@ -86,6 +106,17 @@ class ContractBook:
         nearest = min(range(len(chain)), key=lambda i: (abs(chain[i].strike - spot), chain[i].strike))
         j = nearest + offset
         return chain[j].symbol if 0 <= j < len(chain) else None
+
+    def by_delta(self, underlying: str, option_type: str, target: float, expiry: date | None = None) -> str | None:
+        """Symbol whose |delta| is nearest |target| (e.g. 0.25 for a 25-delta wing) in the given/nearest expiry; None if no deltas."""
+        exp = expiry or self.nearest_expiry(underlying)
+        if exp is None:
+            return None
+        quoted = [c for c in self.chain(underlying, exp, option_type) if c.delta is not None]
+        if not quoted:
+            return None
+        goal = abs(float(target))
+        return min(quoted, key=lambda c: (abs(abs(c.delta) - goal), c.strike)).symbol  # type: ignore[arg-type]
 
     def as_dict(self) -> dict[str, Any]:  # for diagnostics
         return {"now": self.now.isoformat(), "n_instruments": len(self.instruments)}
