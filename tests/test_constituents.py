@@ -225,3 +225,36 @@ def test_renames_carry_membership_to_the_old_symbol_before_the_rename(tmp_path):
     assert (uni.loc["NEWCO", "valid_from"], uni.loc["NEWCO", "valid_to"]) == (date(2025, 1, 10), date(2026, 12, 31))
     assert "ZZ" not in uni.index and "YY" not in uni.index
     assert not any("OLDCO" in w or "NEWCO" in w for w in res.warnings) and res.inferred == []
+
+
+def test_cli_apply_writes_changes_from_draft_and_corrections(tmp_path, monkeypatch, capsys):
+    import json
+
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    base = tmp_path / "nse" / "constituents" / "nifty500"
+    base.mkdir(parents=True)
+    (base / "changes_draft.csv").write_text(
+        "effective_date,symbol,action,source,company\n"
+        "2024-03-28,IREDA,add,prs1.pdf,IREDA Ltd\n"
+        "2024-03-28,OLD,remove,prs1.pdf,Old Ltd\n"
+        "2024-09-30,KEEP,add,prs2.pdf,Keep Ltd\n"
+    )
+    (base / "corrections.csv").write_text(
+        "op,effective_date,symbol,action,source,note\n"
+        "drop,2024-03-28,IREDA,add,prs3.pdf,revoked\n"
+        "drop,2020-01-01,GONE,add,prs0.pdf,no longer in the draft\n"
+        "add,2013-06-11,NEW,add,prs4.pdf,table without symbols\n"
+        "add,2024-09-30,KEEP,add,prs2.pdf,now read by the extractor\n"
+    )
+    cli.main(["constituents-apply", "nifty500"])
+    out = json.loads(capsys.readouterr().out)
+    rows = pd.read_csv(base / "changes.csv", dtype=str)
+    assert rows[["effective_date", "symbol", "action"]].values.tolist() == [
+        ["2013-06-11", "NEW", "add"],
+        ["2024-03-28", "OLD", "remove"],
+        ["2024-09-30", "KEEP", "add"],
+    ]
+    assert out["changes"] == 3 and out["dropped"] == 1 and out["added"] == 1
+    assert out["stale"] == ["drop 2020-01-01 GONE add: not in the draft", "add 2024-09-30 KEEP add: already in the draft"]
