@@ -41,6 +41,10 @@ def _hermetic(monkeypatch):
         raise AssertionError("tests must not open a real SMTP connection — inject a transport")
 
     monkeypatch.setattr(smtplib, "SMTP", _no_real_smtp)
+    yield
+    # A test that loads its own temp .env writes credentials straight into os.environ (not via monkeypatch); drop
+    # them so a later Settings.load() cannot build a real DhanClient against api.dhan.co.
+    _scrub_env()
 
 
 @pytest.fixture
