@@ -11,7 +11,8 @@ https://dhan.co/calculators/brokerage-calculator.md last updated 2026-11-12):
   (delivery 0.1% buy+sell, intraday 0.025% sell), NSE equity transaction charge 0.0030699%, SEBI 0.0001%,
   stamp duty (delivery 0.015% buy, intraday 0.003% buy), IPFT 0.0000001%, GST 18%, DP charge ₹12.50 + GST.
   Dhan also charges 0.10% brokerage on derivative contracts that go to physical delivery and ₹20 on
-  expired/exercised/assigned options — NOT modelled (the engine never holds to expiry).
+  expired/exercised/assigned options — NOT modelled. Index contracts held into expiry are cash-settled at intrinsic
+  value against NSE's official close (`settlement_cost_decimal`: exercise STT only, M19 QS-STR-07).
 
 UNVERIFIED (primary source unreadable from the build environment on 2026-12-01 — NSE PDFs timed out):
   - F&O exchange transaction charges: futures 0.00183 %, options 0.03553 % on premium (from 1 Mar 2026). ADOPTED on the
@@ -66,6 +67,10 @@ class CostModel:
     stt_delivery_pct: float = 0.001          # 0.1% buy & sell (delivery)
     stt_futures_sell_pct: float = 0.0005     # 0.05% on sell (futures, Budget 2026)
     stt_options_sell_pct: float = 0.0015     # 0.15% on sell of premium (options, Budget 2026)
+    # STT on an exercised (in-the-money, held long into expiry) option: % of its intrinsic (settlement) value, paid by
+    # the buyer. 0.15 % per QS-STR-07 (owner spec 2026-12-03, Budget 2026 rate; primary circular UNVERIFIED like the
+    # other F&O STT rates). Assigned sellers and expired OTM options pay none.
+    stt_options_exercise_pct: float = 0.0015
 
     txn_nse_equity_pct: float = 0.000030699  # 0.0030699% (₹3.07/lakh) — Dhan pricing page, verified 2026-12-01
     txn_nse_futures_pct: float = 0.0000183   # 0.00183% (₹1.83/lakh) — secondary sources, NSE FA73061 from 1 Mar 2026; UNVERIFIED
@@ -166,6 +171,18 @@ class CostModel:
             "gst": _q(gst, _Q2),
             "stamp": _q(stamp, _Q2),
         }
+
+    def settlement_cost_decimal(
+        self, settle_price: Decimal | float | str, quantity: int, *, is_long: bool, instrument_type: str
+    ) -> dict[str, Decimal]:
+        """Charges when an index contract is cash-settled at expiry (no order is placed, so no brokerage, exchange
+        charge, SEBI fee or stamp duty). Only a long option settling in the money pays STT, on its intrinsic value.
+        Dhan's ₹20 per exercised/assigned option is not modelled (see the module docstring)."""
+        out = {k: Decimal(0) for k in ("brokerage", "stt", "transaction", "sebi", "ipft", "dp_charge", "gst", "stamp")}
+        value = _d(settle_price) * _d(quantity)
+        if instrument_type.upper().startswith("OPT") and is_long and value > 0:
+            out["stt"] = _q(value * _d(self.stt_options_exercise_pct), _Q2)
+        return out
 
     def fill_cost(
         self,

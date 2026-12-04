@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from datetime import date, time, timedelta
+from decimal import Decimal
 from typing import Protocol
 
 import numpy as np
@@ -186,11 +187,14 @@ class BacktestEngine:
         short_option_margin_pct: float = 0.15,
         expiry_exit_days: int = 1,
         index_expiry_exit_days: int = 0,
+        settlement_closes: dict[str, dict[date, float]] | None = None,
     ) -> None:
         self.allow_short_options = allow_short_options
         self.short_option_margin_pct = float(short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
         self.index_expiry_exit_days = int(index_expiry_exit_days)
+        # underlying -> {expiry date -> NSE official closing index value} (QS-DATA-07); index F&O settles against it
+        self.settlement_closes = {k.upper(): v for k, v in (settlement_closes or {}).items()}
         self._brackets: dict[str, dict[str, float]] = {}  # symbol -> {stop, target, trail, anchor} (Super Order emulation)
         self._has_fno = any(i.expiry is not None for i in instruments.values())
         self._margin_override: dict[str, float] = {}  # short options: margin rate on the PREMIUM that equals pct x spot
@@ -603,9 +607,9 @@ class BacktestEngine:
             row = present_bars.get(sym)
             if is_index and days == 0:
                 last_bar = row is not None and (row + 1 >= len(data[sym]) or data[sym].index[row + 1].date() != today)
-                due = today > inst.expiry or (today == inst.expiry and last_bar)
-                reason = "expiry settlement"
-                price = float(data[sym]["close"].iloc[row]) if row is not None else last_prices.get(sym)
+                if today > inst.expiry or (today == inst.expiry and last_bar):
+                    self._settle_at_expiry(sym, pos, inst, ts, last_prices)
+                continue
             else:
                 due = today >= self._exit_date(inst.expiry, days)
                 reason = "expiry exit"
@@ -623,6 +627,48 @@ class BacktestEngine:
             self._diagnostics["expiry_forced_close"] = self._diagnostics.get("expiry_forced_close", 0) + 1
             if not is_index:
                 self._diagnostics["physical_settlement_avoided"] = self._diagnostics.get("physical_settlement_avoided", 0) + 1
+
+    def _settlement_price(self, sym: str, inst: Instrument, ts: pd.Timestamp, last_prices: dict[str, float]) -> float | None:
+        """Final settlement price of an index contract: intrinsic value (options) or the index value (futures) against
+        NSE's official close on expiry day; Dhan's spot on the contract's last bar if that close is missing; the
+        contract's own last price only when neither exists (each fallback is counted)."""
+        assert inst.expiry is not None
+        underlying_value: float | None = self.settlement_closes.get((inst.underlying or "").upper(), {}).get(inst.expiry)
+        if underlying_value is not None:
+            self._bump_skip("expiry_settled_official_close", ts)
+        else:
+            underlying_value = self._spot_at(sym, ts)
+            if underlying_value is not None:
+                self._bump_skip("expiry_settled_on_spot", ts)
+        info = parse_contract_symbol(sym)
+        if underlying_value is None or (info is None and not inst.instrument_type.upper().startswith("FUT")):
+            self._bump_skip("expiry_settled_on_last_price", ts)
+            return last_prices.get(sym)
+        s_val = Decimal(str(underlying_value))
+        if info is None or info["kind"] == "FUT":
+            return float(s_val)
+        k_val = Decimal(str(info["strike"]))
+        intrinsic = s_val - k_val if info["option_type"] == "CE" else k_val - s_val
+        return float(max(intrinsic, Decimal(0)))
+
+    def _settle_at_expiry(self, sym: str, pos: Position, inst: Instrument, ts: pd.Timestamp, last_prices: dict[str, float]) -> None:
+        """Cash-settle an index contract at expiry: no order, no slippage; charges per `CostModel.settlement_cost_decimal`."""
+        assert inst.expiry is not None
+        frame = self._data.get(sym)
+        if frame is not None and not bool((frame.index.date == inst.expiry).any()):
+            self._bump_skip("expiry_day_bars_missing", ts)  # QS-DATA-04: a data gap, not a reason to skip settlement
+        price = self._settlement_price(sym, inst, ts, last_prices)
+        if price is None:
+            return
+        intent = OrderIntent(
+            symbol=sym, side=Side.SELL if pos.quantity > 0 else Side.BUY, quantity=abs(pos.quantity),
+            order_type=OrderType.MARKET, product=pos.product, tag=pos.tag or "expiry", reason="expiry settlement",
+        )
+        order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst, ref_price=price)
+        costs = self.costs.settlement_cost_decimal(price, abs(pos.quantity), is_long=pos.quantity > 0, instrument_type=inst.instrument_type)
+        self._apply_fill(order, price, ts, cost_breakdown={k: float(v) for k, v in costs.items()})
+        self.pending = [o for o in self.pending if o.intent.symbol != sym]
+        self._diagnostics["expiry_forced_close"] = self._diagnostics.get("expiry_forced_close", 0) + 1
 
     # ---- bracket (Super Order) emulation -----------------------------------------------------------------------------
 
@@ -1027,7 +1073,7 @@ class BacktestEngine:
             return self._slip(order, raw, side.value, tick, extra)
         return None
 
-    def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp) -> None:
+    def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp, cost_breakdown: dict[str, float] | None = None) -> None:
         intent = order.intent
         sym = intent.symbol
         inst = order.instrument
@@ -1036,9 +1082,10 @@ class BacktestEngine:
 
         dp_key = (ts.date(), sym)
         charge_dp = (not inst.is_deriv) and intent.product.value == "CNC" and intent.side == Side.SELL and (dp_key not in self._dp_charged)
-        cost_breakdown = self.costs.fill_cost(
-            price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type, charge_dp=charge_dp
-        )
+        if cost_breakdown is None:
+            cost_breakdown = self.costs.fill_cost(
+                price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type, charge_dp=charge_dp
+            )
         if charge_dp and cost_breakdown.get("dp_charge", 0.0) > 0:
             self._dp_charged.add(dp_key)
         total_cost = sum(cost_breakdown.values())
@@ -1191,6 +1238,11 @@ class BacktestEngine:
     def _force_close(self, ts: pd.Timestamp, last_prices: dict[str, float]) -> None:
         for sym, pos in list(self.positions.items()):
             if not pos.is_open or sym not in last_prices:
+                continue
+            inst = self.instruments[sym]
+            if (inst.expiry is not None and inst.expiry <= ts.date() and inst.instrument_type.upper().endswith("IDX")
+                    and self.index_expiry_exit_days == 0):
+                self._settle_at_expiry(sym, pos, inst, ts, last_prices)  # data ends on/after expiry day: settle, don't trade
                 continue
             price = last_prices[sym]
             intent = OrderIntent(

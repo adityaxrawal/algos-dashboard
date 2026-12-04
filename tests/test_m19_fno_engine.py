@@ -1,0 +1,174 @@
+"""M19 — F&O engine correctness (QS-STR-06..09, QS-DATA-04/07).
+
+Settlement: index F&O held into expiry settles at intrinsic value against NSE's official closing index value, with
+exercise STT on long in-the-money options, never at the option's last traded price.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pandas as pd
+import pytest
+
+from algo_dashboard.backtest.costs import CostModel
+from algo_dashboard.backtest.engine import BacktestEngine
+from algo_dashboard.strategies.base import Strategy
+from algo_dashboard.types import Instrument, OrderIntent, ProductType, Segment, Side
+
+CAP = 5_000_000.0
+EXP = date(2024, 6, 27)
+# NSE official closes on 2024-06-27 (ind_close_all_27062024.csv): Nifty 50 24,044.50, Nifty Bank 52,811.30
+NIFTY_CLOSE, BANKNIFTY_CLOSE = 24_044.50, 52_811.30
+
+
+def _opt(strike: int, kind: str, underlying: str = "NIFTY", lot: int = 25, expiry: date = EXP) -> Instrument:
+    sym = f"{underlying}-{expiry.strftime('%d%b%Y').upper()}-{strike}-{kind}"
+    return Instrument("1", sym, Segment.NSE_FNO, "OPTIDX", lot_size=lot, margin_pct=1.0, underlying=underlying, expiry=expiry)
+
+
+def _fut(underlying: str = "NIFTY", lot: int = 25, expiry: date = EXP) -> Instrument:
+    sym = f"{underlying}-FUT-{expiry.strftime('%d%b%Y').upper()}"
+    return Instrument("2", sym, Segment.NSE_FNO, "FUTIDX", lot_size=lot, margin_pct=0.12, underlying=underlying, expiry=expiry)
+
+
+def _bars(price: float, spot: float, days=("2024-06-26", "2024-06-27"), n_per_day: int = 4) -> pd.DataFrame:
+    """5-minute bars ending 15:25 IST on each day; constant price so only settlement moves PnL."""
+    idx = pd.DatetimeIndex(
+        [ts for d in days for ts in pd.date_range(f"{d} 15:10", periods=n_per_day, freq="5min", tz="Asia/Kolkata")]
+    )
+    return pd.DataFrame({"open": price, "high": price, "low": price, "close": price, "volume": 10_000.0, "spot": spot}, index=idx)
+
+
+class Script(Strategy):
+    """Emits fixed intents on the n-th bar: {n: [(symbol, side, qty)]}."""
+
+    name = "m19-script"
+
+    def __init__(self, plan):
+        self.plan, self.n = plan, 0
+
+    def on_bar(self, ctx):
+        self.n += 1
+        return [OrderIntent(s, side, q, product=ProductType.MARGIN, tag=f"t{self.n}-{s}", reason="script")
+                for s, side, q in self.plan.get(self.n, [])]
+
+
+def _engine(insts, closes=None, **kw):
+    return BacktestEngine({i.symbol: i for i in insts}, CostModel(slippage_pct=0.0), starting_capital=CAP,
+                          allow_short_options=True, allow_overnight=True, settlement_closes=closes, **kw)
+
+
+def _settle_row(res, sym):
+    t = res.trades[res.trades["symbol"] == sym]
+    assert len(t) == 1, res.trades
+    return t.iloc[0]
+
+
+# ---- QS-STR-07 / QS-DATA-07: settlement at intrinsic against the official close -------------------------------------
+
+
+def test_golden_long_itm_call_settles_at_intrinsic_with_exercise_stt():
+    ce = _opt(24_000, "CE")
+    data = {ce.symbol: _bars(price=60.0, spot=24_030.0)}  # last traded 60 — must NOT be the exit price
+    res = _engine([ce], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script({1: [(ce.symbol, Side.BUY, 25)]}), data)
+    t = _settle_row(res, ce.symbol)
+    assert t["reason"] == "expiry settlement"
+    assert t["exit_price"] == pytest.approx(44.50)
+    assert pd.Timestamp(t["exit_ts"]).date() == EXP
+    settle_fill = res.fills.iloc[-1]
+    # exercise STT 0.15 % of intrinsic: 44.50 x 25 x 0.0015 = 1.66875 -> 1.67; no brokerage/exchange/stamp on settlement
+    assert settle_fill["stt"] == pytest.approx(1.67)
+    assert settle_fill["costs"] == pytest.approx(1.67)
+    assert res.skipped_trades.get("expiry_settled_official_close") == 1
+
+
+def test_otm_put_expires_worthless_at_no_cost():
+    pe = _opt(24_000, "PE")
+    data = {pe.symbol: _bars(price=3.0, spot=24_030.0)}
+    res = _engine([pe], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script({1: [(pe.symbol, Side.BUY, 25)]}), data)
+    t = _settle_row(res, pe.symbol)
+    assert t["exit_price"] == 0.0
+    assert res.fills.iloc[-1]["costs"] == 0.0
+
+
+def test_short_itm_put_is_assigned_at_intrinsic_without_stt():
+    pe = _opt(24_100, "PE")
+    data = {pe.symbol: _bars(price=80.0, spot=24_030.0)}
+    res = _engine([pe], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script({1: [(pe.symbol, Side.SELL, 25)]}), data)
+    t = _settle_row(res, pe.symbol)
+    assert t["exit_price"] == pytest.approx(55.50)  # 24,100 - 24,044.50
+    assert t["gross_pnl"] == pytest.approx((80.0 - 55.50) * 25)
+    assert res.fills.iloc[-1]["stt"] == 0.0
+
+
+def test_banknifty_uses_its_own_official_close():
+    ce = _opt(52_500, "CE", underlying="BANKNIFTY", lot=15)
+    data = {ce.symbol: _bars(price=400.0, spot=52_700.0)}
+    res = _engine([ce], {"BANKNIFTY": {EXP: BANKNIFTY_CLOSE}}).run(Script({1: [(ce.symbol, Side.BUY, 15)]}), data)
+    assert _settle_row(res, ce.symbol)["exit_price"] == pytest.approx(311.30)
+
+
+def test_index_future_settles_at_the_official_close():
+    fut = _fut()
+    data = {fut.symbol: _bars(price=24_100.0, spot=24_030.0)}
+    res = _engine([fut], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script({1: [(fut.symbol, Side.BUY, 25)]}), data)
+    t = _settle_row(res, fut.symbol)
+    assert t["exit_price"] == pytest.approx(NIFTY_CLOSE)
+    assert res.fills.iloc[-1]["stt"] == 0.0
+
+
+def test_without_an_official_close_settlement_falls_back_to_spot_and_is_counted():
+    ce = _opt(24_000, "CE")
+    data = {ce.symbol: _bars(price=60.0, spot=24_030.0)}
+    res = _engine([ce], {}).run(Script({1: [(ce.symbol, Side.BUY, 25)]}), data)
+    assert _settle_row(res, ce.symbol)["exit_price"] == pytest.approx(30.0)  # spot 24,030 on the last bar
+    assert res.skipped_trades.get("expiry_settled_on_spot") == 1
+
+
+def test_missing_expiry_day_bars_still_settle_on_the_expiry_close_and_are_counted():
+    """QS-DATA-04: the option has no bars on expiry day (data gap); settlement still uses the expiry date's close."""
+    ce = _opt(24_000, "CE")
+    other = _opt(24_500, "CE")  # keeps the clock running through expiry day and after
+    data = {
+        ce.symbol: _bars(price=60.0, spot=24_030.0, days=("2024-06-26",)),
+        other.symbol: _bars(price=1.0, spot=24_030.0, days=("2024-06-26", "2024-06-27", "2024-06-28")),
+    }
+    res = _engine([ce, other], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script({1: [(ce.symbol, Side.BUY, 25)]}), data)
+    assert _settle_row(res, ce.symbol)["exit_price"] == pytest.approx(44.50)
+    assert res.skipped_trades.get("expiry_day_bars_missing") == 1
+
+
+def test_settlement_cost_breakdown_is_decimal_exact():
+    cm = CostModel()
+    long_itm = cm.settlement_cost_decimal(Decimal("44.50"), 25, is_long=True, instrument_type="OPTIDX")
+    assert long_itm["stt"] == Decimal("1.67") and sum(long_itm.values()) == Decimal("1.67")
+    assert sum(cm.settlement_cost_decimal(Decimal("44.50"), 25, is_long=False, instrument_type="OPTIDX").values()) == 0
+    assert sum(cm.settlement_cost_decimal(Decimal("24044.50"), 25, is_long=True, instrument_type="FUTIDX").values()) == 0
+
+
+def test_official_closes_follow_nse_index_renames_and_skip_unmapped_underlyings():
+    from algo_dashboard.data.index_settlement import official_closes
+
+    class _Archive:
+        def load(self, dataset, start, end):
+            assert dataset == "index_close"
+            return pd.DataFrame({
+                "trade_date": pd.to_datetime(["2013-01-31", "2015-11-26", "2024-06-27", "2024-06-27"]),
+                "index_name": ["S&P CNX Nifty", "Nifty 50", "Nifty 50", "Nifty Bank"],
+                "close": [6034.75, 7883.80, NIFTY_CLOSE, BANKNIFTY_CLOSE],
+            })
+
+    out = official_closes(_Archive(), ["NIFTY", "RELIANCE"], date(2013, 1, 1), date(2024, 12, 31))
+    assert set(out) == {"NIFTY"}  # RELIANCE has no official index close; BANKNIFTY was not asked for
+    assert out["NIFTY"] == {date(2013, 1, 31): 6034.75, date(2015, 11, 26): 7883.80, EXP: NIFTY_CLOSE}
+
+
+def test_settlement_closes_enter_the_data_version_hash_only_when_present():
+    from algo_dashboard.backtest.repro import compute_data_version_hash
+
+    data = {"X": _bars(1.0, 1.0)}
+    base = compute_data_version_hash(data)
+    assert compute_data_version_hash(data, {}) == base
+    assert compute_data_version_hash(data, {"NIFTY": {EXP: NIFTY_CLOSE}}) != base
