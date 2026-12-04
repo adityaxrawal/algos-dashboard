@@ -61,6 +61,7 @@ class PendingOrder:
     instrument: Instrument
     bars_held: int = 0
     ref_price: float = 0.0  # fill price before slippage/spread, set when the order fills
+    from_strategy: bool = False  # sent by the strategy (may be refused); engine-forced closes are never refused
 
 
 def _bump_day(skip_log: dict[str, dict[str, int]], ts, reason: str, count: int = 1) -> None:
@@ -573,9 +574,53 @@ class BacktestEngine:
                 return self._margin_override[sym], False
             spot = self._spot_at(sym, ts)
             if spot and price > 0:
-                return self.short_option_margin_pct * spot / price, prev_qty == 0
+                return self._short_option_unit_margin(sym, intent.quantity, spot) / price, prev_qty == 0
             return inst.margin_pct, prev_qty == 0
         return self._margin_override.get(sym, inst.margin_pct), False
+
+    def _hedge_for(self, sym: str, short_qty: int, skip_long: str | None = None, long_qty_change: int = 0) -> tuple[int, float]:
+        """(units of `sym`'s short covered, widest strike gap) by LONG options of the same underlying, expiry and type
+        already held (QS-STR-09). Longs already covering other shorts of that group are not counted twice.
+        `skip_long`/`long_qty_change` evaluate the book as if that long's quantity changed by the given amount."""
+        me = parse_contract_symbol(sym)
+        if me is None or me["kind"] != "OPT":
+            return 0, 0.0
+        longs, other_shorts, width = 0, 0, 0.0
+        for other, p in self.positions.items():
+            o = parse_contract_symbol(other)
+            if other == sym or o is None or o["kind"] != "OPT" or (o["underlying"], o["expiry"], o["option_type"]) != (me["underlying"], me["expiry"], me["option_type"]):
+                continue
+            qty = p.quantity + (long_qty_change if other == skip_long else 0)
+            if qty > 0:
+                longs += qty
+                width = max(width, abs(float(o["strike"]) - float(me["strike"])))
+            elif qty < 0:
+                other_shorts += -qty
+        return max(0, min(short_qty, longs - other_shorts)), width
+
+    def _short_option_unit_margin(self, sym: str, short_qty: int, spot: float, **book_change) -> float:
+        """Margin per unit of a short option: `short_option_margin_pct` x spot for the naked part; for the part covered by a
+        long option (entered FIRST) the spread's worst case, the strike gap, if that is smaller."""
+        naked = self.short_option_margin_pct * spot
+        if short_qty <= 0:
+            return naked
+        covered, width = self._hedge_for(sym, short_qty, **book_change)
+        return (covered * min(width, naked) + (short_qty - covered) * naked) / short_qty
+
+    def _rerate_shorts_after_long_change(self, long_sym: str, qty_change: int, ts: pd.Timestamp) -> dict[str, float]:
+        """New margin rates for open shorts whose cover changes when `long_sym` changes by `qty_change` units; only
+        increases are returned (a later hedge never lowers an existing short's margin)."""
+        out: dict[str, float] = {}
+        for other, p in self.positions.items():
+            if other == long_sym or p.quantity >= 0 or other not in self._margin_override or p.avg_price <= 0:
+                continue
+            spot = self._spot_at(other, ts)
+            if not spot:
+                continue
+            rate = self._short_option_unit_margin(other, -p.quantity, spot, skip_long=long_sym, long_qty_change=qty_change) / p.avg_price
+            if rate > self._margin_override[other] + 1e-12:
+                out[other] = rate
+        return out
 
     def _note_short_option_entry(self, sym: str, inst: Instrument, rate: float) -> None:
         self._margin_override[sym] = rate
@@ -926,7 +971,7 @@ class BacktestEngine:
             self._bump_skip("rejected_risk", ts)
             self.order_log.append(_order_row(ts, intent, "rejected", reason))
             return
-        self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst))
+        self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst, from_strategy=True))
         self.order_log.append(_order_row(ts, intent, "queued", ""))
 
     def _risk_approve(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float, lot_size: int) -> str | None:
@@ -1118,6 +1163,8 @@ class BacktestEngine:
             self._register_bracket(sym, intent, acc.new_avg_price, acc.new_qty, ts)
             if opens_short_option:
                 self._note_short_option_entry(sym, inst, margin_rate)
+                if self._hedge_for(sym, qty)[0]:
+                    self._bump_skip("hedged_short_option_entries", ts)
             if prev_qty == 0:
                 self._hold_bars[sym] = 0
                 self._hold_last_date.pop(sym, None)
@@ -1151,8 +1198,24 @@ class BacktestEngine:
             if acc.reversed_side and self.cash + acc.cash_delta < 0:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
                 return
+            # QS-STR-09: selling a long option that covers a short moves that short back towards naked margin
+            rerate: dict[str, float] = {}
+            extra_margin = 0.0
+            if prev_qty > 0 and inst.instrument_type.upper().startswith("OPT"):
+                rerate = self._rerate_shorts_after_long_change(sym, -acc.closed_qty, ts)
+                extra_margin = sum(abs(self.positions[s].quantity) * self.positions[s].avg_price * (r - self._margin_override[s])
+                                   for s, r in rerate.items())
+                if extra_margin and order.from_strategy and self.cash + acc.cash_delta < extra_margin:
+                    self._bump_skip("rejected_margin", ts)
+                    self._rejected_count += 1
+                    self.order_log.append(_order_row(ts, intent, "rejected", "closing this hedge needs more margin for the short it covers"))
+                    return
             avg = pos.avg_price
-            self.cash += acc.cash_delta
+            self.cash += acc.cash_delta - extra_margin
+            for s_sym, r in rerate.items():
+                self._margin_override[s_sym] = r
+            if extra_margin and not order.from_strategy:
+                self._bump_skip("hedge_closed_before_short", ts)
 
             key = (sym, pos.tag)
             entry = self._open_trades.get(key)

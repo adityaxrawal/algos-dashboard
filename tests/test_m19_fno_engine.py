@@ -269,3 +269,74 @@ def test_delta_is_none_without_iv_and_by_delta_picks_the_nearest_absolute_delta(
     best = min(book.chain("NIFTY", option_type="PE"), key=lambda c: abs(abs(c.delta) - 0.25))
     assert pick == best.symbol and best.strike < 25_000  # an OTM put
     assert book.by_delta("NIFTY", "PE", -0.25) == pick  # the sign of the target is ignored
+
+
+# ---- QS-STR-09: margin for hedged spreads reflects the hedge --------------------------------------------------------
+
+FAR = date(2024, 7, 25)
+
+
+class Recorder(Script):
+    """Script that also records ctx.cash and ctx.equity on every bar."""
+
+    def __init__(self, plan):
+        super().__init__(plan)
+        self.cash, self.equity = [], []
+
+    def on_bar(self, ctx):
+        self.cash.append(ctx.cash)
+        self.equity.append(ctx.equity)
+        return super().on_bar(ctx)
+
+
+def _spread_run(plan, capital=CAP, prices=None, spot=25_000.0):
+    lo, hi = _opt(24_000, "PE", expiry=FAR), _opt(24_100, "PE", expiry=FAR)
+    prices = prices or {lo.symbol: 40.0, hi.symbol: 60.0}
+    data = {s: _bars(price=p, spot=spot, days=("2024-06-25", "2024-06-26", "2024-06-27")) for s, p in prices.items()}
+    eng = BacktestEngine({lo.symbol: lo, hi.symbol: hi}, CostModel(slippage_pct=0.0), starting_capital=capital,
+                         allow_short_options=True, allow_overnight=True, short_option_margin_pct=0.15)
+    rec = Recorder({n: [(s, side, q) for s, side, q in legs] for n, legs in plan.items()})
+    return eng, rec, eng.run(rec, data), lo.symbol, hi.symbol
+
+
+def test_a_short_put_covered_by_a_long_put_ties_up_only_the_spread_width():
+    lo, hi = _opt(24_000, "PE", expiry=FAR).symbol, _opt(24_100, "PE", expiry=FAR).symbol
+    _, rec, res, *_ = _spread_run({1: [(lo, Side.BUY, 25)], 3: [(hi, Side.SELL, 25)]})
+    long_fill, short_fill = res.fills.iloc[0], res.fills.iloc[1]
+    # the short is sent on bar 3 and fills on bar 4 (rec index 3): cash fell by the spread margin (100 x 25) plus costs,
+    # not by 15 % of 25,000 x 25
+    drop = rec.cash[2] - rec.cash[3]
+    assert drop == pytest.approx(100.0 * 25 + short_fill["costs"], rel=1e-9)
+    assert res.skipped_trades.get("hedged_short_option_entries") == 1
+    assert long_fill["side"] == "BUY"
+
+
+def test_naked_or_short_first_gets_no_hedge_benefit():
+    lo, hi = _opt(24_000, "PE", expiry=FAR).symbol, _opt(24_100, "PE", expiry=FAR).symbol
+    # 20,000 capital: the 2,500 spread margin fits, the 93,750 naked margin does not
+    _, _, hedged, *_ = _spread_run({1: [(lo, Side.BUY, 25)], 3: [(hi, Side.SELL, 25)]}, capital=20_000.0)
+    assert hedged.fills[hedged.fills["symbol"] == hi]["side"].iloc[0] == "SELL"  # the short opened
+    _, _, short_first, *_ = _spread_run({1: [(hi, Side.SELL, 25)], 3: [(lo, Side.BUY, 25)]}, capital=20_000.0)
+    assert short_first.skipped_trades.get("rejected_margin", 0) >= 1
+    assert hi not in set(short_first.fills["symbol"])  # the naked short never opened
+
+
+def test_a_partly_hedged_short_blends_spread_and_naked_margin():
+    lo, hi = _opt(24_000, "PE", expiry=FAR).symbol, _opt(24_100, "PE", expiry=FAR).symbol
+    _, rec, res, *_ = _spread_run({1: [(lo, Side.BUY, 25)], 3: [(hi, Side.SELL, 50)]})
+    drop = rec.cash[2] - rec.cash[3]
+    assert drop == pytest.approx(25 * 100.0 + 25 * 0.15 * 25_000.0 + res.fills.iloc[1]["costs"], rel=1e-9)
+
+
+def test_closing_the_hedge_first_moves_cash_into_the_shorts_margin_or_is_refused():
+    lo, hi = _opt(24_000, "PE", expiry=FAR).symbol, _opt(24_100, "PE", expiry=FAR).symbol
+    plan = {1: [(lo, Side.BUY, 25)], 3: [(hi, Side.SELL, 25)], 5: [(lo, Side.SELL, 25)]}
+    _, rec, res, *_ = _spread_run(plan)
+    # bar 6 (rec index 5): the long was sold (+premium) and 93,750 - 2,500 more margin was tied to the now-naked short;
+    # equity only moves by the sale's costs
+    sale = res.fills.iloc[2]
+    assert rec.cash[4] - rec.cash[5] == pytest.approx((0.15 * 25_000.0 - 100.0) * 25 - (40.0 * 25 - sale["costs"]), rel=1e-9)
+    assert rec.equity[5] == pytest.approx(rec.equity[4] - sale["costs"], rel=1e-9)
+    _, _, tight, *_ = _spread_run(plan, capital=20_000.0)
+    rejected = tight.orders[(tight.orders["status"] == "rejected") & (tight.orders["symbol"] == lo)]
+    assert len(rejected) == 1 and "hedge" in rejected.iloc[0]["reason"]

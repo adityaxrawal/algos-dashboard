@@ -586,6 +586,8 @@ def run_warnings(result, input_warnings: list[str]) -> list[str]:
         w.append(f"{n} index F&O settlement(s) had no NSE official close and used Dhan's spot on the contract's last bar")
     if n := sk.get("expiry_settled_on_last_price"):
         w.append(f"{n} index F&O settlement(s) had neither an official close nor a spot value and used the contract's last price")
+    if n := sk.get("hedge_closed_before_short"):
+        w.append(f"{n} forced close(s) of a long option left the short it covered on naked margin (cash was moved into that margin)")
     if n := sk.get("expiry_day_bars_missing"):
         w.append(f"{n} contract(s) had no bars on expiry day (data gap); they were still settled against that day's close")
     return w

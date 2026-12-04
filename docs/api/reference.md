@@ -484,7 +484,10 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
   `nearest_expiry`) and trade the returned symbols. Each chain quote has `delta`: Black-Scholes from the bar's `spot` and Dhan's `iv`, zero rate, time to
   15:30 IST on expiry day; `None` without IV.
 - **Margin (backtest):** an editable approximation — short options tie up `short_option_margin_pct` × the *underlying's* value, futures `futures_margin_pct` × notional;
-  long options pay the premium. Hedged spreads are NOT given a margin benefit (so margin is overstated for spreads). **Live/paper entries** are checked against Dhan's
+  long options pay the premium. **Hedged spreads (QS-STR-09):** a short option covered by a long option of the same underlying, expiry and type that is
+  ALREADY held ties up at most the strike gap per unit (the spread's worst case) for the covered units; uncovered units stay at the naked rate; a long covers
+  one short only. Enter the hedge first: a hedge bought after the short does not lower its margin. Selling the hedge first moves the short back to naked
+  margin; a strategy order to do so is refused (`rejected_margin`) if cash cannot cover the difference. **Live/paper entries** are checked against Dhan's
   margin calculator before the order is sent (risk-reducing orders are never blocked; if the calculator is unreachable the entry is refused).
 - **Option fills** pay half of `option_spread_ticks` (the full bid-ask spread, whole ticks, default 2; half of an odd spread rounds up) instead of
   the % slippage; a sell never fills below one tick. Futures keep the % slippage.

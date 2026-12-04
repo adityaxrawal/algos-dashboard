@@ -28,8 +28,8 @@ function Margins() {
       <div className="panel-head"><span>F&amp;O BACKTEST DEFAULTS</span></div>
       <div className="panel-body">
         <div className="mono muted u-fs-micro u-mb-6px">
-          Backtest margin is an APPROXIMATION, not Dhan's SPAN: short options tie up this % of the UNDERLYING's value, futures this % of notional; hedged spreads get no
-          benefit (margin is overstated for them). Live entries are checked against Dhan's real margin calculator instead.
+          Backtest margin is an APPROXIMATION, not Dhan's SPAN: short options tie up this % of the UNDERLYING's value, futures this % of notional. A short covered by a long option of
+          the same expiry and type bought FIRST ties up only the strike gap. Live entries are checked against Dhan's real margin calculator instead.
         </div>
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         <fieldset disabled={!q.data} className="u-b-0 u-p-0 u-m-0">
