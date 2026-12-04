@@ -232,7 +232,8 @@ def missing_history(universe: pd.DataFrame, bars: BarStore, timeframe: str = "da
 # "2) Nifty 500", "b) Nifty 500", "(5) CNX 500 Index" (2005-2013), "1. S&P CNX 500 Index:" (2011-2015)
 _SECTION = re.compile(r"^\s*(?:\(\d{1,2}\)|\d{1,2}[.)]|[a-z]{1,2}\))\s*(?P<title>\S.*?)\s*$")
 _PART = re.compile(r"^\s*[A-Z]\.\s+[A-Z][a-z]")  # "A. Replacements in indices:" (a lettered part of a release)
-_ROW = re.compile(r"^\s*\d+\s+(.+?)\s+([A-Z0-9][A-Z0-9&\-]*)\s*$")
+# A symbol has at least one letter: a page number ("14") is never one.
+_ROW = re.compile(r"^\s*\d+\s+(.+?)\s+((?=[A-Z0-9&\-]*[A-Z])[A-Z0-9][A-Z0-9&\-]*)\s*$")
 _EFFECTIVE = re.compile(
     r"(?:effective\s+from|with\s+effect\s+from|w\.e\.f\.?)\s+([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})", re.IGNORECASE
 )
@@ -269,6 +270,8 @@ def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
     mode = None
     pending = ""  # a row whose company name wrapped: "15" / "Johnson Controls ... India" / "Ltd. JCHAC"
     for line in lines:
+        if pending and ("being excluded" in line.lower() or "being included" in line.lower()):
+            pending = ""  # a page number alone on a line ("12") is not the start of a wrapped row
         if pending and line.strip():
             pending = f"{pending} {line.strip()}"
             if m := _ROW.match(pending):

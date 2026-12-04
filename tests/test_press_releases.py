@@ -250,3 +250,13 @@ def test_tables_without_a_symbol_column_go_to_review_not_guessed(name):
     # 2008 and earlier: "Sr. No. Company Name" or "Company Name Industry Name"; the last word is not a symbol.
     res = _x(name)
     assert res.changes == [] and res.review and "symbol" in res.review.lower()
+
+
+def test_a_page_number_between_tables_does_not_swallow_the_included_heading():
+    # ind_prs22022016_2 (the Feb 2016 review, a day's second release): page number "12" alone on a line just
+    # before "The following scrips are being included:" (trimmed to the Nifty 500 section).
+    res = _x("ind_prs22022016_2")
+    removes = {c["symbol"] for c in res.changes if c["action"] == "remove"}
+    adds = {c["symbol"] for c in res.changes if c["action"] == "add"}
+    assert len(removes) == 75 and len(adds) == 76
+    assert {"ESABINDIA", "WHEELS"} <= removes and {"8KMILES", "VGUARD", "ZEELEARN"} <= adds
