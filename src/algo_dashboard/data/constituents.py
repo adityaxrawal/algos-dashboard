@@ -282,6 +282,15 @@ def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
     return out
 
 
+# Releases NSE Indices later declared void, by file stem: (voiding release, index names the voiding does not cover).
+# ind_prs13052020: replacements effective 27 Mar 2020 announced on 18 Feb, 12 Mar and 19 Mar 2020 "shall stand null
+# and void" except in NIFTY 50 and NIFTY Bank (rebalanced on 19 Mar 2020); the review was redone for 26 Jun 2020.
+VOIDED_RELEASES: dict[str, tuple[str, tuple[str, ...]]] = {
+    stem: ("ind_prs13052020", ("nifty 50", "cnx nifty", "s&p cnx nifty", "nifty bank", "bank nifty", "cnx bank"))
+    for stem in ("ind_prs18022020", "ind_prs12032020", "ind_prs19032020")
+}
+
+
 def extract_press_release_changes(text: str, index_names: tuple[str, ...], source: str) -> PressReleaseExtract:
     """Changes to one index (given by its names over time, e.g. 'Nifty 500', 'CNX 500') announced in one release.
 
@@ -290,6 +299,9 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
     return no changes but a ``review`` note: their symbols are placeholders or appear only in prose.
     """
     names = {n.lower() for n in index_names}
+    voided = VOIDED_RELEASES.get(source.removesuffix(".pdf"))
+    if voided and not names & set(voided[1]):
+        return PressReleaseExtract([], f"null and void per {voided[0]}: no changes taken from this release")
     lines = [ln.rstrip() for ln in text.splitlines()]
     content = [ln.strip() for ln in lines if ln.strip()]
     after_dateline = next((i + 1 for i, ln in enumerate(content[:6]) if ln.startswith("Mumbai")), 0)

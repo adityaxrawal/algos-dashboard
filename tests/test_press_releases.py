@@ -124,7 +124,9 @@ def test_rows_whose_company_name_wraps_onto_next_lines_are_kept():
 
 def test_unbalanced_section_is_kept_and_flagged_for_review():
     # Fills a vacancy left by an earlier removal (Yes Bank): one add, no remove.
-    res = _x("ind_prs19032020")
+    # The release itself was voided later (see below), so it is read here under another source name.
+    text = (FIX / "ind_prs19032020.txt").read_text()
+    res = extract_press_release_changes(text, NAMES, source="unbalanced-sample.pdf")
     assert [(c["action"], c["symbol"]) for c in res.changes] == [("add", "ALKYLAMINE")]
     assert res.review and "1 add" in res.review and "0 remove" in res.review
 
@@ -153,3 +155,18 @@ def test_cli_check_writes_conflicts_for_the_draft(tmp_path, monkeypatch, capsys)
     assert out["conflicts"] == 1 and out["members_at_start"] == 1
     rows = list(csv.DictReader((base / "conflicts.csv").open()))
     assert [(r["symbol"], r["source"]) for r in rows] == [("NEVER", "b.pdf")]
+
+
+def test_releases_voided_by_nse_give_no_changes_and_say_why():
+    # NSE Indices, 13 May 2020: replacements announced on 18 Feb, 12 Mar and 19 Mar 2020 "shall stand null and void"
+    # for every index except NIFTY 50 and NIFTY Bank.
+    for name in ("ind_prs12032020", "ind_prs19032020"):
+        for source in (name, f"{name}.pdf"):
+            res = extract_press_release_changes((FIX / f"{name}.txt").read_text(), NAMES, source=source)
+            assert res.changes == [] and res.review and "void" in res.review and "ind_prs13052020" in res.review
+
+
+def test_voided_release_still_counts_for_the_indices_nse_excepted():
+    text = (FIX / "ind_prs12032020.txt").read_text()
+    res = extract_press_release_changes(text, ("NIFTY Bank", "Bank Nifty"), source="ind_prs12032020.pdf")
+    assert {("remove", "YESBANK"), ("add", "BANDHANBNK")} <= {(c["action"], c["symbol"]) for c in res.changes}

@@ -66,11 +66,12 @@ from secondary sources, flagged unverified.
    timestamps. Press releases: every day 2005-01-01→2026-12-04 scanned, 0 errors, 1,180 PDFs; 15 have no extractable
    text (probably scanned images), so changes in them must be read by hand.
    (b) NIFTY 500 change log (re-drafted 2026-12-04 from all 1,180 releases, snapshot 2026-12-04):
-   `algod constituents-extract` drafted 948 changes (`changes_draft.csv`, 24 notes in `review.csv`) and
-   `algod constituents-check` reports 86 conflicts (`conflicts.csv`). 39 come from the March 2020 review NSE voided on
-   2020-05-13 (drop releases 18-02, 12-03 and 19-03-2020) and 1 is a garbled row (symbol "1", 2009-12-22). Pre-2018
+   `algod constituents-extract` drafted 905 changes (`changes_draft.csv`, 26 notes in `review.csv`) and
+   `algod constituents-check` reports 48 conflicts (`conflicts.csv`). The March 2020 review NSE voided on 2020-05-13
+   (releases 18-02, 12-03 and 19-03-2020) is skipped by the extractor (`VOIDED_RELEASES`; NIFTY 50 and NIFTY Bank
+   excepted, as NSE did) and noted in `review.csv`. 1 conflict is a garbled row (symbol "1", 2009-12-22). Pre-2018
    releases yield only 19 changes (the extractor reads the 2018-on layout; 2016–2017 yield none), so history before
-   2018 is not usable from the draft. Without the voided releases, the garbled row and pre-2018 rows: 886 changes,
+   2018 is not usable from the draft. Without the garbled row and pre-2018 rows: 886 changes,
    40 conflicts from 2018-04-02, 513 members at the start (13 removals missing). Of the 40, 2 are the IREDA/VGUARD
    revocation of 2024-03-19; most of the rest are adds with no later removal (small caps that left, or renames not
    in symbolchange.csv). Downloading every release did not reduce them: they are missing parses or renames, not
