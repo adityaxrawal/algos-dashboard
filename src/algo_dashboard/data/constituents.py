@@ -229,10 +229,18 @@ def missing_history(universe: pd.DataFrame, bars: BarStore, timeframe: str = "da
 
 # --- NSE Indices press releases -> change-log candidates -----------------------------------------------------------
 
-_SECTION = re.compile(r"^\s*(\d{1,2}|[a-z]{1,2})\)\s*(.+?)\s*$")  # "2) Nifty 500" or "b) Nifty 500"
+# "2) Nifty 500", "b) Nifty 500", "(5) CNX 500 Index" (2005-2013), "1. S&P CNX 500 Index:" (2011-2015)
+_SECTION = re.compile(r"^\s*(?:\(\d{1,2}\)|\d{1,2}[.)]|[a-z]{1,2}\))\s*(?P<title>\S.*?)\s*$")
 _PART = re.compile(r"^\s*[A-Z]\.\s+[A-Z][a-z]")  # "A. Replacements in indices:" (a lettered part of a release)
 _ROW = re.compile(r"^\s*\d+\s+(.+?)\s+([A-Z0-9][A-Z0-9&\-]*)\s*$")
-_EFFECTIVE = re.compile(r"effective\s+from\s+([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})", re.IGNORECASE)
+_EFFECTIVE = re.compile(
+    r"(?:effective\s+from|with\s+effect\s+from|w\.e\.f\.?)\s+([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})", re.IGNORECASE
+)
+
+
+def _section_name(title: str) -> str:
+    """'S&P CNX 500 Index:' -> 's&p cnx 500' (headings add 'Index' and a colon in older releases)."""
+    return re.sub(r"\s+index$", "", " ".join(title.lower().rstrip(":").split()))
 
 
 @dataclass
@@ -309,14 +317,19 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
     headline = content[after_dateline] if after_dateline < len(content) else ""
     dates = _effective_dates(text)
     effective = dates[0] if dates else None
-    sections = [(i, m.group(2)) for i, ln in enumerate(lines) if (m := _SECTION.match(ln))]
+    sections = [(i, m.group("title")) for i, ln in enumerate(lines) if (m := _SECTION.match(ln))]
     # "B. Replacement in NIFTY50 Value 20 index" starts a new part even when no numbered heading follows it.
     bounds = sorted({i for i, _ in sections} | {i for i, ln in enumerate(lines) if _PART.match(ln)})
     rows: list[tuple[str, str, str]] = []
+    names_only = False  # a matching section whose tables have no Symbol column (2008 and earlier)
     for i, title in sections:
-        if title.strip().lower() in names:
+        if _section_name(title) in names:
             end = next((b for b in bounds if b > i), len(lines))
-            rows += _table_rows(lines[i + 1 : end])
+            body = lines[i + 1 : end]
+            found = _table_rows(body)
+            rows += found
+            headers = [ln.lower() for ln in body if "company name" in ln.lower()]
+            names_only |= not found and bool(headers) and not any("symbol" in h for h in headers)
     if not sections:
         intro = " ".join(" ".join(lines[:15]).split()).lower()
         if any(f"in {n} index" in intro for n in names):
@@ -325,6 +338,8 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
         {"effective_date": effective, "symbol": sym, "action": action, "source": source, "company": company}
         for action, sym, company in rows
     ]
+    if names_only and not changes:
+        return PressReleaseExtract([], f"{headline} [{index_names[0]} table has company names but no symbols: add by hand]")
     if changes and effective is None:
         return PressReleaseExtract([], f"{headline}: changes found but no effective date")
     review = None

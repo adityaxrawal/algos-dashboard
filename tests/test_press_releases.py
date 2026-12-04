@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from algo_dashboard.data.constituents import extract_press_release_changes
 
 FIX = Path(__file__).parent / "fixtures" / "nse_samples" / "press_releases"
@@ -220,3 +222,30 @@ def test_scan_probes_suffixes_for_days_scanned_before_suffixes_were_known(tmp_pa
     res = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
     assert f.calls == ["ind_prs04102024_1.pdf", "ind_prs04102024_2.pdf"] and res["pdfs"] == 1
     assert (tmp_path / "ind_prs04102024_1.txt").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "effective", "removes", "adds"),
+    [
+        # "1. S&P CNX 500 Index:" (2011), header split over lines, "with effect from" before "effective from"
+        ("ind_prs17032011", date(2011, 3, 24), {"NIRMA"}, {"ORBITCORP"}),
+        # "(5) CNX 500 Index" (2013)
+        ("ind_prs27082013", date(2013, 9, 27), {"20MICRONS", "JETAIRWAYS", "SPARC"}, {"ESSDEE"}),
+        # "4.  CNX 500 index:" (2015)
+        ("ind_prs21012015", date(2015, 2, 2), {"GUJRATGAS", "INGVYSYABK"}, {"DYNAMATECH", "MBLINFRA"}),
+        # "1) NIFTY 500 Index" (2017)
+        ("ind_prs16012017", date(2017, 1, 23), {"DISHMAN", "MFSL", "OCL", "SFCL"}, {"ADVENZYMES", "RBLBANK"}),
+    ],
+)
+def test_older_section_headings_are_read(name, effective, removes, adds):
+    res = _x(name)
+    got_removes = {c["symbol"] for c in res.changes if c["action"] == "remove"}
+    got_adds = {c["symbol"] for c in res.changes if c["action"] == "add"}
+    assert removes <= got_removes and adds <= got_adds and len(got_removes) == len(got_adds)
+    assert {c["effective_date"] for c in res.changes} == {effective}
+
+
+def test_tables_without_a_symbol_column_go_to_review_not_guessed():
+    # 2008 and earlier: "Sr. No. Company Name" only.
+    res = _x("ind_prs16052008")
+    assert res.changes == [] and res.review and "symbol" in res.review.lower()
