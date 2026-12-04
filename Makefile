@@ -1,8 +1,71 @@
-.PHONY: verify verify-all lint test ui-build
+.PHONY: help setup app api ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
 PYTEST := .venv/bin/pytest
+
+help:
+	@echo "App"
+	@echo "  make setup        Install everything (Python venv + packages, frontend packages)  - first time only"
+	@echo "  make app          Start backend + frontend together (Ctrl-C stops both) -> http://localhost:5173"
+	@echo "  make api          Start only the backend (Python API)   -> http://localhost:8000/docs"
+	@echo "  make ui           Start only the frontend (dashboard)   -> http://localhost:5173"
+	@echo "Database"
+	@echo "  make db-init      Create / upgrade the database (the API also does this on start)"
+	@echo "  make db-status    Show database size, schema version and NSE download progress"
+	@echo "  make db-shell     Open an SQL prompt on the database (type .quit to leave)"
+	@echo "  make db-backup    Back up the database and config, and check the backup restores"
+	@echo "Checks"
+	@echo "  make verify       Lint + backend tests (before every commit)"
+	@echo "  make verify-all   verify + frontend build (before merging)"
+	@echo "  make ui-test      Frontend unit tests"
+	@echo "  make e2e          Browser tests (starts its own fake-broker stack)"
+	@echo "Market data"
+	@echo "  make data-help    List the data commands (update, nse, dhan, releases, universe, check)"
+
+# --- App -----------------------------------------------------------------------------------------------------------
+
+setup:
+	test -d .venv || python3 -m venv .venv
+	.venv/bin/pip install -e ".[dashboard,dev,live]"
+	cd dashboard && pnpm install
+
+api:
+	.venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
+
+ui:
+	cd dashboard && pnpm run dev
+
+app:
+	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"
+	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 & (cd dashboard && pnpm run dev); wait'
+
+ui-test:
+	cd dashboard && pnpm test
+
+e2e:
+	cd dashboard && pnpm run test:e2e
+
+# --- Database --------------------------------------------------------------------------------------------------------
+
+DB := data/algo.db
+
+db-init:
+	.venv/bin/algod db-init
+
+db-status:
+	@.venv/bin/algod db-init > /dev/null
+	@echo "database: $(DB) ($$(du -h $(DB) | cut -f1))"
+	@sqlite3 $(DB) "SELECT 'schema version: ' || MAX(version) FROM schema_migrations;"
+	@sqlite3 $(DB) "SELECT 'tables: ' || COUNT(*) FROM sqlite_master WHERE type='table';"
+	@echo "NSE files downloaded, by status:"
+	@sqlite3 -header -column $(DB) "SELECT dataset, status, COUNT(*) AS days, MIN(trade_date) AS first, MAX(trade_date) AS last FROM nse_ingests GROUP BY 1, 2;"
+
+db-shell:
+	sqlite3 -header -column $(DB)
+
+db-backup:
+	.venv/bin/algod backup --restore-check
 
 lint:
 	$(RUFF) check src tests
@@ -11,8 +74,105 @@ test:
 	$(PYTEST) -q
 
 ui-build:
-	cd dashboard && npm run build
+	cd dashboard && pnpm run build
 
 verify: lint test
 
 verify-all: verify ui-build
+
+# --- Market data (docs/operations/commands.md) ------------------------------------------------------------------
+# Every command is safe to re-run: stored days are skipped, failed or missing days are retried.
+# Output is shown on screen and saved to data/logs/<command>-<date>.log. The Mac is kept awake while a command runs.
+# pipefail: a failed command still fails `make` even though its output goes through tee.
+SHELL := /bin/bash
+.SHELLFLAGS := -o pipefail -c
+export PYTHONUNBUFFERED := 1
+
+.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-everything
+
+ALGOD := .venv/bin/algod
+TODAY := $(shell date +%F)
+TOMORROW := $(shell date -v+1d +%F 2>/dev/null || date -d tomorrow +%F)
+WEEK_AGO := $(shell date -v-7d +%F 2>/dev/null || date -d "7 days ago" +%F)
+MONTH_AGO := $(shell date -v-30d +%F 2>/dev/null || date -d "30 days ago" +%F)
+AWAKE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -is)
+LOG = data/logs/$@-$(TODAY).log
+NSE_DAILY := bhavcopy fo_ban participant_oi index_close delivery_mto
+INDICES := NIFTY:13 BANKNIFTY:25 INDIAVIX:21
+STOCKS = $$($(ALGOD) dhan-ids nifty500)
+IDX := --segment IDX_I --instrument INDEX
+EQ := --segment NSE_EQ --instrument EQUITY
+
+data-help:
+	@echo "make data-update      Top up everything for the last week (any evening after 22:00 IST)   ~10 min"
+	@echo "make data-nse         NSE archives, full history from 1995 (resumes where it stopped)      ~10 h"
+	@echo "make data-dhan        Dhan prices: indices + NIFTY 500, daily (full) + 5-minute (5 years)  ~1-2 h"
+	@echo "                      (both then run nse-prices: past members from NSE, Dhan repairs)      ~1 min"
+	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
+	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
+	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
+	@echo "make data-everything  data-nse, data-dhan, data-releases one after another, then data-check"
+
+data-update:
+	@mkdir -p data/logs
+	$(AWAKE) bash -c '\
+	  $(ALGOD) nse-fetch $(NSE_DAILY) --days 7; \
+	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from $(WEEK_AGO); \
+	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from $(WEEK_AGO); \
+	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from $(WEEK_AGO); \
+	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from $(WEEK_AGO); \
+	  $(ALGOD) nse-prices; \
+	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY)' 2>&1 | tee -a $(LOG)
+	@echo "done - log: $(LOG)"
+
+data-nse:
+	@mkdir -p data/logs
+	$(AWAKE) bash -c '\
+	  $(ALGOD) nse-fetch index_close --from 2012-06-01 --to $(TODAY); \
+	  $(ALGOD) nse-fetch participant_oi --from 2012-01-01 --to $(TODAY); \
+	  $(ALGOD) nse-fetch bhavcopy --from 2019-10-01 --to $(TODAY); \
+	  $(ALGOD) nse-fetch delivery_mto --from 2002-01-01 --to $(TODAY); \
+	  $(ALGOD) nse-fetch fo_ban --from 2008-01-01 --to $(TOMORROW); \
+	  $(ALGOD) nse-fetch bhavcopy_legacy --from 1995-01-01 --to 2024-07-05' 2>&1 | tee -a $(LOG)
+	@echo "done - log: $(LOG)"
+
+data-dhan:
+	@mkdir -p data/logs
+	$(AWAKE) bash -c '\
+	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from 1990-01-01; \
+	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from 2000-01-01; \
+	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from 1990-01-01; \
+	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01; \
+	  $(ALGOD) nse-prices' 2>&1 | tee -a $(LOG)
+	@echo "done - log: $(LOG)"
+
+data-releases:
+	@mkdir -p data/logs
+	$(AWAKE) $(ALGOD) constituents-scan --from 2005-01-01 --to $(TODAY) 2>&1 | tee -a $(LOG)
+	@echo "done - log: $(LOG)"
+
+data-universe:
+	@mkdir -p data/logs
+	bash -c '\
+	  $(ALGOD) instruments --segment NSE_EQ; \
+	  $(ALGOD) constituents-snapshot nifty500; \
+	  $(ALGOD) dhan-ids nifty500 > /dev/null; \
+	  $(ALGOD) constituents-extract nifty500 --names "Nifty 500" "CNX 500" "S&P CNX 500"; \
+	  $(ALGOD) constituents-check nifty500; \
+	  if [ -f data/nse/constituents/nifty500/corrections.csv ]; then \
+	    $(ALGOD) constituents-apply nifty500 && $(ALGOD) constituents-check nifty500 --file changes.csv; \
+	  fi' 2>&1 | tee -a $(LOG)
+
+data-check:
+	@mkdir -p data/reports
+	bash -c '\
+	  for ds in bhavcopy bhavcopy_legacy delivery_mto fo_ban participant_oi index_close; do \
+	    $(ALGOD) nse-report $$ds --from 1995-01-01 --to $(TODAY); done; \
+	  echo "== holidays derived from the NSE archive"; \
+	  $(ALGOD) nse-holidays --from 2001-01-01 --to $(TODAY); \
+	  $(ALGOD) index-close-check --symbol NIFTY --from 2012-06-01 --to $(TODAY); \
+	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY)' \
+	  2>&1 | tee data/reports/data-check-$(TODAY).txt
+	@echo "report: data/reports/data-check-$(TODAY).txt"
+
+data-everything: data-nse data-dhan data-releases data-check

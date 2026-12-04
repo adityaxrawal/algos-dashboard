@@ -62,3 +62,10 @@ def test_dates_present_on_one_side_only_are_listed(tmp_path):
     store.save("NIFTY", _bars({"2026-12-01": 25893.25, "2026-12-02": 25670.0}), "daily")
     rep = compare_index_close(store, _archive(tmp_path), "NIFTY", "Nifty 50", date(2026, 12, 1), D)
     assert rep["only_dhan"] == ["2026-12-01"] and rep["only_nse"] == []
+
+
+def test_old_index_names_are_matched_when_given(tmp_path):
+    store = BarStore(tmp_path)
+    store.save("NIFTY", _bars({"2026-12-02": 25670.0}), "daily")
+    rep = compare_index_close(store, _archive(tmp_path), "NIFTY", ("CNX Nifty", "Nifty 50"), D, D)
+    assert rep["compared"] == 1 and rep["mismatches"] == []

@@ -15,6 +15,16 @@ _DOTENV_LOCK = threading.Lock()
 _DOTENV_STATE: dict[Path, tuple[int, dict[str, str]]] = {}
 
 
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9_.&-]+$")
+
+
+def validate_symbol(value: str) -> str:
+    """Like validate_safe_name, but also allows '&' (NSE symbols such as M&M, J&KBANK)."""
+    if not value or value in {".", ".."} or ".." in value or not _SYMBOL_RE.fullmatch(value):
+        raise ValueError(f"invalid symbol: {value!r}")
+    return value
+
+
 def validate_safe_name(value: str, label: str = "name") -> str:
     """Reject empty names, '.', '..', path separators, and unsafe characters."""
     if (

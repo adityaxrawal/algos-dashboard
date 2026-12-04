@@ -24,6 +24,7 @@ import hashlib
 import io
 import logging
 import re
+import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -98,7 +99,44 @@ _BHAV_COLUMNS = {
 }
 
 
+def _xlsx_to_csv(raw: bytes) -> bytes:
+    """NSE sometimes serves an .xlsx workbook at a .csv URL (bhavcopy 2022-08-08): convert the first sheet."""
+    import openpyxl
+
+    try:
+        sheet = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True).worksheets[0]
+    except Exception as exc:
+        raise ParseError(f"unreadable Excel file: {exc}") from exc
+    out = io.StringIO()
+    writer = csv.writer(out)
+    for row in sheet.iter_rows(values_only=True):
+        writer.writerow(["" if v is None else v for v in row])
+    return out.getvalue().encode()
+
+
+def _is_xlsx(raw: bytes) -> bool:
+    if raw[:4] != b"PK\x03\x04":
+        return False
+    try:
+        return "xl/workbook.xml" in zipfile.ZipFile(io.BytesIO(raw)).namelist()
+    except zipfile.BadZipFile:
+        return False
+
+
+def _unzip_single(raw: bytes, what: str) -> bytes:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+        names = [n for n in zf.namelist() if not n.endswith("/")]
+    except zipfile.BadZipFile as exc:
+        raise ParseError(f"{what}: not a zip file") from exc
+    if len(names) != 1:
+        raise ParseError(f"{what}: expected one file in the zip, got {names}")
+    return zf.read(names[0])
+
+
 def parse_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
+    if _is_xlsx(raw):
+        raw = _xlsx_to_csv(raw)
     rows = list(csv.reader(io.StringIO(_text(raw))))
     if not rows or [c.strip() for c in rows[0]][:3] != ["SYMBOL", "SERIES", "DATE1"]:
         raise ParseError("bhavcopy header not recognised")
@@ -118,15 +156,32 @@ def parse_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
     return pd.DataFrame.from_records(records)
 
 
-_BAN_HEADER = re.compile(r"Securities in Ban For Trade Date (\d{2}-[A-Z]{3}-\d{4})\s*:?\s*(NIL)?", re.IGNORECASE)
+# Header variants seen: "... Date 02-DEC-2026:", "Sr. No.,... Date 02-Jan-2008", "... Date 01-Apr-2008 : Nil",
+# "... Date 04-January-2010: NIL", "... Date 01-Jan-2014,"
+_BAN_HEADER = re.compile(r"Securities in Ban For Trade Date\s+(\d{1,2}-[A-Za-z]{3,9}-\d{4})", re.IGNORECASE)
+
+
+_MONTH_TYPOS = {"Decemebr": "December"}  # spellings NSE actually published
+
+
+def _parse_day(text: str, formats: tuple[str, ...] = ("%d-%b-%Y", "%d-%B-%Y")) -> date:
+    cleaned = text.strip().title()
+    for typo, month in _MONTH_TYPOS.items():
+        cleaned = cleaned.replace(typo, month)
+    for fmt in formats:
+        try:
+            return datetime.strptime(cleaned, fmt).date()
+        except ValueError:
+            continue
+    raise ParseError(f"date not recognised: {text!r}")
 
 
 def parse_fo_ban(raw: bytes, trade_date: date) -> pd.DataFrame:
     lines = [ln.strip() for ln in _text(raw).splitlines() if ln.strip()]
-    m = _BAN_HEADER.match(lines[0]) if lines else None
+    m = _BAN_HEADER.search(lines[0]) if lines else None
     if not m:
         raise ParseError("ban list header not recognised")
-    _require_date(datetime.strptime(m.group(1).title(), "%d-%b-%Y").date(), trade_date, "ban list")
+    _require_date(_parse_day(m.group(1)), trade_date, "ban list")
     symbols = []
     for ln in lines[1:]:
         parts = [p.strip().upper() for p in ln.split(",") if p.strip()]
@@ -135,17 +190,33 @@ def parse_fo_ban(raw: bytes, trade_date: date) -> pd.DataFrame:
     return pd.DataFrame({"symbol": pd.Series(symbols, dtype="object")})
 
 
-_OI_TITLE = re.compile(r"as on ([A-Za-z]{3} \d{1,2}, \d{4})")
+# "Dec 02, 2026", "January 16, 2012", "Apr 15,2025", "Sep 04 2019", "Feb 28 ,2020", 'Aug 19,"2024"""""' (quotes
+# stripped first) and "Jun 08" with no year at all (2021-06-08), where the year is taken from the requested date.
+_OI_TITLE = re.compile(r"as on ([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:\s*,?\s*(\d{4}))?")
+# Some 2014 files have the title but no header row; their columns are the ones every other file names.
+_OI_HEADER = [
+    "Client Type", "Future Index Long", "Future Index Short", "Future Stock Long", "Future Stock Short",
+    "Option Index Call Long", "Option Index Put Long", "Option Index Call Short", "Option Index Put Short",
+    "Option Stock Call Long", "Option Stock Put Long", "Option Stock Call Short", "Option Stock Put Short",
+    "Total Long Contracts", "Total Short Contracts",
+]  # fmt: skip
 
 
 def parse_participant_oi(raw: bytes, trade_date: date) -> pd.DataFrame:
-    text = _text(raw)
-    title, _, body = text.partition("\n")
-    m = _OI_TITLE.search(title)
-    rows = list(csv.reader(io.StringIO(body)))
-    if not m or len(rows) < 2:
-        raise ParseError("participant OI title not recognised")
-    _require_date(datetime.strptime(m.group(1), "%b %d, %Y").date(), trade_date, "participant OI")
+    text = _text(raw).replace("\r\n", "\n").replace("\r", "\n")  # some files end the title line with a bare CR
+    first, _, rest = text.partition("\n")
+    if first.strip().lower().startswith("client type"):
+        # 2014-2018 files with no title line: the date cannot be checked against the file, only the URL names it.
+        rows = list(csv.reader(io.StringIO(text)))
+    else:
+        m = _OI_TITLE.search(first.replace('"', ""))
+        rows = list(csv.reader(io.StringIO(rest)))
+        if not m or len(rows) < 2:
+            raise ParseError("participant OI title not recognised")
+        year = m.group(3) or trade_date.year
+        _require_date(_parse_day(f"{int(m.group(2)):02d}-{m.group(1)}-{year}"), trade_date, "participant OI")
+        if rows[0] and rows[0][0].strip() == "Client" and len(rows[0]) == len(_OI_HEADER):
+            rows.insert(0, _OI_HEADER)
     header = [_snake(c) for c in rows[0]]
     if header[0] != "client_type":
         raise ParseError("participant OI header not recognised")
@@ -180,12 +251,94 @@ def parse_index_close(raw: bytes, trade_date: date) -> pd.DataFrame:
         raise ParseError("index close header not recognised")
     records = []
     for rec in reader:
-        _require_date(datetime.strptime(rec["Index Date"].strip(), "%d-%m-%Y").date(), trade_date, "index close")
+        found = _parse_day(rec["Index Date"], ("%d-%m-%Y", "%d/%m/%Y"))
+        if found != trade_date and found.day <= 12 and date(found.year, found.day, found.month) == trade_date:
+            found = trade_date  # some April 2023 files write the date month-first ("04-06-2023" = 6 April)
+        _require_date(found, trade_date, "index close")
         records.append(
             {dst: (rec[src].strip() if dst == "index_name" else _num(rec.get(src) or "")) for src, dst in _INDEX_COLUMNS.items()}
         )
     if not records:
         raise ParseError("index close has no rows")
+    return pd.DataFrame.from_records(records)
+
+
+_LEGACY_COLUMNS = {
+    "SYMBOL": "symbol",
+    "SERIES": "series",
+    "OPEN": "open",
+    "HIGH": "high",
+    "LOW": "low",
+    "CLOSE": "close",
+    "LAST": "last",
+    "PREVCLOSE": "prev_close",
+    "TOTTRDQTY": "volume",
+    "TOTTRDVAL": "turnover",
+    "TOTALTRADES": "trades",
+    "ISIN": "isin",
+}
+
+
+def parse_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
+    """Old CM bhavcopy ``cmDDMONYYYYbhav.csv.zip`` (1995 on). Lists every security traded that day, delisted ones
+    included. TOTALTRADES and ISIN appear only in later years."""
+    text = _text(_unzip_single(raw, "legacy bhavcopy"))
+    reader = csv.DictReader(io.StringIO(text))
+    fields = [f.strip() for f in reader.fieldnames or []]
+    if fields[:2] != ["SYMBOL", "SERIES"] or "TIMESTAMP" not in fields:
+        raise ParseError("legacy bhavcopy header not recognised")
+    records = []
+    for rec in reader:
+        rec = {(k or "").strip(): (v or "").strip() for k, v in rec.items()}
+        if not rec.get("SYMBOL"):
+            continue
+        _require_date(_parse_day(rec["TIMESTAMP"], ("%d-%b-%Y", "%d-%b-%y")), trade_date, "legacy bhavcopy")
+        out: dict[str, object] = {}
+        for src, dst in _LEGACY_COLUMNS.items():
+            val = rec.get(src, "")
+            out[dst] = val if dst in ("symbol", "series", "isin") else _num(val)
+        records.append(out)
+    if not records:
+        raise ParseError("legacy bhavcopy has no rows")
+    return pd.DataFrame.from_records(records)
+
+
+_MTO_DATE = re.compile(r"T?rade Date <(\d{1,2}-[A-Za-z]{3}-\d{4})>")  # 2017-2019 files lost the T
+
+
+def parse_delivery_mto(raw: bytes, trade_date: date) -> pd.DataFrame:
+    """Security-wise delivery position ``MTO_DDMMYYYY.DAT``: record type 20 rows = symbol, series, traded qty,
+    deliverable qty, deliverable %."""
+    text = _text(raw)
+    rows = list(csv.reader(io.StringIO(text)))
+    m = _MTO_DATE.search(text)
+    if m and "Security Wise Delivery Position" in text[:200]:
+        file_day = _parse_day(m.group(1))
+    elif rows and len(rows[0]) >= 3 and rows[0][0].strip() == "10" and rows[0][1].strip() == "MTO":
+        # Early-2002 layout: no title lines, date in record 10, rows "20,SYMBOL,SERIES,DELIV_QTY".
+        file_day = datetime.strptime(rows[0][2].strip(), "%d%m%Y").date()
+    else:
+        raise ParseError("MTO header not recognised")
+    _require_date(file_day, trade_date, "MTO delivery")
+    nan = float("nan")
+    records = []
+    for row in rows:
+        if len(row) == 4 and row[0].strip() == "20":
+            records.append(
+                {"symbol": row[1].strip(), "series": row[2].strip(), "volume": nan, "deliv_qty": _num(row[3]), "deliv_per": nan}
+            )
+        elif len(row) >= 7 and row[0].strip() == "20":
+            records.append(
+                {
+                    "symbol": row[2].strip(),
+                    "series": row[3].strip(),
+                    "volume": _num(row[4]),
+                    "deliv_qty": _num(row[5]),
+                    "deliv_per": _num(row[6]),
+                }
+            )
+    if not records:
+        raise ParseError("MTO file has no delivery rows")
     return pd.DataFrame.from_records(records)
 
 
@@ -195,7 +348,7 @@ def parse_index_close(raw: bytes, trade_date: date) -> pd.DataFrame:
 @dataclass(frozen=True)
 class Dataset:
     name: str
-    path: str  # under BASE_URL, with {ddmmyyyy}
+    path: str  # under BASE_URL; fields {ddmmyyyy}, {dd}, {mon} (JAN), {yyyy}
     parse: Callable[[bytes, date], pd.DataFrame]
     available: time  # IST time on the trade date from which rows may be used
     key: tuple[str, ...]  # unique within one trade date
@@ -208,8 +361,20 @@ DATASETS: dict[str, Dataset] = {
         Dataset("fo_ban", "/archives/fo/sec_ban/fo_secban_{ddmmyyyy}.csv", parse_fo_ban, time(8, 0), ("symbol",)),
         Dataset("participant_oi", "/content/nsccl/fao_participant_oi_{ddmmyyyy}.csv", parse_participant_oi, time(21, 0), ("client_type",)),
         Dataset("index_close", "/content/indices/ind_close_all_{ddmmyyyy}.csv", parse_index_close, time(21, 0), ("index_name",)),
+        Dataset(
+            "bhavcopy_legacy",
+            "/content/historical/EQUITIES/{yyyy}/{mon}/cm{dd}{mon}{yyyy}bhav.csv.zip",
+            parse_bhavcopy_legacy,
+            time(21, 0),
+            ("symbol", "series"),
+        ),
+        Dataset("delivery_mto", "/archives/equities/mto/MTO_{ddmmyyyy}.DAT", parse_delivery_mto, time(21, 0), ("symbol", "series")),
     )
 }
+
+
+# Files published for every session (the ban list is excluded: it is published the evening before its date).
+_SESSION_DATASETS = ("bhavcopy", "bhavcopy_legacy", "delivery_mto", "index_close", "participant_oi")
 
 
 def _dataset(name: str) -> Dataset:
@@ -224,7 +389,12 @@ def available_at(dataset: str, trade_date: date) -> datetime:
 
 
 def url_for(dataset: str, trade_date: date) -> str:
-    return BASE_URL + _dataset(dataset).path.format(ddmmyyyy=trade_date.strftime("%d%m%Y"))
+    return BASE_URL + _dataset(dataset).path.format(
+        ddmmyyyy=trade_date.strftime("%d%m%Y"),
+        dd=trade_date.strftime("%d"),
+        mon=("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")[trade_date.month - 1],
+        yyyy=trade_date.strftime("%Y"),
+    )
 
 
 # --- fetching and storage ----------------------------------------------------------------------------------------------
@@ -315,11 +485,22 @@ class NSEArchive:
         return self._record(IngestResult(dataset, trade_date, "ok", len(frame), sha), raw_path)
 
     def ingest_range(self, dataset: str, start: date, end: date, *, force: bool = False) -> list[IngestResult]:
+        """Every weekday, plus weekend special sessions the calendar knows (Budget days, Muhurat). ``force`` re-fetches
+        stored dates; forcing a single weekend date fetches it too (special sessions before the calendar's range)."""
+        from .calendar import NSECalendar
+
+        special = set(NSECalendar().special_sessions)
         results = []
         for d in _days(start, end):
-            if d.weekday() >= 5:
+            weekend = d.weekday() >= 5
+            if weekend and not (d in special or (force and start == end)):
                 continue
-            res = self.ingest(dataset, d, force=force)
+            if weekend and not force:
+                prev = self._log_row(dataset, d)
+                if prev and prev["status"] in ("ok", "no_session"):
+                    results.append(IngestResult(dataset, d, prev["status"], prev["rows"] or 0, prev["sha256"] or "", prev["error"] or ""))
+                    continue
+            res = self.ingest(dataset, d, force=force or weekend)
             logger.info("nse %s %s: %s (%d rows)%s", dataset, d, res.status, res.rows, f" {res.error}" if res.error else "")
             results.append(res)
         return results
@@ -415,23 +596,37 @@ class NSEArchive:
             "violations": _violations(dataset, frame),
         }
 
+    def _ok_span(self, dataset: str) -> tuple[str | None, str | None]:
+        with self.db.connection() as conn:
+            row = conn.execute(
+                "SELECT MIN(trade_date) AS a, MAX(trade_date) AS b FROM nse_ingests WHERE dataset = ? AND status = 'ok'",
+                (dataset,),
+            ).fetchone()
+        return row["a"], row["b"]
+
     def derived_holidays(self, start: date, end: date, *, settle_days: int = 7) -> list[date]:
         """Weekdays the archive shows the market was closed.
 
-        Either the bhavcopy URL served another session's file (``no_session``), or — how NSE answers in some
-        years, e.g. 2025 — both the bhavcopy and the index-close file are 404 for a date at least ``settle_days``
-        old (so "not published yet" is never mistaken for a holiday). A 404 on one file alone stays unknown.
+        Closed when any session file proves it (``no_session``: NSE served another date's file), or when at least two
+        independent session files are 404 for a date at least ``settle_days`` old and none was found. A single 404
+        stays unknown (it can be a file missing at source), and any file present makes the day a session.
         """
         cutoff = self.clock.now_utc().date() - timedelta(days=settle_days)
-        bhav = {r["trade_date"]: r["status"] for r in self.log("bhavcopy", start, end)}
-        idx = {r["trade_date"]: r["status"] for r in self.log("index_close", start, end)}
+        by_day: dict[str, list[str]] = {}
+        for dataset in _SESSION_DATASETS:
+            first, last = self._ok_span(dataset)
+            for r in self.log(dataset, start, end):
+                status = r["status"]
+                # A 404 before a dataset's first stored file or after its last one says nothing about the market.
+                if status == "not_published" and not (first and first <= r["trade_date"] <= last):
+                    continue
+                by_day.setdefault(r["trade_date"], []).append(status)
         out = []
-        for day, status in bhav.items():
+        for day, statuses in by_day.items():
             d = date.fromisoformat(day)
-            if d.weekday() >= 5:
+            if d.weekday() >= 5 or "ok" in statuses:
                 continue
-            double_404 = status == "not_published" and idx.get(day) == "not_published" and d <= cutoff
-            if status == "no_session" or double_404:
+            if "no_session" in statuses or (statuses.count("not_published") >= 2 and d <= cutoff):
                 out.append(d)
         return sorted(out)
 

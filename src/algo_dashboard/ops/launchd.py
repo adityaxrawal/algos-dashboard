@@ -5,6 +5,9 @@ from __future__ import annotations
 import plistlib
 from pathlib import Path
 
+# Datasets NSE still publishes daily (bhavcopy_legacy ended 2024-07-05). Ban list for tomorrow comes out tonight.
+NIGHTLY_NSE_DATASETS = ("bhavcopy", "fo_ban", "participant_oi", "index_close", "delivery_mto")
+
 
 def build_launchd_plists(
     *,
@@ -12,7 +15,7 @@ def build_launchd_plists(
     python_bin: Path | None = None,
     logs_dir: Path | None = None,
 ) -> dict[str, bytes]:
-    """Build Apple Property List XML payloads for `api`, `scheduler`, and `caffeinate`."""
+    """Build Apple Property List XML payloads for `api`, `scheduler`, `caffeinate` and the nightly NSE fetch."""
     repo = Path(repo_dir).resolve()
     py = str(python_bin or (repo / ".venv" / "bin" / "python"))
     algod = str(Path(py).parent / "algod")
@@ -51,7 +54,19 @@ def build_launchd_plists(
         "StandardErrorPath": str(logs / "caffeinate.err.log"),
     }
 
+    # NSE archive files appear ~18:00-19:30 IST; fetch at 22:00 IST Mon-Fri. A 7-day window retries any
+    # missed day; days already stored are skipped (1 request/s).
+    nse_plist = {
+        "Label": "com.algod.nse-nightly",
+        "ProgramArguments": [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--days", "7"],
+        "WorkingDirectory": str(repo),
+        "StartCalendarInterval": [{"Weekday": wd, "Hour": 22, "Minute": 0} for wd in range(1, 6)],
+        "StandardOutPath": str(logs / "nse-nightly.out.log"),
+        "StandardErrorPath": str(logs / "nse-nightly.err.log"),
+    }
+
     return {
+        "com.algod.nse-nightly.plist": plistlib.dumps(nse_plist),
         "com.algod.api.plist": plistlib.dumps(api_plist),
         "com.algod.scheduler.plist": plistlib.dumps(scheduler_plist),
         "com.algod.caffeinate.plist": plistlib.dumps(caffeinate_plist),

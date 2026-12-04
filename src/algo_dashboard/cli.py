@@ -10,6 +10,13 @@ Commands:
   nse-holidays    Weekdays the NSE archive proves were market holidays
   constituents-snapshot  Save today's NSE index constituent list
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  dhan-ids               SYMBOL:SECURITY_ID pairs for an index's members (for fetch-history)
+  constituents-scan      Download NSE Indices press releases (PDF + text)
+  constituents-check     Replay a change log from the latest snapshot; write conflicts.csv
+  constituents-extract   Draft an index change log from NSE Indices press releases (for review)
+  constituents-apply     Write changes.csv from the draft plus the reviewed corrections.csv
+  signal-test     Test a registered signal (IC, decay, spread net of costs, overlap); records the run in the ledger
+  signal-accept   Add a signal to the accepted-signal register from its passing research report
   index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -24,6 +31,7 @@ import argparse
 import io
 import json
 import logging
+import re
 import sys
 from datetime import date, timedelta
 
@@ -83,16 +91,27 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     oi = bool(getattr(args, "oi", False))
     for symbol, security_id in _symbol_specs(args):
         if tf == "daily":
-            frame = client.historical_daily(
-                security_id=security_id,
-                exchange_segment=args.segment,
-                instrument=args.instrument,
-                from_date=from_,
-                to_date=to,
-                oi=oi,
-            )
+            def daily(start: str, security_id: str = security_id):
+                return client.historical_daily(security_id=security_id, exchange_segment=args.segment,
+                                               instrument=args.instrument, from_date=start, to_date=to, oi=oi)
+
+            frame = daily(from_)
             if frame.empty:
                 logger.warning("no daily bars for %s", symbol)
+                continue
+            stored = store.load(symbol, "daily")
+            if stored is not None and not stored.empty and stored.index[0] < frame.index[0]:
+                # A short window tops up the stored history; it must never replace it. Dhan adjusts its whole
+                # daily series for splits/bonuses, so if the overlapping days changed, fetch everything again.
+                both = stored["close"].align(frame["close"], join="inner")
+                if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
+                    full = daily(stored.index[0].date().isoformat())
+                    if not full.empty:
+                        store.save(symbol, full, "daily", source="dhan")
+                        logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
+                        continue
+                merged = store.append(symbol, frame, "daily", source="dhan")
+                logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
                 continue
             store.save(symbol, frame, "daily", source="dhan")
             logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
@@ -172,7 +191,13 @@ def _date_range(args) -> tuple[date, date]:
 
 def cmd_nse_fetch(args, settings: Settings) -> None:
     archive = _nse_archive(settings)
-    start, end = _date_range(args)
+    if args.days is not None:
+        # Nightly window: the last N days through tomorrow (tomorrow's ban list is published tonight).
+        start, end = date.today() - timedelta(days=args.days), date.today() + timedelta(days=1)
+    elif args.from_:
+        start, end = _date_range(args)
+    else:
+        sys.exit("nse-fetch needs --from or --days")
     summary = {}
     for dataset in args.datasets:
         results = archive.ingest_range(dataset, start, end, force=args.force)
@@ -207,7 +232,7 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     from .services.universes import save_universe
 
     start, end = _date_range(args)
-    build = ConstituentStore(settings.data_dir).build_universe(args.index, start, end)
+    build = ConstituentStore(settings.data_dir).build_universe(args.index, start, end, _symbol_changes(settings))
     name = args.name or f"{args.index}-pit"
     out = io.StringIO()
     build.write_to(out)
@@ -229,11 +254,276 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     )
 
 
+def cmd_dhan_ids(args, settings: Settings) -> None:
+    from .data.constituents import ConstituentStore, dhan_security_ids
+
+    pairs, missing = dhan_security_ids(
+        ConstituentStore(settings.data_dir), args.index, settings.data_dir / "instruments" / "NSE_EQ.csv"
+    )
+    if missing:
+        print(f"no Dhan id for: {' '.join(missing)}", file=sys.stderr)
+    print(" ".join(pairs))
+
+
+def cmd_constituents_scan(args, settings: Settings) -> None:
+    from .data.constituents import scan_press_releases
+
+    start, end = _date_range(args)
+    out = settings.data_dir / "nse" / "constituents" / "press_releases"
+    print(json.dumps(scan_press_releases(out, start, end), indent=2))
+
+
+def cmd_constituents_apply(args, settings: Settings) -> None:
+    """changes.csv = changes_draft.csv - corrections ``drop`` rows + corrections ``add`` rows. Corrections that no
+    longer match the draft (a re-extract now reads them) are listed as ``stale`` so the owner can retire them."""
+    import pandas as pd
+
+    base = settings.data_dir / "nse" / "constituents" / args.index
+    key = ["effective_date", "symbol", "action"]
+    draft = pd.read_csv(base / "changes_draft.csv", dtype=str).fillna("")
+    fixes = pd.read_csv(base / "corrections.csv", dtype=str).fillna("")
+    in_draft = set(map(tuple, draft[key].values))
+    stale: list[str] = []
+    drops, adds = set(), []
+    for fx in fixes.to_dict("records"):
+        k = (fx["effective_date"], fx["symbol"], fx["action"])
+        label = f"{fx['op']} {' '.join(k)}"
+        if fx["op"] == "drop" and k in in_draft:
+            drops.add(k)
+        elif fx["op"] == "drop":
+            stale.append(f"{label}: not in the draft")
+        elif fx["op"] == "add" and k in in_draft:
+            stale.append(f"{label}: already in the draft")
+        elif fx["op"] == "add":
+            adds.append(fx)
+        else:
+            raise SystemExit(f"corrections.csv: unknown op {fx['op']!r} (use add or drop)")
+    kept = draft[[tuple(r) not in drops for r in draft[key].values]][[*key, "source"]]
+    out = pd.concat([kept, pd.DataFrame(adds, columns=fixes.columns)[[*key, "source"]]], ignore_index=True)
+    out = out.drop_duplicates(key).sort_values(["effective_date", "action", "symbol"], ascending=[True, False, True])
+    out.to_csv(base / "changes.csv", index=False)
+    print(json.dumps({"index": args.index, "changes": len(out), "dropped": len(drops), "added": len(adds),
+                      "stale": stale, "file": str(base / "changes.csv")}, indent=2))
+
+
+def cmd_signal_test(args, settings: Settings) -> None:
+    """Research run (default) or the one final hold-out run of a registered signal over a point-in-time universe."""
+    from pathlib import Path as _Path
+
+    import pandas as pd
+
+    from .clock import RealClock
+    from .data.store import BarStore
+    from .research import signals as sg
+    from .research.holdout import Holdout
+    from .research.ledger import ResearchLedger
+    from .research.panel import load_daily_panel
+    from .research.register import SignalRegister
+    from .research.signal_eval import run_signal_test
+    from .services.universes import load_point_in_time
+
+    sg.discover()
+    cls = sg.get(args.signal)
+    if cls is None:
+        raise SystemExit(f"unknown signal {args.signal!r}; registered: {', '.join(sg.ids()) or 'none'}")
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else RealClock().today_ist()
+    loaded = load_daily_panel(BarStore(settings.data_dir), load_point_in_time(settings.data_dir, args.universe),
+                              start, end)
+    if loaded.panel["close"].empty:
+        raise SystemExit(f"no daily bars for any member of {args.universe} between {start} and {end}")
+    holdout = (Holdout(date.fromisoformat(args.holdout_start)) if args.holdout_start
+               else Holdout.last_months(loaded.panel["close"].index, 12))
+    research = _Path(args.research_dir)
+    ledger = ResearchLedger(research / "ledger.md")
+    res = run_signal_test(
+        cls(), loaded.panel, prereg=args.prereg, ledger=ledger, register=SignalRegister(research / "signals.md"),
+        holdout=holdout, reports_dir=research / "reports", final=args.final, what_changed=args.what_changed,
+        universe=loaded.universe, params={"universe": args.universe, "from": str(start), "to": str(end)},
+    )
+    rep = res.report
+
+    def num(x):
+        return None if x is None or pd.isna(x) else round(float(x), 6)
+
+    print(json.dumps({
+        "signal": args.signal, "prereg": args.prereg, "run": "final" if args.final else "research",
+        "holdout_start": holdout.start.isoformat(),
+        "window": {"start": rep.window_start.date().isoformat(), "end": rep.window_end.date().isoformat()},
+        "ic_mean": num(rep.ic_mean), "t_stat": num(rep.t_stat), "half_life": num(rep.half_life),
+        "folds_same_sign": num(rep.folds_same_sign), "net_spread": num(rep.net_spread), "turnover": num(rep.turnover),
+        "coverage": num(rep.coverage), "overlaps": res.overlaps, "passed": res.verdict.passed,
+        "failures": res.verdict.failures, "trials": ledger.trials(args.prereg),
+        "missing_history": loaded.missing, "report": str(res.report_path.relative_to(research)),
+    }, indent=2))
+
+
+def cmd_signal_accept(args, settings: Settings) -> None:
+    """Owner's decision: register a signal whose research report (written by signal-test) passed §6.1."""
+    from pathlib import Path as _Path
+
+    from .research import signals as sg
+    from .research.register import SignalRegister
+    from .research.signal_eval import Verdict
+
+    research = _Path(args.research_dir)
+    report = _Path(args.report)
+    text = report.read_text(encoding="utf-8") if report.exists() else ""
+    head = re.match(r"# \S+ run \d+: (\S+) v(\d+) \((research|final)\)", text)
+    if not head:
+        raise SystemExit(f"{report} is not a signal-test report")
+    sid, version, run = head.group(1), int(head.group(2)), head.group(3)
+    if run != "research":
+        raise SystemExit("acceptance is judged on a research-window run (§6.1), not the final hold-out run")
+    if "## Verdict (requirements §6.1): PASS" not in text:
+        raise SystemExit(f"{report.name} did not pass §6.1; it cannot be accepted")
+    sg.discover()
+    cls = sg.get(sid)
+    if cls is None or cls.spec.version != version:
+        raise SystemExit(f"{sid} v{version} is not the registered version of that signal")
+    try:
+        evidence = str(report.resolve().relative_to(research.resolve()))
+    except ValueError:
+        evidence = str(report)
+    try:
+        SignalRegister(research / "signals.md").accept(cls.spec, evidence=evidence, verdict=Verdict(True, []))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps({"accepted": sid, "version": version, "evidence": evidence}, indent=2))
+
+
+def _symbol_changes(settings: Settings) -> list:
+    """NSE symbol renames, downloaded once to data/nse/reference/symbolchange.csv."""
+    from .data.constituents import parse_symbol_changes
+    from .data.nse_archives import HttpFetcher
+
+    ref = settings.data_dir / "nse" / "reference" / "symbolchange.csv"
+    if not ref.exists():
+        status, raw = HttpFetcher().get("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
+        if status != 200:
+            raise SystemExit(f"could not fetch NSE symbol changes (HTTP {status})")
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_bytes(raw)
+    return parse_symbol_changes(ref.read_bytes())
+
+
+def cmd_nse_prices(args, settings: Settings) -> None:
+    """QS-DATA-02 prices: build daily bars from NSE bhavcopy for universe members Dhan has no history for, and repair
+    level breaks / bad days in every Dhan daily series against NSE. Idempotent; run after any Dhan daily fetch."""
+    from .data import nse_prices as npx
+    from .services.universes import load_point_in_time
+
+    store = BarStore(settings.data_dir)
+    renames = _symbol_changes(settings)
+    members = set(load_point_in_time(settings.data_dir, args.universe).members_over(date(1990, 1, 1), date(2100, 1, 1)))
+    daily_dir = settings.data_dir / "daily"
+    on_disk = {p.stem for p in daily_dir.glob("*.parquet")} if daily_dir.exists() else set()
+    rows = npx.load_bhavcopy(settings.data_dir)
+    built = repaired = breaks = patched = 0
+    no_data = []
+    for symbol in sorted(members | on_disk):
+        existing = store.load_raw(symbol, "daily") if symbol in on_disk else None
+        from_dhan = existing is not None and existing["source"].astype(str).str.contains("dhan").any()
+        raw = npx.raw_daily(rows, symbol, renames)
+        if from_dhan:
+            if len(raw) < 2 * npx.BREAK_WINDOW + 1:
+                continue  # an index, or a symbol NSE's equity files never had
+            fixed, report = npx.repair_dhan(existing, raw, symbol)
+            if report["breaks"] or report["patched_days"]:
+                store.save(symbol, fixed, "daily")
+                repaired += 1
+                breaks += report["breaks"]
+                patched += report["patched_days"]
+            continue
+        if symbol not in members:
+            continue
+        bars = npx.nse_bars(rows, symbol, renames)
+        if bars is None:
+            no_data.append(symbol)
+            continue
+        store.save(symbol, bars, "daily", source="nse", adjusted=True)
+        built += 1
+    print(f"built from NSE: {built} symbols; Dhan series repaired: {repaired} ({breaks} level breaks, {patched} bad days)")
+    if no_data:
+        print(f"no NSE rows ({len(no_data)}): {' '.join(no_data[:40])}{' ...' if len(no_data) > 40 else ''}")
+
+
+def cmd_constituents_check(args, settings: Settings) -> None:
+    import csv as _csv
+
+    import pandas as pd
+
+    from .data.constituents import (
+        ConstituentStore,
+        _normalise_changes,
+        replay_check,
+    )
+
+    store = ConstituentStore(settings.data_dir)
+    snaps = store.snapshots(args.index)
+    if not snaps:
+        raise SystemExit(f"no snapshots for {args.index}; run `algod constituents-snapshot {args.index}` first")
+    as_of = max(snaps)
+    base = settings.data_dir / "nse" / "constituents" / args.index
+    frame = _normalise_changes(pd.read_csv(base / args.file, dtype=str).fillna(""))
+    changes = [c for c in frame.to_dict("records") if c["effective_date"] <= as_of]
+    res = replay_check(snaps[as_of], changes, _symbol_changes(settings))
+    with (base / "conflicts.csv").open("w", newline="") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "problem", "source", "company"],
+                            extrasaction="ignore")
+        w.writeheader()
+        w.writerows({**c, "effective_date": c["effective_date"].isoformat()} for c in res.conflicts)
+    print(json.dumps({"index": args.index, "file": args.file, "snapshot": as_of.isoformat(),
+                      "changes": len(changes), "conflicts": len(res.conflicts),
+                      "earliest": res.earliest.isoformat() if res.earliest else None,
+                      "members_at_start": len(res.members_at_start),
+                      "conflicts_file": str(base / "conflicts.csv")}, indent=2))
+
+
+def cmd_constituents_extract(args, settings: Settings) -> None:
+    import csv as _csv
+
+    from .data.constituents import extract_press_release_changes
+
+    src = settings.data_dir / "nse" / "constituents" / "press_releases"
+    changes, review = [], []
+    for path in sorted(src.glob("ind_prs*.txt")):
+        res = extract_press_release_changes(path.read_text(), tuple(args.names), source=f"{path.stem}.pdf")
+        changes += res.changes
+        if res.review:
+            review.append({"source": f"{path.stem}.pdf", "note": res.review})
+    def _release_order(r: dict) -> tuple:  # ind_prsDDMMYYYY[_N].pdf -> (YYYY, MM, DD, N)
+        m = re.search(r"(\d{2})(\d{2})(\d{4})(?:_(\d+))?", r["source"])
+        return (m.group(3), m.group(2), m.group(1), int(m.group(4) or 0)) if m else ("", "", "", 0)
+
+    # NSE sometimes repeats a review in a later release: keep each change once, from its first announcement.
+    changes.sort(key=_release_order)
+    seen: set[tuple] = set()
+    changes = [c for c in changes if (k := (c["effective_date"], c["symbol"], c["action"])) not in seen and not seen.add(k)]
+    changes.sort(key=lambda c: (c["effective_date"], c["action"] != "remove", _release_order(c)))
+    base = settings.data_dir / "nse" / "constituents" / args.index
+    base.mkdir(parents=True, exist_ok=True)
+    with (base / "changes_draft.csv").open("w", newline="") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "source", "company"])
+        w.writeheader()
+        w.writerows({**c, "effective_date": c["effective_date"].isoformat()} for c in changes)
+    review.sort(key=_release_order)
+    with (base / "review.csv").open("w", newline="") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["source", "note"])
+        w.writeheader()
+        w.writerows(review)
+    print(json.dumps({"index": args.index, "releases_read": len(list(src.glob("ind_prs*.txt"))),
+                      "changes": len(changes), "review": len(review),
+                      "draft": str(base / "changes_draft.csv"), "review_file": str(base / "review.csv")}, indent=2))
+
+
 def cmd_index_close_check(args, settings: Settings) -> None:
     from .data.index_close_check import compare_index_close
 
     start, end = _date_range(args)
-    rep = compare_index_close(BarStore(settings.data_dir), _nse_archive(settings), args.symbol, args.index, start, end)
+    rep = compare_index_close(
+        BarStore(settings.data_dir), _nse_archive(settings), args.symbol, tuple(args.index), start, end
+    )
     print(json.dumps(rep, indent=2))
 
 
@@ -380,7 +670,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("nse-fetch", help="fetch NSE public archive files for a date range (1 request/s)")
     p.add_argument("datasets", nargs="+", choices=sorted(DATASETS))
-    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--from", dest="from_", default=None)
+    p.add_argument("--days", type=int, default=None, help="instead of --from: the last N days through tomorrow")
     p.add_argument("--to", default=None)
     p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
     p.set_defaults(func=cmd_nse_fetch)
@@ -407,9 +698,54 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
     p.set_defaults(func=cmd_constituents_build)
 
+    p = sub.add_parser("dhan-ids", help="print SYMBOL:SECURITY_ID pairs for an index's latest constituent list")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.set_defaults(func=cmd_dhan_ids)
+
+    p = sub.add_parser("constituents-scan", help="download NSE Indices press releases (PDF + text) for a date range")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.set_defaults(func=cmd_constituents_scan)
+
+    p = sub.add_parser("constituents-check", help="replay a change log back from the latest snapshot; list conflicts")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.add_argument("--file", default="changes_draft.csv", help="change log in the index folder (default the draft)")
+    p.set_defaults(func=cmd_constituents_check)
+
+    p = sub.add_parser("constituents-apply", help="write changes.csv from changes_draft.csv plus corrections.csv")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.set_defaults(func=cmd_constituents_apply)
+
+    p = sub.add_parser("nse-prices", help="build past members' daily bars from NSE; repair Dhan daily series")
+    p.add_argument("--universe", default="nifty500-pit", help="point-in-time universe whose members need bars")
+    p.set_defaults(func=cmd_nse_prices)
+
+    p = sub.add_parser("signal-test", help="test a registered signal; every run is recorded in the research ledger")
+    p.add_argument("signal", help="registered signal id (see strategies/_shared/signals)")
+    p.add_argument("--prereg", required=True, help="pre-registration id (docs/research/prereg/<id>.md)")
+    p.add_argument("--universe", required=True, help="point-in-time universe name, e.g. nifty500-pit")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--holdout-start", default=None, help="first locked date (default: the last 12 months)")
+    p.add_argument("--final", action="store_true", help="the one final run on the hold-out (refused if done)")
+    p.add_argument("--what-changed", default="", help="ledger note: what differs from the previous run")
+    p.add_argument("--research-dir", default="docs/research", help="ledger, register and reports folder")
+    p.set_defaults(func=cmd_signal_test)
+
+    p = sub.add_parser("signal-accept", help="add a signal to the register from its passing research report")
+    p.add_argument("report", help="report written by signal-test (docs/research/reports/...)")
+    p.add_argument("--research-dir", default="docs/research", help="folder holding signals.md")
+    p.set_defaults(func=cmd_signal_accept)
+
+    p = sub.add_parser("constituents-extract", help="draft an index change log from stored NSE Indices press releases")
+    p.add_argument("index", help="constituent slug, e.g. nifty500")
+    p.add_argument("--names", nargs="+", required=True, help="the index's names over time, e.g. 'Nifty 500' 'CNX 500'")
+    p.set_defaults(func=cmd_constituents_extract)
+
     p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
     p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")
-    p.add_argument("--index", default="Nifty 50", help="index name in the NSE index_close archive")
+    p.add_argument("--index", nargs="+", default=["Nifty 50", "CNX Nifty", "S&P CNX Nifty"],
+                   help="the index's names in the NSE index_close archive, old names included")
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
     p.set_defaults(func=cmd_index_close_check)

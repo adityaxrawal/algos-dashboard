@@ -1,0 +1,76 @@
+# Commands
+
+Run everything from the repository folder. `make help` lists all commands.
+
+## App
+
+| Command | What it does |
+|---|---|
+| `make setup` | Installs everything: Python environment and packages, frontend packages. First time only (or after pulling new dependencies). |
+| `make app` | Starts the backend and the frontend together; open http://localhost:5173. Ctrl-C stops both. |
+| `make api` | Starts only the backend (Python API); its interactive docs are at http://localhost:8000/docs. |
+| `make ui` | Starts only the frontend (dashboard) at http://localhost:5173; it needs the backend running. |
+
+## Database
+
+The database is one SQLite file, `data/algo.db`. There is no separate database server to start.
+
+| Command | What it does |
+|---|---|
+| `make db-init` | Creates or upgrades the database (the backend also does this when it starts). |
+| `make db-status` | Shows the database size, schema version, and NSE download progress by dataset. |
+| `make db-shell` | Opens an SQL prompt on the database. `.tables` lists tables, `.quit` leaves. |
+| `make db-backup` | Backs up the database and settings to `~/Backups/algo-dashboard` and checks the backup restores. |
+
+## Checks
+
+| Command | What it does |
+|---|---|
+| `make verify` | Lint + backend tests: before every commit. |
+| `make verify-all` | `verify` + frontend build: before merging. |
+| `make ui-test` | Frontend unit tests. |
+| `make e2e` | Browser tests; starts its own stack against a fake broker. |
+
+## Market data
+
+Every data command is **safe to re-run**: days already stored are skipped and failed or
+missing days are retried. Progress is shown on screen and also appended to `data/logs/<command>-<date>.log`; the Mac is kept awake while a
+command runs.
+`make data-help` prints just this list.
+
+| Command | What it does | Time |
+|---|---|---|
+| `make data-update` | Tops up everything for the last 7 days: NSE files, Dhan daily + 5-minute for the indices and NIFTY 500, new press releases. Run any evening after 22:00 IST. | ~10 min |
+| `make data-nse` | NSE archives, full history: bhavcopy 1995 → today (with delivery %), delivery file 2002 →, ban list 2008 →, participant OI 2012 →, official index closes 2012 →. | ~10 h |
+| `make data-dhan` | Dhan prices for NIFTY, BANKNIFTY, India VIX and the NIFTY 500 stocks: daily (full history, split/bonus-adjusted) and 5-minute (last 5 years). | ~1–2 h |
+| `make data-releases` | NSE Indices press releases since 2005, kept as PDF + text: the record of index membership changes. | ~6 h |
+| `make data-universe` | Refreshes the Dhan instrument list and today's NIFTY 500 list, then redrafts the NIFTY 500 change log and replays it against today's list (`conflicts.csv`). | ~1 min |
+| `algod nse-prices` | Daily bars from NSE bhavcopy for past NIFTY 500 members Dhan has no history for (split/bonus/demerger-adjusted), and repair of breaks in Dhan's daily history. Run at the end of `data-update` and `data-dhan`; idempotent. | ~1 min |
+| `make data-check` | Quality report for every NSE dataset, holidays found in the archive, Dhan vs NSE official closes for NIFTY and BANKNIFTY. Writes `data/reports/data-check-<date>.txt`. | ~2 min |
+| `make data-everything` | `data-nse`, `data-dhan`, `data-releases` one after another, then `data-check`. | ~18 h |
+
+## Typical use
+
+- **First time / after a long gap:** open three terminal tabs and run `make data-nse`, `make data-dhan` and
+  `make data-releases` at the same time (they call different servers), then `make data-check` when all three finish.
+- **Routine:** `make data-update` in the evening, or install the nightly job once (NSE files only):
+  `.venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nse-nightly.plist`.
+- **After an index rebalance (March / September):** `make data-universe` (redrafts, applies `corrections.csv`,
+  checks `changes.csv`), then read the new rows of `data/nse/constituents/nifty500/review.csv` and `conflicts.csv`;
+  record each fix in `corrections.csv` (see the [runbook](runbook.md)), re-run
+  `.venv/bin/algod constituents-apply nifty500` and `.venv/bin/algod constituents-check nifty500 --file changes.csv`
+  (2 known conflicts as of 2026-12-04), then `.venv/bin/algod constituents-build nifty500 --from 2011-03-01`.
+
+## Where things land
+
+| Data | Folder |
+|---|---|
+| Dhan daily / 5-minute bars | `data/daily/`, `data/5m/` (`<SYMBOL>.parquet`) |
+| NSE files (raw + parsed) | `data/nse/<dataset>/raw/`, `data/nse/<dataset>/parsed/` |
+| Index lists, change log, press releases | `data/nse/constituents/` |
+| Logs and reports | `data/logs/`, `data/reports/` |
+
+## Needs
+
+Dhan credentials in `.env` for `data-dhan`, `data-update` and `data-universe` (read-only history calls).
+NSE and NSE Indices files are public. Details and traps: the `quant-data` project skill.

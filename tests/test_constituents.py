@@ -157,7 +157,104 @@ def test_cli_build_saves_a_universe_the_api_can_list(tmp_path, monkeypatch, caps
 
     monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
     c.ConstituentStore(tmp_path).save_snapshot("nifty50", date(2026, 6, 1), _list("A", "B"))
+    ref = tmp_path / "nse" / "reference" / "symbolchange.csv"  # present, so the build makes no network call
+    ref.parent.mkdir(parents=True)
+    ref.write_text("SM_NAME_OF_COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nB Ltd.,B,NEWB,01-AUG-2026\n")
     cli.main(["constituents-build", "nifty50", "--from", "2022-01-01", "--to", "2026-12-31"])
     out = json.loads(capsys.readouterr().out)
-    assert out["universe"] == "nifty50-pit" and out["symbols"] == 2 and out["missing_daily_history"] == ["A", "B"]
+    # B became NEWB on 2026-08-01, inside the coverage, so the universe holds three symbols.
+    assert out["universe"] == "nifty50-pit" and out["symbols"] == 3 and out["missing_daily_history"] == ["A", "B", "NEWB"]
     assert [u["name"] for u in list_universes(tmp_path)] == ["nifty50-pit"]
+
+
+def test_dhan_ids_maps_latest_snapshot_by_isin_any_series(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty500", date(2026, 1, 1), _list("OLDONLY"))
+    raw = (
+        b"Company Name,Industry,Symbol,Series,ISIN Code\n"
+        b"Mahindra & Mahindra Ltd.,Auto,M&M,EQ,INE101A01026\n"
+        b"Some REIT,Realty,BIRET,RR,INE0FDU25010\n"
+        b"Missing Ltd.,X,NOPE,EQ,INE000000000\n"
+    )
+    store.save_snapshot("nifty500", date(2026, 12, 3), raw)
+    master = tmp_path / "NSE_EQ.csv"
+    master.write_text(
+        "security_id,isin,instrument,series,underlying_symbol\n"
+        "2031,INE101A01026,EQUITY,EQ,M&M\n"
+        "9999,INE0FDU25010,EQUITY,RR,BIRET\n"
+    )
+    pairs, missing = c.dhan_security_ids(store, "nifty500", master)
+    assert pairs == ["BIRET:9999", "M&M:2031"] and missing == ["NOPE"]
+
+
+def test_replay_check_walks_back_from_snapshot_and_follows_renames():
+    members = {"NEWCO", "KEEP", "ADDED"}
+    changes = [
+        {"effective_date": date(2024, 3, 28), "symbol": "ADDED", "action": "add", "source": "a.pdf"},
+        {"effective_date": date(2024, 3, 28), "symbol": "GONE", "action": "remove", "source": "a.pdf"},
+        {"effective_date": date(2022, 9, 30), "symbol": "OLDCO", "action": "add", "source": "b.pdf"},  # renamed later
+        {"effective_date": date(2022, 9, 30), "symbol": "X", "action": "remove", "source": "b.pdf"},
+        {"effective_date": date(2021, 3, 31), "symbol": "NEVER", "action": "add", "source": "c.pdf"},  # conflict
+        {"effective_date": date(2021, 3, 31), "symbol": "KEEP", "action": "remove", "source": "c.pdf"},  # conflict
+    ]
+    renames = [(date(2023, 5, 2), "OLDCO", "NEWCO")]
+    res = c.replay_check(members, changes, renames)
+    assert [(x["effective_date"], x["symbol"], x["problem"]) for x in res.conflicts] == [
+        (date(2021, 3, 31), "NEVER", "added but not a member after this date"),
+        (date(2021, 3, 31), "KEEP", "removed but still a member before this date"),
+    ]
+    assert res.members_at_start == {"KEEP", "GONE", "X"}
+
+
+def test_parse_symbol_changes_reads_nse_file():
+    raw = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\n Foo Ltd,OLDCO,NEWCO,02-MAY-2023\n"
+    assert c.parse_symbol_changes(raw) == [(date(2023, 5, 2), "OLDCO", "NEWCO")]
+
+
+def test_renames_carry_membership_to_the_old_symbol_before_the_rename(tmp_path):
+    store = c.ConstituentStore(tmp_path)
+    store.save_snapshot("nifty500", date(2026, 6, 1), _list("A", "NEWCO"))
+    store.save_changes(
+        "nifty500",
+        pd.DataFrame([{"effective_date": "2023-03-31", "symbol": "OLDCO", "action": "add", "source": "prs"}]),
+    )
+    renames = [(date(2025, 1, 10), "OLDCO", "NEWCO"), (date(2024, 1, 1), "ZZ", "YY")]  # YY never a member
+    res = store.build_universe("nifty500", start=date(2022, 1, 1), end=date(2026, 12, 31), renames=renames)
+    uni = res.frame.set_index("symbol")
+    assert (uni.loc["OLDCO", "valid_from"], uni.loc["OLDCO", "valid_to"]) == (date(2023, 3, 31), date(2025, 1, 9))
+    assert (uni.loc["NEWCO", "valid_from"], uni.loc["NEWCO", "valid_to"]) == (date(2025, 1, 10), date(2026, 12, 31))
+    assert "ZZ" not in uni.index and "YY" not in uni.index
+    assert not any("OLDCO" in w or "NEWCO" in w for w in res.warnings) and res.inferred == []
+
+
+def test_cli_apply_writes_changes_from_draft_and_corrections(tmp_path, monkeypatch, capsys):
+    import json
+
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    base = tmp_path / "nse" / "constituents" / "nifty500"
+    base.mkdir(parents=True)
+    (base / "changes_draft.csv").write_text(
+        "effective_date,symbol,action,source,company\n"
+        "2024-03-28,IREDA,add,prs1.pdf,IREDA Ltd\n"
+        "2024-03-28,OLD,remove,prs1.pdf,Old Ltd\n"
+        "2024-09-30,KEEP,add,prs2.pdf,Keep Ltd\n"
+    )
+    (base / "corrections.csv").write_text(
+        "op,effective_date,symbol,action,source,note\n"
+        "drop,2024-03-28,IREDA,add,prs3.pdf,revoked\n"
+        "drop,2020-01-01,GONE,add,prs0.pdf,no longer in the draft\n"
+        "add,2013-06-11,NEW,add,prs4.pdf,table without symbols\n"
+        "add,2024-09-30,KEEP,add,prs2.pdf,now read by the extractor\n"
+    )
+    cli.main(["constituents-apply", "nifty500"])
+    out = json.loads(capsys.readouterr().out)
+    rows = pd.read_csv(base / "changes.csv", dtype=str)
+    assert rows[["effective_date", "symbol", "action"]].values.tolist() == [
+        ["2013-06-11", "NEW", "add"],
+        ["2024-03-28", "OLD", "remove"],
+        ["2024-09-30", "KEEP", "add"],
+    ]
+    assert out["changes"] == 3 and out["dropped"] == 1 and out["added"] == 1
+    assert out["stale"] == ["drop 2020-01-01 GONE add: not in the draft", "add 2024-09-30 KEEP add: already in the draft"]

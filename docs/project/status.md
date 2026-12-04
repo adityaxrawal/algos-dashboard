@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-03 · branch `dev` · backend 663 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-05 · branch `dev` · backend 797 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
@@ -14,7 +14,8 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M6 live trading, kill switch, first plugin | built and tested against the **fake Dhan only** |
 | M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
 | M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
-| M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; quant system track M18–M23 next — see [quant system requirements](quant-system-requirements.md) |
+| M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; NIFTY 500 change log reviewed 2011→ (see open item 7) |
+| **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — M19–M23 next, see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
@@ -53,12 +54,66 @@ from secondary sources, flagged unverified.
 6. F&O in PAPER/LIVE is built (M16; fake Dhan only): contracts from the Dhan master, option-chain OI/IV, short-option margin, expiry exits. Not built: Greeks/payoff screens; auto-adopting a held contract that left the strike window after a restart. F&O reference data (lot sizes, expiry rules) can now be cross-checked against the Dhan master (F8 → FNO → VERIFY NOW) for CURRENT values; earlier history stays UNVERIFIED until confirmed against NSE circulars.
    (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
 
-7. **M17 research data — needs the owner.** (a) Run `algod index-close-check` after fetching real NIFTY daily bars
-   (QS-DATA-07, open question 1). (b) Type NIFTY 500 / NIFTY 200 changes from NSE Indices press releases into
-   `data/nse/constituents/<slug>/changes.csv`; until then universe history starts at the first snapshot.
+7. **M17 research data.** (a) **Done 2026-12-04.** The full back-fill (`make data-nse`,
+   `make data-dhan`, `make data-releases`) finished and `make data-check` ran (`data/reports/data-check-2026-12-04.txt`).
+   Every NSE dataset has every weekday of its range attempted, no duplicate keys, and one error left:
+   bhavcopy_legacy 1995-09-06, which NSE serves as an empty file. The 244 errors the back-fill left were 100 HTTP 403s
+   (a temporary NSE block in 2010, cleared on re-fetch) and 144 layouts the parsers did not know (fixed with fixtures).
+   Remaining quality flags are in NSE's own numbers: participant OI TOTAL long ≠ short by 1 contract (2015–16 mostly),
+   7 inconsistent index OHLC rows (mostly Nifty50 USD), 2 duplicate index_close keys, 1 out-of-range delivery value.
+   Official-close check against the real Dhan bars: NIFTY and BANKNIFTY 2012-06-01→2026-12-02, 3,564 days, 0 mismatches
+   at 0.5 %; Dhan has 28 extra days (special sessions). Dhan: all 500 NIFTY 500 stocks + NIFTY, BANKNIFTY, INDIAVIX have
+   daily (to the 2026-12-02 session) and 5-minute bars (2021-12 → 2026-12-03, Dhan's 5-year limit), no duplicate
+   timestamps. Press releases: every day 2005-01-01→2026-12-04 scanned, 0 errors, 1,180 PDFs; 17 have no extractable
+   text (scanned images); see (b).
+   (b) **NIFTY 500 change log — reviewed 2026-12-04, saved as `changes.csv`.** `constituents-extract` reads all
+   1,180 releases: the 2018-on layout and the 2011–2017 layouts (lettered and `A.` part headings, wrapped rows,
+   "effect from"/"close of" dates, tables printed after both headings), same-day `_N` releases, and skips the March
+   2020 review NSE voided (`VOIDED_RELEASES`). Draft: 1,671 changes from 2011-02-08. Releases before 2011 list company
+   names without symbols and are not used. The 17 image-only PDFs (2018–2024, `_N` copies included) were read by eye:
+   none changes NIFTY 500 (the 23 Aug 2021 review in that set was restated in full, as text, on 15 Sep 2021). The review is recorded in
+   `corrections.csv` (copy: `docs/reference/nifty500-corrections.csv`), each row with its release and reason: 3
+   revoked changes dropped (IREDA/VGUARD 2024-03, IDEA 2024-09), 83 added (Prism Johnson for IDEA; TATAMTRDVR
+   cancelled; 4 renames NSE's `symbolchange.csv` lacks: PHILIPCARB→PCBL, BURGERKING→RBA, WABCOINDIA→ZFCVINDIA; 2011–2014
+   releases whose tables have no symbols or whose text is garbled, symbols checked against that day's bhavcopy; and one
+   inferred: JINDALSAW back in from 2012-04-27, when it joined CNX 200). `algod constituents-apply nifty500` rebuilds
+   `changes.csv` (1,751 changes) from the draft and the corrections. `constituents-check`: 2 conflicts left, 500
+   members at 2011-02-08. **Open, not resolvable from the releases on file:** BALKRISIND was added 2012-09-28 and again
+   2015-09-28 with no exit between, and MUNJALSHOW was removed 2011-03-25 and again 2016-04-01 with no return between;
+   no 2011–2016 release we hold has the missing row (the archive has month gaps, e.g. Sep and Dec 2013). Effect:
+   BALKRISIND counts as a member 2012-09→2015-09 and MUNJALSHOW is absent 2011-03→2016-04.
+   `algod constituents-build nifty500 --from 2011-03-01` (now following NSE renames) gives `nifty500-pit`: 1,190
+   symbols, 0 inferred changes, 4 warnings (the 2 conflicts), 500–502 members on every date (NSE's own list has 501
+   today). 689 of those symbols have no Dhan daily bars (delisted or renamed; Dhan serves current listings only);
+   since (f) they are built from NSE bhavcopy.
    (c) Holidays 2021–2023 and four special closures (2024-01-22, 2024-05-20, 2024-11-20, 2026-01-15) were derived
-   from the NSE archive on 2026-12-03, not read from circulars; Muhurat sessions of 2021–2023 are not in the calendar.
+   from the NSE archive on 2026-12-03, not read from circulars. 2022–2023 Muhurat sessions match Dhan bars; 2021 is unverified.
    (d) NSE served an Excel file for the 2022-08-08 bhavcopy; that day has no delivery data.
+   (e) **Re-verified 2026-12-04 (evening).** `make data-check`: every weekday of every NSE dataset's range attempted,
+   0 errors except the empty 1995-09-06 file; close check 3,581 days, 0 mismatches. Fixed today: (1) `fetch-history`
+   replaced daily files instead of topping them up, so `make data-update` cut 118 histories (NIFTY, BANKNIFTY,
+   INDIAVIX, stocks A–C) to 5 bars; it now appends (full re-fetch if Dhan re-adjusted the overlap) and the 118 were
+   re-fetched in full. All 504 daily series end 2026-12-03, all 504 five-minute series 2026-12-04, no duplicates, no
+   bad OHLC. (2) NSE archives skipped weekend sessions: 43 found (16 from Dhan's index bars 2012–2026, 27 by probing
+   NSE 1995–2012, e.g. Budget Saturdays, Muhurat Sundays, the 2010-05-16 gold-ETF session) and stored for every
+   dataset; archive ranges now include the calendar's weekend special sessions. **Source gaps that stay:** NSE has
+   no index-close file for 12 trading days 2013–2016 (Dhan has them); Dhan lacks 286 symbol-days on which NSE shows
+   trades (FACT 158 in 2002–03, AARTIIND 86, ANANTRAJ 12, CANBK 8 weekend sessions, 22 others); the 2 duplicate
+   index_close keys are in NSE's files (2014-09-15 GSEC10 repeated; 2013-02-08 two indices both named "CNX Alpha").
+   (f) **QS-DATA-02 prices (2026-12-04).** `algod nse-prices` (run by `make data-update` / `data-dhan`):
+   - Builds daily bars from NSE bhavcopy (EQ > BE > BZ, following renames unless the old symbol stopped trading
+     > 30 days before) for the 689 members Dhan lacks; `source = nse`. The research panel now finds all 1,190 symbols.
+   - NSE's `prev_close` is not adjusted on ex-dates, so splits/bonuses are inferred from prices (ISIN change, or a gap
+     beyond the 20 % band) and snapped to standard ratios; demergers keep the measured gap. Not detectable: 1:4/1:5
+     bonuses, rights issues, dividends (the same events Dhan adjusts and NSE-built series do not). ADANIENT's 2015
+     demerger is listed by hand (`KNOWN_ACTIONS`): NSE's file opens it at the old price.
+   - Repairs Dhan's own daily history against NSE: 59 series, 85 level breaks (e.g. 13 stocks halved on
+     2007-01-02, RELIANCE on 2005-01-03, demergers Dhan left unadjusted such as JSL 2015, BAJAJHLDNG 2008, CESC
+     2018, a bonus adjusted twice at SUNDARMFIN 2012) and 230 bad days (BSOFT before 2014 alternates between two
+     price levels; one-day errors on 2007-06-22). Changed rows carry `source = dhan+nse`. Fake Dhan jumps (≥ 15 %
+     where NSE moved < 15 %): 192 → 3, the 3 being real undetectable bonuses/rights where Dhan is right. Moves
+     > 50 % within a year of membership are all real (YESBANK 2020, DHFL 2018, Jet Airways 2019, ...).
+   - Idempotent (a second run changes nothing); originals kept in `data/backups/daily-2026-12-04/`.
 
 ## Known caveats
 

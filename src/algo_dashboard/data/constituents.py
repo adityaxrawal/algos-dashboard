@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -126,8 +127,13 @@ class ConstituentStore:
             return pd.DataFrame(columns=CHANGE_COLUMNS)
         return _normalise_changes(pd.read_csv(path, dtype=str).fillna(""))
 
-    def build_universe(self, slug: str, start: date, end: date) -> UniverseBuild:
+    def build_universe(
+        self, slug: str, start: date, end: date, renames: list[tuple[date, str, str]] | None = None
+    ) -> UniverseBuild:
+        """``renames`` (from ``parse_symbol_changes``) move a member from its old symbol to its new one on the rename
+        date, before that day's logged changes, as ``replay_check`` does."""
         snaps = self.snapshots(slug)
+        renames = sorted(renames or [])
         if not snaps:
             raise ValueError(f"no snapshots for {slug}; run `algod constituents-snapshot {slug}` first")
         changes = self.changes(slug)
@@ -145,9 +151,16 @@ class ConstituentStore:
                 warnings.append(
                     f"membership from {start} to {earliest} assumes the change log is complete back to {start}"
                 )
-            # Undo logged changes between start and the first snapshot, newest first.
+            # Undo logged changes and renames between start and the first snapshot, newest first; a day's changes
+            # are undone before its renames.
             undo = changes[(changes["effective_date"] > start) & (changes["effective_date"] <= first_date)]
+            back = [r for r in renames if start < r[0] <= first_date]
             for _, ch in undo.iloc[::-1].iterrows():
+                while back and back[-1][0] > ch["effective_date"]:
+                    _, old, new = back.pop()
+                    if new in members:
+                        members.discard(new)
+                        members.add(old)
                 sym = ch["symbol"]
                 if ch["action"] == "add":
                     if sym not in members:
@@ -157,6 +170,10 @@ class ConstituentStore:
                     if sym in members:
                         warnings.append(f"{ch['effective_date']} remove {sym}: still in the {first_date} snapshot")
                     members.add(sym)
+            for _, old, new in reversed(back):
+                if new in members:
+                    members.discard(new)
+                    members.add(old)
 
         open_since = {s: replay_from for s in members}
         windows: list[tuple[str, date, date]] = []
@@ -176,10 +193,18 @@ class ConstituentStore:
                 windows.append((sym, since, when - timedelta(days=1)))
 
         later = changes[changes["effective_date"] > replay_from] if not changes.empty else changes
-        points = sorted(set(later["effective_date"]) | {d for d in snaps if d > replay_from})
+        renamed: dict[date, list[tuple[str, str]]] = {}
+        for d, old, new in renames:
+            if d > replay_from:
+                renamed.setdefault(d, []).append((old, new))
+        points = sorted(set(later["effective_date"]) | {d for d in snaps if d > replay_from} | set(renamed))
         for when in points:
             if when > end:
                 break
+            for old, new in renamed.get(when, []):
+                if old in open_since:
+                    remove(old, when, "renamed")
+                    add(new, when, "renamed")
             for _, ch in later[later["effective_date"] == when].iterrows():
                 (add if ch["action"] == "add" else remove)(ch["symbol"], when, f"logged: {ch['source']}")
             if when in snaps:
@@ -224,3 +249,312 @@ def missing_history(universe: pd.DataFrame, bars: BarStore, timeframe: str = "da
     """Universe members with no stored bars — the survivorship gap to measure (QS-DATA-02)."""
     have = set(bars.symbols(timeframe))
     return sorted(set(universe["symbol"]) - have)
+
+
+# --- NSE Indices press releases -> change-log candidates -----------------------------------------------------------
+
+# "2) Nifty 500", "b) Nifty 500", "(5) CNX 500 Index" (2005-2013), "1. S&P CNX 500 Index:" (2011-2015)
+_SECTION = re.compile(r"^\s*(?:\(\d{1,2}\)|\d{1,2}[.)]|[a-z]{1,2}\))\s*(?P<title>\S.*?)\s*$")
+_PART = re.compile(r"^\s*[A-Z]\.\s+[A-Z][a-z]")  # "A. Replacements in indices:" (a lettered part of a release)
+# A symbol has at least one letter: a page number ("14") is never one.
+_ROW = re.compile(r"^\s*\d+\s+(.+?)\s+((?=[A-Z0-9&\-]*[A-Z])[A-Z0-9][A-Z0-9&\-]*)\s*$")
+_DATE = r"([A-Z][a-z]+\.?\s+\d{1,2}\s*,?\s*\d{4})"  # "March 27, 2014", "December 7 , 2011", "Apr 15,2025"
+_EFFECTIVE = re.compile(rf"(?:effective(?:\s+from)?|(?:with\s+)?effect\s+from|w\.e\.f\.?)\s+{_DATE}", re.IGNORECASE)
+_CLOSE_OF = re.compile(rf"close\s+of\s+{_DATE}", re.IGNORECASE)  # "(close of March 27, 2014)"
+
+
+def _section_name(title: str) -> str:
+    """'S&P CNX 500 Index:' -> 's&p cnx 500' (headings add 'Index' and a colon in older releases)."""
+    return re.sub(r"\s+index$", "", " ".join(title.lower().rstrip(":").split()))
+
+
+@dataclass
+class PressReleaseExtract:
+    changes: list[dict]  # effective_date, symbol, action, source, company
+    review: str | None  # set when the release concerns the index but needs a human (demergers, spin-off exclusions)
+
+
+def _effective_dates(text: str) -> list[date]:
+    flat = " ".join(text.split())
+    out = _dates_in(_EFFECTIVE, flat)
+    if not out:
+        # Some text layers lose the date after "effective from" and keep only "(close of <day before>)".
+        out = []
+        for d in _dates_in(_CLOSE_OF, flat):
+            nxt = d + timedelta(days=1)
+            while nxt.weekday() >= 5:
+                nxt += timedelta(days=1)
+            if nxt not in out:
+                out.append(nxt)
+    return out
+
+
+def _dates_in(pattern: re.Pattern, flat: str) -> list[date]:
+    out: list[date] = []
+    for m in pattern.finditer(flat):
+        raw = " ".join(re.sub(r"\s*,\s*", ", ", m.group(1).replace(".", "")).split())
+        for fmt in ("%B %d, %Y", "%b %d, %Y"):
+            try:
+                d = datetime.strptime(raw, fmt).date()
+            except ValueError:
+                continue
+            if d not in out:
+                out.append(d)
+            break
+    return out
+
+
+_TABLE_HEADER = re.compile(r"(company|scrip|security)\s+name")
+_NOT_A_ROW = ("place:", "date:", "press release", "sr. no", "india index services", "the following")
+
+
+def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    mode = None
+    pending = ""  # a row whose company name wrapped: "15" / "Johnson Controls ... India" / "Ltd. JCHAC"
+    wrapped = 0  # lines joined to the pending row; real wraps take at most 2
+    queued: list[str] = []  # headings ("being excluded"/"being included") whose table has not started yet
+    for line in lines:
+        low = line.strip().lower()
+        if pending and ("being excluded" in low or "being included" in low or low.startswith(_NOT_A_ROW)):
+            pending = ""  # a page number alone on a line ("12") is not the start of a wrapped row
+        if pending and line.strip():
+            pending = f"{pending} {line.strip()}"
+            wrapped += 1
+            if m := _ROW.match(pending):
+                out.append((mode, m.group(2), m.group(1)))
+                pending = ""
+            elif pending.count(" ") > 12 or wrapped >= 3:
+                pending = ""
+            continue
+        low = line.lower()
+        if "being excluded" in low or "being included" in low:
+            mode = "remove" if "being excluded" in low else "add"
+            queued.append(mode)
+        elif _TABLE_HEADER.search(low):
+            # Each table takes the next heading not yet used: older releases print both headings first and both
+            # tables after the page footer (ind_prs04022011).
+            if queued:
+                mode = queued.pop(0)
+        elif low.strip().startswith(("note", "the above", "no exclusion", "no inclusion")):
+            mode = None
+            queued.clear()
+        elif mode and (m := _ROW.match(line)):
+            out.append((mode, m.group(2), m.group(1)))
+        elif mode and re.match(r"^\s*\d+\b(?!\))", line):
+            pending, wrapped = line.strip(), 0
+    return out
+
+
+# Releases NSE Indices later declared void, by file stem: (voiding release, index names the voiding does not cover).
+# ind_prs13052020: replacements effective 27 Mar 2020 announced on 18 Feb, 12 Mar and 19 Mar 2020 "shall stand null
+# and void" except in NIFTY 50 and NIFTY Bank (rebalanced on 19 Mar 2020); the review was redone for 26 Jun 2020.
+VOIDED_RELEASES: dict[str, tuple[str, tuple[str, ...]]] = {
+    stem: ("ind_prs13052020", ("nifty 50", "cnx nifty", "s&p cnx nifty", "nifty bank", "bank nifty", "cnx bank"))
+    for stem in ("ind_prs18022020", "ind_prs12032020", "ind_prs19032020")
+}
+
+
+def extract_press_release_changes(text: str, index_names: tuple[str, ...], source: str) -> PressReleaseExtract:
+    """Changes to one index (given by its names over time, e.g. 'Nifty 500', 'CNX 500') announced in one release.
+
+    Reads the numbered section headed exactly by the index name (``2) Nifty 500``), or the whole release when it is
+    about that index alone. Releases that list the index among those affected by a demerger or a spin-off exclusion
+    return no changes but a ``review`` note: their symbols are placeholders or appear only in prose.
+    """
+    names = {n.lower() for n in index_names}
+    voided = VOIDED_RELEASES.get(source.removesuffix(".pdf"))
+    if voided and not names & set(voided[1]):
+        return PressReleaseExtract([], f"null and void per {voided[0]}: no changes taken from this release")
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    content = [ln.strip() for ln in lines if ln.strip()]
+    after_dateline = next((i + 1 for i, ln in enumerate(content[:6]) if ln.startswith("Mumbai")), 0)
+    headline = content[after_dateline] if after_dateline < len(content) else ""
+    dates = _effective_dates(text)
+    effective = dates[0] if dates else None
+    sections = [(i, m.group("title")) for i, ln in enumerate(lines) if (m := _SECTION.match(ln))]
+    # "B. Replacement in NIFTY50 Value 20 index" starts a new part even when no numbered heading follows it.
+    bounds = sorted({i for i, _ in sections} | {i for i, ln in enumerate(lines) if _PART.match(ln)})
+    rows: list[tuple[str, str, str]] = []
+    names_only = False  # a matching section whose tables have no Symbol column (2008 and earlier)
+    for i, title in sections:
+        if _section_name(title) in names:
+            end = next((b for b in bounds if b > i), len(lines))
+            body = lines[i + 1 : end]
+            if any("company name" in ln.lower() for ln in body) and not any("symbol" in ln.lower() for ln in body):
+                names_only = True  # its last column is a name or an industry, never a symbol: do not guess
+                continue
+            rows += _table_rows(body)
+    if not sections:
+        intro = " ".join(" ".join(lines[:15]).split()).lower()
+        if any(f"in {n} index" in intro for n in names):
+            if any("company name" in ln.lower() for ln in lines) and not any("symbol" in ln.lower() for ln in lines):
+                names_only = True
+            else:
+                rows = _table_rows(lines)
+    changes = [
+        {"effective_date": effective, "symbol": sym, "action": action, "source": source, "company": company}
+        for action, sym, company in rows
+    ]
+    if names_only and not changes:
+        return PressReleaseExtract([], f"{headline} [{index_names[0]} table has company names but no symbols: add by hand]")
+    if changes and effective is None:
+        return PressReleaseExtract([], f"{headline}: changes found but no effective date")
+    review = None
+    n_add = sum(c["action"] == "add" for c in changes)
+    if n_add != len(changes) - n_add:
+        review = f"{headline} [{n_add} adds vs {len(changes) - n_add} removes: check the other side]"
+    if not changes:
+        listed = any(re.fullmatch(rf"\s*\d+\s+{re.escape(n)}\s*", ln, re.IGNORECASE) for ln in lines for n in index_names)
+        if listed and "launch" not in headline.lower():
+            when = ", ".join(d.isoformat() for d in dates) or "unknown"
+            review = f"{headline} [lists {index_names[0]}; dates in release: {when}]"
+    return PressReleaseExtract(changes, review)
+
+
+log = logging.getLogger(__name__)
+
+PRESS_RELEASE_URL = "https://www.niftyindices.com/Press_Release/ind_prs{ddmmyyyy}.pdf"
+MAX_SAME_DAY_RELEASES = 9  # a day's later releases are ind_prsDDMMYYYY_1.pdf, _2, ... (seen up to _2)
+
+
+def scan_press_releases(
+    out_dir: str | Path,
+    start: date,
+    end: date,
+    *,
+    fetcher: Fetcher | None = None,
+    clock=None,
+    delay_s: float = 1.0,
+) -> dict:
+    """Fetch NSE Indices press releases ``ind_prsDDMMYYYY.pdf`` for every calendar day in [start, end], newest first.
+
+    The site answers missing dates with 200 and an HTML page, so only bodies starting ``%PDF`` are kept, with their
+    extracted text next to them. A day with a release can have more: ``ind_prsDDMMYYYY_1.pdf``, ``_2``, ... (the
+    February 2022 and 2023 NIFTY 500 reviews are ``_1`` files); they are fetched until the first one missing.
+    ``scanned.txt`` records each day scanned (``DDMMYYYY``) and each day whose later releases were checked
+    (``DDMMYYYY+``), so a re-run skips both; network errors are retried on the next run. One request per ``delay_s``
+    seconds.
+    """
+    import pypdf
+    import requests
+
+    from ..clock import RealClock
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fetcher = fetcher or HttpFetcher()
+    clock = clock or RealClock()
+    done_file = out / "scanned.txt"
+    done = set(done_file.read_text().split()) if done_file.exists() else set()
+    counts = {"scanned": 0, "pdfs": 0, "errors": 0}
+
+    def mark(entry: str) -> None:
+        with done_file.open("a") as fh:
+            fh.write(entry + "\n")
+
+    def fetch(name: str, d: date) -> bool | None:
+        """True: a PDF was saved as ``name``; False: no such release; None: network error."""
+        try:
+            _status, body = fetcher.get(PRESS_RELEASE_URL.replace("ind_prs{ddmmyyyy}", name))
+        except (requests.RequestException, OSError) as exc:
+            counts["errors"] += 1
+            log.warning("press release %s (%s): error %s (retried next run)", d, name, type(exc).__name__)
+            return None
+        finally:
+            if delay_s:
+                clock.sleep(delay_s)
+        if body[:4] != b"%PDF":
+            return False
+        (out / f"{name}.pdf").write_bytes(body)
+        try:
+            text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(body)).pages)
+        except Exception as exc:  # noqa: BLE001 - keep the PDF; flag the text for a human
+            text = f"<<text extraction failed: {exc}>>"
+        (out / f"{name}.txt").write_text(text)
+        counts["pdfs"] += 1
+        log.info("press release %s: pdf%s", d, name[len("ind_prs") + 8 :])
+        return True
+
+    d = end
+    while d >= start:
+        key = d.strftime("%d%m%Y")
+        if key not in done and fetch(f"ind_prs{key}", d) is not None:
+            mark(key)
+            counts["scanned"] += 1
+            if d.day == 1:
+                log.info("press releases: scanned back to %s (%d new PDFs this run)", d, counts["pdfs"])
+        if (out / f"ind_prs{key}.pdf").exists() and f"{key}+" not in done:
+            for n in range(1, MAX_SAME_DAY_RELEASES + 1):
+                got = fetch(f"ind_prs{key}_{n}", d)
+                if got is None:
+                    break
+                if not got:
+                    mark(f"{key}+")
+                    break
+        d -= timedelta(days=1)
+    return counts
+
+
+def dhan_security_ids(store: ConstituentStore, slug: str, master_csv: str | Path) -> tuple[list[str], list[str]]:
+    """``SYMBOL:SECURITY_ID`` pairs for the latest snapshot, matched to the Dhan instrument master by ISIN (any
+    series: REITs and BE-series stocks are index members too). Returns (pairs, symbols with no match)."""
+    snaps = sorted((store._dir(slug) / "snapshots").glob("*.csv"))
+    if not snaps:
+        raise ValueError(f"no snapshots for {slug}; run `algod constituents-snapshot {slug}` first")
+    members = parse_constituent_list(snaps[-1].read_bytes())
+    master = pd.read_csv(master_csv, dtype=str, low_memory=False)
+    master = master[master["instrument"] == "EQUITY"].drop_duplicates("isin")
+    ids = dict(zip(master["isin"], master["security_id"], strict=True))
+    pairs = sorted(f"{s}:{ids[i]}" for s, i in zip(members["symbol"], members["isin"], strict=True) if i in ids)
+    missing = sorted(s for s, i in zip(members["symbol"], members["isin"], strict=True) if i not in ids)
+    return pairs, missing
+
+
+def parse_symbol_changes(raw: bytes) -> list[tuple[date, str, str]]:
+    """NSE ``symbolchange.csv``: (effective date, old symbol, new symbol), oldest first."""
+    df = pd.read_csv(io.BytesIO(raw), dtype=str, encoding="latin-1")
+    df.columns = [col.strip().upper() for col in df.columns]
+    out = [
+        (datetime.strptime(d.strip(), "%d-%b-%Y").date(), old.strip(), new.strip())
+        for d, old, new in zip(df["EFFECTIVE DATE"], df["OLD SYMBOL"], df["NEW SYMBOL"], strict=True)
+        if isinstance(d, str) and isinstance(old, str) and isinstance(new, str)
+    ]
+    return sorted(out)
+
+
+@dataclass
+class ReplayCheck:
+    conflicts: list[dict]
+    members_at_start: set[str]
+    earliest: date | None
+
+
+def replay_check(members: set[str], changes: list[dict], renames: list[tuple[date, str, str]]) -> ReplayCheck:
+    """Walk a change log backward from today's member list. An ``add`` whose symbol is not a member at that point, or
+    a ``remove`` whose symbol still is, is a conflict: a wrong, missing, revoked or deferred change. Symbols are
+    followed through NSE renames (a member called NEWCO today was OLDCO before the rename date)."""
+    cur = set(members)
+    by_day: dict[date, list[dict]] = {}
+    for ch in changes:
+        by_day.setdefault(ch["effective_date"], []).append(ch)
+    renames_desc = sorted(renames, reverse=True)
+    conflicts: list[dict] = []
+    r = 0
+    for day in sorted(by_day, reverse=True):
+        while r < len(renames_desc) and renames_desc[r][0] > day:
+            _, old, new = renames_desc[r]
+            if new in cur:
+                cur.discard(new)
+                cur.add(old)
+            r += 1
+        todays = by_day[day]
+        for ch in (x for x in todays if x["action"] == "add"):
+            if ch["symbol"] not in cur:
+                conflicts.append({**ch, "problem": "added but not a member after this date"})
+            cur.discard(ch["symbol"])
+        for ch in (x for x in todays if x["action"] == "remove"):
+            if ch["symbol"] in cur:
+                conflicts.append({**ch, "problem": "removed but still a member before this date"})
+            cur.add(ch["symbol"])
+    return ReplayCheck(conflicts, cur, min(by_day) if by_day else None)

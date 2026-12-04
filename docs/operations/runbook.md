@@ -19,6 +19,8 @@ For whoever operates the platform. Commands run from the repo root with the venv
 
 ## Start / stop
 
+Short form: `make app` (backend + frontend), `make api`, `make ui`, `make db-status` — see [commands](commands.md).
+
 ```bash
 uvicorn algo_dashboard.api:app --port 8000        # API + OpenAPI at /docs
 cd dashboard && npm run dev                        # UI at http://localhost:5173 (proxies /api and the WebSocket)
@@ -36,14 +38,19 @@ On restart every active deployment is marked `stopped` ("interrupted by restart"
 
 ## Research data (M17)
 
+Short form: [data commands](commands.md) (`make data-help`). The commands below are what they run.
+
 - NSE archives, after 22:00 IST on trading days (1 request/s; re-runs skip stored days):
   `algod nse-fetch bhavcopy fo_ban participant_oi index_close --from <last run>`; check with
   `algod nse-report <dataset> --from ...`. Back-fill from 2021-01-01 takes ~25 min per dataset.
 - India VIX: `algod fetch-history --symbols INDIAVIX --security-id 21 --segment IDX_I --instrument INDEX --from 2010-01-04`.
-- Constituents: `algod constituents-snapshot nifty500` after each index rebalance (and monthly); add each change from
-  the NSE Indices press release to `data/nse/constituents/<slug>/changes.csv`
-  (`effective_date,symbol,action,source`); then `algod constituents-build nifty500 --from 2021-01-01`. Resolve every
-  `inferred` entry and `warnings` line it prints.
+- Constituents: `algod constituents-snapshot nifty500` after each index rebalance (and monthly), then
+  `algod constituents-extract`, `algod constituents-apply nifty500` and
+  `algod constituents-check nifty500 --file changes.csv` (all in `make data-universe`). A change the extractor misses
+  or misreads goes in `data/nse/constituents/<slug>/corrections.csv` (`op,effective_date,symbol,action,source,note`;
+  `op` is `add` or `drop`) with its release, never straight into `changes.csv`, which `apply` overwrites; keep
+  `docs/reference/nifty500-corrections.csv` in step. Retire corrections `apply` lists as `stale`. Then
+  `algod constituents-build nifty500 --from 2011-03-01`; resolve every `inferred` entry and `warnings` line it prints.
 - Before trusting F&O settlement: `algod index-close-check --from 2021-01-01`.
 
 ## Going live (first time, and for every new strategy)
