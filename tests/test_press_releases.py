@@ -245,7 +245,8 @@ def test_older_section_headings_are_read(name, effective, removes, adds):
     assert {c["effective_date"] for c in res.changes} == {effective}
 
 
-def test_tables_without_a_symbol_column_go_to_review_not_guessed():
-    # 2008 and earlier: "Sr. No. Company Name" only.
-    res = _x("ind_prs16052008")
+@pytest.mark.parametrize("name", ["ind_prs16052008", "ind_prs03032005", "ind_prs23082005", "ind_prs21122009"])
+def test_tables_without_a_symbol_column_go_to_review_not_guessed(name):
+    # 2008 and earlier: "Sr. No. Company Name" or "Company Name Industry Name"; the last word is not a symbol.
+    res = _x(name)
     assert res.changes == [] and res.review and "symbol" in res.review.lower()

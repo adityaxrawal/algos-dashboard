@@ -326,14 +326,17 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
         if _section_name(title) in names:
             end = next((b for b in bounds if b > i), len(lines))
             body = lines[i + 1 : end]
-            found = _table_rows(body)
-            rows += found
-            headers = [ln.lower() for ln in body if "company name" in ln.lower()]
-            names_only |= not found and bool(headers) and not any("symbol" in h for h in headers)
+            if any("company name" in ln.lower() for ln in body) and not any("symbol" in ln.lower() for ln in body):
+                names_only = True  # its last column is a name or an industry, never a symbol: do not guess
+                continue
+            rows += _table_rows(body)
     if not sections:
         intro = " ".join(" ".join(lines[:15]).split()).lower()
         if any(f"in {n} index" in intro for n in names):
-            rows = _table_rows(lines)
+            if any("company name" in ln.lower() for ln in lines) and not any("symbol" in ln.lower() for ln in lines):
+                names_only = True
+            else:
+                rows = _table_rows(lines)
     changes = [
         {"effective_date": effective, "symbol": sym, "action": action, "source": source, "company": company}
         for action, sym, company in rows
