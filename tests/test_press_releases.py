@@ -169,7 +169,15 @@ def test_releases_voided_by_nse_give_no_changes_and_say_why():
 def test_voided_release_still_counts_for_the_indices_nse_excepted():
     text = (FIX / "ind_prs12032020.txt").read_text()
     res = extract_press_release_changes(text, ("NIFTY Bank", "Bank Nifty"), source="ind_prs12032020.pdf")
-    assert {("remove", "YESBANK"), ("add", "BANDHANBNK")} <= {(c["action"], c["symbol"]) for c in res.changes}
+    assert {(c["action"], c["symbol"]) for c in res.changes} == {("remove", "YESBANK"), ("add", "BANDHANBNK")}
+
+
+def test_a_lettered_heading_ends_the_index_section_above_it():
+    # ind_prs12032020: "1) NIFTY Bank" is followed by "B. Replacement in NIFTY50 Value 20 index" (ITC in, IOC out),
+    # which has no numbered sub-heading; its rows are not NIFTY Bank's.
+    text = (FIX / "ind_prs12032020.txt").read_text()
+    res = extract_press_release_changes(text, ("NIFTY Bank",), source="ind_prs12032020.pdf")
+    assert "ITC" not in {c["symbol"] for c in res.changes}
 
 
 class _SuffixFetch:

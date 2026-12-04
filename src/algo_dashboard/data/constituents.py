@@ -230,6 +230,7 @@ def missing_history(universe: pd.DataFrame, bars: BarStore, timeframe: str = "da
 # --- NSE Indices press releases -> change-log candidates -----------------------------------------------------------
 
 _SECTION = re.compile(r"^\s*(\d{1,2}|[a-z]{1,2})\)\s*(.+?)\s*$")  # "2) Nifty 500" or "b) Nifty 500"
+_PART = re.compile(r"^\s*[A-Z]\.\s+[A-Z][a-z]")  # "A. Replacements in indices:" (a lettered part of a release)
 _ROW = re.compile(r"^\s*\d+\s+(.+?)\s+([A-Z0-9][A-Z0-9&\-]*)\s*$")
 _EFFECTIVE = re.compile(r"effective\s+from\s+([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})", re.IGNORECASE)
 
@@ -309,10 +310,12 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
     dates = _effective_dates(text)
     effective = dates[0] if dates else None
     sections = [(i, m.group(2)) for i, ln in enumerate(lines) if (m := _SECTION.match(ln))]
+    # "B. Replacement in NIFTY50 Value 20 index" starts a new part even when no numbered heading follows it.
+    bounds = sorted({i for i, _ in sections} | {i for i, ln in enumerate(lines) if _PART.match(ln)})
     rows: list[tuple[str, str, str]] = []
-    for k, (i, title) in enumerate(sections):
+    for i, title in sections:
         if title.strip().lower() in names:
-            end = sections[k + 1][0] if k + 1 < len(sections) else len(lines)
+            end = next((b for b in bounds if b > i), len(lines))
             rows += _table_rows(lines[i + 1 : end])
     if not sections:
         intro = " ".join(" ".join(lines[:15]).split()).lower()
