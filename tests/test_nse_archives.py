@@ -437,3 +437,47 @@ def test_index_close_with_month_first_date_is_accepted():
     # April 2023 files carry e.g. "04-06-2023" for 6 April.
     df = na.parse_index_close(_b("ind_close_all_06042023_mmdd.csv"), date(2023, 4, 6))
     assert df.loc[0, "close"] == 17557.05
+
+
+@pytest.mark.parametrize(
+    ("name", "day"),
+    [
+        ("fao_participant_oi_17072014_no_title.csv", date(2014, 7, 17)),  # header row first, no title line
+        ("fao_participant_oi_24022014_no_header.csv", date(2014, 2, 24)),  # title, then data rows with no header
+        ("fao_participant_oi_03122018_typo.csv", date(2018, 12, 3)),  # "Decemebr 03, 2018"
+        ("fao_participant_oi_14112019_no_comma.csv", date(2019, 11, 14)),  # "Nov 14 2019"""
+        ("fao_participant_oi_19082024_quoted_year.csv", date(2024, 8, 19)),  # 'Aug 19,"2024"""""', tab in a header
+        ("fao_participant_oi_04102017_cr.csv", date(2017, 10, 4)),  # bare CR after the title line
+        ("fao_participant_oi_28022020_space_comma.csv", date(2020, 2, 28)),  # "Feb 28 ,2020"
+        ("fao_participant_oi_08062021_no_year.csv", date(2021, 6, 8)),  # "Jun 08" (no year)
+    ],
+)
+def test_parse_participant_oi_irregular_layouts(name, day):
+    df = na.parse_participant_oi(_b(name), day)
+    assert list(df["client_type"]) == ["Client", "DII", "FII", "Pro", "TOTAL"]
+    assert {"future_index_long", "future_stock_short", "total_short_contracts"} <= set(df.columns)
+    total = df.set_index("client_type").loc["TOTAL"]
+    assert total["total_long_contracts"] == total["total_short_contracts"]
+
+
+def test_parse_participant_oi_irregular_title_still_checks_the_date():
+    with pytest.raises(na.NoSession):
+        na.parse_participant_oi(_b("fao_participant_oi_03122018_typo.csv"), date(2018, 12, 4))
+
+
+def test_parse_delivery_mto_title_missing_its_first_letter():
+    # 2017-2019 files: "rade Date <30-MAR-2017>" (the T is gone).
+    df = na.parse_delivery_mto(_b("MTO_30032017_rade.DAT"), date(2017, 3, 30)).set_index("symbol")
+    assert df.loc["20MICRONS", "deliv_qty"] == 17008 and df.loc["20MICRONS", "volume"] == 24653
+    with pytest.raises(na.NoSession):
+        na.parse_delivery_mto(_b("MTO_30032017_rade.DAT"), date(2017, 3, 31))
+
+
+def test_parse_legacy_bhavcopy_two_digit_year():
+    df = na.parse_bhavcopy_legacy(_b("cm13JUL2020bhav.csv.zip"), date(2020, 7, 13)).set_index("symbol")
+    assert df.loc["20MICRONS", "close"] == 33.45
+
+
+def test_parse_participant_oi_title_without_a_year_still_checks_day_and_month():
+    with pytest.raises(na.NoSession):
+        na.parse_participant_oi(_b("fao_participant_oi_08062021_no_year.csv"), date(2021, 6, 9))

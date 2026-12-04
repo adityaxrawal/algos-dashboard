@@ -161,10 +161,16 @@ def parse_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
 _BAN_HEADER = re.compile(r"Securities in Ban For Trade Date\s+(\d{1,2}-[A-Za-z]{3,9}-\d{4})", re.IGNORECASE)
 
 
+_MONTH_TYPOS = {"Decemebr": "December"}  # spellings NSE actually published
+
+
 def _parse_day(text: str, formats: tuple[str, ...] = ("%d-%b-%Y", "%d-%B-%Y")) -> date:
+    cleaned = text.strip().title()
+    for typo, month in _MONTH_TYPOS.items():
+        cleaned = cleaned.replace(typo, month)
     for fmt in formats:
         try:
-            return datetime.strptime(text.strip().title(), fmt).date()
+            return datetime.strptime(cleaned, fmt).date()
         except ValueError:
             continue
     raise ParseError(f"date not recognised: {text!r}")
@@ -184,17 +190,33 @@ def parse_fo_ban(raw: bytes, trade_date: date) -> pd.DataFrame:
     return pd.DataFrame({"symbol": pd.Series(symbols, dtype="object")})
 
 
-_OI_TITLE = re.compile(r"as on ([A-Za-z]{3,9})\.? (\d{1,2}),\s*(\d{4})")  # "Dec 02, 2026", "January 16, 2012", "Apr 15,2025"
+# "Dec 02, 2026", "January 16, 2012", "Apr 15,2025", "Sep 04 2019", "Feb 28 ,2020", 'Aug 19,"2024"""""' (quotes
+# stripped first) and "Jun 08" with no year at all (2021-06-08), where the year is taken from the requested date.
+_OI_TITLE = re.compile(r"as on ([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:\s*,?\s*(\d{4}))?")
+# Some 2014 files have the title but no header row; their columns are the ones every other file names.
+_OI_HEADER = [
+    "Client Type", "Future Index Long", "Future Index Short", "Future Stock Long", "Future Stock Short",
+    "Option Index Call Long", "Option Index Put Long", "Option Index Call Short", "Option Index Put Short",
+    "Option Stock Call Long", "Option Stock Put Long", "Option Stock Call Short", "Option Stock Put Short",
+    "Total Long Contracts", "Total Short Contracts",
+]  # fmt: skip
 
 
 def parse_participant_oi(raw: bytes, trade_date: date) -> pd.DataFrame:
-    text = _text(raw)
-    title, _, body = text.partition("\n")
-    m = _OI_TITLE.search(title)
-    rows = list(csv.reader(io.StringIO(body)))
-    if not m or len(rows) < 2:
-        raise ParseError("participant OI title not recognised")
-    _require_date(_parse_day(f"{int(m.group(2)):02d}-{m.group(1)}-{m.group(3)}"), trade_date, "participant OI")
+    text = _text(raw).replace("\r\n", "\n").replace("\r", "\n")  # some files end the title line with a bare CR
+    first, _, rest = text.partition("\n")
+    if first.strip().lower().startswith("client type"):
+        # 2014-2018 files with no title line: the date cannot be checked against the file, only the URL names it.
+        rows = list(csv.reader(io.StringIO(text)))
+    else:
+        m = _OI_TITLE.search(first.replace('"', ""))
+        rows = list(csv.reader(io.StringIO(rest)))
+        if not m or len(rows) < 2:
+            raise ParseError("participant OI title not recognised")
+        year = m.group(3) or trade_date.year
+        _require_date(_parse_day(f"{int(m.group(2)):02d}-{m.group(1)}-{year}"), trade_date, "participant OI")
+        if rows[0] and rows[0][0].strip() == "Client" and len(rows[0]) == len(_OI_HEADER):
+            rows.insert(0, _OI_HEADER)
     header = [_snake(c) for c in rows[0]]
     if header[0] != "client_type":
         raise ParseError("participant OI header not recognised")
@@ -270,7 +292,7 @@ def parse_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
         rec = {(k or "").strip(): (v or "").strip() for k, v in rec.items()}
         if not rec.get("SYMBOL"):
             continue
-        _require_date(_parse_day(rec["TIMESTAMP"]), trade_date, "legacy bhavcopy")
+        _require_date(_parse_day(rec["TIMESTAMP"], ("%d-%b-%Y", "%d-%b-%y")), trade_date, "legacy bhavcopy")
         out: dict[str, object] = {}
         for src, dst in _LEGACY_COLUMNS.items():
             val = rec.get(src, "")
@@ -281,7 +303,7 @@ def parse_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
     return pd.DataFrame.from_records(records)
 
 
-_MTO_DATE = re.compile(r"Trade Date <(\d{1,2}-[A-Za-z]{3}-\d{4})>")
+_MTO_DATE = re.compile(r"T?rade Date <(\d{1,2}-[A-Za-z]{3}-\d{4})>")  # 2017-2019 files lost the T
 
 
 def parse_delivery_mto(raw: bytes, trade_date: date) -> pd.DataFrame:
