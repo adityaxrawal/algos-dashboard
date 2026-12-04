@@ -13,13 +13,13 @@ function Margins() {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["v1", "settings"], queryFn: v1.settings });
-  const [f, setF] = useState({ short: "", fut: "", exit: "", idx: "" });
+  const [f, setF] = useState({ short: "", fut: "", exit: "", idx: "", spread: "" });
   useEffect(() => {
     const d = q.data?.defaults.fno;
-    if (d) setF({ short: String(d.short_option_margin_pct * 100), fut: String(d.futures_margin_pct * 100), exit: String(d.expiry_exit_days), idx: String(d.index_expiry_exit_days) });
+    if (d) setF({ short: String(d.short_option_margin_pct * 100), fut: String(d.futures_margin_pct * 100), exit: String(d.expiry_exit_days), idx: String(d.index_expiry_exit_days), spread: String(d.option_spread_ticks) });
   }, [q.data]);
   const save = useMutation({
-    mutationFn: () => v1.putSettings({ fno: { short_option_margin_pct: Number(f.short) / 100, futures_margin_pct: Number(f.fut) / 100, expiry_exit_days: Number(f.exit), index_expiry_exit_days: Number(f.idx) } }),
+    mutationFn: () => v1.putSettings({ fno: { short_option_margin_pct: Number(f.short) / 100, futures_margin_pct: Number(f.fut) / 100, expiry_exit_days: Number(f.exit), index_expiry_exit_days: Number(f.idx), option_spread_ticks: Number(f.spread) } }),
     onSuccess: (s) => { qc.setQueryData(["v1", "settings"], s); showToast("F&O defaults saved", "ok"); },
     onError: (e) => showToast(formatError(e), "err"),
   });
@@ -38,6 +38,7 @@ function Margins() {
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FUTURES MARGIN % OF NOTIONAL")}<input className="input" inputMode="decimal" value={f.fut} onChange={(e) => setF({ ...f, fut: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STOCK F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.exit} onChange={(e) => setF({ ...f, exit: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INDEX F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.idx} onChange={(e) => setF({ ...f, idx: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OPTION BID-ASK SPREAD, TICKS (half paid per fill)")}<input className="input" data-testid="m-spread" inputMode="numeric" value={f.spread} onChange={(e) => setF({ ...f, spread: e.target.value })} /></label>
         </div>
         </fieldset>
         <div className="u-mt-8px"><button className="btn btn-amber" data-testid="m-save" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE</button></div>

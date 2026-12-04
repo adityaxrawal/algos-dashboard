@@ -35,7 +35,7 @@ modelled vs actual charges), then update this paragraph with the source and date
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 import pandas as pd
@@ -211,6 +211,16 @@ class CostModel:
         t_dec = _d(tick_size)
         if t_dec > 0:
             raw = (raw / t_dec).quantize(Decimal(1), rounding=ROUND_HALF_UP) * t_dec
+        return float(_q(raw, _Q6))
+
+
+    def half_spread_price(self, price: float, side: str, *, spread_ticks: float, tick_size: float = 0.05) -> float:
+        """Option fill price paying half the quoted bid-ask spread (QS-STR-08). The spread is given in ticks; half of an
+        odd spread rounds UP to a whole tick (adverse). A sell never fills below one tick."""
+        t_dec = _d(tick_size) if tick_size > 0 else Decimal("0.05")
+        half_ticks = (_d(spread_ticks) / 2).to_integral_value(rounding=ROUND_CEILING)
+        p_dec = _d(price)
+        raw = p_dec + half_ticks * t_dec if side == "BUY" else max(p_dec - half_ticks * t_dec, t_dec)
         return float(_q(raw, _Q6))
 
 

@@ -67,6 +67,7 @@ export function FnoFields({ value, onChange, live = false }: { value: FnoForm; o
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FUTURES MARGIN % OF NOTIONAL")}<input className="input" inputMode="decimal" value={value.futures_margin_pct} onChange={(e) => set({ futures_margin_pct: e.target.value })} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STOCK F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={value.expiry_exit_days} onChange={(e) => set({ expiry_exit_days: e.target.value })} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INDEX F&O: CLOSE N DAYS BEFORE EXPIRY (0 = settle on expiry day)")}<input className="input" inputMode="numeric" value={value.index_expiry_exit_days} onChange={(e) => set({ index_expiry_exit_days: e.target.value })} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OPTION BID-ASK SPREAD, TICKS (half paid per fill)")}<input className="input" data-testid="fno-spread-ticks" inputMode="numeric" value={value.option_spread_ticks} onChange={(e) => set({ option_spread_ticks: e.target.value })} /></label>
             </div>
           </div>
         </div>

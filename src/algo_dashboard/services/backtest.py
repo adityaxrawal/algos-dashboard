@@ -59,7 +59,7 @@ def _parse_date(value: str, field: str) -> date:
 
 INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
 _FNO_KEYS = {"underlyings", "options", "futures", "expiry_kind", "expiry_code", "offsets", "types", "interval", "allow_shorts",
-             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days"}
+             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks"}
 
 
 def _fno_bad(msg: str) -> AppError:
@@ -97,6 +97,7 @@ def normalise_fno(raw: Any) -> dict[str, Any]:
         code, offsets, interval = int(raw.get("expiry_code", 1)), int(raw.get("offsets", 3)), int(raw.get("interval", 5))
         margins = {k: (None if raw.get(k) is None else float(raw[k])) for k in ("short_option_margin_pct", "futures_margin_pct")}
         exits = {k: (None if raw.get(k) is None else int(raw[k])) for k in ("expiry_exit_days", "index_expiry_exit_days")}
+        spread = None if raw.get("option_spread_ticks") is None else int(raw["option_spread_ticks"])
     except (TypeError, ValueError) as exc:
         raise _fno_bad("fno numeric fields must be numbers") from exc
     types = raw.get("types") or ["CE", "PE"]
@@ -106,9 +107,11 @@ def normalise_fno(raw: Any) -> dict[str, Any]:
         raise _fno_bad("types must be a non-empty subset of CE, PE")
     if any(v is not None and not (0 < v <= 1) for v in margins.values()) or any(v is not None and not (0 <= v <= 10) for v in exits.values()):
         raise _fno_bad("margins must be fractions in (0, 1] and exit days 0-10")
+    if spread is not None and not 0 <= spread <= 100:
+        raise _fno_bad("option_spread_ticks must be 0-100 ticks")
     return {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
             "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
-            **margins, **exits}
+            **margins, **exits, "option_spread_ticks": spread}
 
 
 def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
@@ -643,6 +646,8 @@ def _fno_engine_kwargs(fno: dict[str, Any]) -> dict[str, Any]:
         "short_option_margin_pct": float(fno.get("short_option_margin_pct") or 0.15),
         "expiry_exit_days": int(fno.get("expiry_exit_days") if fno.get("expiry_exit_days") is not None else 1),
         "index_expiry_exit_days": int(fno.get("index_expiry_exit_days") or 0),
+        # None only for an fno block recorded before M19 (no resolved value): keep that run's % slippage
+        "option_spread_ticks": None if fno.get("option_spread_ticks") is None else float(fno["option_spread_ticks"]),
     }
 
 

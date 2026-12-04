@@ -122,10 +122,12 @@ def test_timeframe_must_match_the_fno_data_that_exists():
 
 def test_settings_carry_editable_fno_margins(fno_env):
     d = app_settings.get_defaults(fno_env["db"])["fno"]
-    assert d == {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0}
+    assert d == {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0,
+                 "option_spread_ticks": 2}
     out = app_settings.put_settings(fno_env["db"], {"fno": {"short_option_margin_pct": 0.2}})
     assert out["defaults"]["fno"]["short_option_margin_pct"] == 0.2 and out["defaults"]["fno"]["futures_margin_pct"] == 0.12
-    for bad in ({"short_option_margin_pct": 0}, {"short_option_margin_pct": 1.5}, {"expiry_exit_days": -1}, {"expiry_exit_days": 11}, {"nope": 1}):
+    for bad in ({"short_option_margin_pct": 0}, {"short_option_margin_pct": 1.5}, {"expiry_exit_days": -1}, {"expiry_exit_days": 11}, {"nope": 1},
+                {"option_spread_ticks": -1}, {"option_spread_ticks": 101}, {"option_spread_ticks": 1.5}):
         with pytest.raises(AppError):
             app_settings.put_settings(fno_env["db"], {"fno": bad})
 

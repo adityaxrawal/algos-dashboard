@@ -172,3 +172,57 @@ def test_settlement_closes_enter_the_data_version_hash_only_when_present():
     base = compute_data_version_hash(data)
     assert compute_data_version_hash(data, {}) == base
     assert compute_data_version_hash(data, {"NIFTY": {EXP: NIFTY_CLOSE}}) != base
+
+
+# ---- QS-STR-08: option spread in ticks, not a % of premium ----------------------------------------------------------
+
+
+def _first_fills(inst, price, side, spread_ticks, slippage_pct=0.005):
+    eng = BacktestEngine({inst.symbol: inst}, CostModel(slippage_pct=slippage_pct), starting_capital=CAP,
+                         allow_short_options=True, allow_overnight=True, option_spread_ticks=spread_ticks)
+    res = eng.run(Script({1: [(inst.symbol, side, inst.lot_size)]}), {inst.symbol: _bars(price=price, spot=24_000.0)})
+    return res.fills.iloc[0]
+
+
+def _far_opt(strike=24_000, kind="CE"):
+    return _opt(strike, kind, expiry=date(2024, 7, 25))
+
+
+def test_option_fills_pay_half_the_spread_in_ticks_and_no_percentage_slippage():
+    ce = _far_opt()
+    buy = _first_fills(ce, 100.0, Side.BUY, 2)
+    sell = _first_fills(ce, 100.0, Side.SELL, 2)
+    assert buy["price"] == pytest.approx(100.05) and buy["ref_price"] == pytest.approx(100.0)  # not 100.5 (0.5 %)
+    assert sell["price"] == pytest.approx(99.95)
+
+
+def test_an_odd_spread_rounds_the_half_spread_adversely_to_whole_ticks():
+    assert _first_fills(_far_opt(), 100.0, Side.BUY, 3)["price"] == pytest.approx(100.10)  # 1.5 ticks -> 2 ticks
+
+
+def test_a_sell_never_fills_below_one_tick():
+    assert _first_fills(_far_opt(24_500), 0.05, Side.SELL, 4)["price"] == pytest.approx(0.05)
+
+
+def test_futures_keep_percentage_slippage_when_option_spread_is_set():
+    fut = _fut(expiry=date(2024, 7, 25))
+    f = _first_fills(fut, 24_000.0, Side.BUY, 2, slippage_pct=0.0005)
+    assert f["price"] == pytest.approx(24_012.0)  # 5 bps, unaffected by option_spread_ticks
+
+
+def test_without_option_spread_ticks_options_keep_the_old_percentage_slippage():
+    assert _first_fills(_far_opt(), 10.0, Side.BUY, None)["price"] == pytest.approx(10.05)  # 0.5 % of 10 = 0.05
+    assert _first_fills(_far_opt(), 100.0, Side.BUY, None)["price"] == pytest.approx(100.5)
+
+
+def test_option_spread_ticks_is_a_request_field_defaulted_from_settings():
+    from algo_dashboard.errors import AppError
+    from algo_dashboard.services import backtest as bt
+
+    block = {"underlyings": [{"symbol": "NIFTY", "security_id": "13", "kind": "index"}], "options": True}
+    assert bt.normalise_fno(block)["option_spread_ticks"] is None
+    resolved = bt.resolve_fno(bt.normalise_fno(block), {"option_spread_ticks": 2})
+    assert bt._fno_engine_kwargs(resolved)["option_spread_ticks"] == 2.0
+    assert bt.normalise_fno({**block, "option_spread_ticks": 4})["option_spread_ticks"] == 4
+    with pytest.raises(AppError):
+        bt.normalise_fno({**block, "option_spread_ticks": 101})

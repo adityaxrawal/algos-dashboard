@@ -474,7 +474,7 @@ for corporate actions), **price** = previous close. Eligibility is refreshed onc
 
 `fno` on BT-01/RES-01: `{underlyings:[{symbol, security_id, kind: index|stock}], options: true, futures: false, expiry_kind: weekly|monthly,
 expiry_code: 1-3, offsets: 0-10, types: [CE,PE], interval: 1|5|15|25|60, allow_shorts: true, short_option_margin_pct?, futures_margin_pct?,
-expiry_exit_days?, index_expiry_exit_days?}`. Unset margin/exit fields come from Settings (`fno` defaults, edit in F8) and the run records the
+expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin/exit/spread fields come from Settings (`fno` defaults, edit in F8) and the run records the
 **effective** values (so they are part of `config_hash`). Unknown underlyings default to `kind: stock` (the safer settlement assumption).
 
 - **Data** is fetched on demand from Dhan and cached per day. Options: expired rolling series regrouped into fixed-strike contracts
@@ -484,7 +484,12 @@ expiry_exit_days?, index_expiry_exit_days?}`. Unset margin/exit fields come from
 - **Margin (backtest):** an editable approximation — short options tie up `short_option_margin_pct` × the *underlying's* value, futures `futures_margin_pct` × notional;
   long options pay the premium. Hedged spreads are NOT given a margin benefit (so margin is overstated for spreads). **Live/paper entries** are checked against Dhan's
   margin calculator before the order is sent (risk-reducing orders are never blocked; if the calculator is unreachable the entry is refused).
-- **Expiry:** index F&O cash-settles at the last bar of expiry day (`index_expiry_exit_days` = 0); stock F&O is closed `expiry_exit_days` trading days before expiry and
+- **Option fills** pay half of `option_spread_ticks` (the full bid-ask spread, whole ticks, default 2; half of an odd spread rounds up) instead of
+  the % slippage; a sell never fills below one tick. Futures keep the % slippage.
+- **Expiry:** index F&O held into expiry (`index_expiry_exit_days` = 0) is **cash-settled**, not traded: at its intrinsic value (futures: the index
+  value) against NSE's official closing index value for the expiry date (`index_close` archive, M17), on the day's last bar (or the next bar if the contract
+  has no bars that day — counted as `expiry_day_bars_missing`). Long in-the-money options pay exercise STT (0.15 % of intrinsic); nothing else is charged.
+  Without an official close it settles on Dhan's spot (`expiry_settled_on_spot`), then on the contract's last price; both are run warnings. Stock F&O is closed `expiry_exit_days` trading days before expiry and
   reported (`physical_settlement_avoided`) — physical settlement is not modelled. Warnings in the run manifest list unhedged shorts, unverified lot sizes and missing data.
 - **Reference tables** are editable and every row has `verified`: lot sizes and expiry-weekday rules are seeds from memory/constants and **unverified**. Holiday-shifting of
   expiries uses the 2024–2026 NSE holiday list only.

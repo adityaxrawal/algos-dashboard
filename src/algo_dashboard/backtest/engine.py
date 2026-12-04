@@ -188,6 +188,7 @@ class BacktestEngine:
         expiry_exit_days: int = 1,
         index_expiry_exit_days: int = 0,
         settlement_closes: dict[str, dict[date, float]] | None = None,
+        option_spread_ticks: float | None = None,
     ) -> None:
         self.allow_short_options = allow_short_options
         self.short_option_margin_pct = float(short_option_margin_pct)
@@ -195,6 +196,8 @@ class BacktestEngine:
         self.index_expiry_exit_days = int(index_expiry_exit_days)
         # underlying -> {expiry date -> NSE official closing index value} (QS-DATA-07); index F&O settles against it
         self.settlement_closes = {k.upper(): v for k, v in (settlement_closes or {}).items()}
+        # QS-STR-08: options pay half this bid-ask spread (in ticks) per fill INSTEAD of % slippage; None = % slippage
+        self.option_spread_ticks = None if option_spread_ticks is None else float(option_spread_ticks)
         self._brackets: dict[str, dict[str, float]] = {}  # symbol -> {stop, target, trail, anchor} (Super Order emulation)
         self._has_fno = any(i.expiry is not None for i in instruments.values())
         self._margin_override: dict[str, float] = {}  # short options: margin rate on the PREMIUM that equals pct x spot
@@ -1027,6 +1030,8 @@ class BacktestEngine:
 
     def _slip(self, order: PendingOrder, ref: float, side: str, tick: float, extra: float) -> float:
         order.ref_price = float(ref)
+        if self.option_spread_ticks is not None and order.instrument.instrument_type.upper().startswith("OPT"):
+            return self.costs.half_spread_price(ref, side, spread_ticks=self.option_spread_ticks, tick_size=tick)
         return self.costs.slippage_price(ref, side, tick_size=tick, extra_pct=extra)
 
     def _try_fill(self, order: PendingOrder, bar: pd.Series, ts: pd.Timestamp) -> float | None:
