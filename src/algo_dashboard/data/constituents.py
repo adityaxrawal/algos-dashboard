@@ -234,8 +234,8 @@ _SECTION = re.compile(r"^\s*(?:\(\d{1,2}\)|\d{1,2}[.)]|[a-z]{1,2}\))\s*(?P<title
 _PART = re.compile(r"^\s*[A-Z]\.\s+[A-Z][a-z]")  # "A. Replacements in indices:" (a lettered part of a release)
 # A symbol has at least one letter: a page number ("14") is never one.
 _ROW = re.compile(r"^\s*\d+\s+(.+?)\s+((?=[A-Z0-9&\-]*[A-Z])[A-Z0-9][A-Z0-9&\-]*)\s*$")
-_DATE = r"([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})"
-_EFFECTIVE = re.compile(rf"(?:effective(?:\s+from)?|with\s+effect\s+from|w\.e\.f\.?)\s+{_DATE}", re.IGNORECASE)
+_DATE = r"([A-Z][a-z]+\.?\s+\d{1,2}\s*,?\s*\d{4})"  # "March 27, 2014", "December 7 , 2011", "Apr 15,2025"
+_EFFECTIVE = re.compile(rf"(?:effective(?:\s+from)?|(?:with\s+)?effect\s+from|w\.e\.f\.?)\s+{_DATE}", re.IGNORECASE)
 _CLOSE_OF = re.compile(rf"close\s+of\s+{_DATE}", re.IGNORECASE)  # "(close of March 27, 2014)"
 
 
@@ -268,7 +268,7 @@ def _effective_dates(text: str) -> list[date]:
 def _dates_in(pattern: re.Pattern, flat: str) -> list[date]:
     out: list[date] = []
     for m in pattern.finditer(flat):
-        raw = " ".join(m.group(1).replace(".", "").replace(",", ", ").split())
+        raw = " ".join(re.sub(r"\s*,\s*", ", ", m.group(1).replace(".", "")).split())
         for fmt in ("%B %d, %Y", "%b %d, %Y"):
             try:
                 d = datetime.strptime(raw, fmt).date()

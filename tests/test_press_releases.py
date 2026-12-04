@@ -269,6 +269,8 @@ def test_effective_date_without_from_and_from_the_close_date():
     # ("1 3i Infotech Limited" once ran on into "INDIA INDEX SERVICES & PRODUCTS LIMITED": symbol LIMITED).
     text = (FIX / "ind_prs14062013.txt").read_text()
     assert _effective_dates(text)[0] == date(2013, 6, 21)
+    # "with effect from December 7 , 2011" (space before the comma)
+    assert _effective_dates((FIX / "ind_prs01122011.txt").read_text())[0] == date(2011, 12, 7)
     assert "LIMITED" not in {c["symbol"] for c in _x("ind_prs14062013").changes}
     # The text layer lost the date after "effective from"; only "(close of March 27, 2014)" is left: next weekday.
     res = _x("ind_prs27022014")
