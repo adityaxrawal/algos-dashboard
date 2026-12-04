@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-04 · branch `dev` · backend 773 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-05 · branch `dev` · backend 797 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
