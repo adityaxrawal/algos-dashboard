@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### M18 signal research workflow and M17 follow-ups
+
+- **Signal research (QS-SIG-01..07):** signal contract with automatic lookahead tests, evaluation report (rank IC +
+  t-stat, decay, quantile spread, turnover, net of the Dhan cost model, coverage, exposures), overlap check, research
+  ledger, accepted-signal register, enforced hold-out; `algod signal-test`, `algod signal-accept`. See
+  `docs/research/README.md`.
+- **NIFTY 500 history from 2011:** press-release extractor reads the 2011–2017 layouts and same-day releases, skips
+  the voided March 2020 review; `algod constituents-apply` builds `changes.csv` from the draft and reviewed
+  corrections; `constituents-build` follows NSE symbol renames.
+- **Tests no longer call the real Dhan API:** credentials loaded from a temp `.env` are scrubbed after every test.
+
 ### UI redesign P0–P5 (frontend + one additive endpoint)
 
 - **Monitor cockpit** is now the landing page: P&L (paper / live), exposure, positions, working orders, fills, a

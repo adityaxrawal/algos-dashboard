@@ -14,7 +14,7 @@ Requirements: `docs/project/quant-system-requirements.md` §4.1 (QS-DATA-*). For
 |---|---|---|---|
 | Dhan daily / minute bars (equities, indices, India VIX) | `data/store.py` `BarStore` | `data/<timeframe>/<SYMBOL>.parquet` | `algod fetch-history` |
 | NSE bhavcopy + delivery, F&O ban list, participant OI, index closes | `data/nse_archives.py` `NSEArchive` | raw `data/nse/<dataset>/raw/<date>.csv`, parsed `data/nse/<dataset>/parsed/<year>.parquet`, log table `nse_ingests` | `algod nse-fetch`, `nse-report` |
-| Index constituents → point-in-time universe | `data/constituents.py` `ConstituentStore` | `data/nse/constituents/<slug>/snapshots/<date>.csv`, `.../changes.csv`; output `data/universes/<slug>-pit.csv` | `algod constituents-snapshot`, `constituents-build` |
+| Index constituents → point-in-time universe | `data/constituents.py` `ConstituentStore` | `data/nse/constituents/<slug>/snapshots/<date>.csv`, `.../changes.csv` (= `changes_draft.csv` + reviewed `corrections.csv`); output `data/universes/<slug>-pit.csv` (NSE renames followed) | `algod constituents-snapshot`, `constituents-extract`, `constituents-apply`, `constituents-check`, `constituents-build` (`make data-universe`) |
 | Holidays before 2024 | `NSEArchive.derived_holidays` | from the `nse_ingests` log | `algod nse-holidays` |
 | Dhan close vs NSE official close | `data/index_close_check.py` | — | `algod index-close-check` |
 | Computed signals | `data/signal_store.py` `SignalStore` | `data/signals/<id>/v<n>.parquet`, registry table `signal_versions` | Python API |

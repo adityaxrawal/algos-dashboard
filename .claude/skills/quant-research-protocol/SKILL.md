@@ -40,11 +40,12 @@ Copy the thresholds from requirements §6 that apply, or state stricter ones. No
 
 ## While testing: the research ledger
 
-Append one row per run to `docs/research/ledger.md`:
-`date | prereg id | what changed | params tried (count) | window | result summary | kept/dropped`.
+`algod signal-test` appends one row per run to `docs/research/ledger.md` itself
+(`date | prereg | run | config | what changed | window | result | decision`; see the `signal-research` skill).
+Strategy backtests and anything run by hand get a row with the same columns, appended by hand.
 
 - The **number of trials** for Deflated Sharpe (`research/overfitting.py`) is the count of distinct configurations
-  in the ledger for that prereg id, not the count in the final optimiser run.
+  in the ledger for that prereg id (`ResearchLedger.trials`), not the count in the final optimiser run.
 - Changing a signal formula, a gate, the universe or the date range is a new trial. Record it.
 - Never delete a ledger row. A wrong row gets a correction row.
 

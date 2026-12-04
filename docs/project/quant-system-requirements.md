@@ -91,13 +91,13 @@ this conversation and must be confirmed against the code when the milestone star
 
 | ID | Requirement | State | Notes |
 |---|---|---|---|
-| QS-SIG-01 | Signal contract: a signal maps point-in-time data → a forecast per symbol per date, scaled to roughly ±1 (or a rank), with a declared horizon | ❌ | Lookahead-tested the same way plugins are |
-| QS-SIG-02 | Signal evaluation report: rank IC by period, IC t-stat, IC decay over horizons 1–20 days, quantile return spread, turnover, coverage, sector/size exposure | ❌ | Alphalens-style; generic code in `research/` |
-| QS-SIG-03 | Overlap: correlation of a new signal with all accepted signals | ❌ | > 0.7 → merge or reject |
-| QS-SIG-04 | Cost-aware evaluation: quantile spread net of the cost model for the implied turnover | ❌ | Uses `backtest/costs.py` |
-| QS-SIG-05 | Research ledger: every hypothesis and every test run recorded (date, data window, parameters tried, result), including failures | ❌ | Feeds the multiple-testing correction (number of trials for Deflated Sharpe) |
-| QS-SIG-06 | Accepted-signal register with version, rationale, evidence link, acceptance date | ❌ | A markdown table is enough to start |
-| QS-SIG-07 | Locked hold-out window that research code cannot read until the final test | 🟡 | M9 has hold-out; make it enforced for signal research too |
+| QS-SIG-01 | Signal contract: a signal maps point-in-time data → a forecast per symbol per date, scaled to roughly ±1 (or a rank), with a declared horizon | ✅ | Lookahead-tested the same way plugins are — done (M18): `research/signals.py`; every registered signal contract-tested |
+| QS-SIG-02 | Signal evaluation report: rank IC by period, IC t-stat, IC decay over horizons 1–20 days, quantile return spread, turnover, coverage, sector/size exposure | ✅ | Alphalens-style; generic code in `research/` — done (M18): `research/signal_eval.py` `evaluate` |
+| QS-SIG-03 | Overlap: correlation of a new signal with all accepted signals | ✅ | > 0.7 → merge or reject — done (M18): `overlap`; checked by `run_signal_test` |
+| QS-SIG-04 | Cost-aware evaluation: quantile spread net of the cost model for the implied turnover | ✅ | Uses `backtest/costs.py` — done (M18): `round_trip_cost` from `CostModel` |
+| QS-SIG-05 | Research ledger: every hypothesis and every test run recorded (date, data window, parameters tried, result), including failures | ✅ | Feeds the multiple-testing correction (number of trials for Deflated Sharpe) — done (M18): `research/ledger.py` → `docs/research/ledger.md` |
+| QS-SIG-06 | Accepted-signal register with version, rationale, evidence link, acceptance date | ✅ | A markdown table is enough to start — done (M18): `research/register.py` → `docs/research/signals.md` |
+| QS-SIG-07 | Locked hold-out window that research code cannot read until the final test | ✅ | M9 has hold-out; make it enforced for signal research too — done (M18): `research/holdout.py`; enforced in `run_signal_test` |
 
 ### 4.3 Sleeve strategies (roles: portfolio construction quant, options quant)
 

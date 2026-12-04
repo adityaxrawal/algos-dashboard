@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-04 · branch `dev` · backend 726 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-04 · branch `dev` · backend 773 tests, Vitest 32, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
@@ -14,7 +14,8 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M6 live trading, kill switch, first plugin | built and tested against the **fake Dhan only** |
 | M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
 | M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
-| M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; quant system track M18–M23 next — see [quant system requirements](quant-system-requirements.md) |
+| M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; NIFTY 500 change log reviewed 2011→ (see open item 7) |
+| **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — M19–M23 next, see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
