@@ -280,6 +280,7 @@ def _dates_in(pattern: re.Pattern, flat: str) -> list[date]:
     return out
 
 
+_TABLE_HEADER = re.compile(r"(company|scrip|security)\s+name")
 _NOT_A_ROW = ("place:", "date:", "press release", "sr. no", "india index services", "the following")
 
 
@@ -288,6 +289,7 @@ def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
     mode = None
     pending = ""  # a row whose company name wrapped: "15" / "Johnson Controls ... India" / "Ltd. JCHAC"
     wrapped = 0  # lines joined to the pending row; real wraps take at most 2
+    queued: list[str] = []  # headings ("being excluded"/"being included") whose table has not started yet
     for line in lines:
         low = line.strip().lower()
         if pending and ("being excluded" in low or "being included" in low or low.startswith(_NOT_A_ROW)):
@@ -302,12 +304,17 @@ def _table_rows(lines: list[str]) -> list[tuple[str, str, str]]:
                 pending = ""
             continue
         low = line.lower()
-        if "being excluded" in low:
-            mode = "remove"
-        elif "being included" in low:
-            mode = "add"
+        if "being excluded" in low or "being included" in low:
+            mode = "remove" if "being excluded" in low else "add"
+            queued.append(mode)
+        elif _TABLE_HEADER.search(low):
+            # Each table takes the next heading not yet used: older releases print both headings first and both
+            # tables after the page footer (ind_prs04022011).
+            if queued:
+                mode = queued.pop(0)
         elif low.strip().startswith(("note", "the above", "no exclusion", "no inclusion")):
             mode = None
+            queued.clear()
         elif mode and (m := _ROW.match(line)):
             out.append((mode, m.group(2), m.group(1)))
         elif mode and re.match(r"^\s*\d+\b(?!\))", line):

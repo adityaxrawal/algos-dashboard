@@ -294,3 +294,10 @@ def test_cli_draft_keeps_one_row_for_a_change_announced_twice(tmp_path, monkeypa
     cli.main(["constituents-extract", "nifty500", "--names", "Nifty 500"])
     rows = list(csv.DictReader((tmp_path / "nse" / "constituents" / "nifty500" / "changes_draft.csv").open()))
     assert [(r["symbol"], r["source"]) for r in rows] == [("IDFC", "ind_prs04102024.pdf"), ("EMCURE", "ind_prs04102024.pdf")]
+
+
+def test_tables_printed_after_both_headings_take_the_headings_in_order():
+    # ind_prs04022011: "being excluded:", "being included:", then Place/Date, then the two tables.
+    res = _x("ind_prs04022011")
+    assert {(c["action"], c["symbol"]) for c in res.changes} == {("remove", "HIMACHLFUT"), ("add", "RELMEDIA")}
+    assert {c["effective_date"] for c in res.changes} == {date(2011, 2, 8)}
