@@ -101,7 +101,7 @@ def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path, caplog)
 
         def get(self, url):
             self.calls.append(url)
-            return 200, (pdf if "04102024" in url else b"<html>not found</html>")
+            return 200, (pdf if url.endswith("ind_prs04102024.pdf") else b"<html>not found</html>")
 
     f = Fetch()
     caplog.set_level("INFO", logger="algo_dashboard.data.constituents")
@@ -111,7 +111,7 @@ def test_scan_keeps_pdfs_with_text_skips_soft_404s_and_resumes(tmp_path, caplog)
     assert "IDFC" in (tmp_path / "ind_prs04102024.txt").read_text()
     assert "press release 2024-10-04: pdf" in caplog.text  # progress is visible while it runs
     again = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
-    assert again["scanned"] == 0 and len(f.calls) == 3
+    assert again["scanned"] == 0 and len(f.calls) == 4  # 3 days + the one same-day suffix probe (_1, absent)
 
 
 def test_rows_whose_company_name_wraps_onto_next_lines_are_kept():
@@ -170,3 +170,45 @@ def test_voided_release_still_counts_for_the_indices_nse_excepted():
     text = (FIX / "ind_prs12032020.txt").read_text()
     res = extract_press_release_changes(text, ("NIFTY Bank", "Bank Nifty"), source="ind_prs12032020.pdf")
     assert {("remove", "YESBANK"), ("add", "BANDHANBNK")} <= {(c["action"], c["symbol"]) for c in res.changes}
+
+
+class _SuffixFetch:
+    """Serves the given file names as PDFs; everything else is the site's soft 404."""
+
+    def __init__(self, pdf: bytes, names: set[str]):
+        self.pdf, self.names, self.calls = pdf, names, []
+
+    def get(self, url):
+        self.calls.append(url.rsplit("/", 1)[-1])
+        return 200, (self.pdf if self.calls[-1] in self.names else b"<html>not found</html>")
+
+
+def test_scan_fetches_second_and_later_releases_of_the_same_day(tmp_path):
+    # NSE names a day's second release ind_prsDDMMYYYY_1.pdf (e.g. the Feb 2022 review is ind_prs24022022_1.pdf).
+    from algo_dashboard.clock import SimulatedClock
+    from algo_dashboard.data.constituents import scan_press_releases
+
+    pdf = (FIX / "ind_prs04102024.pdf").read_bytes()
+    f = _SuffixFetch(pdf, {"ind_prs04102024.pdf", "ind_prs04102024_1.pdf", "ind_prs04102024_2.pdf"})
+    res = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
+    assert res["pdfs"] == 3 and res["errors"] == 0
+    for name in ("ind_prs04102024", "ind_prs04102024_1", "ind_prs04102024_2"):
+        assert (tmp_path / f"{name}.pdf").exists() and (tmp_path / f"{name}.txt").exists()
+    assert "ind_prs04102024_3.pdf" in f.calls and "ind_prs04102024_4.pdf" not in f.calls  # stops at the first gap
+    assert "ind_prs05102024_1.pdf" not in f.calls and "ind_prs03102024_1.pdf" not in f.calls  # no release, no probe
+    n = len(f.calls)
+    scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
+    assert len(f.calls) == n  # resumes: nothing fetched again
+
+
+def test_scan_probes_suffixes_for_days_scanned_before_suffixes_were_known(tmp_path):
+    from algo_dashboard.clock import SimulatedClock
+    from algo_dashboard.data.constituents import scan_press_releases
+
+    pdf = (FIX / "ind_prs04102024.pdf").read_bytes()
+    (tmp_path / "ind_prs04102024.pdf").write_bytes(pdf)
+    (tmp_path / "scanned.txt").write_text("03102024\n04102024\n05102024\n")  # an older scan: base names only
+    f = _SuffixFetch(pdf, {"ind_prs04102024_1.pdf"})
+    res = scan_press_releases(tmp_path, date(2024, 10, 3), date(2024, 10, 5), fetcher=f, clock=SimulatedClock(), delay_s=0)
+    assert f.calls == ["ind_prs04102024_1.pdf", "ind_prs04102024_2.pdf"] and res["pdfs"] == 1
+    assert (tmp_path / "ind_prs04102024_1.txt").exists()

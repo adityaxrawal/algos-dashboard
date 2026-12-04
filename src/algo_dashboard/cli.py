@@ -28,6 +28,7 @@ import argparse
 import io
 import json
 import logging
+import re
 import sys
 from datetime import date, timedelta
 
@@ -318,7 +319,11 @@ def cmd_constituents_extract(args, settings: Settings) -> None:
         w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "source", "company"])
         w.writeheader()
         w.writerows({**c, "effective_date": c["effective_date"].isoformat()} for c in changes)
-    review.sort(key=lambda r: (r["source"][-8:-4], r["source"][-10:-8], r["source"][-12:-10]))
+    def _release_order(r: dict) -> tuple:  # ind_prsDDMMYYYY[_N].pdf -> (YYYY, MM, DD, N)
+        m = re.search(r"(\d{2})(\d{2})(\d{4})(?:_(\d+))?", r["source"])
+        return (m.group(3), m.group(2), m.group(1), int(m.group(4) or 0)) if m else ("", "", "", 0)
+
+    review.sort(key=_release_order)
     with (base / "review.csv").open("w", newline="") as fh:
         w = _csv.DictWriter(fh, fieldnames=["source", "note"])
         w.writeheader()

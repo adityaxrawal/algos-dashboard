@@ -339,6 +339,7 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
 log = logging.getLogger(__name__)
 
 PRESS_RELEASE_URL = "https://www.niftyindices.com/Press_Release/ind_prs{ddmmyyyy}.pdf"
+MAX_SAME_DAY_RELEASES = 9  # a day's later releases are ind_prsDDMMYYYY_1.pdf, _2, ... (seen up to _2)
 
 
 def scan_press_releases(
@@ -353,8 +354,11 @@ def scan_press_releases(
     """Fetch NSE Indices press releases ``ind_prsDDMMYYYY.pdf`` for every calendar day in [start, end], newest first.
 
     The site answers missing dates with 200 and an HTML page, so only bodies starting ``%PDF`` are kept, with their
-    extracted text next to them. Dates already scanned (``scanned.txt``) are skipped; network errors are retried on
-    the next run. One request per ``delay_s`` seconds.
+    extracted text next to them. A day with a release can have more: ``ind_prsDDMMYYYY_1.pdf``, ``_2``, ... (the
+    February 2022 and 2023 NIFTY 500 reviews are ``_1`` files); they are fetched until the first one missing.
+    ``scanned.txt`` records each day scanned (``DDMMYYYY``) and each day whose later releases were checked
+    (``DDMMYYYY+``), so a re-run skips both; network errors are retried on the next run. One request per ``delay_s``
+    seconds.
     """
     import pypdf
     import requests
@@ -368,32 +372,50 @@ def scan_press_releases(
     done_file = out / "scanned.txt"
     done = set(done_file.read_text().split()) if done_file.exists() else set()
     counts = {"scanned": 0, "pdfs": 0, "errors": 0}
+
+    def mark(entry: str) -> None:
+        with done_file.open("a") as fh:
+            fh.write(entry + "\n")
+
+    def fetch(name: str, d: date) -> bool | None:
+        """True: a PDF was saved as ``name``; False: no such release; None: network error."""
+        try:
+            _status, body = fetcher.get(PRESS_RELEASE_URL.replace("ind_prs{ddmmyyyy}", name))
+        except (requests.RequestException, OSError) as exc:
+            counts["errors"] += 1
+            log.warning("press release %s (%s): error %s (retried next run)", d, name, type(exc).__name__)
+            return None
+        finally:
+            if delay_s:
+                clock.sleep(delay_s)
+        if body[:4] != b"%PDF":
+            return False
+        (out / f"{name}.pdf").write_bytes(body)
+        try:
+            text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(body)).pages)
+        except Exception as exc:  # noqa: BLE001 - keep the PDF; flag the text for a human
+            text = f"<<text extraction failed: {exc}>>"
+        (out / f"{name}.txt").write_text(text)
+        counts["pdfs"] += 1
+        log.info("press release %s: pdf%s", d, name[len("ind_prs") + 8 :])
+        return True
+
     d = end
     while d >= start:
         key = d.strftime("%d%m%Y")
-        if key not in done:
-            try:
-                _status, body = fetcher.get(PRESS_RELEASE_URL.format(ddmmyyyy=key))
-            except (requests.RequestException, OSError) as exc:
-                counts["errors"] += 1
-                log.warning("press release %s: error %s (retried next run)", d, type(exc).__name__)
-            else:
-                if body[:4] == b"%PDF":
-                    (out / f"ind_prs{key}.pdf").write_bytes(body)
-                    try:
-                        text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(body)).pages)
-                    except Exception as exc:  # noqa: BLE001 - keep the PDF; flag the text for a human
-                        text = f"<<text extraction failed: {exc}>>"
-                    (out / f"ind_prs{key}.txt").write_text(text)
-                    counts["pdfs"] += 1
-                    log.info("press release %s: pdf", d)
-                with done_file.open("a") as fh:
-                    fh.write(key + "\n")
-                counts["scanned"] += 1
-                if d.day == 1:
-                    log.info("press releases: scanned back to %s (%d new PDFs this run)", d, counts["pdfs"])
-            if delay_s:
-                clock.sleep(delay_s)
+        if key not in done and fetch(f"ind_prs{key}", d) is not None:
+            mark(key)
+            counts["scanned"] += 1
+            if d.day == 1:
+                log.info("press releases: scanned back to %s (%d new PDFs this run)", d, counts["pdfs"])
+        if (out / f"ind_prs{key}.pdf").exists() and f"{key}+" not in done:
+            for n in range(1, MAX_SAME_DAY_RELEASES + 1):
+                got = fetch(f"ind_prs{key}_{n}", d)
+                if got is None:
+                    break
+                if not got:
+                    mark(f"{key}+")
+                    break
         d -= timedelta(days=1)
     return counts
 
