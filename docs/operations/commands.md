@@ -54,10 +54,11 @@ command runs.
   `make data-releases` at the same time (they call different servers), then `make data-check` when all three finish.
 - **Routine:** `make data-update` in the evening, or install the nightly job once (NSE files only):
   `.venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nse-nightly.plist`.
-- **After an index rebalance (March / September):** `make data-universe`, then review
-  `data/nse/constituents/nifty500/changes_draft.csv`, `review.csv` and `conflicts.csv`; save the reviewed file as
-  `changes.csv`, check it with `.venv/bin/algod constituents-check nifty500 --file changes.csv` (aim: no conflicts),
-  then run `.venv/bin/algod constituents-build nifty500 --from 2005-01-01`.
+- **After an index rebalance (March / September):** `make data-universe` (redrafts, applies `corrections.csv`,
+  checks `changes.csv`), then read the new rows of `data/nse/constituents/nifty500/review.csv` and `conflicts.csv`;
+  record each fix in `corrections.csv` (see the [runbook](runbook.md)), re-run
+  `.venv/bin/algod constituents-apply nifty500` and `.venv/bin/algod constituents-check nifty500 --file changes.csv`
+  (2 known conflicts as of 2026-12-04), then `.venv/bin/algod constituents-build nifty500 --from 2011-03-01`.
 
 ## Where things land
 

@@ -53,7 +53,7 @@ from secondary sources, flagged unverified.
 6. F&O in PAPER/LIVE is built (M16; fake Dhan only): contracts from the Dhan master, option-chain OI/IV, short-option margin, expiry exits. Not built: Greeks/payoff screens; auto-adopting a held contract that left the strike window after a restart. F&O reference data (lot sizes, expiry rules) can now be cross-checked against the Dhan master (F8 → FNO → VERIFY NOW) for CURRENT values; earlier history stays UNVERIFIED until confirmed against NSE circulars.
    (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
 
-7. **M17 research data — needs the owner.** (a) **Done 2026-12-04.** The full back-fill (`make data-nse`,
+7. **M17 research data.** (a) **Done 2026-12-04.** The full back-fill (`make data-nse`,
    `make data-dhan`, `make data-releases`) finished and `make data-check` ran (`data/reports/data-check-2026-12-04.txt`).
    Every NSE dataset has every weekday of its range attempted, no duplicate keys, and one error left:
    bhavcopy_legacy 1995-09-06, which NSE serves as an empty file. The 244 errors the back-fill left were 100 HTTP 403s
@@ -63,19 +63,28 @@ from secondary sources, flagged unverified.
    Official-close check against the real Dhan bars: NIFTY and BANKNIFTY 2012-06-01→2026-12-02, 3,564 days, 0 mismatches
    at 0.5 %; Dhan has 28 extra days (special sessions). Dhan: all 500 NIFTY 500 stocks + NIFTY, BANKNIFTY, INDIAVIX have
    daily (to the 2026-12-02 session) and 5-minute bars (2021-12 → 2026-12-03, Dhan's 5-year limit), no duplicate
-   timestamps. Press releases: every day 2005-01-01→2026-12-04 scanned, 0 errors, 1,180 PDFs; 15 have no extractable
-   text (probably scanned images), so changes in them must be read by hand.
-   (b) NIFTY 500 change log (re-drafted 2026-12-04 from all 1,180 releases, snapshot 2026-12-04):
-   `algod constituents-extract` drafted 905 changes (`changes_draft.csv`, 26 notes in `review.csv`) and
-   `algod constituents-check` reports 48 conflicts (`conflicts.csv`). The March 2020 review NSE voided on 2020-05-13
-   (releases 18-02, 12-03 and 19-03-2020) is skipped by the extractor (`VOIDED_RELEASES`; NIFTY 50 and NIFTY Bank
-   excepted, as NSE did) and noted in `review.csv`. 1 conflict is a garbled row (symbol "1", 2009-12-22). Pre-2018
-   releases yield only 19 changes (the extractor reads the 2018-on layout; 2016–2017 yield none), so history before
-   2018 is not usable from the draft. Without the garbled row and pre-2018 rows: 886 changes,
-   40 conflicts from 2018-04-02, 513 members at the start (13 removals missing). Of the 40, 2 are the IREDA/VGUARD
-   revocation of 2024-03-19; most of the rest are adds with no later removal (small caps that left, or renames not
-   in symbolchange.csv). Downloading every release did not reduce them: they are missing parses or renames, not
-   missing files. The owner reviews and saves `changes.csv`; until then universe history starts at the first snapshot.
+   timestamps. Press releases: every day 2005-01-01→2026-12-04 scanned, 0 errors, 1,180 PDFs; 17 have no extractable
+   text (scanned images); see (b).
+   (b) **NIFTY 500 change log — reviewed 2026-12-04, saved as `changes.csv`.** `constituents-extract` reads all
+   1,180 releases: the 2018-on layout and the 2011–2017 layouts (lettered and `A.` part headings, wrapped rows,
+   "effect from"/"close of" dates, tables printed after both headings), same-day `_N` releases, and skips the March
+   2020 review NSE voided (`VOIDED_RELEASES`). Draft: 1,671 changes from 2011-02-08. Releases before 2011 list company
+   names without symbols and are not used. The 17 image-only PDFs (2018–2024, `_N` copies included) were read by eye:
+   none changes NIFTY 500 (the 23 Aug 2021 review in that set was restated in full, as text, on 15 Sep 2021). The review is recorded in
+   `corrections.csv` (copy: `docs/reference/nifty500-corrections.csv`), each row with its release and reason: 3
+   revoked changes dropped (IREDA/VGUARD 2024-03, IDEA 2024-09), 83 added (Prism Johnson for IDEA; TATAMTRDVR
+   cancelled; 4 renames NSE's `symbolchange.csv` lacks: PHILIPCARB→PCBL, BURGERKING→RBA, WABCOINDIA→ZFCVINDIA; 2011–2014
+   releases whose tables have no symbols or whose text is garbled, symbols checked against that day's bhavcopy; and one
+   inferred: JINDALSAW back in from 2012-04-27, when it joined CNX 200). `algod constituents-apply nifty500` rebuilds
+   `changes.csv` (1,751 changes) from the draft and the corrections. `constituents-check`: 2 conflicts left, 500
+   members at 2011-02-08. **Open, not resolvable from the releases on file:** BALKRISIND was added 2012-09-28 and again
+   2015-09-28 with no exit between, and MUNJALSHOW was removed 2011-03-25 and again 2016-04-01 with no return between;
+   no 2011–2016 release we hold has the missing row (the archive has month gaps, e.g. Sep and Dec 2013). Effect:
+   BALKRISIND counts as a member 2012-09→2015-09 and MUNJALSHOW is absent 2011-03→2016-04.
+   `algod constituents-build nifty500 --from 2011-03-01` (now following NSE renames) gives `nifty500-pit`: 1,190
+   symbols, 0 inferred changes, 4 warnings (the 2 conflicts), 500–502 members on every date (NSE's own list has 501
+   today). 689 of those symbols have no Dhan daily bars (delisted or renamed; Dhan serves current listings only), so
+   survivorship-free backtests before 2021 need NSE bhavcopy prices for them.
    (c) Holidays 2021–2023 and four special closures (2024-01-22, 2024-05-20, 2024-11-20, 2026-01-15) were derived
    from the NSE archive on 2026-12-03, not read from circulars. 2022–2023 Muhurat sessions match Dhan bars; 2021 is unverified.
    (d) NSE served an Excel file for the 2022-08-08 bhavcopy; that day has no delivery data.

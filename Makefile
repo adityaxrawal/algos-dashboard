@@ -108,7 +108,7 @@ data-help:
 	@echo "make data-nse         NSE archives, full history from 1995 (resumes where it stopped)      ~10 h"
 	@echo "make data-dhan        Dhan prices: indices + NIFTY 500, daily (full) + 5-minute (5 years)  ~1-2 h"
 	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
-	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft + check the change log  ~1 min"
+	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
 	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
 	@echo "make data-everything  data-nse, data-dhan, data-releases one after another, then data-check"
 
@@ -155,7 +155,10 @@ data-universe:
 	  $(ALGOD) constituents-snapshot nifty500; \
 	  $(ALGOD) dhan-ids nifty500 > /dev/null; \
 	  $(ALGOD) constituents-extract nifty500 --names "Nifty 500" "CNX 500" "S&P CNX 500"; \
-	  $(ALGOD) constituents-check nifty500' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) constituents-check nifty500; \
+	  if [ -f data/nse/constituents/nifty500/corrections.csv ]; then \
+	    $(ALGOD) constituents-apply nifty500 && $(ALGOD) constituents-check nifty500 --file changes.csv; \
+	  fi' 2>&1 | tee -a $(LOG)
 
 data-check:
 	@mkdir -p data/reports

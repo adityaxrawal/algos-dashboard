@@ -1,0 +1,87 @@
+op,effective_date,symbol,action,source,note
+drop,2024-03-28,IREDA,add,ind_prs19032024.pdf,inclusion revoked (impact cost)
+drop,2024-03-28,VGUARD,remove,ind_prs19032024.pdf,exclusion revoked with IREDA's inclusion
+drop,2024-09-30,IDEA,remove,ind_prs25092024.pdf,exclusion revoked after impact cost recalculation
+add,2024-09-30,PRSMJOHNSN,remove,ind_prs25092024.pdf,excluded instead of IDEA
+add,2024-08-30,TATAMTRDVR,remove,ind_prs23082024_1.pdf,DVR shares cancelled; listed in prose
+add,2022-01-13,PHILIPCARB,remove,rename,PHILIPCARB->PCBL (ISIN INE602A01023; not in symbolchange.csv)
+add,2022-01-13,PCBL,add,rename,PHILIPCARB->PCBL (ISIN INE602A01023; not in symbolchange.csv)
+add,2022-02-17,BURGERKING,remove,rename,BURGERKING->RBA (ISIN INE07T201019; not in symbolchange.csv)
+add,2022-02-17,RBA,add,rename,BURGERKING->RBA (ISIN INE07T201019; not in symbolchange.csv)
+add,2011-05-03,TRIVENI,remove,ind_prs27042011.pdf,demerger; garbled text layer
+add,2011-05-03,PRESTIGE,add,ind_prs27042011.pdf,demerger; garbled text layer
+add,2011-12-07,IBREALEST,remove,ind_prs01122011.pdf,demerger; garbled text layer
+add,2011-12-07,JAIBALAJI,add,ind_prs01122011.pdf,demerger; garbled text layer
+add,2013-06-11,FUTUREVENT,remove,ind_prs06062013.pdf,amalgamation; table without symbols
+add,2013-06-11,JSWISPAT,remove,ind_prs06062013.pdf,amalgamation; table without symbols
+add,2013-06-11,INFRATEL,add,ind_prs06062013.pdf,table without symbols
+add,2013-06-11,DBCORP,add,ind_prs06062013.pdf,table without symbols
+add,2013-06-21,KSOILS,remove,ind_prs14062013.pdf,suspension; garbled text layer
+add,2013-06-21,3IINFOTECH,add,ind_prs14062013.pdf,garbled text layer
+add,2014-05-12,WYETH,remove,ind_prs25042014.pdf,scheme of arrangement; garbled text layer
+add,2014-05-12,MARICO,add,ind_prs25042014.pdf,garbled text layer
+add,2011-03-25,AGCNET,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,AJANTPHARM,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,ASIANELEC,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,BPL,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,DWARKESH,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,GOKEX,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,HMT,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,HOPFL,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,KOHINOOR,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,MAHINDUGIN,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,MIRZAINT,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,MUNJALSHOW,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,OMAXAUTO,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,PVP,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,RAMCOSYS,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,SAREGAMA,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,VISHALRET,remove,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,ADSL,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,BAJAJELEC,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,BGRENERGY,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,COREPROTEC,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,COX&KINGS,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,DELTACORP,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,EMAMILTD,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,JKTYRE,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,KEMROCK,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,OPTOCIRCUI,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,ORISSAMINE,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,PANTALOONR,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,PIPAVAVYD,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,SADBHAV,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,WHIRLPOOL,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,ZEEL,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2011-03-25,ZYDUSWELL,add,ind_prs10022011.pdf,semi-annual review; table without symbols
+add,2012-04-27,ADSL,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,BALAJITELE,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,DHAMPURSUG,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,INOXLEISUR,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,LAKSHMIEFL,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,NFL,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,NDTV,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,NELCO,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,PANACEABIO,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,PAPERPROD,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,STCINDIA,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,SURYAROSNI,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,TATAMETALI,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,WOCKPHARMA,remove,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,ALSTOMT&D,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,ARSHIYA,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,EROSMEDIA,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,ICRA,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,ICSA,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,KWALITY,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,LOVABLE,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,MUTHOOTFIN,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,PRAKASH,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,RAMKY,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,TDPOWERSYS,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,TECHNO,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,TREEHOUSE,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2012-04-27,WABCOINDIA,add,ind_prs14032012.pdf,semi-annual review; month lost in text layer
+add,2022-04-01,WABCOINDIA,remove,rename,WABCOINDIA->ZFCVINDIA (ISIN INE342J01019; not in symbolchange.csv)
+add,2022-04-01,ZFCVINDIA,add,rename,WABCOINDIA->ZFCVINDIA (ISIN INE342J01019; not in symbolchange.csv)
+add,2012-04-27,JINDALSAW,add,inferred,"no release found; joined CNX 200 effective 2012-04-27 (ind_prs14032012), and CNX 200 is a subset of CNX 500"
