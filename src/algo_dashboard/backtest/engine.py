@@ -62,6 +62,7 @@ class PendingOrder:
     bars_held: int = 0
     ref_price: float = 0.0  # fill price before slippage/spread, set when the order fills
     from_strategy: bool = False  # sent by the strategy (may be refused); engine-forced closes are never refused
+    group_size: int = 0  # legs in this order's leg group when it was queued (0 = not a leg)
 
 
 def _bump_day(skip_log: dict[str, dict[str, int]], ts, reason: str, count: int = 1) -> None:
@@ -398,10 +399,17 @@ class BacktestEngine:
                 daily_view = _daily_for(cached_daily_date, allowed)
             ctx = self._context(ts, _prefixes(allowed), visible_prices, bench_view, daily_view)
             intents = strategy.on_bar(ctx) or []
+            groups: dict[str, list[OrderIntent]] = {}
             for intent in intents:
                 if allowed is not None and intent.symbol not in allowed:
                     continue
-                self._queue(intent, ts, visible_prices.get(intent.symbol, 0.0))
+                group = _leg_group(intent)
+                if group:
+                    groups.setdefault(group, []).append(intent)
+                else:
+                    self._queue(intent, ts, visible_prices.get(intent.symbol, 0.0))
+            for legs in groups.values():
+                self._queue_group(legs, ts, visible_prices)
 
             equity_curve.append((ts, self._equity(last_prices)))
             invested_curve.append((ts, self._invested_capital()))
@@ -974,6 +982,23 @@ class BacktestEngine:
         self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst, from_strategy=True))
         self.order_log.append(_order_row(ts, intent, "queued", ""))
 
+    def _queue_group(self, legs: list[OrderIntent], ts: pd.Timestamp, prices: dict[str, float]) -> None:
+        """QS-STR-06: a leg group is queued whole or not at all. Buy legs (the hedges) go first, so they also fill first."""
+        legs = sorted(legs, key=lambda i: 0 if i.side == Side.BUY else 1)
+        mark = len(self.pending)
+        for i, leg in enumerate(legs):
+            self._queue(leg, ts, prices.get(leg.symbol, 0.0))
+            if len(self.pending) != mark + i + 1:  # this leg was refused: withdraw the ones already queued
+                for queued in self.pending[mark:]:
+                    self.order_log.append(_order_row(ts, queued.intent, "cancelled", f"leg group {_leg_group(leg)}: another leg was refused"))
+                del self.pending[mark:]
+                for later in legs[i + 1:]:
+                    self.order_log.append(_order_row(ts, later, "cancelled", f"leg group {_leg_group(leg)}: another leg was refused"))
+                self._bump_skip("multileg_rejected", ts)
+                return
+        for queued in self.pending[mark:]:
+            queued.group_size = len(legs)
+
     def _risk_approve(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float, lot_size: int) -> str | None:
         if self.risk is None:
             return None
@@ -999,7 +1024,8 @@ class BacktestEngine:
                 return 1
             return 2
 
-        ordered = sorted(self.pending, key=_priority)
+        grouped = [o for o in self.pending if _leg_group(o.intent)]
+        ordered = sorted([o for o in self.pending if not _leg_group(o.intent)], key=_priority)
         still: list[PendingOrder] = []
         closed_this_bar: set[str] = set()
         for order in ordered:
@@ -1042,7 +1068,69 @@ class BacktestEngine:
                 self.order_log.append(_order_row(ts, order.intent, "expired", ""))
             else:
                 still.append(order)
+        by_group: dict[str, list[PendingOrder]] = {}
+        for order in grouped:
+            by_group.setdefault(_leg_group(order.intent), []).append(order)
+        for legs in by_group.values():
+            still.extend(self._resolve_group(legs, ts, data, present_bars))
         self.pending = still
+
+    def _resolve_group(self, legs: list[PendingOrder], ts: pd.Timestamp, data: dict[str, pd.DataFrame],
+                       present_bars: dict[str, int] | None) -> list[PendingOrder]:
+        """Fill every leg on this bar or none; a leg refused while filling unwinds the legs already filled (same bar)."""
+        bars: dict[int, pd.Series] = {}
+        for i, order in enumerate(legs):
+            sym = order.intent.symbol
+            if present_bars is not None:
+                row = present_bars.get(sym)
+                if row is not None:
+                    bars[i] = data[sym].iloc[row]
+            elif ts in data[sym].index:
+                bars[i] = data[sym].loc[ts]
+        for order in legs:
+            order.bars_held += 1
+        group = _leg_group(legs[0].intent)
+        if len(legs) != legs[0].group_size:  # a forced close dropped a leg: never fill the rest of the group alone
+            for order in legs:
+                self.order_log.append(_order_row(ts, order.intent, "cancelled", f"leg group {group}: a leg was withdrawn"))
+            self._bump_skip("multileg_rejected", ts)
+            return []
+        expired = legs[0].bars_held > self.order_ttl_bars + self.fill.latency_bars
+        prices: list[float] = []
+        if len(bars) == len(legs) and legs[0].bars_held > self.fill.latency_bars:
+            for i, order in enumerate(legs):
+                want = order.intent.quantity
+                price = self._try_fill(order, bars[i], ts)
+                if price is None or not self._cap_participation(order, bars[i], ts) or order.intent.quantity != want:
+                    order.intent = replace(order.intent, quantity=want)
+                    prices = []
+                    break
+                prices.append(price)
+        if not prices:
+            if expired:
+                for order in legs:
+                    self.order_log.append(_order_row(ts, order.intent, "expired", f"leg group {group}: not every leg could fill on one bar"))
+                return []
+            return legs
+        done: list[tuple[PendingOrder, int]] = []
+        for i, (order, price) in enumerate(zip(legs, prices, strict=True)):
+            if self._apply_fill(order, price, ts):
+                done.append((order, i))
+                continue
+            for filled, j in reversed(done):  # unwind: trade each filled leg back at this bar
+                back = OrderIntent(symbol=filled.intent.symbol, side=Side.SELL if filled.intent.side == Side.BUY else Side.BUY,
+                                   quantity=filled.intent.quantity, order_type=OrderType.MARKET, product=filled.intent.product,
+                                   tag=filled.intent.tag, reason=f"leg group {group} unwound", meta=dict(filled.intent.meta or {}))
+                unwind = PendingOrder(intent=back, emitted_at=ts, instrument=filled.instrument)
+                bar = bars[j]
+                fill_price = self._try_fill(unwind, pd.Series({"open": float(bar["close"]) if self.fill.fill_price == "close" else float(bar["open"]),
+                                                               "high": float(bar["high"]), "low": float(bar["low"]), "close": float(bar["close"])}), ts)
+                self._apply_fill(unwind, fill_price if fill_price is not None else float(bar["open"]), ts)
+            for later in legs[i + 1:]:
+                self.order_log.append(_order_row(ts, later.intent, "cancelled", f"leg group {group}: another leg was refused"))
+            self._bump_skip("multileg_unwound", ts)
+            break
+        return []
 
     def _extra_slip_pct(self, symbol: str, bar: pd.Series) -> float:
         """Half-spread + vol-scaled slippage (prior 20 bars only, so never uses the fill bar's range)."""
@@ -1123,7 +1211,8 @@ class BacktestEngine:
             return self._slip(order, raw, side.value, tick, extra)
         return None
 
-    def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp, cost_breakdown: dict[str, float] | None = None) -> None:
+    def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp, cost_breakdown: dict[str, float] | None = None) -> bool:
+        """Apply one fill; False when it was refused (capital/margin) and nothing changed."""
         intent = order.intent
         sym = intent.symbol
         inst = order.instrument
@@ -1158,7 +1247,7 @@ class BacktestEngine:
                 self._bump_skip("rejected_margin", ts)
                 self._rejected_count += 1
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
-                return
+                return False
             self.cash += acc.cash_delta
             self._register_bracket(sym, intent, acc.new_avg_price, acc.new_qty, ts)
             if opens_short_option:
@@ -1197,7 +1286,7 @@ class BacktestEngine:
             # so an underfunded flip is rejected atomically (no negative cash).
             if acc.reversed_side and self.cash + acc.cash_delta < 0:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
-                return
+                return False
             # QS-STR-09: selling a long option that covers a short moves that short back towards naked margin
             rerate: dict[str, float] = {}
             extra_margin = 0.0
@@ -1209,7 +1298,7 @@ class BacktestEngine:
                     self._bump_skip("rejected_margin", ts)
                     self._rejected_count += 1
                     self.order_log.append(_order_row(ts, intent, "rejected", "closing this hedge needs more margin for the short it covers"))
-                    return
+                    return False
             avg = pos.avg_price
             self.cash += acc.cash_delta - extra_margin
             for s_sym, r in rerate.items():
@@ -1302,6 +1391,7 @@ class BacktestEngine:
                 **meta_cols,
             }
         )
+        return True
 
     def _force_close(self, ts: pd.Timestamp, last_prices: dict[str, float]) -> None:
         for sym, pos in list(self.positions.items()):
@@ -1326,6 +1416,11 @@ class BacktestEngine:
             order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
             fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts)
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+
+
+def _leg_group(intent: OrderIntent) -> str:
+    """Leg-group id from `meta["leg_group"]` ('' = an ordinary single order)."""
+    return str((intent.meta or {}).get("leg_group") or "")
 
 
 def _meta_cols(meta: dict) -> dict:

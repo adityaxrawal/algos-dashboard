@@ -340,3 +340,92 @@ def test_closing_the_hedge_first_moves_cash_into_the_shorts_margin_or_is_refused
     _, _, tight, *_ = _spread_run(plan, capital=20_000.0)
     rejected = tight.orders[(tight.orders["status"] == "rejected") & (tight.orders["symbol"] == lo)]
     assert len(rejected) == 1 and "hedge" in rejected.iloc[0]["reason"]
+
+
+# ---- QS-STR-06: atomic multi-leg orders ----------------------------------------------------------------------------
+
+
+class Legs(Strategy):
+    """Sends {n: [(symbol, side, qty), ...]} on bar n as ONE leg group (meta leg_group), in the order given."""
+
+    name = "m19-legs"
+
+    def __init__(self, plan):
+        self.plan, self.n = plan, 0
+
+    def on_bar(self, ctx):
+        self.n += 1
+        return [OrderIntent(s, side, q, product=ProductType.MARGIN, tag=f"g{self.n}-{s}", reason="legs", meta={"leg_group": f"g{self.n}"})
+                for s, side, q in self.plan.get(self.n, [])]
+
+
+def _legs_run(plan, capital=CAP, drop=None, allow_shorts=True):
+    lo, hi, ce = _opt(24_000, "PE", expiry=FAR), _opt(24_100, "PE", expiry=FAR), _opt(25_000, "CE", expiry=FAR)
+    days = ("2024-06-25", "2024-06-26", "2024-06-27")
+    data = {lo.symbol: _bars(40.0, 25_000.0, days), hi.symbol: _bars(60.0, 25_000.0, days), ce.symbol: _bars(120.0, 25_000.0, days)}
+    for sym, i in (drop or []):
+        data[sym] = data[sym].drop(data[sym].index[i])
+    eng = BacktestEngine({i.symbol: i for i in (lo, hi, ce)}, CostModel(slippage_pct=0.0), starting_capital=capital,
+                         allow_short_options=allow_shorts, allow_overnight=True, short_option_margin_pct=0.15)
+    return eng.run(Legs(plan), data), lo.symbol, hi.symbol, ce.symbol
+
+
+LO, HI, CE = (_opt(24_000, "PE", expiry=FAR).symbol, _opt(24_100, "PE", expiry=FAR).symbol, _opt(25_000, "CE", expiry=FAR).symbol)
+
+
+def test_a_leg_group_fills_together_with_the_hedge_leg_first():
+    # sent short-first; the engine buys the hedge first, so the short gets spread margin and fits in 20,000
+    res, *_ = _legs_run({1: [(HI, Side.SELL, 25), (LO, Side.BUY, 25)]}, capital=20_000.0)
+    first = res.fills.iloc[:2]
+    assert list(first["symbol"]) == [LO, HI] and list(first["side"]) == ["BUY", "SELL"]
+    assert first["ts"].nunique() == 1
+    assert res.skipped_trades.get("hedged_short_option_entries") == 1
+
+
+def test_if_any_leg_is_refused_when_sent_no_leg_is_queued():
+    res, *_ = _legs_run({1: [(LO, Side.BUY, 25), (HI, Side.SELL, 25)]}, allow_shorts=False)
+    assert res.fills.empty
+    assert res.skipped_trades.get("multileg_rejected") == 1
+    lo_rows = res.orders[res.orders["symbol"] == LO]
+    assert list(lo_rows["status"]) == ["queued", "cancelled"]  # queued, then withdrawn when the short was refused
+
+
+def test_legs_wait_for_a_bar_on_which_every_leg_can_fill():
+    res, *_ = _legs_run({1: [(LO, Side.BUY, 25), (HI, Side.SELL, 25)]}, drop=[(HI, 1)])  # HI has no bar 2
+    first = res.fills.iloc[:2]
+    bar3 = _bars(1.0, 1.0, ("2024-06-25",)).index[2]
+    assert first["ts"].nunique() == 1 and first["ts"].iloc[0] == bar3  # neither leg filled on bar 2
+
+
+def test_a_leg_that_fails_at_fill_time_unwinds_the_legs_already_filled():
+    # the long put is affordable, the naked short call (93,750 margin) is not: the put is bought and sold back on the same bar
+    res, *_ = _legs_run({1: [(LO, Side.BUY, 25), (CE, Side.SELL, 25)]}, capital=20_000.0)
+    assert res.skipped_trades.get("multileg_unwound") == 1
+    put = res.fills[res.fills["symbol"] == LO]
+    assert list(put["side"]) == ["BUY", "SELL"] and put["ts"].nunique() == 1
+    assert CE not in set(res.fills["symbol"])
+    assert not any(p.is_open for p in res.final_positions.values())
+
+
+def test_paper_and_live_send_a_groups_buy_legs_first_and_leave_other_intents_in_place():
+    from algo_dashboard.execution.runner import hedges_first
+
+    g = {"leg_group": "g1"}
+    a = OrderIntent("A", Side.SELL, 1)
+    s1, b1 = OrderIntent("S1", Side.SELL, 1, meta=g), OrderIntent("B1", Side.BUY, 1, meta=g)
+    z = OrderIntent("Z", Side.BUY, 1)
+    s2, b2 = OrderIntent("S2", Side.SELL, 1, meta={"leg_group": "g2"}), OrderIntent("B2", Side.BUY, 1, meta={"leg_group": "g2"})
+    assert [i.symbol for i in hedges_first([a, s1, z, b1, s2, b2])] == ["A", "B1", "Z", "S1", "B2", "S2"]
+
+
+def test_a_group_that_loses_a_leg_is_cancelled_whole():
+    from algo_dashboard.backtest.engine import PendingOrder
+
+    eng = BacktestEngine({i.symbol: i for i in (_opt(24_000, "PE", expiry=FAR), _opt(24_100, "PE", expiry=FAR))},
+                         CostModel(slippage_pct=0.0), starting_capital=CAP, allow_short_options=True)
+    g = {"leg_group": "g"}
+    only = PendingOrder(intent=OrderIntent(LO, Side.BUY, 25, meta=g), emitted_at=pd.Timestamp("2024-06-25", tz="Asia/Kolkata"),
+                        instrument=eng.instruments[LO], from_strategy=True, group_size=2)  # its sibling was dropped
+    bars = _bars(40.0, 25_000.0, ("2024-06-25",))
+    assert eng._resolve_group([only], bars.index[1], {LO: bars}, {LO: 1}) == []
+    assert eng.fill_log == [] and eng._diagnostics.get("multileg_rejected") == 1

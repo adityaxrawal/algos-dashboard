@@ -96,6 +96,9 @@ same contract symbols (`NIFTY-08DEC2026-25700-CE`), so a plugin needs no mode-sp
   is never dropped before it expires.
 - Contract bars carry `spot` always and `oi`/`iv` once Dhan's option-chain poll (1 request / 3 s, run by the feed) has the strike — treat `oi`/`iv` as optional,
   and `delta`/`by_delta` too (they need `iv`).
+- **Spreads:** give every leg the same `meta={"leg_group": "<id>"}`. A backtest fills the group all-or-none, hedge (BUY) legs first, and unwinds
+  filled legs if one is refused; paper/live only send the BUY legs first, one order at a time (no unwind yet). Buy the hedge first anyway: only a
+  short entered after its long gets the spread margin.
 - Opening a **short option** needs `allow_shorts`; paper reserves `short_option_margin_pct` of the underlying (the backtest's rule), live asks Dhan's margin
   calculator before each entry. Index options are closed `index_expiry_exit_days` trading days before expiry (0 = on expiry day at the square-off time);
   stock F&O is closed before expiry as always — nothing is ever left to settle.

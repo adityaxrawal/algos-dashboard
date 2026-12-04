@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-05 · branch `dev` · backend 797 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-05 · branch `feat/m19-fno-engine` · backend 825 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
@@ -15,7 +15,8 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
 | M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
 | M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; NIFTY 500 change log reviewed 2011→ (see open item 7) |
-| **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — M19–M23 next, see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
+| **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
+| **M19 F&O engine correctness** (settlement at NSE's official close + exercise STT, option spread in ticks, delta on `ctx.contracts`, hedged-spread margin, atomic leg groups) | done for **backtests** and tested (`test_m19_fno_engine.py`); open item 8 — M20–M23 next |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
@@ -114,6 +115,17 @@ from secondary sources, flagged unverified.
      where NSE moved < 15 %): 192 → 3, the 3 being real undetectable bonuses/rights where Dhan is right. Moves
      > 50 % within a year of membership are all real (YESBANK 2020, DHFL 2018, Jet Airways 2019, ...).
    - Idempotent (a second run changes nothing); originals kept in `data/backups/daily-2026-12-04/`.
+
+8. **M19 F&O engine (2026-12-05).** Backtest-only parts, and what was not checked:
+   - **Settlement** uses the NSE `index_close` archive (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50 mapped, old names included). Exercise STT is
+     0.15 % of intrinsic per the owner spec — the rate's primary circular is unread, like the other F&O STT rates (item 3). Dhan's ₹20 per
+     exercised/assigned option is not modelled.
+   - **Option spread** default of 2 ticks is a judgement call, not measured: check it against real bid-ask before trusting cheap-option results.
+   - **Hedged margin** is a worst-case approximation (strike gap), not SPAN; a hedge bought after the short gives no benefit.
+   - **Leg groups** are all-or-none with unwind in backtests only. Paper/live send a group's BUY legs first, one order at a time; a live
+     partial failure leaves the filled legs open for the strategy to handle.
+   - **Expiry-day gaps on real data** (open question 2 of the requirements) not checked: no expired-option history is cached yet; a backtest
+     that fetches it reports `expiry_day_bars_missing` in its warnings.
 
 ## Known caveats
 

@@ -50,6 +50,22 @@ MARKET_OPEN = dtime(9, 15)
 MARKET_CLOSE = dtime(15, 30)
 
 
+def hedges_first(intents: list[OrderIntent]) -> list[OrderIntent]:
+    """Within each leg group (`meta["leg_group"]`, QS-STR-06) send BUY legs before SELL legs, keeping every other
+    intent where it was. Paper/live send legs one by one: there is no all-or-none or unwind here yet (backtest only)."""
+    out = list(intents)
+    slots: dict[str, list[int]] = {}
+    for i, intent in enumerate(out):
+        group = str((intent.meta or {}).get("leg_group") or "")
+        if group:
+            slots.setdefault(group, []).append(i)
+    for idxs in slots.values():
+        legs = sorted((out[i] for i in idxs), key=lambda x: 0 if x.side == Side.BUY else 1)
+        for i, leg in zip(idxs, legs, strict=True):
+            out[i] = leg
+    return out
+
+
 @dataclass
 class LoopConfig:
     strategy_name: str = "strategy"
@@ -632,7 +648,7 @@ class TradingLoop:
             self._write_heartbeat("holiday")
             return
         ctx = self._context(bar_ts)
-        intents = self.strategy.on_bar(ctx) or []
+        intents = hedges_first(self.strategy.on_bar(ctx) or [])
         for intent in intents:
             if self._paused:
                 pos = self.portfolio.positions.get(intent.symbol)

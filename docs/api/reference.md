@@ -489,6 +489,9 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
   one short only. Enter the hedge first: a hedge bought after the short does not lower its margin. Selling the hedge first moves the short back to naked
   margin; a strategy order to do so is refused (`rejected_margin`) if cash cannot cover the difference. **Live/paper entries** are checked against Dhan's
   margin calculator before the order is sent (risk-reducing orders are never blocked; if the calculator is unreachable the entry is refused).
+- **Multi-leg orders (QS-STR-06):** intents sharing `meta["leg_group"]` are one order. Backtest: queued whole or not at all (`multileg_rejected`), BUY legs
+  (hedges) first, filled on one bar on which every leg can fill (otherwise all wait; all expire together), and if a leg is refused while filling the legs
+  already filled are traded back on that bar (`multileg_unwound`). Paper/live only send a group's BUY legs first — no all-or-none or unwind there yet.
 - **Option fills** pay half of `option_spread_ticks` (the full bid-ask spread, whole ticks, default 2; half of an odd spread rounds up) instead of
   the % slippage; a sell never fills below one tick. Futures keep the % slippage.
 - **Expiry:** index F&O held into expiry (`index_expiry_exit_days` = 0) is **cash-settled**, not traded: at its intrinsic value (futures: the index
