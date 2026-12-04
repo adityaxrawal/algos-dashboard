@@ -89,6 +89,17 @@ from secondary sources, flagged unverified.
    (c) Holidays 2021–2023 and four special closures (2024-01-22, 2024-05-20, 2024-11-20, 2026-01-15) were derived
    from the NSE archive on 2026-12-03, not read from circulars. 2022–2023 Muhurat sessions match Dhan bars; 2021 is unverified.
    (d) NSE served an Excel file for the 2022-08-08 bhavcopy; that day has no delivery data.
+   (e) **Re-verified 2026-12-04 (evening).** `make data-check`: every weekday of every NSE dataset's range attempted,
+   0 errors except the empty 1995-09-06 file; close check 3,581 days, 0 mismatches. Fixed today: (1) `fetch-history`
+   replaced daily files instead of topping them up, so `make data-update` cut 118 histories (NIFTY, BANKNIFTY,
+   INDIAVIX, stocks A–C) to 5 bars; it now appends (full re-fetch if Dhan re-adjusted the overlap) and the 118 were
+   re-fetched in full. All 504 daily series end 2026-12-03, all 504 five-minute series 2026-12-04, no duplicates, no
+   bad OHLC. (2) NSE archives skipped weekend sessions: 43 found (16 from Dhan's index bars 2012–2026, 27 by probing
+   NSE 1995–2012, e.g. Budget Saturdays, Muhurat Sundays, the 2010-05-16 gold-ETF session) and stored for every
+   dataset; archive ranges now include the calendar's weekend special sessions. **Source gaps that stay:** NSE has
+   no index-close file for 12 trading days 2013–2016 (Dhan has them); Dhan lacks 286 symbol-days on which NSE shows
+   trades (FACT 158 in 2002–03, AARTIIND 86, ANANTRAJ 12, CANBK 8 weekend sessions, 22 others); the 2 duplicate
+   index_close keys are in NSE's files (2014-09-15 GSEC10 repeated; 2013-02-08 two indices both named "CNX Alpha").
 
 ## Known caveats
 

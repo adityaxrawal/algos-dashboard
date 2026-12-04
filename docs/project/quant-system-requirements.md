@@ -78,12 +78,12 @@ this conversation and must be confirmed against the code when the milestone star
 | ID | Requirement | State | Notes |
 |---|---|---|---|
 | QS-DATA-01 | Daily and 1-min OHLCV for equities and NIFTY from Dhan, cached | ✅ | M1; Dhan intraday = last 5 years, active instruments only |
-| QS-DATA-02 | Point-in-time universe (no survivorship) | 🟡 | M17: universe rebuilt from constituent snapshots + change log (`constituents-build`), which lists members with no bars. **Delisted names still have no Dhan history**; the change log must be typed in from NSE press releases |
+| QS-DATA-02 | Point-in-time universe (no survivorship) | 🟡 | M17: NIFTY 500 membership is point-in-time from 2011 (`changes.csv` reviewed 2026-12-04, 2 conflicts open; `constituents-build` follows renames). **Open: prices.** ~520 past members (delisted or renamed) have no Dhan history; their daily prices must come from NSE bhavcopy, adjusted for corporate actions, before backtests are survivorship-free |
 | QS-DATA-03 | Corporate actions / adjusted prices | ✅ | Dhan prices adjusted; volume fixed in M11; dividend adjustment untested |
 | QS-DATA-04 | Expired NIFTY options 1-min with IV/OI/spot (ATM±10, weekly, Dec 2021→) | ✅ | M12 `/charts/rollingoption`; **expiry-day bars missing** for 2026-11-24 — gap check required |
 | QS-DATA-05 | India VIX daily history | ✅ | M17: `fetch-history` IDX_I id 21 into the bar store (round-trip test); fetch command in the runbook |
 | QS-DATA-06 | NSE public archives: daily bhavcopy with **delivery %**, index constituent changes, F&O ban list, participant-wise OI, holiday calendar before 2024 | ✅ | M17: `data/nse_archives.py`, `data/constituents.py`; raw kept with SHA-256, `available_at` per row; holidays derived from the bhavcopy archive |
-| QS-DATA-07 | Official NIFTY closing index value for expiry settlement | 🟡 | M17: NSE official close stored (`index_close`) and `index-close-check` compares it with Dhan; **not yet run against real Dhan bars** |
+| QS-DATA-07 | Official NIFTY closing index value for expiry settlement | ✅ | M17: NSE official close stored (`index_close`); `index-close-check` against real Dhan bars 2012-06→2026-12: NIFTY and BANKNIFTY 0 mismatches at 0.5 % (3,564 days). NSE has no index-close file for 12 trading days 2013–2016 (Dhan has them) |
 | QS-DATA-08 | Signal store: computed signal values per (date, symbol, signal id, version), point-in-time | ✅ | M17: `data/signal_store.py`, registry v17 | Needed so signals are computed once, versioned and re-used by research and strategies |
 | QS-DATA-09 | Data-quality report per dataset (gaps, stale bars, duplicates, outliers) | ✅ | M1 for bars; M17 `nse-report` per NSE dataset (status counts, days not attempted, duplicates, sanity violations) |
 
