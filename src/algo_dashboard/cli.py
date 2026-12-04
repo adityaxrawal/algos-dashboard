@@ -15,6 +15,8 @@ Commands:
   constituents-check     Replay a change log from the latest snapshot; write conflicts.csv
   constituents-extract   Draft an index change log from NSE Indices press releases (for review)
   constituents-apply     Write changes.csv from the draft plus the reviewed corrections.csv
+  signal-test     Test a registered signal (IC, decay, spread net of costs, overlap); records the run in the ledger
+  signal-accept   Add a signal to the accepted-signal register from its passing research report
   index-close-check      Compare Dhan's daily index close with NSE's official close
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -291,6 +293,92 @@ def cmd_constituents_apply(args, settings: Settings) -> None:
     out.to_csv(base / "changes.csv", index=False)
     print(json.dumps({"index": args.index, "changes": len(out), "dropped": len(drops), "added": len(adds),
                       "stale": stale, "file": str(base / "changes.csv")}, indent=2))
+
+
+def cmd_signal_test(args, settings: Settings) -> None:
+    """Research run (default) or the one final hold-out run of a registered signal over a point-in-time universe."""
+    from pathlib import Path as _Path
+
+    import pandas as pd
+
+    from .clock import RealClock
+    from .data.store import BarStore
+    from .research import signals as sg
+    from .research.holdout import Holdout
+    from .research.ledger import ResearchLedger
+    from .research.panel import load_daily_panel
+    from .research.register import SignalRegister
+    from .research.signal_eval import run_signal_test
+    from .services.universes import load_point_in_time
+
+    sg.discover()
+    cls = sg.get(args.signal)
+    if cls is None:
+        raise SystemExit(f"unknown signal {args.signal!r}; registered: {', '.join(sg.ids()) or 'none'}")
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else RealClock().today_ist()
+    loaded = load_daily_panel(BarStore(settings.data_dir), load_point_in_time(settings.data_dir, args.universe),
+                              start, end)
+    if loaded.panel["close"].empty:
+        raise SystemExit(f"no daily bars for any member of {args.universe} between {start} and {end}")
+    holdout = (Holdout(date.fromisoformat(args.holdout_start)) if args.holdout_start
+               else Holdout.last_months(loaded.panel["close"].index, 12))
+    research = _Path(args.research_dir)
+    ledger = ResearchLedger(research / "ledger.md")
+    res = run_signal_test(
+        cls(), loaded.panel, prereg=args.prereg, ledger=ledger, register=SignalRegister(research / "signals.md"),
+        holdout=holdout, reports_dir=research / "reports", final=args.final, what_changed=args.what_changed,
+        universe=loaded.universe, params={"universe": args.universe, "from": str(start), "to": str(end)},
+    )
+    rep = res.report
+
+    def num(x):
+        return None if x is None or pd.isna(x) else round(float(x), 6)
+
+    print(json.dumps({
+        "signal": args.signal, "prereg": args.prereg, "run": "final" if args.final else "research",
+        "holdout_start": holdout.start.isoformat(),
+        "window": {"start": rep.window_start.date().isoformat(), "end": rep.window_end.date().isoformat()},
+        "ic_mean": num(rep.ic_mean), "t_stat": num(rep.t_stat), "half_life": num(rep.half_life),
+        "folds_same_sign": num(rep.folds_same_sign), "net_spread": num(rep.net_spread), "turnover": num(rep.turnover),
+        "coverage": num(rep.coverage), "overlaps": res.overlaps, "passed": res.verdict.passed,
+        "failures": res.verdict.failures, "trials": ledger.trials(args.prereg),
+        "missing_history": loaded.missing, "report": str(res.report_path.relative_to(research)),
+    }, indent=2))
+
+
+def cmd_signal_accept(args, settings: Settings) -> None:
+    """Owner's decision: register a signal whose research report (written by signal-test) passed §6.1."""
+    from pathlib import Path as _Path
+
+    from .research import signals as sg
+    from .research.register import SignalRegister
+    from .research.signal_eval import Verdict
+
+    research = _Path(args.research_dir)
+    report = _Path(args.report)
+    text = report.read_text(encoding="utf-8") if report.exists() else ""
+    head = re.match(r"# \S+ run \d+: (\S+) v(\d+) \((research|final)\)", text)
+    if not head:
+        raise SystemExit(f"{report} is not a signal-test report")
+    sid, version, run = head.group(1), int(head.group(2)), head.group(3)
+    if run != "research":
+        raise SystemExit("acceptance is judged on a research-window run (§6.1), not the final hold-out run")
+    if "## Verdict (requirements §6.1): PASS" not in text:
+        raise SystemExit(f"{report.name} did not pass §6.1; it cannot be accepted")
+    sg.discover()
+    cls = sg.get(sid)
+    if cls is None or cls.spec.version != version:
+        raise SystemExit(f"{sid} v{version} is not the registered version of that signal")
+    try:
+        evidence = str(report.resolve().relative_to(research.resolve()))
+    except ValueError:
+        evidence = str(report)
+    try:
+        SignalRegister(research / "signals.md").accept(cls.spec, evidence=evidence, verdict=Verdict(True, []))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps({"accepted": sid, "version": version, "evidence": evidence}, indent=2))
 
 
 def _symbol_changes(settings: Settings) -> list:
@@ -575,6 +663,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("constituents-apply", help="write changes.csv from changes_draft.csv plus corrections.csv")
     p.add_argument("index", help="constituent slug, e.g. nifty500")
     p.set_defaults(func=cmd_constituents_apply)
+
+    p = sub.add_parser("signal-test", help="test a registered signal; every run is recorded in the research ledger")
+    p.add_argument("signal", help="registered signal id (see strategies/_shared/signals)")
+    p.add_argument("--prereg", required=True, help="pre-registration id (docs/research/prereg/<id>.md)")
+    p.add_argument("--universe", required=True, help="point-in-time universe name, e.g. nifty500-pit")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--holdout-start", default=None, help="first locked date (default: the last 12 months)")
+    p.add_argument("--final", action="store_true", help="the one final run on the hold-out (refused if done)")
+    p.add_argument("--what-changed", default="", help="ledger note: what differs from the previous run")
+    p.add_argument("--research-dir", default="docs/research", help="ledger, register and reports folder")
+    p.set_defaults(func=cmd_signal_test)
+
+    p = sub.add_parser("signal-accept", help="add a signal to the register from its passing research report")
+    p.add_argument("report", help="report written by signal-test (docs/research/reports/...)")
+    p.add_argument("--research-dir", default="docs/research", help="folder holding signals.md")
+    p.set_defaults(func=cmd_signal_accept)
 
     p = sub.add_parser("constituents-extract", help="draft an index change log from stored NSE Indices press releases")
     p.add_argument("index", help="constituent slug, e.g. nifty500")

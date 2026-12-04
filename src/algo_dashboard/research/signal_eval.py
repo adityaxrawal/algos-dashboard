@@ -1,0 +1,339 @@
+"""Signal evaluation (QS-SIG-02..04) and the enforced research path (QS-SIG-05..07).
+
+Accepts any forecast frame (dates × symbols); never names a signal or strategy (D7).
+
+- **Rank IC**: per date, the Spearman correlation across symbols between the forecast at *t* and the return from
+  the close of *t* to the close of *t + horizon*. The t-stat uses every ``horizon``-th date only, because returns over
+  overlapping windows are not independent.
+- **Decay**: mean IC of the forecast at *t* against the one-day return *k* days later, k = 0..n−1. Half-life = the
+  first k at which it is at most half of k = 0 (censored at n when it never is).
+- **Quantile spread**: on every ``horizon``-th date, mean forward return of the top quantile minus the bottom one.
+- **Turnover**: share of each extreme quantile's names replaced at each rebalance (mean of the two legs).
+- **Net spread**: spread − 2 × turnover × round-trip cost; the cost comes from ``backtest/costs.py``.
+- **Overlap**: mean per-date rank correlation with another forecast.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ..backtest.costs import CostModel
+from ..types import ProductType, Segment
+from . import signals as sg
+from .holdout import Holdout
+from .ledger import ResearchLedger
+from .register import SignalRegister
+
+CNC = ProductType.CNC
+NSE_EQ = Segment.NSE_EQ
+
+# Requirements §6.1 (pre-registered; changing one is a ledger event).
+MIN_T_STAT = 3.0
+MIN_FOLDS_SAME_SIGN = 0.6
+MAX_OVERLAP = 0.7
+
+
+def forward_returns(close: pd.DataFrame, horizon: int) -> pd.DataFrame:
+    return close.shift(-horizon) / close - 1.0
+
+
+def _row_spearman(a: pd.DataFrame, b: pd.DataFrame, min_names: int) -> pd.Series:
+    a, b = a.align(b, join="inner")
+    both = a.notna() & b.notna()
+    ra = a.where(both).rank(axis=1)
+    rb = b.where(both).rank(axis=1)
+    ra = ra.sub(ra.mean(axis=1), axis=0)
+    rb = rb.sub(rb.mean(axis=1), axis=0)
+    num = (ra * rb).sum(axis=1)
+    den = np.sqrt((ra**2).sum(axis=1) * (rb**2).sum(axis=1))
+    out = num / den.replace(0.0, np.nan)
+    out[both.sum(axis=1) < min_names] = np.nan
+    return out.dropna()
+
+
+def rank_ic(signal: pd.DataFrame, fwd: pd.DataFrame, min_names: int = 5) -> pd.Series:
+    """Per-date rank IC on dates with at least ``min_names`` symbols carrying both values."""
+    return _row_spearman(signal, fwd, min_names)
+
+
+def ic_stats(ic: pd.Series, horizon: int) -> dict:
+    sample = ic.dropna().iloc[::horizon]
+    n = len(sample)
+    mean = float(sample.mean()) if n else math.nan
+    sd = float(sample.std(ddof=1)) if n > 1 else math.nan
+    if n < 2 or math.isnan(sd):
+        t = math.nan
+    elif sd > 0:
+        t = mean / (sd / math.sqrt(n))
+    else:  # identical IC every period: infinitely significant unless it is 0
+        t = math.copysign(math.inf, mean) if mean else math.nan
+    return {"n": n, "mean": mean, "std": sd, "t_stat": t, "sample": sample}
+
+
+def _buckets(signal: pd.DataFrame, quantiles: int) -> pd.DataFrame:
+    return np.ceil(signal.rank(axis=1, method="first", pct=True) * quantiles)
+
+
+def _rebalance_dates(signal: pd.DataFrame, quantiles: int, horizon: int, min_names: int) -> pd.DatetimeIndex:
+    ok = signal.notna().sum(axis=1) >= max(min_names, quantiles)
+    return signal.index[ok.to_numpy()][::horizon]
+
+
+def quantile_turnover(signal: pd.DataFrame, quantiles: int = 5, horizon: int = 1, min_names: int = 5) -> pd.Series:
+    dates = _rebalance_dates(signal, quantiles, horizon, min_names)
+    b = _buckets(signal.loc[dates], quantiles)
+    out, prev = {}, None
+    for d in dates:
+        row = b.loc[d]
+        legs = (set(row.index[row == quantiles]), set(row.index[row == 1]))
+        if prev is not None:
+            out[d] = float(np.mean([1 - len(now & before) / len(now) for now, before in zip(legs, prev, strict=True)
+                                    if now]))
+        prev = legs
+    return pd.Series(out, dtype=float)
+
+
+def quantile_spread(signal: pd.DataFrame, fwd: pd.DataFrame, quantiles: int = 5, horizon: int = 1,
+                    min_names: int = 5) -> pd.Series:
+    dates = _rebalance_dates(signal, quantiles, horizon, min_names)
+    b = _buckets(signal.loc[dates], quantiles)
+    f = fwd.reindex(index=dates, columns=signal.columns)
+    top = f.where(b == quantiles).mean(axis=1)
+    bottom = f.where(b == 1).mean(axis=1)
+    return (top - bottom).dropna()
+
+
+def round_trip_cost(cost_model: CostModel, price: float = 1000.0, quantity: int = 100) -> Decimal:
+    """Cost of buying and then selling a delivery (CNC) position, as a fraction of its value, slippage included."""
+    buy = sum(cost_model.fill_cost_decimal(price, quantity, "BUY", CNC, NSE_EQ, "EQUITY").values())
+    sell = sum(cost_model.fill_cost_decimal(price, quantity, "SELL", CNC, NSE_EQ, "EQUITY").values())
+    notional = Decimal(str(price)) * quantity
+    return (buy + sell) / notional + 2 * Decimal(str(cost_model.slippage_pct))
+
+
+def overlap(new: pd.DataFrame, others: dict[str, pd.DataFrame], min_names: int = 5) -> dict[str, float]:
+    return {name: float(_row_spearman(new, frame, min_names).mean()) for name, frame in others.items()}
+
+
+@dataclass
+class SignalReport:
+    horizon: int
+    window_start: pd.Timestamp
+    window_end: pd.Timestamp
+    ic: pd.Series
+    ic_mean: float
+    ic_std: float
+    t_stat: float
+    n_ic: int
+    decay: list[float]
+    half_life: float
+    half_life_censored: bool
+    fold_means: list[float]
+    folds_same_sign: float
+    quantile_spread: float
+    turnover: float
+    cost: float | None
+    net_spread: float | None
+    coverage: float
+    size_exposure: float | None = None
+    group_exposure: dict[str, float] = field(default_factory=dict)
+
+    def to_markdown(self) -> str:
+        def f(x, nd=4):
+            return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
+
+        hl = f"≥ {self.half_life:g}" if self.half_life_censored else f(self.half_life, 0)
+        lines = [
+            f"- Window: {self.window_start.date()} → {self.window_end.date()}, horizon {self.horizon} trading days",
+            (f"- Rank IC: mean {f(self.ic_mean)}, sd {f(self.ic_std)}, t-stat {f(self.t_stat, 2)} "
+             f"over {self.n_ic} non-overlapping periods"),
+            (f"- Walk-forward folds with the overall IC sign: {f(self.folds_same_sign, 2)} "
+             f"(fold means {', '.join(f(m) for m in self.fold_means)})"),
+            f"- IC decay (k = 0..{len(self.decay) - 1}): {', '.join(f(d, 3) for d in self.decay)}; half-life {hl} days",
+            (f"- Quantile spread per period: gross {f(self.quantile_spread)}, turnover {f(self.turnover, 3)}, "
+             f"round-trip cost {f(self.cost)}, net {f(self.net_spread)}"),
+            f"- Coverage: {f(self.coverage, 3)}",
+        ]
+        if self.size_exposure is not None:
+            lines.append(f"- Size exposure (rank correlation with size): {f(self.size_exposure, 3)}")
+        if self.group_exposure:
+            lines.append("- Mean forecast by group: " + ", ".join(f"{g} {f(v, 3)}" for g, v in
+                                                                 sorted(self.group_exposure.items())))
+        return "\n".join(lines) + "\n"
+
+
+def evaluate(
+    signal: pd.DataFrame,
+    close: pd.DataFrame,
+    *,
+    horizon: int,
+    quantiles: int = 5,
+    universe: pd.DataFrame | None = None,
+    cost: Decimal | None = None,
+    decay_horizons: int = 20,
+    folds: int = 5,
+    size: pd.DataFrame | None = None,
+    groups: pd.Series | None = None,
+    min_names: int = 5,
+) -> SignalReport:
+    signal = signal.reindex(index=close.index, columns=signal.columns.intersection(close.columns))
+    close = close[signal.columns]
+    if universe is not None:
+        member = universe.reindex(index=signal.index, columns=signal.columns).fillna(False).astype(bool)
+        signal = signal.where(member)
+    else:
+        member = close.notna()
+
+    fwd = forward_returns(close, horizon)
+    ic = rank_ic(signal, fwd, min_names)
+    st = ic_stats(ic, horizon)
+
+    one_day = forward_returns(close, 1)
+    # At least one lag past the holding period, so "half-life ≥ horizon" is decided, not cut off by the window.
+    n_decay = max(decay_horizons, horizon + 1)
+    decay = [float(rank_ic(signal, one_day.shift(-k), min_names).mean()) for k in range(n_decay)]
+    half_life, censored = math.nan, False
+    if decay and decay[0] > 0:
+        below = [k for k in range(1, len(decay)) if decay[k] <= decay[0] / 2]
+        half_life, censored = (float(below[0]), False) if below else (float(len(decay)), True)
+
+    chunks = [c for c in np.array_split(st["sample"].to_numpy(), folds) if len(c)] if st["n"] else []
+    fold_means = [float(c.mean()) for c in chunks]
+    sign = np.sign(st["mean"]) if st["n"] else 0.0
+    same = float(np.mean([np.sign(m) == sign and sign != 0 for m in fold_means])) if fold_means else math.nan
+
+    spread = quantile_spread(signal, fwd, quantiles, horizon, min_names)
+    turn = quantile_turnover(signal, quantiles, horizon, min_names)
+    gross = float(spread.mean()) if len(spread) else math.nan
+    turnover = float(turn.mean()) if len(turn) else 0.0
+    net = None if cost is None else gross - 2 * turnover * float(cost)
+
+    denom = member.sum(axis=1)
+    cov = (signal.notna().sum(axis=1) / denom.replace(0, np.nan)).dropna()
+
+    size_exp = float(rank_ic(signal, size, min_names).mean()) if size is not None else None
+    group_exp: dict[str, float] = {}
+    if groups is not None:
+        stacked = signal.stack()
+        by = stacked.index.get_level_values(1).map(groups)
+        group_exp = {str(g): float(v) for g, v in stacked.groupby(by).mean().items()}
+
+    valid = signal.dropna(how="all").index
+    return SignalReport(
+        horizon=horizon,
+        window_start=valid.min() if len(valid) else close.index.min(),
+        window_end=valid.max() if len(valid) else close.index.max(),
+        ic=ic, ic_mean=st["mean"], ic_std=st["std"], t_stat=st["t_stat"], n_ic=st["n"],
+        decay=decay, half_life=half_life, half_life_censored=censored,
+        fold_means=fold_means, folds_same_sign=same,
+        quantile_spread=gross, turnover=turnover, cost=None if cost is None else float(cost), net_spread=net,
+        coverage=float(cov.mean()) if len(cov) else math.nan,
+        size_exposure=size_exp, group_exposure=group_exp,
+    )
+
+
+@dataclass
+class Verdict:
+    passed: bool
+    failures: list[str]
+
+
+def verdict(report: SignalReport, overlaps: dict[str, float]) -> Verdict:
+    """Requirements §6.1 (the written rationale is enforced by ``SignalSpec``)."""
+    fails = []
+
+    def need(ok: bool, msg: str) -> None:
+        if not ok:
+            fails.append(msg)
+
+    need(report.ic_mean > 0, f"mean rank IC {report.ic_mean:.4f} is not > 0")
+    need(report.t_stat >= MIN_T_STAT, f"IC t-stat {report.t_stat:.2f} < {MIN_T_STAT:g}")
+    need(report.folds_same_sign >= MIN_FOLDS_SAME_SIGN,
+         f"IC has the same sign in {report.folds_same_sign:.0%} of folds (< {MIN_FOLDS_SAME_SIGN:.0%})")
+    need(report.half_life >= report.horizon,
+         f"IC half-life {report.half_life:g} days < holding period {report.horizon}")
+    need(report.net_spread is not None and report.net_spread > 0,
+         "net quantile spread not positive after costs" if report.net_spread is not None else "no cost given")
+    for name, corr in sorted(overlaps.items()):
+        need(not corr >= MAX_OVERLAP, f"correlation {corr:.2f} with accepted signal {name} ≥ {MAX_OVERLAP:g}")
+    return Verdict(passed=not fails, failures=fails)
+
+
+@dataclass
+class SignalTestResult:
+    report: SignalReport
+    verdict: Verdict
+    overlaps: dict[str, float]
+    report_path: Path
+
+
+def run_signal_test(
+    signal: sg.Signal,
+    panel: sg.Panel,
+    *,
+    prereg: str,
+    ledger: ResearchLedger,
+    register: SignalRegister,
+    holdout: Holdout,
+    reports_dir: str | Path,
+    final: bool = False,
+    params: dict | None = None,
+    what_changed: str = "",
+    cost: Decimal | None = None,
+    **evaluate_kwargs,
+) -> SignalTestResult:
+    """The one way a signal is tested: research runs never see the hold-out, the final run happens once per
+    prereg, overlap is checked against every accepted signal, and every run lands in the ledger."""
+    spec = signal.spec
+    data = holdout.final_view(panel, ledger, prereg) if final else holdout.research_view(panel)
+    cut = pd.Timestamp(holdout.start)
+
+    def forecast_of(sig: sg.Signal) -> pd.DataFrame:
+        out = sig.compute(data)
+        sg.validate_forecast(sig.spec, out, data)
+        return out[out.index >= cut] if final else out
+
+    forecast = forecast_of(signal)
+    close = data["close"][data["close"].index >= cut] if final else data["close"]
+    cost = round_trip_cost(CostModel()) if cost is None else cost
+    report = evaluate(forecast, close, horizon=spec.horizon, cost=cost, **evaluate_kwargs)
+
+    overlaps: dict[str, float] = {}
+    unchecked: list[str] = []
+    for entry in register.accepted():
+        if entry["id"] == spec.id:
+            continue
+        cls = sg.get(entry["id"])
+        if cls is None or cls.spec.version != entry["version"]:
+            unchecked.append(f"accepted signal {entry['id']} v{entry['version']} is not registered: overlap unchecked")
+            continue
+        overlaps[entry["id"]] = overlap(forecast, {entry["id"]: forecast_of(cls())})[entry["id"]]
+    v = verdict(report, overlaps)
+    if unchecked:
+        v = Verdict(passed=False, failures=v.failures + unchecked)
+
+    run = "final" if final else "research"
+    n = len(ledger.rows(prereg)) + 1
+    path = Path(reports_dir) / f"{prereg}-{n:03d}-{spec.id}-v{spec.version}-{run}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    window = f"{report.window_start.date()}..{report.window_end.date()}"
+    body = [f"# {prereg} run {n}: {spec.id} v{spec.version} ({run})", "", f"Rationale: {spec.rationale}", "",
+            report.to_markdown(), "## Overlap with accepted signals", ""]
+    body += [f"- {k}: {c:.3f}" for k, c in sorted(overlaps.items())] or ["- none accepted yet"]
+    body += ["", f"## Verdict (requirements §6.1): {'PASS' if v.passed else 'FAIL'}", ""]
+    body += [f"- {msg}" for msg in v.failures]
+    path.write_text("\n".join(body) + "\n", encoding="utf-8")
+
+    config = {"signal": spec.id, "version": spec.version, "horizon": spec.horizon, "params": params or {},
+              "evaluate": {k: (val if isinstance(val, int | float | str | bool) else type(val).__name__)
+                           for k, val in sorted(evaluate_kwargs.items())}}
+    result = f"IC {report.ic_mean:.4f} t {report.t_stat:.2f}, net spread {report.net_spread:.4f}; report {path.name}"
+    ledger.record(prereg, config, what_changed or f"{run} run", window, result, "pass" if v.passed else "fail",
+                  final=final)
+    return SignalTestResult(report, v, overlaps, path)
