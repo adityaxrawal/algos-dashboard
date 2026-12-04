@@ -312,17 +312,21 @@ def cmd_constituents_extract(args, settings: Settings) -> None:
         changes += res.changes
         if res.review:
             review.append({"source": f"{path.stem}.pdf", "note": res.review})
-    changes.sort(key=lambda c: (c["effective_date"], c["action"] != "remove", c["source"]))
+    def _release_order(r: dict) -> tuple:  # ind_prsDDMMYYYY[_N].pdf -> (YYYY, MM, DD, N)
+        m = re.search(r"(\d{2})(\d{2})(\d{4})(?:_(\d+))?", r["source"])
+        return (m.group(3), m.group(2), m.group(1), int(m.group(4) or 0)) if m else ("", "", "", 0)
+
+    # NSE sometimes repeats a review in a later release: keep each change once, from its first announcement.
+    changes.sort(key=_release_order)
+    seen: set[tuple] = set()
+    changes = [c for c in changes if (k := (c["effective_date"], c["symbol"], c["action"])) not in seen and not seen.add(k)]
+    changes.sort(key=lambda c: (c["effective_date"], c["action"] != "remove", _release_order(c)))
     base = settings.data_dir / "nse" / "constituents" / args.index
     base.mkdir(parents=True, exist_ok=True)
     with (base / "changes_draft.csv").open("w", newline="") as fh:
         w = _csv.DictWriter(fh, fieldnames=["effective_date", "symbol", "action", "source", "company"])
         w.writeheader()
         w.writerows({**c, "effective_date": c["effective_date"].isoformat()} for c in changes)
-    def _release_order(r: dict) -> tuple:  # ind_prsDDMMYYYY[_N].pdf -> (YYYY, MM, DD, N)
-        m = re.search(r"(\d{2})(\d{2})(\d{4})(?:_(\d+))?", r["source"])
-        return (m.group(3), m.group(2), m.group(1), int(m.group(4) or 0)) if m else ("", "", "", 0)
-
     review.sort(key=_release_order)
     with (base / "review.csv").open("w", newline="") as fh:
         w = _csv.DictWriter(fh, fieldnames=["source", "note"])

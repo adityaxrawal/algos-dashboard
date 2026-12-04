@@ -260,3 +260,31 @@ def test_a_page_number_between_tables_does_not_swallow_the_included_heading():
     adds = {c["symbol"] for c in res.changes if c["action"] == "add"}
     assert len(removes) == 75 and len(adds) == 76
     assert {"ESABINDIA", "WHEELS"} <= removes and {"8KMILES", "VGUARD", "ZEELEARN"} <= adds
+
+
+def test_effective_date_without_from_and_from_the_close_date():
+    # "effective June 21, 2013" (no "from")
+    res = _x("ind_prs14062013")
+    assert res.changes and {c["effective_date"] for c in res.changes} == {date(2013, 6, 21)}
+    # The text layer lost the date after "effective from"; only "(close of March 27, 2014)" is left: next weekday.
+    res = _x("ind_prs27022014")
+    assert {c["effective_date"] for c in res.changes} == {date(2014, 3, 28)}
+    assert {"INNOIND", "NDTV"} <= {c["symbol"] for c in res.changes if c["action"] == "remove"}
+    assert {"SONASTEER", "TRIDENT"} <= {c["symbol"] for c in res.changes if c["action"] == "add"}
+
+
+def test_cli_draft_keeps_one_row_for_a_change_announced_twice(tmp_path, monkeypatch, capsys):
+    # NSE repeated whole reviews in later releases (e.g. 16 Feb and 7 Mar 2017): the same change once, first source.
+    import csv
+    import shutil
+
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    prs = tmp_path / "nse" / "constituents" / "press_releases"
+    prs.mkdir(parents=True)
+    shutil.copy(FIX / "ind_prs04102024.txt", prs / "ind_prs04102024.txt")
+    shutil.copy(FIX / "ind_prs04102024.txt", prs / "ind_prs04102024_1.txt")
+    cli.main(["constituents-extract", "nifty500", "--names", "Nifty 500"])
+    rows = list(csv.DictReader((tmp_path / "nse" / "constituents" / "nifty500" / "changes_draft.csv").open()))
+    assert [(r["symbol"], r["source"]) for r in rows] == [("IDFC", "ind_prs04102024.pdf"), ("EMCURE", "ind_prs04102024.pdf")]

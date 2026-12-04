@@ -234,9 +234,9 @@ _SECTION = re.compile(r"^\s*(?:\(\d{1,2}\)|\d{1,2}[.)]|[a-z]{1,2}\))\s*(?P<title
 _PART = re.compile(r"^\s*[A-Z]\.\s+[A-Z][a-z]")  # "A. Replacements in indices:" (a lettered part of a release)
 # A symbol has at least one letter: a page number ("14") is never one.
 _ROW = re.compile(r"^\s*\d+\s+(.+?)\s+((?=[A-Z0-9&\-]*[A-Z])[A-Z0-9][A-Z0-9&\-]*)\s*$")
-_EFFECTIVE = re.compile(
-    r"(?:effective\s+from|with\s+effect\s+from|w\.e\.f\.?)\s+([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})", re.IGNORECASE
-)
+_DATE = r"([A-Z][a-z]+\.?\s+\d{1,2},?\s*\d{4})"
+_EFFECTIVE = re.compile(rf"(?:effective(?:\s+from)?|with\s+effect\s+from|w\.e\.f\.?)\s+{_DATE}", re.IGNORECASE)
+_CLOSE_OF = re.compile(rf"close\s+of\s+{_DATE}", re.IGNORECASE)  # "(close of March 27, 2014)"
 
 
 def _section_name(title: str) -> str:
@@ -251,8 +251,23 @@ class PressReleaseExtract:
 
 
 def _effective_dates(text: str) -> list[date]:
+    flat = " ".join(text.split())
+    out = _dates_in(_EFFECTIVE, flat)
+    if not out:
+        # Some text layers lose the date after "effective from" and keep only "(close of <day before>)".
+        out = []
+        for d in _dates_in(_CLOSE_OF, flat):
+            nxt = d + timedelta(days=1)
+            while nxt.weekday() >= 5:
+                nxt += timedelta(days=1)
+            if nxt not in out:
+                out.append(nxt)
+    return out
+
+
+def _dates_in(pattern: re.Pattern, flat: str) -> list[date]:
     out: list[date] = []
-    for m in _EFFECTIVE.finditer(" ".join(text.split())):
+    for m in pattern.finditer(flat):
         raw = " ".join(m.group(1).replace(".", "").replace(",", ", ").split())
         for fmt in ("%B %d, %Y", "%b %d, %Y"):
             try:
