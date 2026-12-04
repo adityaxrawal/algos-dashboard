@@ -84,8 +84,8 @@ from secondary sources, flagged unverified.
    BALKRISIND counts as a member 2012-09→2015-09 and MUNJALSHOW is absent 2011-03→2016-04.
    `algod constituents-build nifty500 --from 2011-03-01` (now following NSE renames) gives `nifty500-pit`: 1,190
    symbols, 0 inferred changes, 4 warnings (the 2 conflicts), 500–502 members on every date (NSE's own list has 501
-   today). 689 of those symbols have no Dhan daily bars (delisted or renamed; Dhan serves current listings only), so
-   survivorship-free backtests before 2021 need NSE bhavcopy prices for them.
+   today). 689 of those symbols have no Dhan daily bars (delisted or renamed; Dhan serves current listings only);
+   since (f) they are built from NSE bhavcopy.
    (c) Holidays 2021–2023 and four special closures (2024-01-22, 2024-05-20, 2024-11-20, 2026-01-15) were derived
    from the NSE archive on 2026-12-03, not read from circulars. 2022–2023 Muhurat sessions match Dhan bars; 2021 is unverified.
    (d) NSE served an Excel file for the 2022-08-08 bhavcopy; that day has no delivery data.
@@ -100,6 +100,20 @@ from secondary sources, flagged unverified.
    no index-close file for 12 trading days 2013–2016 (Dhan has them); Dhan lacks 286 symbol-days on which NSE shows
    trades (FACT 158 in 2002–03, AARTIIND 86, ANANTRAJ 12, CANBK 8 weekend sessions, 22 others); the 2 duplicate
    index_close keys are in NSE's files (2014-09-15 GSEC10 repeated; 2013-02-08 two indices both named "CNX Alpha").
+   (f) **QS-DATA-02 prices (2026-12-04).** `algod nse-prices` (run by `make data-update` / `data-dhan`):
+   - Builds daily bars from NSE bhavcopy (EQ > BE > BZ, following renames unless the old symbol stopped trading
+     > 30 days before) for the 689 members Dhan lacks; `source = nse`. The research panel now finds all 1,190 symbols.
+   - NSE's `prev_close` is not adjusted on ex-dates, so splits/bonuses are inferred from prices (ISIN change, or a gap
+     beyond the 20 % band) and snapped to standard ratios; demergers keep the measured gap. Not detectable: 1:4/1:5
+     bonuses, rights issues, dividends (the same events Dhan adjusts and NSE-built series do not). ADANIENT's 2015
+     demerger is listed by hand (`KNOWN_ACTIONS`): NSE's file opens it at the old price.
+   - Repairs Dhan's own daily history against NSE: 59 series, 85 level breaks (e.g. 13 stocks halved on
+     2007-01-02, RELIANCE on 2005-01-03, demergers Dhan left unadjusted such as JSL 2015, BAJAJHLDNG 2008, CESC
+     2018, a bonus adjusted twice at SUNDARMFIN 2012) and 230 bad days (BSOFT before 2014 alternates between two
+     price levels; one-day errors on 2007-06-22). Changed rows carry `source = dhan+nse`. Fake Dhan jumps (≥ 15 %
+     where NSE moved < 15 %): 192 → 3, the 3 being real undetectable bonuses/rights where Dhan is right. Moves
+     > 50 % within a year of membership are all real (YESBANK 2020, DHFL 2018, Jet Airways 2019, ...).
+   - Idempotent (a second run changes nothing); originals kept in `data/backups/daily-2026-12-04/`.
 
 ## Known caveats
 

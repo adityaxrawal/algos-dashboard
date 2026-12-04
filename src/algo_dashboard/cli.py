@@ -407,6 +407,47 @@ def _symbol_changes(settings: Settings) -> list:
     return parse_symbol_changes(ref.read_bytes())
 
 
+def cmd_nse_prices(args, settings: Settings) -> None:
+    """QS-DATA-02 prices: build daily bars from NSE bhavcopy for universe members Dhan has no history for, and repair
+    level breaks / bad days in every Dhan daily series against NSE. Idempotent; run after any Dhan daily fetch."""
+    from .data import nse_prices as npx
+    from .services.universes import load_point_in_time
+
+    store = BarStore(settings.data_dir)
+    renames = _symbol_changes(settings)
+    members = set(load_point_in_time(settings.data_dir, args.universe).members_over(date(1990, 1, 1), date(2100, 1, 1)))
+    daily_dir = settings.data_dir / "daily"
+    on_disk = {p.stem for p in daily_dir.glob("*.parquet")} if daily_dir.exists() else set()
+    rows = npx.load_bhavcopy(settings.data_dir)
+    built = repaired = breaks = patched = 0
+    no_data = []
+    for symbol in sorted(members | on_disk):
+        existing = store.load_raw(symbol, "daily") if symbol in on_disk else None
+        from_dhan = existing is not None and existing["source"].astype(str).str.contains("dhan").any()
+        raw = npx.raw_daily(rows, symbol, renames)
+        if from_dhan:
+            if len(raw) < 2 * npx.BREAK_WINDOW + 1:
+                continue  # an index, or a symbol NSE's equity files never had
+            fixed, report = npx.repair_dhan(existing, raw, symbol)
+            if report["breaks"] or report["patched_days"]:
+                store.save(symbol, fixed, "daily")
+                repaired += 1
+                breaks += report["breaks"]
+                patched += report["patched_days"]
+            continue
+        if symbol not in members:
+            continue
+        bars = npx.nse_bars(rows, symbol, renames)
+        if bars is None:
+            no_data.append(symbol)
+            continue
+        store.save(symbol, bars, "daily", source="nse", adjusted=True)
+        built += 1
+    print(f"built from NSE: {built} symbols; Dhan series repaired: {repaired} ({breaks} level breaks, {patched} bad days)")
+    if no_data:
+        print(f"no NSE rows ({len(no_data)}): {' '.join(no_data[:40])}{' ...' if len(no_data) > 40 else ''}")
+
+
 def cmd_constituents_check(args, settings: Settings) -> None:
     import csv as _csv
 
@@ -674,6 +715,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("constituents-apply", help="write changes.csv from changes_draft.csv plus corrections.csv")
     p.add_argument("index", help="constituent slug, e.g. nifty500")
     p.set_defaults(func=cmd_constituents_apply)
+
+    p = sub.add_parser("nse-prices", help="build past members' daily bars from NSE; repair Dhan daily series")
+    p.add_argument("--universe", default="nifty500-pit", help="point-in-time universe whose members need bars")
+    p.set_defaults(func=cmd_nse_prices)
 
     p = sub.add_parser("signal-test", help="test a registered signal; every run is recorded in the research ledger")
     p.add_argument("signal", help="registered signal id (see strategies/_shared/signals)")

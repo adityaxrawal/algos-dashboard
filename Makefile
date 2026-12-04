@@ -107,6 +107,7 @@ data-help:
 	@echo "make data-update      Top up everything for the last week (any evening after 22:00 IST)   ~10 min"
 	@echo "make data-nse         NSE archives, full history from 1995 (resumes where it stopped)      ~10 h"
 	@echo "make data-dhan        Dhan prices: indices + NIFTY 500, daily (full) + 5-minute (5 years)  ~1-2 h"
+	@echo "                      (both then run nse-prices: past members from NSE, Dhan repairs)      ~1 min"
 	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
 	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
 	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
@@ -120,6 +121,7 @@ data-update:
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from $(WEEK_AGO); \
+	  $(ALGOD) nse-prices; \
 	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY)' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
@@ -140,7 +142,8 @@ data-dhan:
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from 1990-01-01; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from 2000-01-01; \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from 1990-01-01; \
-	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01; \
+	  $(ALGOD) nse-prices' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-releases:

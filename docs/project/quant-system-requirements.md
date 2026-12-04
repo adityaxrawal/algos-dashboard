@@ -78,7 +78,7 @@ this conversation and must be confirmed against the code when the milestone star
 | ID | Requirement | State | Notes |
 |---|---|---|---|
 | QS-DATA-01 | Daily and 1-min OHLCV for equities and NIFTY from Dhan, cached | ✅ | M1; Dhan intraday = last 5 years, active instruments only |
-| QS-DATA-02 | Point-in-time universe (no survivorship) | 🟡 | M17: NIFTY 500 membership is point-in-time from 2011 (`changes.csv` reviewed 2026-12-04, 2 conflicts open; `constituents-build` follows renames). **Open: prices.** ~520 past members (delisted or renamed) have no Dhan history; their daily prices must come from NSE bhavcopy, adjusted for corporate actions, before backtests are survivorship-free |
+| QS-DATA-02 | Point-in-time universe (no survivorship) | ✅ | M17: NIFTY 500 membership is point-in-time from 2011 (`changes.csv` reviewed 2026-12-04, 2 conflicts open: BALKRISIND, MUNJALSHOW). Prices: the 689 past members Dhan lacks are built from NSE bhavcopy, adjusted for detected splits/bonuses/demergers (`algod nse-prices`); every member has daily bars. Limits: 1:4/1:5 bonuses and rights issues are not detectable from NSE prices, so those past members' series keep a ≤ 25 % step on such ex-dates; see status.md item 7(f) |
 | QS-DATA-03 | Corporate actions / adjusted prices | ✅ | Dhan prices adjusted; volume fixed in M11; dividend adjustment untested |
 | QS-DATA-04 | Expired NIFTY options 1-min with IV/OI/spot (ATM±10, weekly, Dec 2021→) | ✅ | M12 `/charts/rollingoption`; **expiry-day bars missing** for 2026-11-24 — gap check required |
 | QS-DATA-05 | India VIX daily history | ✅ | M17: `fetch-history` IDX_I id 21 into the bar store (round-trip test); fetch command in the runbook |
@@ -261,6 +261,6 @@ M21 can run in parallel with M20 research but must be done before any strategy g
 
 1. Does the Dhan NIFTY daily close match NSE's official closing value on expiry days? (QS-DATA-07)
 2. ~~Why are expiry-day option bars missing for 2026-11-24?~~ **Answered (M17):** 2026-11-24 was an NSE holiday (the archive logs it `no_session`), so that expiry moved to the previous trading day. Still to check in M19: other expiries for bars missing on real sessions. (QS-DATA-04)
-3. Bias from missing delisted names: how many universe members over 2021–2026 have no Dhan history? (QS-DATA-02)
+3. Bias from missing delisted names: answered — 689 of 1,190 members since 2011 had no Dhan history; now built from NSE (QS-DATA-02)
 4. Dhan `algoId` and static-IP requirements for this account under the SEBI retail-algo framework. (QS-EXE-04)
 5. Tax treatment: delivery gains (capital gains) vs F&O (business income) — affects which sleeve is worth more after tax.
