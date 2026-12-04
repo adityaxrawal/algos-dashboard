@@ -485,11 +485,22 @@ class NSEArchive:
         return self._record(IngestResult(dataset, trade_date, "ok", len(frame), sha), raw_path)
 
     def ingest_range(self, dataset: str, start: date, end: date, *, force: bool = False) -> list[IngestResult]:
+        """Every weekday, plus weekend special sessions the calendar knows (Budget days, Muhurat). ``force`` re-fetches
+        stored dates; forcing a single weekend date fetches it too (special sessions before the calendar's range)."""
+        from .calendar import NSECalendar
+
+        special = set(NSECalendar().special_sessions)
         results = []
         for d in _days(start, end):
-            if d.weekday() >= 5:
+            weekend = d.weekday() >= 5
+            if weekend and not (d in special or (force and start == end)):
                 continue
-            res = self.ingest(dataset, d, force=force)
+            if weekend and not force:
+                prev = self._log_row(dataset, d)
+                if prev and prev["status"] in ("ok", "no_session"):
+                    results.append(IngestResult(dataset, d, prev["status"], prev["rows"] or 0, prev["sha256"] or "", prev["error"] or ""))
+                    continue
+            res = self.ingest(dataset, d, force=force or weekend)
             logger.info("nse %s %s: %s (%d rows)%s", dataset, d, res.status, res.rows, f" {res.error}" if res.error else "")
             results.append(res)
         return results

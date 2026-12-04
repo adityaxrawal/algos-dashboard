@@ -91,16 +91,27 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     oi = bool(getattr(args, "oi", False))
     for symbol, security_id in _symbol_specs(args):
         if tf == "daily":
-            frame = client.historical_daily(
-                security_id=security_id,
-                exchange_segment=args.segment,
-                instrument=args.instrument,
-                from_date=from_,
-                to_date=to,
-                oi=oi,
-            )
+            def daily(start: str, security_id: str = security_id):
+                return client.historical_daily(security_id=security_id, exchange_segment=args.segment,
+                                               instrument=args.instrument, from_date=start, to_date=to, oi=oi)
+
+            frame = daily(from_)
             if frame.empty:
                 logger.warning("no daily bars for %s", symbol)
+                continue
+            stored = store.load(symbol, "daily")
+            if stored is not None and not stored.empty and stored.index[0] < frame.index[0]:
+                # A short window tops up the stored history; it must never replace it. Dhan adjusts its whole
+                # daily series for splits/bonuses, so if the overlapping days changed, fetch everything again.
+                both = stored["close"].align(frame["close"], join="inner")
+                if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
+                    full = daily(stored.index[0].date().isoformat())
+                    if not full.empty:
+                        store.save(symbol, full, "daily", source="dhan")
+                        logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
+                        continue
+                merged = store.append(symbol, frame, "daily", source="dhan")
+                logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
                 continue
             store.save(symbol, frame, "daily", source="dhan")
             logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])

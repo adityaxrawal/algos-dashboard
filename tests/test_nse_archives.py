@@ -200,6 +200,25 @@ def test_ingest_range_covers_each_weekday(archive):
     assert len(fetcher.calls) == 5
 
 
+def test_ingest_range_includes_weekend_special_sessions(archive):
+    # 2025-02-01 (Saturday) was the Union Budget special session: a known session in the calendar.
+    arc, fetcher = archive({})
+    results = arc.ingest_range("index_close", date(2025, 1, 31), date(2025, 2, 2))
+    assert [r.trade_date for r in results] == [date(2025, 1, 31), date(2025, 2, 1)]
+    assert any("01022025" in u for u in fetcher.calls) and not any("02022025" in u for u in fetcher.calls)
+
+
+def test_forced_single_weekend_date_is_fetched(archive):
+    # Pre-2021 weekend sessions (e.g. Budget day 2015-02-28) are not in the calendar; --force on that one date fetches.
+    arc, fetcher = archive({})
+    assert [r.trade_date for r in arc.ingest_range("index_close", date(2015, 2, 28), date(2015, 2, 28), force=True)] \
+        == [date(2015, 2, 28)]
+    assert fetcher.calls and arc.ingest_range("index_close", date(2015, 3, 1), date(2015, 3, 1)) == []
+    # A forced range still skips ordinary weekends.
+    forced = arc.ingest_range("index_close", date(2015, 3, 6), date(2015, 3, 9), force=True)
+    assert [r.trade_date for r in forced] == [date(2015, 3, 6), date(2015, 3, 9)]
+
+
 def test_ingest_refuses_unknown_dataset(archive):
     arc, _ = archive({})
     with pytest.raises(ValueError):
