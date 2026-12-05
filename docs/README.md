@@ -7,6 +7,7 @@ contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔
 |---|---|---|
 | **Project** | [status](project/status.md) | you need to know what is built, verified and still open |
 | | [roadmap](project/roadmap.md) | you want milestones, acceptance criteria and evidence |
+| | [frontend improvement plan](project/frontend-improvement-plan.md) | you work on the dashboard UI (35 audited items, phased) |
 | | [quant system requirements](project/quant-system-requirements.md) | you work on signals, sleeves, research or validation (draft, M17+) |
 | | [signal research workflow](research/README.md) | you test or accept a signal (`algod signal-test`) |
 | | [plan: NIFTY credit spreads (M22)](research/plan-fno-credit-spread.md) | you work on the F&O sleeve's first strategy |
