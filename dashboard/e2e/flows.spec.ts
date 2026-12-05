@@ -466,3 +466,31 @@ test("F4: a run over a locked hold-out is refused with the reason; a normal run 
   expect(res.status()).toBe(409);
   expect(await res.text()).toContain("HOLDOUT_LOCKED");
 });
+
+test("F6: data health shows every dataset with its lag, a coverage drill-down, the nightly and token cards, and the top-bar indicator (MIS-1/MIS-5)", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F6");
+  const panel = page.getByTestId("data-health");
+  await expect(panel).toBeVisible();
+  // the seeded Dhan daily store ends long ago -> stale; a dataset nothing was ingested for reads as "no data", not red
+  await expect(page.getByTestId("health-dhan_daily")).toHaveAttribute("data-status", "red");
+  await expect(page.getByTestId("health-bhavcopy")).toHaveAttribute("data-status", "missing");
+  await expect(page.getByTestId("nightly-card")).toBeVisible();
+  await expect(page.getByTestId("token-card")).toBeVisible();
+
+  // NSE datasets drill down into a coverage calendar; Dhan bar stores do not
+  await expect(page.getByTestId("health-dhan_daily").getByRole("button", { name: "COVERAGE" })).toHaveCount(0);
+  await page.getByTestId("health-bhavcopy").getByRole("button", { name: "COVERAGE" }).click();
+  await expect(page.getByTestId("drill-bhavcopy")).toContainText("Last 60 days");
+
+  // the top bar says something is stale (amber, per the plan) and links here
+  await expect(page.getByTestId("data-health-dot")).toContainText("STALE");
+});
+
+test("BUG-9: the market-hours panel is driven by the server calendar, not the weekday rules", async ({ page }) => {
+  await page.goto("/");
+  const reason = page.getByTestId("session-reason");
+  await expect(reason).toBeVisible();
+  await expect(reason).not.toContainText("Calendar unavailable");
+  await expect(reason).not.toContainText("Loading calendar");
+});

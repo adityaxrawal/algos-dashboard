@@ -29,6 +29,8 @@ Commands:
   backup          Run online SQLite + config/journal backup and restore drill
   eod-report      Run EOD summary report, backup, log rotation, outbox flush
   generate-launchd  Generate macOS LaunchAgents + caffeinate plists
+  nightly         The nightly data job: NSE files + Dhan daily/5-min bars; writes data/logs/nightly-status.json
+  data-health     Freshness of every dataset (green/amber/red); --alert queues one email per red dataset per day
 """
 
 from __future__ import annotations
@@ -809,11 +811,69 @@ def cmd_report(args, settings: Settings) -> None:
         print(reports.render_text(reports.build_report(db, day, args.period)))
 
 
+def _health_alerts(settings: Settings, *, flush: bool) -> dict:
+    """Compute data health and queue one email per red dataset (or failed nightly run) per day; optionally deliver."""
+    from .clock import RealClock
+    from .data.calendar import NSECalendar
+    from .db import Database
+    from .execution.email_outbox import AlertOutbox
+    from .services import data_health
+
+    db = Database(settings.data_dir / "algo.db")
+    now = RealClock().now_utc()
+    health = data_health.compute(settings.data_dir, db, NSECalendar(), now)
+    outbox = AlertOutbox(db, settings)
+    queued = data_health.queue_alerts(db, outbox, health, now)
+    sent = outbox.flush() if flush else None
+    return {"summary": health["summary"], "queued": queued, "flush": sent}
+
+
 def cmd_eod_report(args, settings: Settings) -> None:
     from .ops import run_daily_maintenance
 
     rep = run_daily_maintenance(settings, flush_alerts=args.flush_alerts)
+    # A nightly run that never happened or failed shows up here by mid-afternoon, not only when the dashboard is open.
+    rep["data_health"] = _health_alerts(settings, flush=args.flush_alerts)
     print(json.dumps(rep, indent=2))
+
+
+def cmd_nightly(args, settings: Settings) -> None:
+    from pathlib import Path as _Path
+
+    from .clock import RealClock
+    from .ops.nightly import SubprocessRunner, run_nightly
+
+    clock = RealClock()
+    sibling = _Path(sys.executable).parent / "algod"
+    status = run_nightly(
+        settings.data_dir, str(sibling if sibling.exists() else "algod"), SubprocessRunner(),
+        now=clock.now_utc, today=clock.today_ist(),
+    )
+    try:
+        alerts = _health_alerts(settings, flush=True)
+    except Exception as exc:  # noqa: BLE001 — the fetch result matters more than the alert plumbing
+        alerts = {"error": sanitize_text(str(exc))}
+    print(json.dumps({"state": status["state"], "steps": status["steps"], "alerts": alerts}, indent=2))
+    if status["exit_code"]:
+        sys.exit(status["exit_code"])
+
+
+def cmd_data_health(args, settings: Settings) -> None:
+    from .clock import RealClock
+    from .data.calendar import NSECalendar
+    from .db import Database
+    from .services import data_health
+
+    db = Database(settings.data_dir / "algo.db")
+    health = data_health.compute(settings.data_dir, db, NSECalendar(), RealClock().now_utc())
+    for d in health["datasets"]:
+        lag = "" if d["lag_days"] is None else f" lag {d['lag_days']}d"
+        print(f"{d['status']:<8}{d['id']:<16}last {d['last_date'] or '-':<11}expected {d['expected_date'] or '-'}{lag}")
+    print(f"nightly: {health['nightly']['state']} (installed: {health['nightly']['installed']})  summary: {health['summary']['status']}")
+    if args.alert:
+        print(json.dumps(_health_alerts(settings, flush=True)))
+    if health["summary"]["red"]:
+        sys.exit(1)
 
 
 def cmd_generate_launchd(args, settings: Settings) -> None:
@@ -1043,6 +1103,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("eod-report", help="run EOD summary report, backup, log rotation, and optional outbox flush")
     p.add_argument("--flush-alerts", action="store_true", help="deliver pending SMTP alerts in SQLite outbox")
     p.set_defaults(func=cmd_eod_report)
+
+    p = sub.add_parser("nightly", help="nightly data job: NSE files + Dhan daily/5-min bars; records data/logs/nightly-status.json")
+    p.set_defaults(func=cmd_nightly)
+
+    p = sub.add_parser("data-health", help="freshness of every dataset; exit 1 when one is red")
+    p.add_argument("--alert", action="store_true", help="queue (and send) one email per red dataset per day")
+    p.set_defaults(func=cmd_data_health)
 
     p = sub.add_parser("generate-launchd", help="generate macOS LaunchAgents + caffeinate plists")
     p.add_argument("--out-dir", default=None, help="target directory (default ~/Library/LaunchAgents)")

@@ -54,8 +54,13 @@ command runs.
 
 - **First time / after a long gap:** open three terminal tabs and run `make data-nse`, `make data-dhan` and
   `make data-releases` at the same time (they call different servers), then `make data-check` when all three finish.
-- **Routine:** `make data-update` in the evening, or install the nightly job once (NSE files only):
-  `.venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nse-nightly.plist`.
+- **Routine:** `make data-update` in the evening, or install the nightly job once (22:00 IST Mon–Fri: the NSE files **and**
+  Dhan daily/5-minute bars for the indices and Nifty 500, press-release scan; the Mac is kept awake while it runs):
+  `.venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nightly.plist`
+  (replaces the old `com.algod.nse-nightly` job: `launchctl unload` it if you installed that one). `algod nightly` runs the
+  same job by hand and writes `data/logs/nightly-status.json` (per-step result) and `data/logs/nightly-<date>.log`; the Dhan
+  steps need a valid access token (renew it before it expires, F9). `algod data-health` prints the freshness of every dataset
+  and exits 1 when one is red; `--alert` also emails it.
 - **After an index rebalance (March / September):** `make data-universe` (redrafts, applies `corrections.csv`,
   checks `changes.csv`), then read the new rows of `data/nse/constituents/nifty500/review.csv` and `conflicts.csv`;
   record each fix in `corrections.csv` (see the [runbook](runbook.md)), re-run

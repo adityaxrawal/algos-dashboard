@@ -1,0 +1,323 @@
+"""MIS-1/PAR-8/MIS-5 — is yesterday's data in? Per-dataset freshness, the nightly job's last run and alert queueing.
+
+Read-only over: the parquet bar store (Dhan daily / 5-min), the NSE ingest log (`nse_ingests`), the nightly status file
+(`data/logs/nightly-status.json`, written by `algod nightly`) and the latest `data/reports/data-check-*.txt`.
+
+Status: green = current, amber = one trading day behind, red = two or more behind or an error in the ingest log,
+missing = nothing stored. Only *monitored* datasets (the ones the nightly job refreshes) turn the summary red.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+from ..data import nse_archives as na
+from ..data.calendar import NSECalendar
+from ..db import Database
+
+logger = logging.getLogger(__name__)
+IST = ZoneInfo("Asia/Kolkata")
+NIGHTLY_LABEL = "com.algod.nightly"
+NIGHTLY_AT = time(22, 0)
+STATUS_FILE = "nightly-status.json"
+RED_LAG_DAYS = 2
+LOG_TAIL_LINES = 20
+DHAN_GRACE = timedelta(minutes=30)  # bars for a session are expected this long after its close
+_REPORT = re.compile(r"^data-check-\d{4}-\d{2}-\d{2}\.txt$")
+_PRS = re.compile(r"ind_prs(\d{2})(\d{2})(\d{4})\.txt$")
+
+
+@dataclass(frozen=True)
+class _Spec:
+    id: str
+    label: str
+    group: str
+    monitored: bool
+
+
+NSE_SPECS = (
+    _Spec("bhavcopy", "Bhavcopy + delivery (equities)", "NSE", True),
+    _Spec("delivery_mto", "Delivery (MTO)", "NSE", True),
+    _Spec("index_close", "Index closes", "NSE", True),
+    _Spec("participant_oi", "Participant OI", "NSE", True),
+    _Spec("fo_ban", "F&O ban list", "NSE", True),
+    _Spec("fo_bhavcopy", "F&O bhavcopy", "NSE", False),
+)
+DHAN_SPECS = (
+    ("daily", _Spec("dhan_daily", "Dhan daily bars", "Dhan", True)),
+    ("5m", _Spec("dhan_5m", "Dhan 5-minute bars", "Dhan", True)),
+)
+
+# (path, mtime_ns, size) -> (first, last, rows); only changed files are read again.
+_FILE_CACHE: dict[str, tuple[int, int, date | None, date | None, int]] = {}
+
+
+def _ist_date(ts: Any) -> date:
+    import pandas as pd
+
+    t = pd.Timestamp(ts)
+    if t.tzinfo is None:
+        t = t.tz_localize("UTC")
+    return t.tz_convert(IST).date()
+
+
+def _file_span(path: Path) -> tuple[date | None, date | None, int]:
+    st = path.stat()
+    hit = _FILE_CACHE.get(str(path))
+    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        return hit[2], hit[3], hit[4]
+    pf = pq.ParquetFile(path)
+    rows = int(pf.metadata.num_rows)
+    first = last = None
+    if rows:
+        # The bar store keeps its UTC time index as the `timestamp` column; read only that column.
+        col = pq.read_table(path, columns=["timestamp"]).column("timestamp")
+        first, last = _ist_date(pc.min(col).as_py()), _ist_date(pc.max(col).as_py())
+    _FILE_CACHE[str(path)] = (st.st_mtime_ns, st.st_size, first, last, rows)
+    return first, last, rows
+
+
+def _lag(cal: NSECalendar, last: date, expected: date) -> int:
+    return cal.trading_days_count(last + timedelta(days=1), expected) if last < expected else 0
+
+
+def _status(lag: int, errors: int) -> str:
+    if errors or lag >= RED_LAG_DAYS:
+        return "red"
+    return "amber" if lag == 1 else "green"
+
+
+def _expected_nse(cal: NSECalendar, dataset: str, now: datetime) -> date:
+    today = now.astimezone(IST).date()
+    d = today
+    for _ in range(14):
+        if cal.is_trading_day(d) and na.available_at(dataset, d) <= now:
+            return d
+        d -= timedelta(days=1)
+    return d
+
+
+def _expected_dhan(cal: NSECalendar, now: datetime) -> date:
+    local = now.astimezone(IST)
+    d = local.date()
+    for _ in range(14):
+        win = cal.session_window(d)
+        if win and datetime.combine(d, win[1], tzinfo=IST) + DHAN_GRACE <= local:
+            return d
+        d -= timedelta(days=1)
+    return d
+
+
+def _dhan_dataset(root: Path, tf: str, spec: _Spec, cal: NSECalendar, now: datetime) -> dict[str, Any]:
+    folder = root / tf
+    expected = _expected_dhan(cal, now)
+    spans = []
+    rows = 0
+    if folder.exists():
+        for p in folder.glob("*.parquet"):
+            try:
+                first, last, n = _file_span(p)
+            except Exception:
+                logger.warning("data health: cannot read %s", p, exc_info=True)
+                continue
+            rows += n
+            if last is not None:
+                spans.append((first, last))
+    out = _base(spec, expected)
+    out.update(symbols=len(spans), rows=rows, newest_date=None, behind=0, first_date=None)
+    if not spans:
+        out["status"] = "missing"
+        return out
+    lasts = sorted((s[1] for s in spans), reverse=True)
+    median_last = lasts[(len(lasts) + 1) // 2 - 1]  # the date at least half of the symbols have reached
+    lag = _lag(cal, median_last, expected)
+    out.update(
+        last_date=median_last.isoformat(), newest_date=lasts[0].isoformat(), first_date=min(s[0] for s in spans).isoformat(),
+        behind=sum(1 for d in lasts if d < expected), lag_days=lag, status=_status(lag, 0),
+    )
+    return out
+
+
+def _base(spec: _Spec, expected: date | None) -> dict[str, Any]:
+    return {
+        "id": spec.id, "label": spec.label, "group": spec.group, "monitored": spec.monitored,
+        "last_date": None, "expected_date": expected.isoformat() if expected else None, "lag_days": None,
+        "errors": 0, "error_sample": "", "rows": None, "status": "missing",
+    }
+
+
+def _nse_dataset(db: Database, spec: _Spec, cal: NSECalendar, now: datetime) -> dict[str, Any]:
+    expected = _expected_nse(cal, spec.id, now)
+    since = (now.astimezone(IST).date() - timedelta(days=30)).isoformat()
+    with db.connection() as conn:
+        last = conn.execute("SELECT MAX(trade_date) AS d, COUNT(*) AS n FROM nse_ingests WHERE dataset = ? AND status = 'ok'", (spec.id,)).fetchone()
+        errs = conn.execute(
+            "SELECT trade_date, error FROM nse_ingests WHERE dataset = ? AND status = 'error' AND trade_date >= ? ORDER BY trade_date DESC",
+            (spec.id, since),
+        ).fetchall()
+    out = _base(spec, expected)
+    out["errors"] = len(errs)
+    out["error_sample"] = f"{errs[0]['trade_date']}: {errs[0]['error']}" if errs else ""
+    if not last["d"]:
+        if errs:
+            out["status"] = "red"
+        return out
+    lag = _lag(cal, date.fromisoformat(last["d"]), expected)
+    out.update(last_date=last["d"], lag_days=lag, rows=int(last["n"]), status=_status(lag, len(errs)))
+    return out
+
+
+def _press_releases(root: Path) -> dict[str, Any]:
+    spec = _Spec("press_releases", "NSE press releases (constituents)", "NSE", False)
+    out = _base(spec, None)
+    folder = root / "nse" / "constituents" / "press_releases"
+    days = []
+    if folder.exists():
+        for p in folder.glob("ind_prs*.txt"):
+            m = _PRS.search(p.name)
+            if m:
+                days.append(date(int(m.group(3)), int(m.group(2)), int(m.group(1))))
+    if days:
+        out.update(last_date=max(days).isoformat(), rows=len(days), status="info")
+    return out
+
+
+def _fno_cache(root: Path) -> dict[str, Any]:
+    spec = _Spec("fno_options", "F&O option minute bars", "Dhan", False)
+    out = _base(spec, None)
+    folder = root / "fno"
+    days = []
+    if folder.exists():
+        for p in folder.glob("*_1m.parquet"):
+            m = re.search(r"_(\d{4}-\d{2}-\d{2})_1m\.parquet$", p.name)
+            if m:
+                days.append(m.group(1))
+    if days:
+        out.update(last_date=max(days), rows=len(days), status="info")
+    return out
+
+
+def _next_run(now: datetime) -> str:
+    d = now.astimezone(IST)
+    cand = datetime.combine(d.date(), NIGHTLY_AT, tzinfo=IST)
+    while cand <= d or cand.weekday() >= 5:
+        cand = datetime.combine(cand.date() + timedelta(days=1), NIGHTLY_AT, tzinfo=IST)
+    return cand.isoformat()
+
+
+def _nightly(root: Path, now: datetime, home: Path) -> dict[str, Any]:
+    logs = root / "logs"
+    out: dict[str, Any] = {
+        "installed": (home / "Library" / "LaunchAgents" / f"{NIGHTLY_LABEL}.plist").exists(),
+        "state": "never", "started_at": None, "ended_at": None, "exit_code": None, "steps": [], "log": None,
+        "log_tail": [], "next_run": _next_run(now),
+    }
+    f = logs / STATUS_FILE
+    if not f.exists():
+        return out
+    try:
+        raw = json.loads(f.read_text())
+    except (OSError, ValueError):
+        out["state"] = "unreadable"
+        return out
+    for k in ("state", "started_at", "ended_at", "exit_code", "steps", "log"):
+        if k in raw:
+            out[k] = raw[k]
+    log = logs / str(raw.get("log") or "")
+    if raw.get("log") and log.is_file() and log.resolve().parent == logs.resolve():
+        out["log_tail"] = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
+    return out
+
+
+def _latest_report(root: Path) -> dict[str, Any] | None:
+    reports = root / "reports"
+    files = sorted(p for p in reports.glob("data-check-*.txt") if _REPORT.match(p.name)) if reports.exists() else []
+    if not files:
+        return None
+    p = files[-1]
+    return {"name": p.name, "modified": datetime.fromtimestamp(p.stat().st_mtime, tz=IST).isoformat()}
+
+
+def compute(
+    data_dir: Path, db: Database, cal: NSECalendar, now: datetime, *, home: Path | None = None, token: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    root = Path(data_dir)
+    datasets = [_dhan_dataset(root, tf, spec, cal, now) for tf, spec in DHAN_SPECS]
+    datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
+    datasets += [_press_releases(root), _fno_cache(root)]
+    nightly = _nightly(root, now, home or Path.home())
+    red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
+    amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
+    if nightly["state"] == "failed":
+        red.append("nightly")
+    tok = token or {}
+    if tok.get("configured") and (tok.get("valid") is False or (tok.get("hours_left") is not None and tok["hours_left"] < 6)):
+        amber.append("token")
+    return {
+        "as_of": now.astimezone(IST).isoformat(),
+        "datasets": datasets,
+        "nightly": nightly,
+        "token": tok,
+        "report": _latest_report(root),
+        "summary": {"status": "red" if red else "amber" if amber else "green", "red": red, "amber": amber},
+    }
+
+
+def dataset_detail(data_dir: Path, db: Database, cal: NSECalendar, now: datetime, dataset: str, *, days: int = 60) -> dict[str, Any]:
+    """MIS-5 — coverage calendar + quality flags for one NSE archive dataset."""
+    if dataset not in na.DATASETS:
+        raise KeyError(dataset)
+    today = now.astimezone(IST).date()
+    start = today - timedelta(days=max(1, days) - 1)
+    archive = na.NSEArchive(Path(data_dir), db, delay_s=0)
+    log = {r["trade_date"]: r for r in archive.log(dataset, start, today)}
+    coverage = []
+    for i in range((today - start).days + 1):
+        d = start + timedelta(days=i)
+        row = log.get(d.isoformat())
+        if row:
+            status = row["status"]
+        else:
+            status = "missing" if cal.is_trading_day(d) else "closed"
+        coverage.append({"date": d.isoformat(), "status": status, "rows": row["rows"] if row else None})
+    q = archive.quality_report(dataset, start, today)
+    return {
+        "dataset": dataset, "start": start.isoformat(), "end": today.isoformat(), "coverage": coverage, "counts": q["counts"],
+        "errors": q["errors"], "duplicates": q["duplicates"], "violations": q["violations"], "rows": q["rows"],
+        "last_fetch": max((r["fetched_at"] for r in log.values()), default=None),
+    }
+
+
+def queue_alerts(db: Database, outbox: Any, health: dict[str, Any], now: datetime) -> int:
+    """One email per red monitored dataset (or failed nightly run) per IST day, however many times this runs."""
+    day = now.astimezone(IST).date().isoformat()
+    by_id = {d["id"]: d for d in health["datasets"]}
+    queued = 0
+    for ds_id in health["summary"]["red"]:
+        key = f"data-health:{ds_id}:{day}"
+        with db.connection() as conn:
+            if conn.execute("SELECT 1 FROM alerts_outbox WHERE dedupe_key = ?", (key,)).fetchone():
+                continue
+        if ds_id == "nightly":
+            n = health["nightly"]
+            subject = "Nightly data job failed"
+            body = f"The nightly fetch ended {n['ended_at']} with exit code {n['exit_code']}. Last log lines:\n" + "\n".join(n["log_tail"])
+        else:
+            d = by_id[ds_id]
+            subject = f"Data stale: {d['label']}"
+            body = (f"{d['label']}: last date {d['last_date']}, expected {d['expected_date']} "
+                    f"({d['lag_days']} trading days behind). {d['error_sample']}").strip()
+        if outbox.enqueue(severity="warning", subject=subject, body=body, dedupe_key=key, now=now, event="data_health"):
+            queued += 1
+    return queued
+

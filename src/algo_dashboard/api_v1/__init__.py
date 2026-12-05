@@ -10,6 +10,7 @@ from .account import router as account_router
 from .alerts import router as alerts_router
 from .backtests import router as backtests_router
 from .broker import router as broker_router
+from .data_health import router as data_health_router
 from .deployments import get_service
 from .deployments import router as deployments_router
 from .fno import router as fno_router
@@ -31,6 +32,7 @@ router = APIRouter()
 router.include_router(system_router)
 router.include_router(instruments_router)
 router.include_router(market_data_router)
+router.include_router(data_health_router)
 router.include_router(market_router)
 router.include_router(broker_router)
 router.include_router(account_router)
