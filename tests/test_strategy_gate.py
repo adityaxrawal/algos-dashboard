@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import zlib
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -200,4 +201,4 @@ def test_cli_strategy_test_runs_the_gate_and_records_every_grid_point(tmp_path, 
     led = ResearchLedger(research / "ledger.md")
     assert led.trials("p-2") == 2  # the summary row repeats the selected grid point: no extra trial
     assert len(led.rows("p-2")) == 3
-    assert (research / "reports").exists() and "§6.2" in open(out["report"]).read()
+    assert (research / "reports").exists() and "§6.2" in Path(out["report"]).read_text()
