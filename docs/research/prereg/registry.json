@@ -1,0 +1,6 @@
+{
+  "default_holdout_start": "2025-12-01",
+  "strategies": {
+    "equity-sleeve": {"prereg": "eq-sleeve", "holdout_start": "2025-12-01"}
+  }
+}

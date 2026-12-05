@@ -5,6 +5,7 @@ import { v1 } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
 import { HCell, HGrid, Panel } from "../components/ui";
 import { useTerminalStore } from "../store/terminalStore";
+import { universeBadge } from "../utils/researchNotice";
 import { parseSymbols } from "./universe";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
@@ -105,6 +106,7 @@ function Universes() {
   const [open, setOpen] = useState<string | null>(null);
   const rowsQ = useQuery({ queryKey: ["v1", "universe", open], queryFn: () => v1.universe(open!), enabled: Boolean(open) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["v1", "universes"] });
+  const lockedName = Boolean(listQ.data?.items.some((u) => u.name === name.trim() && u.read_only));
   const saveM = useMutation({
     mutationFn: () => v1.saveUniverse(name.trim(), csv),
     onSuccess: (r) => { showToast(`Saved ${r.name}: ${r.n_symbols} symbols`, "ok"); refresh(); },
@@ -119,20 +121,30 @@ function Universes() {
       </div>
       <label className="u-d-flex u-fd-column u-gap-3px">{lbl("NAME")}<input className="input" data-testid="uni-name" placeholder="nifty50-2024" value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CSV")}<textarea className="input u-ff-font-mono" data-testid="uni-csv" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} /></label>
-      <div><button className="btn btn-amber" data-testid="uni-save" disabled={!name.trim() || saveM.isPending} onClick={() => saveM.mutate()}>SAVE UNIVERSE</button></div>
+      <div><button className="btn btn-amber" data-testid="uni-save" disabled={!name.trim() || saveM.isPending || lockedName} onClick={() => saveM.mutate()}>SAVE UNIVERSE</button>
+        {lockedName && <span className="mono neg fs-chrome"> {name.trim()} is generated and read-only — pick another name.</span>}</div>
       {listQ.isError && <ErrorCard err={listQ.error} onRetry={() => void listQ.refetch()} />}
       {listQ.data && listQ.data.items.length === 0 && <div className="mono muted">No universes stored.</div>}
       {listQ.data && listQ.data.items.length > 0 && (
         <table className="term-table">
-          <thead><tr><th>NAME</th><th>SYMBOLS</th><th>ROWS</th><th>COVERS</th><th /></tr></thead>
+          <thead><tr><th>NAME</th><th>SYMBOLS</th><th>ROWS</th><th>COVERS</th><th>VERSION</th><th /></tr></thead>
           <tbody>
-            {listQ.data.items.map((u) => (
-              <tr key={u.name}><td className="mono cyan">{u.name}</td><td className="mono r">{u.n_symbols}</td><td className="mono r">{u.n_rows}</td>
-                <td className="mono">{u.from} → {u.to}</td>
-                <td className="u-ws-nowrap">
-                  <button className="btn btn-xs" onClick={() => setOpen(open === u.name ? null : u.name)}>{open === u.name ? "HIDE" : "VIEW"}</button>{" "}
-                  <button className="btn btn-xs btn-neg" onClick={() => { if (window.confirm(`Delete universe ${u.name}?`)) delM.mutate(u.name); }}>DEL</button></td></tr>
-            ))}
+            {listQ.data.items.map((u) => {
+              const badge = universeBadge(u);
+              return (
+                <tr key={u.name}><td className="mono cyan">{u.name}{badge.locked && <span className="badge badge-muted" title={badge.title} data-testid={`uni-lock-${u.name}`}> LOCKED</span>}</td>
+                  <td className="mono r">{u.n_symbols}</td><td className="mono r">{u.n_rows}</td>
+                  <td className="mono">{u.from} → {u.to}</td>
+                  <td className="mono muted" title={u.content_hash ?? undefined}>{badge.version ?? "—"}</td>
+                  <td className="u-ws-nowrap">
+                    <button className="btn btn-xs" onClick={() => setOpen(open === u.name ? null : u.name)}>{open === u.name ? "HIDE" : "VIEW"}</button>{" "}
+                    {badge.locked ? (
+                      <span className="mono muted fs-micro" title={badge.title}>rebuild: algod constituents-build</span>
+                    ) : (
+                      <button className="btn btn-xs btn-neg" onClick={() => { if (window.confirm(`Delete universe ${u.name}?`)) delM.mutate(u.name); }}>DEL</button>
+                    )}</td></tr>
+              );
+            })}
           </tbody>
         </table>
       )}

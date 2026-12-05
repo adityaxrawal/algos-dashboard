@@ -18,7 +18,7 @@ HEADER = """# Research ledger
 
 Every signal or strategy test run, including failures (QS-SIG-05). Append only: never edit or delete a row; a wrong
 row gets a correction row. `config` is a hash of the exact configuration: distinct hashes per prereg = the number of
-trials for the Deflated Sharpe. `run` is `research` or `final` (the one hold-out run). Written by
+trials for the Deflated Sharpe. `run` is `research`, `final` (the one hold-out run), `ui` (started from the dashboard) or `ui-holdout-read` (a dashboard run that read the hold-out window). Written by
 `algo_dashboard.research` (see `docs/research/README.md`); a hand-written row follows the same columns.
 
 | date | prereg | run | config | what changed | window | result | decision |
@@ -37,11 +37,12 @@ class ResearchLedger:
         self.clock = clock or RealClock()
 
     def record(self, prereg: str, config: dict, what_changed: str, window: str, result: str, decision: str, *,
-               final: bool = False) -> None:
+               final: bool = False, run: str | None = None) -> None:
+        """``run`` overrides the run kind: ``ui`` (a run started from the dashboard) or ``ui-holdout-read``."""
         if not prereg.strip():
             raise ValueError("a ledger row needs a prereg id")
         cfg = f"{config_hash(config)} {json.dumps(config, sort_keys=True, default=str)}"
-        append_row(self.path, HEADER, [self.clock.today_ist().isoformat(), prereg, "final" if final else "research",
+        append_row(self.path, HEADER, [self.clock.today_ist().isoformat(), prereg, run or ("final" if final else "research"),
                                        cfg, what_changed, window, result, decision])
 
     def rows(self, prereg: str | None = None) -> list[dict]:

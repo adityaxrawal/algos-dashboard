@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,12 @@ from ..db import Database
 
 def data_dir() -> Path:
     return Settings.load().data_dir
+
+
+def research_dir() -> Path:
+    """Ledger, preregs and the strategy->prereg registry (``ALGO_RESEARCH_DIR``, default ``docs/research`` of the repo)."""
+    env = os.environ.get("ALGO_RESEARCH_DIR")
+    return Path(env) if env else Path(__file__).resolve().parents[3] / "docs" / "research"
 
 
 def db() -> Database:

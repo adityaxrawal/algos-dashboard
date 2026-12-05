@@ -1,3 +1,6 @@
+import { holdoutMax } from "../utils/researchNotice";
+import { usePreregBinding, useTrialPreview } from "../hooks/useResearchPreview";
+import { ResearchNotice } from "./backtest/ResearchNotice";
 import { resolveParams } from "../utils/cloneParams";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -291,8 +294,7 @@ export function BacktestLabView() {
     return sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
   }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing, fill, universe, fno, timeframe]);
 
-  const runM = useMutation({
-    mutationFn: () => {
+  const buildBody = (): BacktestBody => {
       const riskNum: Record<string, number> = {};
       for (const [k, v] of Object.entries(risk)) if (v !== "") riskNum[k] = Number(v);
       const body: BacktestBody = {
@@ -315,10 +317,15 @@ export function BacktestLabView() {
         adjust_volume: adjustVolume,
         fno: toFnoPayload(fno),
       };
-      return v1.runBacktest(body);
-    },
+      return body;
+  };
+  const binding = usePreregBinding(strategyId);
+  const trial = useTrialPreview("backtest", formError ? null : buildBody());
+  const runM = useMutation({
+    mutationFn: () => v1.runBacktest(buildBody()),
     onSuccess: (r) => {
-      showToast(`Queued ${r.run_id} (position ${r.queue_position})`, "ok");
+      showToast(`Queued ${r.run_id} (position ${r.queue_position})${r.holdout_read ? " — read the hold-out window" : ""}`, "ok");
+      void qc.invalidateQueries({ queryKey: ["v1", "research"] });
       setSelected(r.run_id);
       void qc.invalidateQueries({ queryKey: ["v1", "backtests"] });
       void qc.invalidateQueries({ queryKey: ["v1", "jobs"] });
@@ -411,7 +418,7 @@ export function BacktestLabView() {
                 </select>
               </label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" value={to} max={holdoutMax(binding.data)} title={holdoutMax(binding.data) ? `Locked from ${binding.data?.holdout_start} until ${binding.data?.prereg} passes §6.2` : undefined} onChange={(e) => setTo(e.target.value)} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("BENCHMARK SYMBOL (optional, bars must be ingested)")}<input className="input" data-testid="benchmark" placeholder="NIFTY" value={benchmark} onChange={(e) => setBenchmark(e.target.value)} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OOS SPLIT DATE (optional)")}<input className="input" type="date" value={oosSplit} onChange={(e) => setOosSplit(e.target.value)} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INITIAL CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
@@ -451,11 +458,12 @@ export function BacktestLabView() {
               {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
             </div>
             <div className="u-mt-10px u-d-flex u-gap-10px u-ai-center">
-              <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
+              <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending || trial.data?.locked === true} onClick={() => runM.mutate()}>
                 {runM.isPending ? "QUEUEING…" : "RUN BACKTEST"}
               </button>
               {formError && <span className="mono muted fs-chrome">{formError}</span>}
             </div>
+            <ResearchNotice preview={trial.data} />
           </fieldset>
         </div>
       </div>

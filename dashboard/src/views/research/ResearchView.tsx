@@ -1,3 +1,6 @@
+import { holdoutMax } from "../../utils/researchNotice";
+import { usePreregBinding, useTrialPreview } from "../../hooks/useResearchPreview";
+import { ResearchNotice } from "../backtest/ResearchNotice";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
@@ -252,8 +255,7 @@ export function ResearchView() {
     return rangesError(ranges, props) ?? sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
   }, [strategyId, symbolList, from, to, capital, maxIterN, kind, holdout, windows, trainRatio, ranges, props, sizing, fill, universe, fno, timeframe]);
 
-  const runM = useMutation({
-    mutationFn: () => {
+  const buildBody = (): ResearchBody => {
       const base: BacktestBody = {
         strategy_id: strategyId,
         symbols: symbolList.map((symbol) => ({ symbol, segment: "NSE_EQ", instrument: "EQUITY" })),
@@ -269,10 +271,14 @@ export function ResearchView() {
           ? { holdout_pct: Number(holdout) }
           : { n_windows: Number(windows), train_ratio: Number(trainRatio) / 100, wf_mode: wfMode, purge_bars: Number(purge) }),
       };
-      return v1.runResearch(body);
-    },
+      return body;
+  };
+  const binding = usePreregBinding(strategyId);
+  const trial = useTrialPreview("research", formError ? null : buildBody());
+  const runM = useMutation({
+    mutationFn: () => v1.runResearch(buildBody()),
     onSuccess: (r) => {
-      showToast(`Queued ${r.run_id}`, "ok");
+      showToast(`Queued ${r.run_id}${r.holdout_read ? " — read the hold-out window" : ""}`, "ok");
       setSelected(r.run_id);
       void qc.invalidateQueries({ queryKey: ["v1", "research"] });
       void qc.invalidateQueries({ queryKey: ["v1", "jobs"] });
@@ -323,7 +329,7 @@ export function ResearchView() {
                 </select>
               </label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FROM")}<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TO")}<input className="input" type="date" value={to} max={holdoutMax(binding.data)} title={holdoutMax(binding.data) ? `Locked from ${binding.data?.holdout_start} until ${binding.data?.prereg} passes §6.2` : undefined} onChange={(e) => setTo(e.target.value)} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CAPITAL ₹")}<input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SLIPPAGE (bps)")}<input className="input" inputMode="decimal" value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>
               <label className="u-d-flex u-fd-row u-gap-6px u-ai-center">
@@ -407,11 +413,12 @@ export function ResearchView() {
             <div className="mt-3"><FnoFields value={fno} onChange={setFno} /></div>
 
             <div className="u-mt-10px u-d-flex u-gap-10px u-ai-center">
-              <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending} onClick={() => runM.mutate()}>
+              <button className="btn btn-amber" disabled={Boolean(formError) || runM.isPending || trial.data?.locked === true} onClick={() => runM.mutate()}>
                 {runM.isPending ? "QUEUEING…" : kind === "optimize" ? "RUN OPTIMISATION" : "RUN WALK-FORWARD"}
               </button>
               {formError && <span className="mono muted fs-chrome">{formError}</span>}
             </div>
+            <ResearchNotice preview={trial.data} />
           </fieldset>
         </div>
       </div>

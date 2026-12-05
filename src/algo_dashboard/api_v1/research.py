@@ -7,9 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from ..errors import AppError
 from ..services import backtest as bt_svc
 from ..services import research as rs_svc
-from .common import data_dir, now_iso, runner
+from ..services.research_guard import ResearchGuard
+from .common import data_dir, now_iso, research_dir, runner
 from .schemas import MonteCarloRequest, ResearchRequest
 
 router = APIRouter(prefix="/api/v1")
@@ -19,11 +21,38 @@ router = APIRouter(prefix="/api/v1")
 def create_research(body: ResearchRequest) -> dict[str, Any]:
     """RES-01 — queue an optimisation or walk-forward run (validated before queueing)."""
     params = body.model_dump()
-    rs_svc.validate_research_request(params)  # 400/412 before anything queues
+    rc = rs_svc.validate_research_request(params)  # 400/412 before anything queues
+    guard = ResearchGuard(research_dir())
+    plan = guard.plan_research(rc)
+    flags = guard.check(plan)  # 409 HOLDOUT_LOCKED (PRC-1)
     run_id = f"rs-{uuid.uuid4().hex[:12]}"
     params["run_id"] = run_id
     new = runner().submit("research", rs_svc.run_research, params, params=params)
-    return {"run_id": run_id, "job_id": new["job_id"], "status": "queued", "submitted_at": now_iso()}
+    guard.commit(plan, rc["kind"], run_id)  # PRC-2: every distinct configuration of the grid is a trial
+    return {"run_id": run_id, "job_id": new["job_id"], "status": "queued", "submitted_at": now_iso(),
+            "holdout_read": flags["holdout_read"]}
+
+
+@router.get("/research/binding")
+def research_binding(strategy_id: str) -> dict[str, Any]:
+    """RES-05 — the strategy's pre-registration, hold-out lock, gate status and recorded trial count (or nulls)."""
+    return ResearchGuard(research_dir()).binding_info(strategy_id)
+
+
+@router.post("/research/trial-preview")
+def trial_preview(body: dict[str, Any]) -> dict[str, Any]:
+    """RES-06 — what submitting this request would do: hold-out locked?, and how many new ledger trials it adds."""
+    guard = ResearchGuard(research_dir())
+    kind, req = str(body.get("kind") or "backtest"), body.get("request")
+    if not isinstance(req, dict):
+        raise AppError("request must be an object", error_code="INVALID_PARAMS", http_status=400)
+    if kind == "backtest":
+        plan = guard.plan_backtest(bt_svc.validate_request(req))
+    elif kind == "research":
+        plan = guard.plan_research(rs_svc.validate_research_request(req))
+    else:
+        raise AppError("kind must be 'backtest' or 'research'", error_code="INVALID_PARAMS", http_status=400)
+    return guard.preview(plan)
 
 
 @router.get("/research")

@@ -600,6 +600,12 @@ def run_warnings(result, input_warnings: list[str]) -> list[str]:
     return w
 
 
+HOLDOUT_WARNING = (
+    "This run read the locked hold-out window; the read is recorded in the research ledger "
+    "(or, for a strategy with no pre-registration, only flagged here)."
+)
+
+
 def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
     """Job fn: validate → load bars → engine → persist artifacts + hashes."""
     config = validate_request(params)
@@ -693,7 +699,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         data_dir=settings.data_dir,
         db=db,
         run_id=run_id,
-        warnings=run_warnings(result, list(input_warnings)),
+        warnings=run_warnings(result, list(input_warnings)) + ([HOLDOUT_WARNING] if params.get("holdout_read") else []),
         settlement_closes=settlement_closes,
     )
     log("Backtest complete", 100)
