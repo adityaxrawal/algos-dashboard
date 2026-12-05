@@ -92,6 +92,18 @@ class FnoDataService:
         df.to_parquet(path)  # genuine empties are cached too; API errors raise before this line and are not
         return df
 
+    def _in_session(self, df: pd.DataFrame | None, day: date) -> pd.DataFrame | None:
+        """Only bars inside the day's NSE session (open <= t < close; special sessions keep their own window). Dhan's
+        expired-option series carry bars stamped 15:30-15:39 IST, after index F&O stops trading: a backtest must not trade or
+        settle on them (owner decision 2026-12-05). The raw cache keeps them."""
+        if df is None or df.empty:
+            return df
+        window = self.ref.cal.session_window(day)
+        if window is None:
+            return df.iloc[:0]
+        t = df.index.time
+        return df[(t >= window[0]) & (t < window[1])]
+
     def option_contracts(self, *, underlying: str, security_id: str, segment: str, instrument: str, start: date, end: date,
                          expiry_flag: str, expiry_code: int, offsets: list[int], types: list[str], interval: int = 5) -> FnoData:
         und = underlying.upper()
@@ -114,6 +126,7 @@ class FnoDataService:
                         logger.info("rolling option %s %s unavailable: %s", day, label(offset, t), exc)
                         failed.append(label(offset, t))
                         continue
+                    df = self._in_session(df, day)
                     if df is None or df.empty:
                         continue
                     for strike, grp in df.groupby("strike"):

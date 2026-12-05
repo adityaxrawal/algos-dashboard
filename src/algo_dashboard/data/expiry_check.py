@@ -58,7 +58,8 @@ def expiry_day_report(data: FnoData, expiry: date, official_close: float | None)
 
     - `missing`: series Dhan could not serve, per day; `thin`: days with < 90 % of the 375 session minutes in every series;
       `ends_early`: the expiry day's last in-session bar (across all series) is before 15:25.
-    - `after_close`: bars stamped after 15:29 (NSE index F&O stops at 15:30), with their share of the day's volume.
+    - `after_close`: bars stamped after 15:29 that reach the backtest, with their share of the day's volume. Dhan's raw series
+      carry up to 10 (15:30-15:39); `FnoDataService` drops them (owner decision 2026-12-05), so this should stay empty.
     - `right_contract`: each contract still in the window at the close: its last in-session close vs intrinsic at the
       official close (the settlement). The expiring contract sits on intrinsic; next week's would be far above it.
     """
