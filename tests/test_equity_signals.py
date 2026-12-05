@@ -27,8 +27,6 @@ def test_specs_match_the_preregistrations():
         "momentum-12-1": (1, 21, "close_to_close", "CNC"),
         "low-vol-252": (1, 21, "close_to_close", "CNC"),
         "high-52w": (1, 21, "close_to_close", "CNC"),
-        "reversal-5d": (1, 5, "close_to_close", "CNC"),
-        "intraday-mom-20": (1, 1, "next_open_to_close", "INTRADAY"),
     }
     for sid, (version, horizon, returns, product) in want.items():
         spec = _get(sid).spec
@@ -64,23 +62,6 @@ def test_high_52w_is_close_over_the_252_day_high():
     assert ratio == pytest.approx(down[-1] / (down[-252] * 1.01))
 
 
-def test_reversal_5d_scores_the_biggest_loser_highest_and_ignores_illiquid_names():
-    n = 70
-    base = [100.0] * (n - 5)
-    cols = {
-        "LOSER": base + [99, 97, 95, 93, 90],
-        "WINNER": base + [101, 103, 105, 107, 110],
-        "ILLIQ": base + [95, 90, 85, 80, 70],
-    }
-    cols.update({f"F{i:03d}": [100.0] * n for i in range(200)})  # 203 names: the liquid set (200) must drop one
-    close = _frame(cols)
-    volume = _frame({k: [1.0 if k == "ILLIQ" else 1e6] * n for k in cols})
-    last = _get("reversal-5d").compute({"close": close, "volume": volume}).iloc[-1]
-    assert np.isnan(last["ILLIQ"])
-    assert last["LOSER"] == pytest.approx(1.0) and last["LOSER"] > last["F000"] > last["WINNER"]
-    assert last.notna().sum() == 200
-
-
 def test_liquid_set_keeps_the_names_with_the_highest_median_traded_value():
     from algo_dashboard.strategies._shared.signals.common import liquid_mask
 
@@ -91,13 +72,3 @@ def test_liquid_set_keeps_the_names_with_the_highest_median_traded_value():
     assert mask.iloc[-1].to_dict() == {"A": True, "B": True, "C": False}
     assert not mask.iloc[:59].any().any()  # fewer than 60 days: no view yet (min periods = window)
 
-
-def test_intraday_mom_averages_the_last_20_open_to_close_returns():
-    n = 80
-    close = _frame({"UPDAY": [101.0] * n, "DOWNDAY": [99.0] * n, "NONE": [100.0] * n})
-    open_ = _frame({"UPDAY": [100.0] * n, "DOWNDAY": [100.0] * n, "NONE": [100.0] * n})
-    volume = _frame({k: [1e6] * n for k in close})
-    out = _get("intraday-mom-20").compute({"open": open_, "close": close, "volume": volume})
-    last = out.iloc[-1]
-    assert last["UPDAY"] == pytest.approx(1.0) and last["DOWNDAY"] == pytest.approx(-1.0 / 3)
-    assert out.iloc[:59].isna().all().all()  # liquidity window (60) sets the warm-up

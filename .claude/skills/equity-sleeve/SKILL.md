@@ -18,7 +18,7 @@ judging: `quant-validation-gate`; signals: `signal-research`. Generic theory: gl
 | Blend, rank buffer, capped weights, minimum position, band, rebalance day | `strategies/_shared/portfolio.py` |
 | NSE industry per symbol (current members only) | `strategies/_shared/industries.py` (generated from the 2026-12-04 constituent file) |
 | Accepted signals | `strategies/_shared/signals/{momentum,low_vol,high_52w}.py`; register `docs/research/signals.md` |
-| Rejected signals (kept registered for the record) | `reversal.py` (5-day), `intraday.py` (intraday persistence) |
+| Rejected signals | code removed 2026-12-05 (last in `351639a`); preregs `eq-rev-5d`, `eq-intraday-mom`, reports and ledger rows kept |
 | §6.2 gate (generic) | `research/strategy_gate.py`; engine runner + pool `services/strategy_test.py`; CLI `algod strategy-test` |
 | Tests | `tests/test_sleeve_portfolio.py`, `test_plugin_equity_sleeve.py`, `test_equity_signals.py`, `test_strategy_gate.py` |
 

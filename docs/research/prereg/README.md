@@ -23,6 +23,6 @@ Common to every M20 prereg unless the file says otherwise:
 | [eq-mom-12-1](eq-mom-12-1.md) | monthly | 12-month return skipping the last month | approved 2026-12-05 · **pass**, accepted |
 | [eq-lowvol](eq-lowvol.md) | monthly | low 1-year volatility | approved 2026-12-05 · **pass**, accepted |
 | [eq-52wh](eq-52wh.md) | monthly | closeness to the 52-week high | approved 2026-12-05 · **pass**, accepted |
-| [eq-rev-5d](eq-rev-5d.md) | multi-day | 5-day reversal in liquid names | approved 2026-12-05 · fail (net spread, half-life) |
-| [eq-intraday-mom](eq-intraday-mom.md) | intraday | persistence of the intraday (open→close) return | approved 2026-12-05 · fail (net spread after a full MIS round trip) |
+| [eq-rev-5d](eq-rev-5d.md) | multi-day | 5-day reversal in liquid names | approved 2026-12-05 · fail (net spread, half-life) · code removed 2026-12-05 (last in `351639a`) |
+| [eq-intraday-mom](eq-intraday-mom.md) | intraday | persistence of the intraday (open→close) return | approved 2026-12-05 · fail (net spread after a full MIS round trip) · code removed 2026-12-05 (last in `351639a`) |
 | [eq-sleeve](eq-sleeve.md) | per accepted signals | the sleeve strategy built on accepted signals | approved 2026-12-05 · **FAIL** §6.2 (OOS Sharpe 0.27, PBO 0.39, max DD 21.8 %) — closed |

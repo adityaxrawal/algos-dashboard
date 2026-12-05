@@ -31,6 +31,11 @@ How a signal goes from idea to the accepted-signal register. The rules behind it
 
    This appends it to [signals.md](signals.md); later signals are checked for overlap (correlation ≥ 0.7 fails)
    against it, so its code and version must stay registered.
+
+**Working order (owner, 2026-12-05):** strategy-first. Each strategy names the signal it needs; that signal is
+pre-registered and tested (steps 1–4) as one step inside the strategy's plan, then the strategy is tested (step 5).
+No stand-alone signal batches. Current plan: [defined-risk NIFTY credit spreads](plan-fno-credit-spread.md).
+
 5. **Strategy test (requirements §6.2).** A strategy built on accepted signals gets its own prereg (grid, gates,
    thresholds), then:
 

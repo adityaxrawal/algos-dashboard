@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### M20 close-out and M22 plan
+
+- **Removed** the two failed signals' code (`reversal-5d`, `intraday-mom-20`) and their tests, on owner request. Their
+  preregistrations, reports and ledger rows stay; they still count as trials.
+- **Strategy-first research:** each strategy tests the signal it needs as one step inside its plan.
+- **M22 plan drafted:** defined-risk NIFTY credit spreads (`docs/research/plan-fno-credit-spread.md`).
+- **Documented gaps:** nightly job covers NSE only; live/paper daily warm-up (90 days) is too short for 12-month signals.
+
 ### M18 signal research workflow and M17 follow-ups
 
 - **Signal research (QS-SIG-01..07):** signal contract with automatic lookahead tests, evaluation report (rank IC +
