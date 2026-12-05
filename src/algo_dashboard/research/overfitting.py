@@ -59,11 +59,13 @@ def _moments(r: np.ndarray) -> tuple[float, float]:
     return float((z**3).mean()), float((z**4).mean())
 
 
-def deflated_sharpe(best_returns: np.ndarray, trial_sharpes: np.ndarray) -> dict[str, Any]:
-    """DSR of the selected trial's per-bar returns, given every trial's per-bar Sharpe."""
+def deflated_sharpe(best_returns: np.ndarray, trial_sharpes: np.ndarray, n_trials: int | None = None) -> dict[str, Any]:
+    """DSR of the selected trial's per-bar returns, given every trial's per-bar Sharpe. ``n_trials`` overrides the
+    number of trials (e.g. the research ledger's count, which includes runs outside this search); the variance of
+    the Sharpes still comes from ``trial_sharpes``."""
     r = np.asarray(best_returns, dtype=float)
     ts = np.asarray(trial_sharpes, dtype=float)
-    n_trials = int(ts.size)
+    n_trials = int(ts.size) if n_trials is None else max(int(n_trials), int(ts.size))
     sr = sharpe_per_period(r)
     skew, kurt = _moments(r)
     var = float(ts.var(ddof=1)) if n_trials > 1 else 0.0

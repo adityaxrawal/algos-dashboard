@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -197,3 +198,31 @@ def test_walk_forward_needs_enough_data(env):
     with pytest.raises(AppError) as exc:
         rs.run_research(_noop, _body("walk_forward", n_windows=20, train_ratio=0.9, base={**BASE, "to": "2024-03-01"}))
     assert exc.value.error_code in ("INVALID_PARAMS", "PRECONDITION_FAILED")
+
+
+class _BenchSpy(LookbackMom):
+    name = "rs-bench"
+    seen: ClassVar[list] = []
+
+    def on_bar(self, ctx):
+        _BenchSpy.seen.append(sorted(ctx.benchmark_history))
+        return super().on_bar(ctx)
+
+
+def test_research_runs_hand_the_chosen_benchmark_to_the_strategy(env):
+    """A strategy gated on the benchmark (e.g. a trend filter) must see it in research runs, keyed by its symbol."""
+    import shutil
+
+    shutil.copy(env / "data" / "daily" / "GOLD.parquet", env / "data" / "daily" / "BENCHX.parquet")
+    registry.register("rs-bench", _BenchSpy)
+    try:
+        _BenchSpy.seen = []
+        rs.run_research(_noop, _body(base={**BASE, "strategy_id": "rs-bench", "benchmark": "BENCHX"},
+                                     param_ranges={"lookback": {"values": [5]}}, run_id="rs-bench1"))
+        assert _BenchSpy.seen and all(keys == ["BENCHX"] for keys in _BenchSpy.seen[1:])
+        _BenchSpy.seen = []
+        rs.run_research(_noop, _body(base={**BASE, "strategy_id": "rs-bench"},
+                                     param_ranges={"lookback": {"values": [5]}}, run_id="rs-bench2"))
+        assert all(keys == [] for keys in _BenchSpy.seen)  # none chosen: none handed over
+    finally:
+        registry.unregister("rs-bench")

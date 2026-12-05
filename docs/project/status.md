@@ -1,11 +1,11 @@
 # STATUS
 
-Updated 2026-12-05 · branch `feat/m19-fno-engine` · backend 857 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-05 · branch `feat/m20-equity-sleeve` · backend 912 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
-Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. One reference strategy plugin
-(`reference-sma`, a contract exemplar — **not** a trading recommendation).
+Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. Two strategy plugins: `reference-sma` (a contract exemplar — **not** a trading recommendation) and
+`equity-sleeve` (M20; failed its pre-registered §6.2 test, so not a candidate for paper).
 
 | Milestone | State |
 |---|---|
@@ -16,7 +16,9 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
 | M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; NIFTY 500 change log reviewed 2011→ (see open item 7) |
 | **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
-| **M19 F&O engine correctness** (settlement at NSE's official close + exercise STT, option spread in ticks, delta on `ctx.contracts`, hedged-spread margin, atomic leg groups) | **done** end to end 2026-12-05: backtest, paper/live leg groups, real-data checks (item 8); open: measure the option spread — M20–M23 next |
+| **M19 F&O engine correctness** (settlement at NSE's official close + exercise STT, option spread in ticks, delta on `ctx.contracts`, hedged-spread margin, atomic leg groups) | **done** end to end 2026-12-05: backtest, paper/live leg groups, real-data checks (item 8); open: measure the option spread — M20 run next |
+| **M20 equity sleeve** (5 pre-registered signals, QS-STR-01..04 helpers, `equity-sleeve` plugin, `algod strategy-test` §6.2 gate) | signals **done**: momentum-12-1, low-vol-252, high-52w accepted; reversal-5d, intraday-mom-20 fail on costs (code removed 2026-12-05; preregs, reports and ledger rows kept). Strategy **failed** §6.2 (item 9); no plugin to paper |
+| **M22 F&O sleeve** (defined-risk NIFTY credit spreads) | **plan drafted** 2026-12-05, awaiting owner decisions: [plan](../research/plan-fno-credit-spread.md); needs M21 (stress replay) before any PASS |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
@@ -135,6 +137,29 @@ from secondary sources, flagged unverified.
      default from the ATM±2 median.
    - **Approximations kept:** hedged margin is the strike-gap worst case, not SPAN; F&O stamp duty secondary-sourced (item 3).
 
+9. **M20 equity sleeve — result (2026-12-05).** Preregs in `docs/research/prereg/` (owner-approved, committed before
+   any test); runs in `docs/research/ledger.md`, reports in `docs/research/reports/`. Research window 2011-03-01 →
+   2025-11-30; hold-out from 2025-12-01 untouched.
+   - **Signals (§6.1):** momentum-12-1 IC 0.060 t 4.35, low-vol-252 IC 0.055 t 3.30, high-52w IC 0.056 t 3.60 — all
+     folds positive, net spread positive, pairwise correlation ≤ 0.58: accepted by the owner. reversal-5d (net −0.43 %
+     a week, half-life 2 days) and intraday-mom-20 (t 6.4 but net −0.28 % a day after a full MIS round trip) fail.
+     The intraday signal first showed a false pass from an evaluator cost bug (fixed; ledger correction row).
+     **Code for the two failed signals removed 2026-12-05 (owner request; last in `351639a`).** Their preregs,
+     reports and ledger rows stay as the research record, and they still count as trials.
+   - **Strategy `eq-sleeve` variant M (§6.2): FAIL.** 27-point grid + 5-fold rolling walk-forward over 1,139 members:
+     OOS net Sharpe 0.27 (≥ 0.8), PBO 0.39 (≤ 0.2), max drawdown 21.8 % OOS / 19.6 % full window (≤ 10 %). Passes:
+     Deflated Sharpe 0.96 (32 trials), 2× costs, plateau, 3/3 sub-periods, 2,257 position-periods. Best in-sample grid
+     Sharpe ≈ 0.67 — momentum/low-vol/52-week-high in a long-only 8–12-name book earns a return (≈ 13–15 %/yr gross of tax) but not at
+     the risk the sleeve allows. Per the prereg this closes eq-sleeve; no hold-out run.
+   - **Direction from the owner (2026-12-05):** no more stand-alone signal batches. Work strategy-first: pick a strategy
+     that can meet the constraints, build and test the signal it needs as one step inside it, then test the strategy.
+     First pick: defined-risk NIFTY credit spreads (M22, [plan](../research/plan-fno-credit-spread.md)).
+   - **Not done in M20:** the acceptance "one plugin passes §6.2–6.3; enters M7 paper". A new attempt (e.g. volatility
+     targeting, a different construction, or a different drawdown bar) is a new prereg and an owner decision; its
+     hold-out would also need the M21 stress replay.
+   - Platform changes: signal `returns`/`product` (intraday basis and costs); research runs hand the benchmark to the
+     strategy; `validate_request(enforce_limits=False)` for the CLI only; plugin contract data covers declared warm-up.
+
 ## Known caveats
 
 - **Dhan Super Order (live)** is built and tested against the fake Dhan only; whether `GET /orders/{id}` reports a super order's entry leg (used for fill tracking) is unverified, so the periodic broker reconcile is the backstop.
@@ -144,3 +169,11 @@ from secondary sources, flagged unverified.
 - Paper/live fills for a stopped-with-hold deployment are restored from the per-deployment journal on next start.
 - `SIMULATED_FEED=true` gives an always-in-session clock and random-walk quotes (demo/e2e only; opt-in).
 - The Playwright suite and `scripts/e2e_server.py` force every `DhanClient` onto the in-process fake and never read `.env`.
+
+10. **Data pipeline and live warm-up gaps (found 2026-12-05, not fixed).**
+   - The nightly LaunchAgent (`algod generate-launchd`) fetches NSE files only and is not installed on this Mac.
+     Dhan daily/5-minute bars are updated only when someone runs `make data-update`. An unattended Dhan job also needs
+     the access token renewed or an alert when it can't be.
+   - Paper/live do not read the nightly store: the trading loop polls Dhan quotes every few seconds and builds bars,
+     and warms up from Dhan at start. But daily warm-up is 90 days (`execution/runner.py`, `daily_warmup_days`), too
+     short for 12-month signals (momentum-12-1, high-52w). Fix: warm up from the local store, topped up from Dhan.

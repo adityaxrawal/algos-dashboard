@@ -46,7 +46,12 @@ def _panel(seed: int = 0, n_days: int = 400, n_sym: int = 40) -> dict[str, pd.Da
     syms = [f"S{i:02d}" for i in range(n_sym)]
     close = pd.DataFrame(100 * np.exp(np.cumsum(rng.normal(0, 0.02, (n_days, n_sym)), axis=0)), index=days, columns=syms)
     vol = pd.DataFrame(rng.integers(1_000, 100_000, (n_days, n_sym)).astype(float), index=days, columns=syms)
-    return {"close": close, "volume": vol}
+    # Open somewhere between yesterday's close and today's close; high/low bracket both (every signal field present).
+    prev = close.shift(1).fillna(close)
+    open_ = prev + (close - prev) * rng.uniform(0, 1, (n_days, n_sym))
+    high = np.maximum(open_, close) * (1 + rng.uniform(0, 0.01, (n_days, n_sym)))
+    low = np.minimum(open_, close) * (1 - rng.uniform(0, 0.01, (n_days, n_sym)))
+    return {"open": open_, "high": high, "low": low, "close": close, "volume": vol}
 
 
 class _Perfect(sg.Signal):
@@ -78,6 +83,18 @@ def test_spec_is_validated():
         sg.SignalSpec(id="ok", version=1, horizon=5, kind="zscore", rationale="x")
     with pytest.raises(ValueError):
         sg.SignalSpec(id="ok", version=1, horizon=5, kind="score", rationale=" ")
+
+
+def test_spec_declares_return_basis_and_product():
+    spec = sg.SignalSpec(id="ok", version=1, horizon=1, kind="score", rationale="x")
+    assert (spec.returns, spec.product) == ("close_to_close", "CNC")  # defaults: the delivery case
+    spec = sg.SignalSpec(id="ok", version=1, horizon=1, kind="score", rationale="x",
+                         returns="next_open_to_close", product="INTRADAY")
+    assert (spec.returns, spec.product) == ("next_open_to_close", "INTRADAY")
+    with pytest.raises(ValueError, match="returns"):
+        sg.SignalSpec(id="ok", version=1, horizon=1, kind="score", rationale="x", returns="open_to_open")
+    with pytest.raises(ValueError, match="product"):
+        sg.SignalSpec(id="ok", version=1, horizon=1, kind="score", rationale="x", product="MARGIN")
 
 
 def test_forecast_outside_its_scale_is_rejected():
@@ -196,6 +213,55 @@ def test_round_trip_cost_comes_from_the_cost_model():
     assert Decimal("0.002") < rt < Decimal("0.005")  # ~0.1 % STT each side + 5 bps slippage each side + small fees
 
 
+def test_intraday_round_trip_uses_intraday_charges():
+    cm = CostModel()
+    rt = ev.round_trip_cost(cm, product="INTRADAY")
+    buy = sum(cm.fill_cost_decimal(1000.0, 100, "BUY", ev.ProductType.INTRADAY, ev.NSE_EQ, "EQUITY").values())
+    sell = sum(cm.fill_cost_decimal(1000.0, 100, "SELL", ev.ProductType.INTRADAY, ev.NSE_EQ, "EQUITY").values())
+    assert rt == (buy + sell) / Decimal(100_000) + 2 * Decimal(str(cm.slippage_pct))
+    assert rt < ev.round_trip_cost(cm)  # no delivery STT/stamp/DP
+
+
+def _intraday_peek(panel, k: int = 1):
+    """Forecast = rank of the open-to-close return k sessions ahead (cheats on purpose, for the evaluator)."""
+    oc = panel["close"] / panel["open"] - 1
+    return oc.shift(-k).rank(axis=1, pct=True) * 2 - 1
+
+
+def test_next_open_to_close_basis_measures_the_next_session_intraday_return():
+    panel = _panel(seed=4, n_days=120, n_sym=20)
+    sig = _intraday_peek(panel)
+    intraday = ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close", open_=panel["open"],
+                           decay_horizons=3, folds=2)
+    assert intraday.ic_mean == pytest.approx(1.0)
+    assert intraday.decay[0] == pytest.approx(1.0)  # decay uses the same basis, k sessions ahead
+    assert abs(intraday.decay[1]) < 0.3
+    c2c = ev.evaluate(sig, panel["close"], horizon=1, decay_horizons=3, folds=2)
+    assert c2c.ic_mean < 0.95  # close-to-close includes the overnight gap: not the same measurement
+    with pytest.raises(ValueError, match="open"):
+        ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close")
+
+
+def test_next_open_to_close_basis_pays_a_full_round_trip_every_period():
+    """A position opened at the next open and closed by the close is traded in and out every period, whatever the
+    quantile turnover: both legs pay a whole round trip each time."""
+    panel = _panel(seed=8, n_days=120, n_sym=20)
+    sig = _Mom().compute(panel)  # slow-moving: quantile turnover far below 1
+    rep = ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close", open_=panel["open"],
+                      cost=Decimal("0.002"), decay_horizons=2, folds=2)
+    assert rep.turnover < 0.5
+    assert rep.net_spread == pytest.approx(rep.quantile_spread - 2 * 0.002)
+
+
+def test_next_open_to_close_basis_spans_the_horizon():
+    panel = _panel(seed=6, n_days=60, n_sym=10)
+    fwd = ev.forward_returns(panel["close"], 3, basis="next_open_to_close", open_=panel["open"])
+    t = panel["close"].index[10]
+    i = panel["close"].index.get_loc(t)
+    expected = panel["close"].iloc[i + 3] / panel["open"].iloc[i + 1] - 1
+    pd.testing.assert_series_equal(fwd.loc[t], expected, check_names=False)
+
+
 def test_net_spread_subtracts_cost_for_the_implied_turnover():
     panel = _panel(seed=1)
     sig = _Perfect().compute(panel)
@@ -267,7 +333,7 @@ def test_holdout_hides_its_window_from_research():
     assert pd.Timestamp(h.start) > panel["close"].index[0]
     view = h.research_view(panel)
     assert view["close"].index.max() < pd.Timestamp(h.start)
-    assert set(view) == {"close", "volume"}
+    assert set(view) == set(panel)
 
 
 def test_final_hold_out_run_is_allowed_once_per_prereg(tmp_path):
@@ -326,6 +392,26 @@ def test_run_signal_test_records_every_run_and_never_reads_the_hold_out(tmp_path
     with pytest.raises(HoldoutError):
         ev.run_signal_test(Spy(), panel, prereg="sig-001", ledger=led, register=reg, holdout=h,
                            reports_dir=tmp_path / "reports", final=True)
+
+
+def test_run_signal_test_uses_the_spec_return_basis_and_product_cost(tmp_path):
+    led = ResearchLedger(tmp_path / "ledger.md", clock=_clock())
+    reg = SignalRegister(tmp_path / "signals.md", clock=_clock())
+
+    class IntradayPeek(sg.Signal):
+        spec = sg.SignalSpec(id="test-intraday-peek", version=1, horizon=1, kind="score", rationale="test only",
+                             returns="next_open_to_close", product="INTRADAY")
+
+        def compute(self, p):
+            return _intraday_peek(p)
+
+    res = ev.run_signal_test(IntradayPeek(), _panel(seed=7, n_days=200), prereg="sig-003", ledger=led,
+                             register=reg, holdout=Holdout(start=date(2023, 9, 1)), reports_dir=tmp_path,
+                             decay_horizons=3, folds=2)
+    assert res.report.ic_mean == pytest.approx(1.0)
+    assert res.report.cost == pytest.approx(float(ev.round_trip_cost(CostModel(), product="INTRADAY")))
+    text = res.report_path.read_text()
+    assert "next open → close" in text and "INTRADAY" in text
 
 
 def test_run_signal_test_checks_overlap_against_accepted_signals(tmp_path):

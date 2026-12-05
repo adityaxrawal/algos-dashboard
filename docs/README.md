@@ -9,6 +9,7 @@ contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔
 | | [roadmap](project/roadmap.md) | you want milestones, acceptance criteria and evidence |
 | | [quant system requirements](project/quant-system-requirements.md) | you work on signals, sleeves, research or validation (draft, M17+) |
 | | [signal research workflow](research/README.md) | you test or accept a signal (`algod signal-test`) |
+| | [plan: NIFTY credit spreads (M22)](research/plan-fno-credit-spread.md) | you work on the F&O sleeve's first strategy |
 | | [commands](operations/commands.md) | you want to start the app, check the database, or fetch market data (`make help`) |
 | **Architecture** | [overview](architecture/overview.md) | you are changing how components fit together |
 | | [data model](architecture/data-model.md) | you are touching the SQLite schema or artifacts |

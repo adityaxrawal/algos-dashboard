@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..backtest.costs import CostModel
 from ..backtest.engine import BacktestEngine
@@ -31,6 +31,9 @@ from ..errors import AppError
 from ..sizing import SizingConfig
 from ..strategies import registry as strategy_registry
 from ..types import Instrument, Segment
+
+if TYPE_CHECKING:  # pragma: no cover
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -156,8 +159,11 @@ def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
     return LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
 
 
-def validate_request(body: dict[str, Any]) -> dict[str, Any]:
-    """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS."""
+def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> dict[str, Any]:
+    """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS.
+
+    ``enforce_limits=False`` lifts the symbol-count and date-range caps that protect the API; only offline research
+    commands (``algod strategy-test`` over a whole point-in-time universe) use it."""
     from ..services.coverage import validate_timeframe
 
     strategy_id = str(body.get("strategy_id") or "").strip()
@@ -172,7 +178,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         raw_symbols = []
     if not isinstance(raw_symbols, list) or (not raw_symbols and not fno):
         raise AppError("symbols must be a non-empty list (or provide an fno block)", error_code="INVALID_PARAMS", http_status=400)
-    if len(raw_symbols) > MAX_SYMBOLS:
+    if enforce_limits and len(raw_symbols) > MAX_SYMBOLS:
         raise AppError(f"at most {MAX_SYMBOLS} symbols per run", error_code="INVALID_PARAMS", http_status=400)
     symbols: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -200,7 +206,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         raise AppError("from must be <= to", error_code="INVALID_PARAMS", http_status=400)
     span = (to_d - from_d).days + 1
     kind = "daily" if timeframe == "daily" else "intraday"
-    if span > MAX_RANGE_DAYS[kind]:
+    if enforce_limits and span > MAX_RANGE_DAYS[kind]:
         raise AppError(
             f"{timeframe} range of {span} days exceeds the {MAX_RANGE_DAYS[kind]}-day limit",
             error_code="INVALID_PARAMS",
@@ -617,6 +623,20 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
                            settlement_closes=inputs.settlement_closes)
 
 
+def load_benchmark(config: dict[str, Any], settings: Settings, store: BarStore | None = None) -> pd.DataFrame | None:
+    """The run's benchmark bars (None when none is chosen); a chosen benchmark without bars is a 412."""
+    if not config.get("benchmark"):
+        return None
+    bench = (store or BarStore(settings.data_dir)).load(config["benchmark"], config["timeframe"])
+    if bench is None or bench.empty:
+        raise AppError(
+            f"No benchmark bars for {config['benchmark']!r}",
+            error_code="PRECONDITION_FAILED",
+            http_status=412,
+        )
+    return bench
+
+
 def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None,
                  settlement_closes: dict[str, dict[date, float]] | None = None) -> BacktestEngine:
     """One engine per run, configured exactly as BT-01 specifies (shared by backtests and research runs)."""
@@ -658,17 +678,9 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
     log(f"Running engine over {len(data)} symbol(s)…", 30)
     engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir),
                           settlement_closes=settlement_closes)
-    benchmark = None
-    if config["benchmark"]:
-        bench = store.load(config["benchmark"], config["timeframe"])
-        if bench is None or bench.empty:
-            raise AppError(
-                f"No benchmark bars for {config['benchmark']!r}",
-                error_code="PRECONDITION_FAILED",
-                http_status=412,
-            )
-        benchmark = bench
-    result = engine.run(strategy, data, benchmark=benchmark)
+    benchmark = load_benchmark(config, settings, store)
+    bench_kw = {"benchmark_symbol": config["benchmark"]} if benchmark is not None else {}
+    result = engine.run(strategy, data, benchmark=benchmark, **bench_kw)
 
     log("Persisting artifacts + hashes…", 85)
     run_id = str(params.get("run_id") or "").strip() or None

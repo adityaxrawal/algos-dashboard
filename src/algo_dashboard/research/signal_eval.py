@@ -3,13 +3,16 @@
 Accepts any forecast frame (dates × symbols); never names a signal or strategy (D7).
 
 - **Rank IC**: per date, the Spearman correlation across symbols between the forecast at *t* and the return from
-  the close of *t* to the close of *t + horizon*. The t-stat uses every ``horizon``-th date only, because returns over
+  the close of *t* to the close of *t + horizon* (basis ``close_to_close``), or from the open of *t + 1* to the close
+  of *t + horizon* (basis ``next_open_to_close``: a position opened at the next open, e.g. intraday). The t-stat uses every ``horizon``-th date only, because returns over
   overlapping windows are not independent.
 - **Decay**: mean IC of the forecast at *t* against the one-day return *k* days later, k = 0..n−1. Half-life = the
   first k at which it is at most half of k = 0 (censored at n when it never is).
 - **Quantile spread**: on every ``horizon``-th date, mean forward return of the top quantile minus the bottom one.
 - **Turnover**: share of each extreme quantile's names replaced at each rebalance (mean of the two legs).
-- **Net spread**: spread − 2 × turnover × round-trip cost; the cost comes from ``backtest/costs.py``.
+- **Net spread**: spread − 2 × traded share × round-trip cost; the traded share is the turnover for positions held
+  from the close, and 1 for the ``next_open_to_close`` basis (opened and closed every period). The cost comes from
+  ``backtest/costs.py``.
 - **Overlap**: mean per-date rank correlation with another forecast.
 """
 
@@ -39,8 +42,19 @@ MIN_FOLDS_SAME_SIGN = 0.6
 MAX_OVERLAP = 0.7
 
 
-def forward_returns(close: pd.DataFrame, horizon: int) -> pd.DataFrame:
-    return close.shift(-horizon) / close - 1.0
+RETURN_BASES = sg.RETURN_BASES
+
+
+def forward_returns(close: pd.DataFrame, horizon: int, basis: str = "close_to_close",
+                    open_: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Return earned by a forecast made at the close of *t* and held ``horizon`` sessions on the given basis."""
+    if basis == "close_to_close":
+        return close.shift(-horizon) / close - 1.0
+    if basis == "next_open_to_close":
+        if open_ is None:
+            raise ValueError("the next_open_to_close basis needs the open prices")
+        return close.shift(-horizon) / open_.reindex_like(close).shift(-1) - 1.0
+    raise ValueError(f"returns basis must be one of {RETURN_BASES}")
 
 
 def _row_spearman(a: pd.DataFrame, b: pd.DataFrame, min_names: int) -> pd.Series:
@@ -109,10 +123,13 @@ def quantile_spread(signal: pd.DataFrame, fwd: pd.DataFrame, quantiles: int = 5,
     return (top - bottom).dropna()
 
 
-def round_trip_cost(cost_model: CostModel, price: float = 1000.0, quantity: int = 100) -> Decimal:
-    """Cost of buying and then selling a delivery (CNC) position, as a fraction of its value, slippage included."""
-    buy = sum(cost_model.fill_cost_decimal(price, quantity, "BUY", CNC, NSE_EQ, "EQUITY").values())
-    sell = sum(cost_model.fill_cost_decimal(price, quantity, "SELL", CNC, NSE_EQ, "EQUITY").values())
+def round_trip_cost(cost_model: CostModel, price: float = 1000.0, quantity: int = 100,
+                    product: str = "CNC") -> Decimal:
+    """Cost of buying and then selling a position (delivery ``CNC`` or ``INTRADAY``), as a fraction of its value,
+    slippage included."""
+    prod = ProductType(product)
+    buy = sum(cost_model.fill_cost_decimal(price, quantity, "BUY", prod, NSE_EQ, "EQUITY").values())
+    sell = sum(cost_model.fill_cost_decimal(price, quantity, "SELL", prod, NSE_EQ, "EQUITY").values())
     notional = Decimal(str(price)) * quantity
     return (buy + sell) / notional + 2 * Decimal(str(cost_model.slippage_pct))
 
@@ -143,14 +160,18 @@ class SignalReport:
     coverage: float
     size_exposure: float | None = None
     group_exposure: dict[str, float] = field(default_factory=dict)
+    returns: str = "close_to_close"
+    product: str = "CNC"
 
     def to_markdown(self) -> str:
         def f(x, nd=4):
             return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
 
         hl = f"≥ {self.half_life:g}" if self.half_life_censored else f(self.half_life, 0)
+        basis = "close → close" if self.returns == "close_to_close" else "next open → close"
         lines = [
             f"- Window: {self.window_start.date()} → {self.window_end.date()}, horizon {self.horizon} trading days",
+            f"- Returns measured {basis}; costs: {self.product} round trip",
             (f"- Rank IC: mean {f(self.ic_mean)}, sd {f(self.ic_std)}, t-stat {f(self.t_stat, 2)} "
              f"over {self.n_ic} non-overlapping periods"),
             (f"- Walk-forward folds with the overall IC sign: {f(self.folds_same_sign, 2)} "
@@ -181,6 +202,8 @@ def evaluate(
     size: pd.DataFrame | None = None,
     groups: pd.Series | None = None,
     min_names: int = 5,
+    returns: str = "close_to_close",
+    open_: pd.DataFrame | None = None,
 ) -> SignalReport:
     signal = signal.reindex(index=close.index, columns=signal.columns.intersection(close.columns))
     close = close[signal.columns]
@@ -190,11 +213,13 @@ def evaluate(
     else:
         member = close.notna()
 
-    fwd = forward_returns(close, horizon)
+    if open_ is not None:
+        open_ = open_.reindex(index=close.index, columns=close.columns)
+    fwd = forward_returns(close, horizon, returns, open_)
     ic = rank_ic(signal, fwd, min_names)
     st = ic_stats(ic, horizon)
 
-    one_day = forward_returns(close, 1)
+    one_day = forward_returns(close, 1, returns, open_)
     # At least one lag past the holding period, so "half-life ≥ horizon" is decided, not cut off by the window.
     n_decay = max(decay_horizons, horizon + 1)
     decay = [float(rank_ic(signal, one_day.shift(-k), min_names).mean()) for k in range(n_decay)]
@@ -212,7 +237,10 @@ def evaluate(
     turn = quantile_turnover(signal, quantiles, horizon, min_names)
     gross = float(spread.mean()) if len(spread) else math.nan
     turnover = float(turn.mean()) if len(turn) else 0.0
-    net = None if cost is None else gross - 2 * turnover * float(cost)
+    # Held from the close (close_to_close): only replaced names trade. Opened at the next open and closed by the
+    # horizon's close (next_open_to_close): every name is bought and sold every period, so the traded share is 1.
+    traded = 1.0 if returns == "next_open_to_close" else turnover
+    net = None if cost is None else gross - 2 * traded * float(cost)
 
     denom = member.sum(axis=1)
     cov = (signal.notna().sum(axis=1) / denom.replace(0, np.nan)).dropna()
@@ -234,7 +262,7 @@ def evaluate(
         fold_means=fold_means, folds_same_sign=same,
         quantile_spread=gross, turnover=turnover, cost=None if cost is None else float(cost), net_spread=net,
         coverage=float(cov.mean()) if len(cov) else math.nan,
-        size_exposure=size_exp, group_exposure=group_exp,
+        size_exposure=size_exp, group_exposure=group_exp, returns=returns,
     )
 
 
@@ -300,9 +328,14 @@ def run_signal_test(
         return out[out.index >= cut] if final else out
 
     forecast = forecast_of(signal)
-    close = data["close"][data["close"].index >= cut] if final else data["close"]
-    cost = round_trip_cost(CostModel()) if cost is None else cost
-    report = evaluate(forecast, close, horizon=spec.horizon, cost=cost, **evaluate_kwargs)
+    def window(frame: pd.DataFrame | None) -> pd.DataFrame | None:
+        return frame[frame.index >= cut] if final and frame is not None else frame
+
+    close = window(data["close"])
+    cost = round_trip_cost(CostModel(), product=spec.product) if cost is None else cost
+    report = evaluate(forecast, close, horizon=spec.horizon, cost=cost, returns=spec.returns,
+                      open_=window(data.get("open")), **evaluate_kwargs)
+    report.product = spec.product
 
     overlaps: dict[str, float] = {}
     unchecked: list[str] = []
@@ -331,6 +364,9 @@ def run_signal_test(
     path.write_text("\n".join(body) + "\n", encoding="utf-8")
 
     config = {"signal": spec.id, "version": spec.version, "horizon": spec.horizon, "params": params or {},
+              # only when not the default, so the configuration hash of every earlier run stays the same
+              **({"returns": spec.returns} if spec.returns != "close_to_close" else {}),
+              **({"product": spec.product} if spec.product != "CNC" else {}),
               "evaluate": {k: (val if isinstance(val, int | float | str | bool) else type(val).__name__)
                            for k, val in sorted(evaluate_kwargs.items())}}
     result = f"IC {report.ic_mean:.4f} t {report.t_stat:.2f}, net spread {report.net_spread:.4f}; report {path.name}"
