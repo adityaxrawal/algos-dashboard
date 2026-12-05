@@ -31,9 +31,27 @@ How a signal goes from idea to the accepted-signal register. The rules behind it
 
    This appends it to [signals.md](signals.md); later signals are checked for overlap (correlation ≥ 0.7 fails)
    against it, so its code and version must stay registered.
-5. **Final hold-out** (`signal-test ... --final`) is for the strategy built on accepted signals, once §6.2 has
+5. **Strategy test (requirements §6.2).** A strategy built on accepted signals gets its own prereg (grid, gates,
+   thresholds), then:
+
+   ```
+   .venv/bin/algod strategy-test <strategy-id> --prereg <id> --universe nifty500-pit --from 2011-03-01 \
+       --to 2025-11-30 --holdout-start 2025-12-01 --grid '{"n_names": [8, 10, 12]}' --prior-trials 5 --workers 10
+   ```
+
+   It runs every grid point on the research window, a rolling walk-forward that chooses on training data only,
+   the Deflated Sharpe with the ledger's trial count, PBO, 2× costs, the parameter plateau, three sub-periods, the
+   drawdown limit (`--dd-limit`, ⅔ of the sleeve stop) and the position-period count. Every grid point is a ledger
+   row; the report goes to `docs/research/reports/`. The stress replay (QS-RISK-06) is built in M21, so until then
+   the best verdict is `NOT TESTABLE YET`.
+6. **Final hold-out** (`signal-test ... --final`) is for the strategy built on accepted signals, once §6.2 has
    passed (requirements §6.3). It runs once per prereg; a second attempt is refused.
 
-**Caveat on data.** The point-in-time NIFTY 500 universe has members without Dhan daily bars (delisted or renamed;
-`missing_history` in the command output). Results are optimistic by that much until their prices are loaded from
-NSE bhavcopy.
+**Caveat on data.** Since M17 (f) past NIFTY 500 members' prices are built from NSE bhavcopy: all 1,139 members
+of 2011-03 → 2025-11 have daily bars (checked 2026-12-05). 1:4/1:5 bonuses and rights issues in those NSE-built
+series stay unadjusted (status item 7(f)).
+
+**Signal returns and costs.** A signal declares how it is traded: `returns` `close_to_close` (held from the close,
+delivery) or `next_open_to_close` (opened at the next open, closed by the horizon's close — intraday when the
+horizon is 1), and `product` `CNC` or `INTRADAY` for the round-trip cost. An intraday signal pays a full round trip
+on both legs every period, whatever its quantile turnover.

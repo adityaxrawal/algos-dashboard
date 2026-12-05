@@ -45,13 +45,21 @@ project's code, rules and traps only.
 - Decay: mean IC against the one-day return *k* days ahead, measured to at least horizon + 1; the half-life is
   censored ("≥ n") when IC never halves.
 - Spread: top minus bottom quantile (5) on rebalance dates; turnover = share of names replaced per leg; net =
-  gross − 2 × turnover × round trip, where the round trip is a ₹1 lakh CNC buy + sell from `CostModel` plus slippage
-  (≈ 0.34 %). It is a signal statistic, not a tradable result: Indian cash equities cannot be held short overnight.
+  gross − 2 × traded share × round trip. Traded share = turnover for `returns="close_to_close"` signals, **1** for
+  `returns="next_open_to_close"` (opened and closed every period). Round trip = a ₹1 lakh buy + sell from
+  `CostModel` plus slippage for the spec's `product`: CNC ≈ 0.34 %, INTRADAY ≈ 0.21 %. It is a signal statistic,
+  not a tradable result: Indian cash equities cannot be held short overnight.
+- Return basis: `close_to_close` = close of *t* → close of *t + h*; `next_open_to_close` = open of *t + 1* → close
+  of *t + h* (decay uses the same basis, k sessions ahead).
 
 ## Traps
 
-- **Survivorship:** `nifty500-pit` has ~520 members without Dhan bars (delisted or renamed). `missing_history` in
-  the output lists them; results are optimistic until their prices come from NSE bhavcopy.
+- **Survivorship:** since M17 (f) every `nifty500-pit` member of 2011-03 → 2025-11 has daily bars (past members
+  built from NSE bhavcopy); `missing_history` should be empty or near it. NSE-built series keep 1:4/1:5 bonuses and
+  rights issues unadjusted.
+- **M20 lesson:** the first intraday evaluation charged costs on quantile turnover only and showed a false pass
+  (ledger correction row, eq-intraday-mom). When adding an evaluation mode, check the cost model matches how the
+  position is actually traded.
 - The register and ledger are markdown tables parsed by `research/_mdtable.py`: edit by appending rows with the same
   columns, never by reformatting the table.
 - `signal-test` without `--to` ends today, so the config hash (and the trial count) changes from day to day; pass
