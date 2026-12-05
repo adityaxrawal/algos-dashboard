@@ -30,19 +30,24 @@ def _tuesdays(n, start=date(2026, 12, 1)):
 
 
 def test_lot_size_matching_the_seed_adds_a_verified_row_from_today_and_keeps_history_unverified(ref):
-    out = ref.sync_from_master(_master([("NIFTY", "OPTIDX", 65.0, "2026-12-29", "M")]), AS_OF)
-    assert out["lot_sizes"]["confirmed"] == ["NIFTY"] and out["lot_sizes"]["changed"] == []
-    assert ref.lot_size_on("NIFTY", date(2026, 12, 2)) == (65, True)
-    assert ref.lot_size_on("NIFTY", date(2024, 1, 1)) == (65, False)  # the master says nothing about the past
-    again = ref.sync_from_master(_master([("NIFTY", "OPTIDX", 65.0, "2026-12-29", "M")]), AS_OF)
-    assert again["lot_sizes"]["unchanged"] == ["NIFTY"] and len([r for r in ref.lot_sizes("NIFTY")]) == 2  # idempotent
+    out = ref.sync_from_master(_master([("FINNIFTY", "OPTIDX", 60.0, "2026-12-29", "M")]), AS_OF)
+    assert out["lot_sizes"]["confirmed"] == ["FINNIFTY"] and out["lot_sizes"]["changed"] == []
+    assert ref.lot_size_on("FINNIFTY", date(2026, 12, 2)) == (60, True)
+    assert ref.lot_size_on("FINNIFTY", date(2024, 1, 1)) == (60, False)  # the master says nothing about the past
+    again = ref.sync_from_master(_master([("FINNIFTY", "OPTIDX", 60.0, "2026-12-29", "M")]), AS_OF)
+    assert again["lot_sizes"]["unchanged"] == ["FINNIFTY"] and len([r for r in ref.lot_sizes("FINNIFTY")]) == 2  # idempotent
+
+
+def test_an_already_verified_lot_that_matches_is_left_alone(ref):
+    out = ref.sync_from_master(_master([("NIFTY", "OPTIDX", 65.0, "2026-12-29", "M")]), AS_OF)  # verified from bhavcopies (M19)
+    assert out["lot_sizes"]["unchanged"] == ["NIFTY"] and ref.lot_size_on("NIFTY", AS_OF) == (65, True)
 
 
 def test_lot_size_that_disagrees_is_reported_and_the_seed_is_kept_for_the_past(ref):
-    out = ref.sync_from_master(_master([("BANKNIFTY", "FUTIDX", 35.0, "2026-12-29", "M")]), AS_OF)
-    assert out["lot_sizes"]["changed"] == [{"symbol": "BANKNIFTY", "was": 30, "now": 35}]
-    assert ref.lot_size_on("BANKNIFTY", date(2026, 12, 2)) == (35, True)
-    assert ref.lot_size_on("BANKNIFTY", date(2026, 1, 1)) == (30, False)
+    out = ref.sync_from_master(_master([("MIDCPNIFTY", "FUTIDX", 140.0, "2026-12-29", "M")]), AS_OF)
+    assert out["lot_sizes"]["changed"] == [{"symbol": "MIDCPNIFTY", "was": 120, "now": 140}]
+    assert ref.lot_size_on("MIDCPNIFTY", date(2026, 12, 2)) == (140, True)
+    assert ref.lot_size_on("MIDCPNIFTY", date(2026, 1, 1)) == (120, False)
 
 
 def test_new_stock_underlyings_get_lot_sizes_and_mixed_lots_are_not_guessed(ref):
@@ -54,10 +59,10 @@ def test_new_stock_underlyings_get_lot_sizes_and_mixed_lots_are_not_guessed(ref)
 def test_expiry_weekday_is_the_mode_so_one_holiday_shift_does_not_fool_it(ref):
     dates = _tuesdays(5)
     dates[2] = "2026-12-16"  # Wednesday: shifted for a holiday
-    rows = [("NIFTY", "OPTIDX", 65.0, d, "W") for d in dates]
+    rows = [("FINNIFTY", "OPTIDX", 60.0, d, "W") for d in dates]
     out = ref.sync_from_master(_master(rows), AS_OF)
-    assert out["expiry_rules"]["confirmed"] == [{"underlying": "NIFTY", "kind": "weekly", "weekday": 1}]
-    assert ref.expiries("NIFTY", "weekly", date(2026, 12, 1), date(2026, 12, 31)) != []
+    assert out["expiry_rules"]["confirmed"] == [{"underlying": "FINNIFTY", "kind": "weekly", "weekday": 1}]
+    assert ref.expiries("FINNIFTY", "weekly", date(2026, 12, 1), date(2026, 12, 31)) != []
 
 
 def test_expiry_weekday_mismatch_is_reported_and_too_little_evidence_is_not_acted_on(ref):

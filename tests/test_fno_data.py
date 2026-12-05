@@ -126,6 +126,15 @@ def test_instruments_carry_expiry_lot_size_and_unverified_warnings(env):
     assert any("lot size" in w.lower() and "TESTIDX" in w for w in svc.instruments_warnings(res2, lot_ref=ref))
 
 
+def test_a_contracts_lot_follows_its_expiry_not_its_first_bar(env):
+    """NSE revises lots by contract: on 18 Mar 2025 the 20 Mar weekly still had the old lot while later expiries had the new one
+    (e.g. NIFTY Nov 2024: Dec weeklies at 25, Jan 2025 contracts at 75). `effective_from` is the FIRST EXPIRY on the new lot."""
+    svc, _, ref = env
+    ref.set_lot_size("TESTIDX", "2025-03-19", 75, verified=True)  # contracts expiring from 19 Mar 2025 on: 75
+    insts = svc.instruments(_opts(svc), lot_ref=ref)
+    assert insts[format_option_symbol("TESTIDX", date(2025, 3, 20), 25_000, "CE")].lot_size == 75  # first bar 18 Mar, expiry 20 Mar
+
+
 def test_stock_options_use_the_stock_instrument_type(env):
     svc, _, ref = env
     ref.set_lot_size("RELIANCE", "2000-01-01", 500)

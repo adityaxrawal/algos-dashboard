@@ -55,3 +55,35 @@ def test_a_file_for_another_date_is_no_session_and_html_is_a_parse_error():
         parse_fo_bhavcopy((FIX / "BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip").read_bytes(), date(2026, 12, 3))
     with pytest.raises(ParseError):
         parse_fo_bhavcopy(b"<html>not found</html>", date(2026, 12, 4))
+
+
+def test_settled_expiries_are_only_dates_whose_own_file_has_contracts_expiring_that_day():
+    import pandas as pd
+
+    from algo_dashboard.data.fo_reference_check import settled_expiries
+
+    ts = pd.Timestamp
+    frame = pd.DataFrame({
+        "trade_date": [ts("2023-06-26"), ts("2023-06-26"), ts("2023-06-28"), ts("2023-06-28")],
+        "symbol": ["NIFTY"] * 4, "instrument": ["OPTIDX"] * 4,
+        "expiry": [ts("2023-06-29"), ts("2023-07-06"), ts("2023-06-28"), ts("2023-07-06")],
+    })
+    # 29 Jun was listed (before the holiday moved) but never settled; 28 Jun did; 6 Jul has no expiry-day file here
+    assert settled_expiries(frame, "NIFTY") == [date(2023, 6, 28)]
+
+
+def test_settled_lots_are_checked_exactly_when_published_and_within_tolerance_when_derived():
+    from algo_dashboard.data.fo_reference_check import check_settled_lots
+
+    ts = pd.Timestamp
+    frame = pd.DataFrame({
+        "trade_date": [ts("2023-07-27"), ts("2025-01-30"), ts("2025-02-27")],
+        "symbol": ["NIFTY"] * 3, "instrument": ["FUTIDX", "OPTIDX", "OPTIDX"],
+        "expiry": [ts("2023-07-27"), ts("2025-01-30"), ts("2025-02-27")],
+        "contracts": [1000, 0, 0], "close": [19_700.0, 0.0, 0.0], "value_lakh": [1000 * 50 * 19_750.0 / 1e5, 0.0, 0.0],
+        "lot_size": [None, 25.0, 75.0],
+    })
+    lots = {date(2023, 7, 27): 50, date(2025, 1, 30): 25, date(2025, 2, 27): 65}
+    got = check_settled_lots(frame, "NIFTY", lots.get)
+    assert (got["checked"], got["published"], got["derived"]) == (3, 2, 1)
+    assert got["mismatches"] == [{"expiry": "2025-02-27", "stored": 65, "published": 75}]

@@ -546,15 +546,17 @@ def cmd_fo_reference_check(args, settings: Settings) -> None:
     report: dict = {"from": start.isoformat(), "to": end.isoformat(), "weekly_files": len(samples), "underlyings": {}}
     covered_from = samples[0] if samples else start
     for u in args.underlying:
-        expiries = frc.actual_expiries(frame, u, start, end)
-        if args.fetch and args.expiry_days:
-            fetched[f"{u}_expiry_days"] = _status_counts(frc.fetch(archive, [d for d in expiries if d <= end]))
-        kinds = {r["kind"] for r in ref.expiry_rules(u)} or {"weekly", "monthly"}
-        kind = "weekly" if "weekly" in kinds else "monthly"
-        report["underlyings"][u] = {
-            "expiries": frc.compare_expiries(expiries, ref.expiries(u, kind, start, end), covered_from, end) | {"rule_kind": kind},
-            "lot_sizes": frc.lot_changes(frc.observed_lot_sizes(frame, u)),
-        }
+        listed = frc.actual_expiries(frame, u, start, end)
+        generated = sorted(set(ref.expiries(u, "weekly", start, end)) | set(ref.expiries(u, "monthly", start, end)))
+        if args.fetch and args.expiry_days:  # every candidate day: what NSE listed and what our rules say
+            fetched[f"{u}_expiry_days"] = _status_counts(frc.fetch(archive, sorted(set(listed) | set(generated))))
+        entry = {"listed": frc.compare_expiries(listed, generated, covered_from, end),
+                 "lot_sizes": frc.lot_changes(frc.observed_lot_sizes(frame, u))}
+        if args.expiry_days:
+            frame = frc.load_index_fo(archive, start, end)
+            entry["settled"] = frc.compare_expiries(frc.settled_expiries(frame, u), generated, covered_from, end)
+            entry["settled_lots"] = frc.check_settled_lots(frame, u, lambda d, u=u: (ref.lot_size_on(u, d) or (None,))[0])
+        report["underlyings"][u] = entry
     report["fetched"] = fetched
     print(json.dumps(report, indent=2))
 

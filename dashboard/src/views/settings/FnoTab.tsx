@@ -7,6 +7,8 @@ import { useTerminalStore } from "../../store/terminalStore";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** Rule weekday -1 = no expiries of this kind from that date (e.g. BANKNIFTY weeklies ended in Nov 2024). */
+const dayName = (w: number) => (w < 0 ? "none" : DAYS[w] ?? String(w));
 const Badge = ({ ok }: { ok: boolean }) => <span className={`badge ${ok ? "badge-pos" : "badge-neg"}`}>{ok ? "VERIFIED" : "UNVERIFIED"}</span>;
 
 function Margins() {
@@ -121,7 +123,7 @@ function Expiries() {
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("UNDERLYING (* = stocks)")}<input className="input" data-testid="exp-underlying" value={r.underlying} onChange={(e) => setR({ ...r, underlying: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("KIND")}<select className="select" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value })}><option>weekly</option><option>monthly</option></select></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("EFFECTIVE FROM")}<input className="input" type="date" value={r.effective_from} onChange={(e) => setR({ ...r, effective_from: e.target.value })} /></label>
-          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WEEKDAY")}<select className="select" value={r.weekday} onChange={(e) => setR({ ...r, weekday: e.target.value })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WEEKDAY")}<select className="select" value={r.weekday} onChange={(e) => setR({ ...r, weekday: e.target.value })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}<option value={-1}>None (stops)</option></select></label>
           <label className="u-d-flex u-fd-row u-gap-6px u-ai-center"><input type="checkbox" checked={r.verified} onChange={(e) => setR({ ...r, verified: e.target.checked })} />{lbl("VERIFIED")}</label>
         </div>
         <div className="u-m-8px-0"><button className="btn btn-amber" data-testid="exp-save" disabled={!ok || put.isPending} onClick={() => put.mutate()}>SAVE RULE</button></div>
@@ -132,7 +134,7 @@ function Expiries() {
             <tbody>
               {q.data.items.map((x) => (
                 <tr key={x.underlying + x.kind + x.effective_from}><td className="mono">{x.underlying}</td><td className="mono">{x.kind}</td><td className="mono">{x.effective_from}</td>
-                  <td className="mono">{DAYS[x.weekday]}</td><td><Badge ok={x.verified} /></td>
+                  <td className="mono">{dayName(x.weekday)}</td><td><Badge ok={x.verified} /></td>
                   <td><button className="btn btn-xs btn-neg" onClick={() => { if (window.confirm("Delete this rule?")) del.mutate({ u: x.underlying, k: x.kind, d: x.effective_from }); }}>DEL</button></td></tr>
               ))}
             </tbody>
@@ -180,7 +182,7 @@ function DhanVerify() {
             {lots.changed.map((c) => <div key={c.symbol} className="neg">LOT CHANGED {c.symbol}: {c.was} → {c.now}</div>)}
             {lots.conflicts.length > 0 && <div className="neg">Mixed lot sizes (not changed): {lots.conflicts.join(", ")}</div>}
             <div>Expiry rules: {rules.confirmed.length} confirmed, {rules.unchanged.length} already verified</div>
-            {rules.changed.map((c) => <div key={c.underlying + c.kind} className="neg">WEEKDAY CHANGED {c.underlying} {c.kind}: {DAYS[c.was]} → {DAYS[c.now]}</div>)}
+            {rules.changed.map((c) => <div key={c.underlying + c.kind} className="neg">WEEKDAY CHANGED {c.underlying} {c.kind}: {dayName(c.was)} → {dayName(c.now)}</div>)}
             {rules.insufficient.map((c) => <div key={c.underlying + c.kind} className="muted">Not enough expiries to infer {c.underlying} {c.kind} ({c.distinct_dates})</div>)}
           </div>
         )}

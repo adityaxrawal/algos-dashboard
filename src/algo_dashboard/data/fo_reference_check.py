@@ -59,6 +59,16 @@ def actual_expiries(frame: pd.DataFrame, underlying: str, start: date, end: date
     return [d for d in days if start <= d <= end]
 
 
+def settled_expiries(frame: pd.DataFrame, underlying: str, instrument: str = "OPTIDX") -> list[date]:
+    """Expiries that really happened: dates whose OWN file lists `underlying` contracts expiring that day. A file lists the
+    next several expiries, and NSE moves them (holiday changes, the 2025 Thursday -> Tuesday switch), so a date that was
+    only ever listed is not proof. Needs each candidate expiry day's file (`fetch` it first)."""
+    if frame.empty:
+        return []
+    rows = frame[(frame["symbol"] == underlying.upper()) & (frame["instrument"] == instrument) & (frame["expiry"] == frame["trade_date"])]
+    return sorted({ts.date() for ts in rows["trade_date"]})
+
+
 def compare_expiries(actual: list[date], generated: list[date], covered_from: date, end: date) -> dict:
     """Rule-generated vs NSE-listed expiries over [covered_from, end] (dates before the first sample are not covered)."""
     a = {d for d in actual if covered_from <= d <= end}
@@ -86,6 +96,36 @@ def observed_lot_sizes(frame: pd.DataFrame, underlying: str) -> pd.DataFrame:
         out.append({"trade_date": day, "lot_size": round(float(near["value_lakh"]) * 1e5 / (float(near["contracts"]) * float(near["close"]))),
                     "source": "derived-legacy-futures"})
     return pd.DataFrame(out).sort_values("trade_date").reset_index(drop=True)
+
+
+def check_settled_lots(frame: pd.DataFrame, underlying: str, lot_on, tolerance: float = 0.03) -> dict:
+    """Every settled contract's lot on its own expiry day against `lot_on(expiry) -> int | None` (the stored history, keyed
+    by expiry). Published lot (UDiFF) must match exactly; legacy files only allow a derived lot (value / (contracts x close)
+    of the future expiring that day), which must be within `tolerance`. Returns {checked, published, derived, mismatches}."""
+    out: dict = {"checked": 0, "published": 0, "derived": 0, "no_evidence": [], "mismatches": []}
+    if frame.empty:
+        return out
+    rows = frame[(frame["symbol"] == underlying.upper()) & (frame["expiry"] == frame["trade_date"])]
+    for day, part in rows.groupby("trade_date"):
+        d = day.date()
+        stored = lot_on(d)
+        published = part["lot_size"].dropna() if "lot_size" in part else pd.Series(dtype=float)
+        if not published.empty:
+            got, kind = int(published.mode().iloc[0]), "published"
+            ok = stored == got
+        else:
+            fut = part[(part["instrument"] == "FUTIDX") & (part["contracts"] > 0) & (part["close"] > 0)]
+            if fut.empty:
+                out["no_evidence"].append(d.isoformat())
+                continue
+            f = fut.iloc[0]
+            got, kind = float(f["value_lakh"]) * 1e5 / (float(f["contracts"]) * float(f["close"])), "derived"
+            ok = stored is not None and abs(got - stored) <= tolerance * stored
+        out["checked"] += 1
+        out[kind] += 1
+        if not ok:
+            out["mismatches"].append({"expiry": d.isoformat(), "stored": stored, kind: round(got, 2)})
+    return out
 
 
 def lot_changes(observed: pd.DataFrame) -> list[dict]:

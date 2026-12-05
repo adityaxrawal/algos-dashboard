@@ -153,8 +153,7 @@ class FnoDataService:
             info = parse_contract_symbol(sym)
             if info is None or frame.empty:
                 continue
-            first = pd.Timestamp(frame.index[0]).date()
-            lot = ref.lot_size_on(info["underlying"], first)
+            lot = ref.lot_size_on(info["underlying"], info["expiry"])  # NSE revises lots per contract: keyed by expiry
             is_fut = info["kind"] == "FUT"
             kind = data.instrument if data.instrument.startswith(("FUT", "OPT")) else ("FUTIDX" if is_fut else "OPTIDX")
             out[sym] = Instrument(

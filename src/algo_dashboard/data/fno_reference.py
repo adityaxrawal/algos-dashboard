@@ -1,5 +1,10 @@
 """F&O reference data for backtests: lot-size history, expiry rules, expiry generation, contract symbols.
 
+Lot sizes are keyed by CONTRACT EXPIRY: `effective_from` is the first expiry date on that lot, because NSE revises lots
+per contract (existing near contracts keep the old lot until they expire; e.g. Nov 2024 NIFTY: Dec weeklies 25, Jan 2025
+weeklies 75, the 30 Jan 2025 monthly 25). Long-dated contracts switched lot mid-life on a stated date; a backtest
+trading such a far contract before its switch gets the later lot.
+
 Both tables are EDITABLE and every row carries `verified`. The seeds are deliberately thin and flagged unverified:
 lot sizes are the current values applied to all dates, and expiry rules are best-recall weekday rules (Thursday until
 2025-08-31, Tuesday from 2025-09-01). A backtest that touches an unverified lot size says so in its warnings — enter
@@ -26,6 +31,7 @@ DERIVATIVE_TYPES = ("FUTIDX", "OPTIDX", "FUTSTK", "OPTSTK")
 MIN_EXPIRY_EVIDENCE = 3  # distinct expiry dates needed before a weekday rule is inferred
 MASTER_SOURCE = "dhan-master"
 MAX_LOT = 1_000_000
+NO_EXPIRY = -1  # rule weekday meaning "no expiries of this kind from effective_from" (e.g. BANKNIFTY weeklies ended Nov 2024)
 
 
 def _bad(msg: str) -> AppError:
@@ -51,7 +57,8 @@ def _rule_at(rules: list[dict[str, Any]], d: date) -> dict[str, Any] | None:
 
 
 def _shift_back(d: date, cal: NSECalendar) -> date:
-    while not cal.is_trading_day(d):
+    """Back to the previous REGULAR session: holidays and special sessions (Muhurat's one evening hour) are not expiry days."""
+    while not cal.is_trading_day(d) or cal.session_info(d).is_special:
         d -= timedelta(days=1)
     return d
 
@@ -63,7 +70,7 @@ def generate_expiries(rules: list[dict[str, Any]], kind: str, start: date, end: 
         d = start
         while d <= end + timedelta(days=7):
             r = _rule_at(rules, d)
-            if r is not None and d.weekday() == r["weekday"]:
+            if r is not None and r["weekday"] != NO_EXPIRY and d.weekday() == r["weekday"]:
                 out.add(_shift_back(d, cal))
             d += timedelta(days=1)
     else:
@@ -71,7 +78,7 @@ def generate_expiries(rules: list[dict[str, Any]], kind: str, start: date, end: 
         while (y, m) <= (end.year, end.month):
             first = date(y, m, 1)
             r = _rule_at(rules, first)
-            if r is not None:
+            if r is not None and r["weekday"] != NO_EXPIRY:
                 last = date(y, m, _cal.monthrange(y, m)[1])
                 while last.weekday() != r["weekday"]:
                     last -= timedelta(days=1)
@@ -195,8 +202,8 @@ class FnoReference:
         if kind not in KINDS:
             raise _bad(f"kind must be one of {', '.join(KINDS)}")
         eff = _iso(effective_from)
-        if not (isinstance(weekday, int) and not isinstance(weekday, bool) and 0 <= weekday <= 6):
-            raise _bad("weekday must be 0 (Mon) to 6 (Sun)")
+        if not (isinstance(weekday, int) and not isinstance(weekday, bool) and (0 <= weekday <= 6 or weekday == NO_EXPIRY)):
+            raise _bad("weekday must be 0 (Mon) to 6 (Sun), or -1 for no expiries of this kind from that date")
         with self.db.transaction() as conn:
             conn.execute(
                 "INSERT INTO expiry_rules (underlying, kind, effective_from, weekday, verified, source) VALUES (?,?,?,?,?,?) "
@@ -217,7 +224,25 @@ class FnoReference:
         return own or [r for r in self.expiry_rules("*") if r["kind"] == kind]
 
     def expiries(self, underlying: str, kind: str, start: date, end: date) -> list[date]:
-        return generate_expiries(self._rules_for(underlying, kind), kind, start, end, self.cal)
+        """Expiry dates in [start, end]. Weekly: while weeklies run, the monthly expiry IS that week's expiry: a weekly rule
+        date in the same Mon-Sun week as a monthly expiry is replaced by it (BANKNIFTY 2023-24: Wednesday weeklies, Thursday
+        monthlies, no Wednesday contract in the monthly week). Same-weekday rules (NIFTY) are unaffected."""
+        dates = generate_expiries(self._rules_for(underlying, kind), kind, start, end, self.cal)
+        if kind != "weekly" or not dates:
+            return dates
+        weekly_rules = self._rules_for(underlying, "weekly")
+        monthly = generate_expiries(self._rules_for(underlying, "monthly"), "monthly", start - timedelta(days=7), end + timedelta(days=7), self.cal)
+
+        def week(d: date) -> date:
+            return d - timedelta(days=d.weekday())
+
+        def weeklies_run(d: date) -> bool:
+            r = _rule_at(weekly_rules, week(d))
+            return r is not None and r["weekday"] != NO_EXPIRY
+
+        monthly_weeks = {week(m): m for m in monthly if weeklies_run(m)}
+        out = {monthly_weeks.get(week(d), d) for d in dates} | {m for m in monthly_weeks.values() if start <= m <= end}
+        return sorted(x for x in out if start <= x <= end)
 
     def expiry_for(self, underlying: str, kind: str, on_date: date, code: int = 1) -> date | None:
         """The `code`-th expiry on/after `on_date` (code 1 = nearest, including today if it is an expiry day)."""

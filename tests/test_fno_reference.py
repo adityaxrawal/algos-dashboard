@@ -26,9 +26,21 @@ def ref(tmp_path):
 
 
 def test_migration_seeds_current_lot_sizes_as_unverified(ref):
-    rows = {r["symbol"]: r for r in ref.lot_sizes()}
-    assert {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"} <= set(rows)
-    assert all(r["verified"] is False for r in rows.values())  # we never claim what we could not verify
+    seeds = {r["symbol"]: r for r in ref.lot_sizes() if r["effective_from"] == "2000-01-01"}
+    assert {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"} <= set(seeds)
+    assert all(r["verified"] is False for r in seeds.values())  # we never claim what we could not verify
+
+
+def test_nifty_and_banknifty_lot_history_is_verified_from_nse_sources(ref):
+    """M19: NSE circulars (FAOP/47854, 56233, 61415, 64625) and F&O bhavcopies; keyed by contract expiry."""
+    for sym, day, lot in [("NIFTY", date(2021, 7, 22), 75), ("NIFTY", date(2021, 7, 29), 50), ("NIFTY", date(2024, 4, 25), 50),
+                          ("NIFTY", date(2024, 5, 2), 25), ("NIFTY", date(2024, 12, 26), 25), ("NIFTY", date(2025, 1, 2), 75),
+                          ("NIFTY", date(2025, 1, 30), 25), ("NIFTY", date(2025, 2, 6), 75), ("NIFTY", date(2025, 12, 30), 75),
+                          ("NIFTY", date(2026, 1, 6), 65), ("BANKNIFTY", date(2023, 7, 20), 25), ("BANKNIFTY", date(2023, 7, 27), 15),
+                          ("BANKNIFTY", date(2025, 1, 30), 15), ("BANKNIFTY", date(2025, 2, 26), 30), ("BANKNIFTY", date(2025, 6, 26), 30),
+                          ("BANKNIFTY", date(2025, 7, 31), 35), ("BANKNIFTY", date(2025, 12, 30), 35), ("BANKNIFTY", date(2026, 1, 27), 30)]:
+        assert ref.lot_size_on(sym, day) == (lot, True), (sym, day)
+    assert ref.lot_size_on("NIFTY", date(2020, 1, 2)) == (65, False)  # before any NSE source: still the unverified seed
 
 
 def test_lot_size_on_picks_the_latest_entry_not_after_the_date(ref):
@@ -90,6 +102,21 @@ def test_monthly_rule_is_the_last_weekday_of_the_month():
     assert got == [date(2025, 7, 31), date(2025, 8, 28), date(2025, 9, 30), date(2025, 10, 28)]
 
 
+def test_a_none_rule_stops_that_kind_of_expiry():
+    rules = [{"effective_from": "2000-01-01", "weekday": 3}, {"effective_from": "2023-09-04", "weekday": 2},
+             {"effective_from": "2024-11-14", "weekday": -1}]  # Thu -> Wed -> weeklies end
+    got = generate_expiries(rules, "weekly", date(2024, 10, 28), date(2024, 12, 31), CAL)
+    assert got == [date(2024, 10, 30), date(2024, 11, 6), date(2024, 11, 13)]
+    assert generate_expiries(rules, "monthly", date(2025, 1, 1), date(2025, 3, 31), CAL) == []
+
+
+def test_a_special_session_is_not_an_expiry_day():
+    """21 Oct 2025 was Muhurat trading (one evening hour): NIFTY's Tuesday expiry moved back to Monday 20 Oct."""
+    rules = [{"effective_from": "2025-09-01", "weekday": 1}]
+    got = generate_expiries(rules, "weekly", date(2025, 10, 14), date(2025, 10, 28), CAL)
+    assert got == [date(2025, 10, 14), date(2025, 10, 20), date(2025, 10, 28)]
+
+
 def test_no_rules_means_no_expiries():
     assert generate_expiries([], "weekly", date(2025, 1, 1), date(2025, 2, 1), CAL) == []
 
@@ -105,10 +132,26 @@ def test_nearest_expiry_by_code_and_rule_lookup_falls_back_to_wildcard(ref):
 
 
 def test_expiry_rule_validation(ref):
-    for args in [("", "weekly", "2024-01-01", 3), ("X", "daily", "2024-01-01", 3), ("X", "weekly", "bad", 3), ("X", "weekly", "2024-01-01", 7)]:
+    for args in [("", "weekly", "2024-01-01", 3), ("X", "daily", "2024-01-01", 3), ("X", "weekly", "bad", 3), ("X", "weekly", "2024-01-01", 7), ("X", "weekly", "2024-01-01", -2)]:
         with pytest.raises(AppError) as e:
             ref.set_expiry_rule(*args)
         assert e.value.error_code == "INVALID_PARAMS"
+
+
+def test_the_monthly_expiry_replaces_the_weekly_in_its_week(ref):
+    """BANKNIFTY Sep 2023 - Feb 2024: weeklies on Wednesday, monthlies on the last Thursday, and NO Wednesday weekly in the
+    monthly week (NSE bhavcopies): e.g. 24 Jan 2024 had none, the 25 Jan monthly was that week's expiry."""
+    ref.set_expiry_rule("BANKNIFTY", "weekly", "2023-09-01", 2)
+    ref.set_expiry_rule("BANKNIFTY", "monthly", "2023-09-01", 3)
+    ref.set_expiry_rule("BANKNIFTY", "weekly", "2024-11-14", -1)
+    got = ref.expiries("BANKNIFTY", "weekly", date(2024, 1, 15), date(2024, 2, 8))
+    assert got == [date(2024, 1, 17), date(2024, 1, 25), date(2024, 1, 31), date(2024, 2, 7)]
+    assert ref.expiry_for("BANKNIFTY", "weekly", date(2024, 1, 22)) == date(2024, 1, 25)
+    assert ref.expiries("BANKNIFTY", "weekly", date(2024, 12, 1), date(2025, 2, 28)) == []  # weeklies ended: monthlies are not "weekly"
+
+
+def test_a_none_rule_is_accepted(ref):
+    assert ref.set_expiry_rule("BANKNIFTY", "weekly", "2024-11-14", -1, verified=True)["weekday"] == -1
 
 
 # ---- contract symbols -----------------------------------------------------------------------------------
