@@ -1664,7 +1664,8 @@ export interface paths {
         };
         /**
          * Count Orders
-         * @description ORD-05 — exact order count for a window (the page endpoint caps at 200 rows, so gauges must not count pages).
+         * @description ORD-05 — exact order counts for a window: `count` and how many of them are `rejected` (the page endpoint caps
+         *     at 200 rows, so gauges and KPIs must not count pages).
          */
         get: operations["count_orders_api_v1_orders_count_get"];
         put?: never;
@@ -6034,7 +6035,6 @@ export interface operations {
                 mode?: string | null;
                 status?: string | null;
                 deployment_id?: string | null;
-                exclude_rejected?: boolean;
                 from?: string | null;
                 to?: string | null;
             };

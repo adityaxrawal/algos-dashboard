@@ -172,7 +172,7 @@ def test_small_deployment_snapshot_is_complete(tmp_path):
 # ---- BUG-5 -------------------------------------------------------------------------------------------
 
 
-def test_orders_count_is_exact_beyond_the_page_cap_and_can_exclude_rejected(tmp_path):
+def test_orders_count_is_exact_beyond_the_page_cap_and_reports_rejected(tmp_path):
     svc = _svc(tmp_path, datetime(2026, 12, 2, 5, 0, tzinfo=timezone.utc))
     try:
         _dep(svc, "a", "running")
@@ -185,9 +185,8 @@ def test_orders_count_is_exact_beyond_the_page_cap_and_can_exclude_rejected(tmp_
                     "VALUES (?, 'a', ?, 'X','1','NSE_EQ','BUY','MARKET','INTRADAY',1,0,?,?,?)",
                     (f"o{i}", f"c{i}", "rejected" if i < 10 else "filled", ts, ts),
                 )
-        assert order_svc.count_orders(svc.db, date_from="2026-12-02", date_to="2026-12-02") == 250
-        assert order_svc.count_orders(svc.db, date_from="2026-12-02", date_to="2026-12-02", exclude_rejected=True) == 240
-        assert order_svc.count_orders(svc.db, date_from="2026-12-03", date_to="2026-12-03") == 0
+        assert order_svc.count_orders(svc.db, date_from="2026-12-02", date_to="2026-12-02") == {"count": 250, "rejected": 10}
+        assert order_svc.count_orders(svc.db, date_from="2026-12-03", date_to="2026-12-03") == {"count": 0, "rejected": 0}
     finally:
         svc.shutdown()
 
@@ -211,8 +210,41 @@ def test_http_endpoints_expose_daily_risk_orders_count_and_stream_states(env):
             base = f"{srv.base_url}/api/v1"
             d = requests.get(f"{base}/risk/daily", timeout=10).json()
             assert d["worst_loss"] == "0.00" and d["deployments"] == [] and "trading_day" in d
-            assert requests.get(f"{base}/orders/count", timeout=10).json() == {"count": 0}
+            assert requests.get(f"{base}/orders/count", timeout=10).json() == {"count": 0, "rejected": 0}
             st = requests.get(f"{base}/system/status", timeout=10).json()
             assert st["deployments"]["stream_states"] == list(STREAM_STATES)
     finally:
         svc.shutdown()
+
+
+def test_pnl_delta_carries_today_realized(tmp_path, monkeypatch):
+    from test_deployments_slice2 import RichWorker
+
+    seen: list[tuple[str, dict]] = []
+    monkeypatch.setattr(DeploymentService, "_emit", staticmethod(lambda kind, dep, payload: seen.append((kind, payload))))
+    svc = _svc(tmp_path, datetime(2026, 12, 2, 5, 0, tzinfo=timezone.utc))
+    try:
+        _dep(svc, "a", "running")
+        _trade(svc, "t1", "a", "2026-12-02T04:00:00+00:00", -25.0)
+        _trade(svc, "t0", "a", "2026-12-01T04:00:00+00:00", -75.0)
+        svc._persist_snapshot("a", RichWorker({}, {}))
+        pnl = [p for k, p in seen if k == "pnl"]
+        assert pnl and pnl[0]["realized"] == "-100.00" and pnl[0]["today_realized"] == "-25.00"
+        # a new trade today changes only today_realized/realized -> a fresh delta is published
+        _trade(svc, "t2", "a", "2026-12-02T04:10:00+00:00", -5.0)
+        svc._persist_snapshot("a", RichWorker({}, {}))
+        assert [p["today_realized"] for k, p in seen if k == "pnl"] == ["-25.00", "-30.00"]
+    finally:
+        svc.shutdown()
+
+
+def test_ui_fallback_state_list_equals_backend_stream_states():
+    """BUG-2 contract: the UI's ACTIVE_STATES (utils/portfolio.ts) must equal STREAM_STATES; editing one side fails here."""
+    import re
+    from pathlib import Path
+
+    ts = (Path(__file__).resolve().parents[1] / "dashboard" / "src" / "utils" / "portfolio.ts").read_text()
+    m = re.search(r"export const ACTIVE_STATES = \[([^\]]*)\] as const;", ts)
+    assert m, "ACTIVE_STATES not found in portfolio.ts"
+    ui = [s.strip().strip('"') for s in m.group(1).split(",") if s.strip()]
+    assert sorted(ui) == sorted(STREAM_STATES)

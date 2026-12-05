@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { resolveParams } from "../utils/cloneParams";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../api/client";
 import {
@@ -241,12 +242,32 @@ export function BacktestLabView() {
       setSlippage(String(settingsQ.data.defaults.default_slippage_bps));
     }
   }, [settingsQ.data]);
+  // Cloned parameters wait here for their strategy's schema (BUG-7): no timer, so a slow schema cannot overwrite them.
+  const pendingParams = useRef<{ strategyId: string; params: Record<string, unknown> } | null>(null);
+  const presetsRef = useRef(presetsQ.data);
+  const presetApplied = useRef(false);
+  useEffect(() => {
+    presetsRef.current = presetsQ.data;
+  }, [presetsQ.data]);
+  const wantedPreset = () => new URLSearchParams(window.location.search).get("preset"); // F2 "USE IN BACKTEST"
+  // Schema (re)loaded: defaults, or the cloned run's parameters if one is waiting for this strategy.
   useEffect(() => {
     if (!schemaQ.data) return;
-    const wanted = new URLSearchParams(window.location.search).get("preset"); // F2 "USE IN BACKTEST"
+    const pending = pendingParams.current?.strategyId === strategyId ? pendingParams.current.params : null;
+    pendingParams.current = null;
+    const wanted = wantedPreset();
+    const preset = wanted ? presetsRef.current?.items.find((p) => p.preset_id === wanted) : undefined;
+    presetApplied.current = Boolean(preset) || pending !== null;
+    setParams(resolveParams(schemaQ.data.defaults, preset?.params, pending));
+  }, [schemaQ.data, strategyId]);
+  // Presets arriving after the schema must not reset the form: they only add the ?preset= values, once.
+  useEffect(() => {
+    const wanted = wantedPreset();
     const preset = wanted ? presetsQ.data?.items.find((p) => p.preset_id === wanted) : undefined;
-    setParams({ ...schemaQ.data.defaults, ...(preset?.params ?? {}) });
-  }, [schemaQ.data, presetsQ.data]);
+    if (!preset || presetApplied.current) return;
+    presetApplied.current = true;
+    setParams((cur) => ({ ...cur, ...preset.params }));
+  }, [presetsQ.data]);
 
   const historyQ = useQuery({
     queryKey: ["v1", "backtests"],
@@ -337,8 +358,14 @@ export function BacktestLabView() {
       setUniverse(fromServerUniverse(c.universe));
       setAdjustVolume(c.adjust_volume ?? true);
       setFno(fromServerFno(c.fno));
-      // params last, after the schema effect for this strategy has had its chance to reset defaults
-      setTimeout(() => setParams({ ...(c.params ?? {}) }), 400);
+      const cloned = c.params ?? {};
+      const sid = String(c.strategy_id ?? "");
+      if (schemaQ.data && sid === strategyId) {
+        setParams(resolveParams(schemaQ.data.defaults, undefined, cloned)); // schema already loaded: apply now
+        presetApplied.current = true;
+      } else {
+        pendingParams.current = { strategyId: sid, params: { ...cloned } }; // applied when that schema arrives
+      }
       showToast(`Loaded ${row.run_id} into the form — change parameters and run`, "ok");
     } catch (e) {
       showToast(formatError(e), "err");

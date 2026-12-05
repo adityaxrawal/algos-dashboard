@@ -28,8 +28,8 @@ function LiveRow({ live, onOpen }: { live: ReturnType<typeof usePortfolio>["port
       <span className="live-banner-dot" />
       <b>LIVE TRADING ACTIVE</b>
       <span>
-        {live.deployments} deployment{live.deployments === 1 ? "" : "s"} · {live.openPositions} open position{live.openPositions === 1 ? "" : "s"} · P&L{" "}
-        {live.loaded ? <Stat value={live.total} signed inr dp={0} /> : "…"}
+        {live.deployments} deployment{live.deployments === 1 ? "" : "s"} · {live.openPositions} open position{live.openPositions === 1 ? "" : "s"} · P&L today{" "}
+        {live.loaded ? <Stat value={live.todayTotal} signed inr dp={0} /> : "…"}
       </span>
       <button className="btn btn-xs btn-neg" onClick={onOpen}>OPEN FLEET</button>
     </div>

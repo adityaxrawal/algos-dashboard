@@ -111,6 +111,7 @@ test("P5: Monitor cockpit on a phone — one column, full-width panels, no page-
   // the index strip scrolls sideways on a phone instead of clipping its last symbol
   const strip = page.locator(".index-strip");
   expect(await strip.evaluate((e) => getComputedStyle(e).overflowX)).toBe("auto");
+  await expect(strip.locator(".idx-item").nth(2)).toBeAttached(); // the quotes load asynchronously; scroll only once they are in
   await strip.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
   const lastIdx = strip.locator(".idx-item").last();
   await expect(lastIdx).toBeInViewport({ ratio: 0.99 });

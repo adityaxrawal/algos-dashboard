@@ -5,7 +5,7 @@ import { Badge, Gauge, HCell, HGrid, Kpi, KpiStrip, Panel, Stat } from "../../co
 import { Empty } from "../../components/ui/States";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { useNow } from "../../hooks/useNow";
-import { useOrdersToday, usePortfolio, useRiskHeadroom } from "../../hooks/usePortfolio";
+import { useOrdersToday, useOrdersTodayCounts, usePortfolio, useRiskHeadroom } from "../../hooks/usePortfolio";
 import { useTerminalStore } from "../../store/terminalStore";
 import { fmtDec, sumDec } from "../../utils/decimal";
 import { fmtIstTime } from "../../utils/istTime";
@@ -208,7 +208,7 @@ export function MonitorView() {
   const dhanStatus = useTerminalStore((s) => s.dhanStatus);
   const hasLive = deps.some((d) => d.mode === "live" && isActiveState(d.state));
   const reconQ = useQuery({ queryKey: ["v1", "reconciliation"], queryFn: v1.reconciliation, enabled: hasLive, refetchInterval: 15_000 });
-  const ordersQ = useOrdersToday();
+  const counts = useOrdersTodayCounts();
 
   const rows = buildDeploymentRows(deps, pnlById, posById, now);
   const positions = flattenPositions(deps, posById);
@@ -219,20 +219,23 @@ export function MonitorView() {
     hasCredentials: dhanStatus ? dhanStatus.has_credentials : true,
   });
   const running = deps.filter((d) => d.state === "running").length;
-  const total = sumDec([portfolio.paper.total, portfolio.live.total]);
-  const pnlKpi = (t: typeof portfolio.paper) => (t.deployments === 0 ? "—" : t.loaded ? <Stat value={t.total} signed inr dp={0} /> : "…");
+  const todayTotal = sumDec([portfolio.paper.todayTotal, portfolio.live.todayTotal]);
+  const sinceStart = sumDec([portfolio.paper.total, portfolio.live.total]);
+  const pnlKpi = (t: typeof portfolio.paper) => (t.deployments === 0 ? "—" : t.loaded ? <Stat value={t.todayTotal} signed inr dp={0} /> : "…");
+  const pnlSub = (t: typeof portfolio.paper, none: string) =>
+    t.deployments ? `today R ${fmtDec(t.todayRealized, { dp: 0, sign: true })} · U ${fmtDec(t.unrealized, { dp: 0, sign: true })} · since start ${fmtDec(t.total, { dp: 0, sign: true })}` : none;
 
   return (
     <div className="monitor">
       <KpiStrip>
-        <Kpi label="PAPER P&L" value={pnlKpi(portfolio.paper)} signOf={portfolio.paper.deployments ? portfolio.paper.total : undefined} edge
-          sub={portfolio.paper.deployments ? `R ${fmtDec(portfolio.paper.realized, { dp: 0, sign: true })} · U ${fmtDec(portfolio.paper.unrealized, { dp: 0, sign: true })}` : "no active paper"} />
-        <Kpi label="LIVE P&L" value={pnlKpi(portfolio.live)} signOf={portfolio.live.deployments ? portfolio.live.total : undefined} edge
-          sub={portfolio.live.deployments ? `R ${fmtDec(portfolio.live.realized, { dp: 0, sign: true })} · U ${fmtDec(portfolio.live.unrealized, { dp: 0, sign: true })}` : "no active live"} />
-        <Kpi label="COMBINED P&L" value={<Stat value={total} signed inr dp={0} />} signOf={total} sub="realized + unrealized" />
+        <Kpi label="PAPER P&L TODAY" value={pnlKpi(portfolio.paper)} signOf={portfolio.paper.deployments ? portfolio.paper.todayTotal : undefined} edge
+          sub={pnlSub(portfolio.paper, "no active paper")} />
+        <Kpi label="LIVE P&L TODAY" value={pnlKpi(portfolio.live)} signOf={portfolio.live.deployments ? portfolio.live.todayTotal : undefined} edge
+          sub={pnlSub(portfolio.live, "no active live")} />
+        <Kpi label="COMBINED P&L TODAY" value={<Stat value={todayTotal} signed inr dp={0} />} signOf={todayTotal} sub={`since start ${fmtDec(sinceStart, { dp: 0, sign: true })}`} />
         <Kpi label="EXPOSURE (AT COST)" value={<Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />} sub={`${portfolio.openPositions} open position${portfolio.openPositions === 1 ? "" : "s"}`} />
         <Kpi label="RUNNING" value={`${running}/${deps.length}`} sub="deployments" />
-        <Kpi label="ORDERS TODAY" value={String(ordersQ.rows.length)} sub={`${ordersQ.rows.filter((o) => o.state === "rejected").length} rejected`} />
+        <Kpi label="ORDERS TODAY" value={counts.total === undefined ? "…" : String(counts.total)} sub={`${counts.rejected ?? "…"} rejected`} />
       </KpiStrip>
 
       {deployments.isError && <ErrorCard err={deployments.error} onRetry={() => void deployments.refetch()} />}

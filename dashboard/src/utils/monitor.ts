@@ -4,8 +4,11 @@ import { isActiveState } from "./portfolio";
 
 /** Heartbeat older than this on a running deployment is stale (same threshold as the Fleet cards). */
 export const STALE_HEARTBEAT_S = 15;
+/** A `failed` deployment younger than this is shown in NEEDS ATTENTION. */
+export const FAILED_RECENT_MS = 24 * 3600 * 1000;
 
-type DepLite = Pick<DeploymentV1, "deployment_id" | "strategy_id" | "mode" | "state" | "capital" | "last_heartbeat_at" | "error">;
+type DepLite = Pick<DeploymentV1, "deployment_id" | "strategy_id" | "mode" | "state" | "capital" | "last_heartbeat_at" | "error"> &
+  Partial<Pick<DeploymentV1, "created_at" | "started_at" | "stopped_at">>;
 
 export interface DeploymentRow {
   id: string;
@@ -19,6 +22,8 @@ export interface DeploymentRow {
   heartbeatAgeS: number | null;
   stale: boolean;
   error: string | null;
+  /** Last lifecycle timestamp we know (stopped, else started, else created) — ages out old failures. */
+  lastChangeAt: string | null;
 }
 
 function rank(r: DeploymentRow): number {
@@ -46,6 +51,7 @@ export function buildDeploymentRows(
       heartbeatAgeS: age,
       stale: d.state === "running" && age !== null && age > STALE_HEARTBEAT_S,
       error: d.error,
+      lastChangeAt: d.stopped_at ?? d.started_at ?? d.created_at ?? null,
     };
   });
   return rows.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
@@ -98,7 +104,7 @@ export function splitOrders<T extends Pick<OrderRow, "order_id" | "state" | "upd
   return { working, fills };
 }
 
-export type AttentionKind = "kill" | "errored" | "stale" | "recon" | "broker";
+export type AttentionKind = "kill" | "errored" | "failed" | "paused" | "stale" | "recon" | "broker";
 export interface AttentionItem {
   kind: AttentionKind;
   severity: "crit" | "warn";
@@ -112,12 +118,29 @@ export function attentionItems(input: {
   killEngaged: boolean;
   reconciliation: { status: string; stale: boolean; diffs: number } | null;
   hasCredentials: boolean;
+  nowMs?: number;
 }): AttentionItem[] {
   const items: AttentionItem[] = [];
+  const nowMs = input.nowMs ?? Date.now();
   if (input.killEngaged) items.push({ kind: "kill", severity: "crit", text: "Kill switch is engaged — start/resume is blocked", workspace: "F5_BLOTTER" });
   for (const r of input.rows) {
     if (r.state === "errored") {
       items.push({ kind: "errored", severity: "crit", text: `${r.strategy} (${r.id}) errored${r.error ? `: ${r.error}` : ""}`, workspace: "F1_FLEET" });
+    } else if (r.state === "failed") {
+      // Only a recent failure is an alert; a failure from last week is history (it stays in the Fleet list).
+      const at = r.lastChangeAt ? new Date(r.lastChangeAt).getTime() : NaN;
+      if (Number.isFinite(at) && nowMs - at <= FAILED_RECENT_MS) {
+        items.push({ kind: "failed", severity: r.mode === "live" ? "crit" : "warn", text: `${r.strategy} (${r.id}) failed to start${r.error ? `: ${r.error}` : ""}`, workspace: "F1_FLEET" });
+      }
+    } else if ((r.state === "paused" || r.state === "pausing") && r.error) {
+      // The platform pauses a deployment when the broker rejects the token; a manual pause carries no error.
+      const auth = /auth|token/i.test(r.error);
+      items.push({
+        kind: "paused",
+        severity: r.mode === "live" ? "crit" : "warn",
+        text: `${r.strategy} (${r.id}) paused: ${r.error}`,
+        workspace: auth ? "F9_BROKER" : "F1_FLEET",
+      });
     } else if (r.stale) {
       items.push({
         kind: "stale",

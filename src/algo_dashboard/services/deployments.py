@@ -97,7 +97,7 @@ class DeploymentService:
         self._halt = threading.Event()
         self._lock = threading.RLock()
         self._last_positions: dict[str, str] = {}
-        self._last_pnl: dict[str, tuple[str, str, str]] = {}
+        self._last_pnl: dict[str, tuple[str, ...]] = {}
         self._last_pnl_row: dict[str, float] = {}
         self.live_reconcile_every_s = 15.0
 
@@ -577,6 +577,7 @@ class DeploymentService:
             realized = conn.execute(
                 "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
             ).fetchone()["r"]
+            today_realized = _money(self._today_realized(conn, deployment_id))
             if pos_changed:
                 conn.execute("DELETE FROM positions WHERE run_id = ?", (deployment_id,))
                 for p in positions:
@@ -597,9 +598,11 @@ class DeploymentService:
         if pos_changed:
             self._last_positions[deployment_id] = pos_key
             self._emit("positions", deployment_id, {"positions": self.positions(deployment_id)})
-        if self._last_pnl.get(deployment_id) != pnl:
-            self._last_pnl[deployment_id] = pnl
-            self._emit("pnl", deployment_id, {"realized": pnl[0], "unrealized": pnl[1], "equity": pnl[2], "ts": now})
+        pnl_key = (*pnl, today_realized)
+        if self._last_pnl.get(deployment_id) != pnl_key:
+            self._last_pnl[deployment_id] = pnl_key
+            self._emit("pnl", deployment_id, {"realized": pnl[0], "unrealized": pnl[1], "equity": pnl[2],
+                                              "today_realized": today_realized, "ts": now})
 
     # ---- RT-01 snapshot providers ----------------------------------------------------
 

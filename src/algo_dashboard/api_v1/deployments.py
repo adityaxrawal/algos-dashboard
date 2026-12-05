@@ -261,13 +261,13 @@ def list_orders(
 @router.get("/orders/count")
 def count_orders(
     mode: str | None = None, status: str | None = None, deployment_id: str | None = None,
-    exclude_rejected: bool = False, from_: str | None = Query(default=None, alias="from"), to: str | None = None,
+    from_: str | None = Query(default=None, alias="from"), to: str | None = None,
 ) -> dict[str, Any]:
-    """ORD-05 — exact order count for a window (the page endpoint caps at 200 rows, so gauges must not count pages)."""
+    """ORD-05 — exact order counts for a window: `count` and how many of them are `rejected` (the page endpoint caps
+    at 200 rows, so gauges and KPIs must not count pages)."""
     from ..services import orders as order_svc
 
-    return {"count": order_svc.count_orders(db(), mode=mode, status=status, deployment_id=deployment_id,
-                                            date_from=from_, date_to=to, exclude_rejected=exclude_rejected)}
+    return order_svc.count_orders(db(), mode=mode, status=status, deployment_id=deployment_id, date_from=from_, date_to=to)
 
 
 @router.get("/orders/{order_id}")

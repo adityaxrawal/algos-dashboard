@@ -204,7 +204,7 @@ Both steps require `Idempotency-Key`.
 | ORD-02 | GET `/api/v1/orders/{id}` | detail incl. transition timeline | — → `OrderDetail` | `NOT_FOUND` | Sync |
 | ORD-03 | POST `/api/v1/orders/{id}/cancel` | cancel a working order | `{}` → `Order` | `NOT_FOUND`, `CONFLICT` (terminal), `UPSTREAM_ERROR` | Sync |
 | ORD-04 | POST `/api/v1/positions/flatten` | market-flatten position(s) | `{position_ids[], confirm: "SYMBOL"}` → `202 {job_id}` | `INVALID_PARAMS`, `CONFLICT` | Async |
-| ORD-05 | GET `/api/v1/orders/count` | exact order count `?mode&status&deployment_id&from&to&exclude_rejected` (the page endpoint caps at 200 rows) | — → `{count}` | `INVALID_PARAMS` | Sync |
+| ORD-05 | GET `/api/v1/orders/count` | exact order count `?mode&status&deployment_id&from&to` (the page endpoint caps at 200 rows) | — → `{count, rejected}` | `INVALID_PARAMS` | Sync |
 
 ### Risk (`RSK-*`)
 

@@ -46,13 +46,13 @@ code changes.
 
 | ID | Title | Kind | P | Effort | Goes with |
 |---|---|---|---|---|---|
-| BUG-1 | "Daily loss" gauge and P&L tiles show lifetime P&L, not today's | bug | P0 | M | now |
-| BUG-2 | Frontend and backend disagree on which deployment states are "active" | bug | P0 | S | now |
-| BUG-3 | Positions snapshot never clears a deployment that stopped while disconnected | bug | P0 | S | now |
-| BUG-4 | Reconnect snapshot caps the deployment list at 50 and overwrites the 100-row list | bug | P1 | S | now |
-| BUG-5 | "Orders today" counts at most 200 orders | bug | P1 | S | now |
-| BUG-6 | Needs-attention list misses `failed` and auth-paused deployments | bug | P0 | S | now |
-| BUG-7 | Backtest "clone" restores parameters after a 400 ms timer and can lose them | bug | P1 | S | now |
+| BUG-1 | "Daily loss" gauge and P&L tiles show lifetime P&L, not today's | bug | P0 | M | ✅ F0 done |
+| BUG-2 | Frontend and backend disagree on which deployment states are "active" | bug | P0 | S | ✅ F0 done |
+| BUG-3 | Positions snapshot never clears a deployment that stopped while disconnected | bug | P0 | S | ✅ F0 done |
+| BUG-4 | Reconnect snapshot caps the deployment list at 50 and overwrites the 100-row list | bug | P1 | S | ✅ F0 done |
+| BUG-5 | "Orders today" counts at most 200 orders | bug | P1 | S | ✅ F0 done |
+| BUG-6 | Needs-attention list misses `failed` and auth-paused deployments | bug | P0 | S | ✅ F0 done |
+| BUG-7 | Backtest "clone" restores parameters after a 400 ms timer and can lose them | bug | P1 | S | ✅ F0 done |
 | BUG-8 | Stream client never detects a sequence gap while connected; P&L delta can write "undefined" | bug | P2 | S | now |
 | BUG-9 | Market-hours panel ignores holidays and special sessions | bug | P2 | S | now |
 | PRC-1 | Backtest lab and Research can read the locked hold-out window | research rule | P0 | M | before M22 prereg |
@@ -75,12 +75,12 @@ code changes.
 | MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | data health |
 | MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | later |
 | ARC-1 | Two API generations, two WebSockets and 5 s polling feed two state stores | debt | P2 | L | later |
-| ARC-2 | No frontend linter | debt | P1 | S | now |
+| ARC-2 | No frontend linter | debt | P1 | S | ✅ F0 done |
 | ARC-3 | Single 656 kB bundle, no code splitting | debt | P3 | S | later |
 | ARC-4 | Reads and the telemetry socket are unauthenticated; token baked into the bundle and sent in a URL | debt | P2 | M | before any non-localhost use |
 | ARC-5 | Accessibility not audited (38 `aria-` attributes in the whole UI) | debt | P2 | M | later |
 | ARC-6 | Dead client methods | debt | P3 | S | with ARC-1 |
-| DOC-1 | Dashboard guide says F4 has no walk-forward or F&O; later sections say it does | doc | P2 | S | now |
+| DOC-1 | Dashboard guide says F4 has no walk-forward or F&O; later sections say it does | doc | P2 | S | ✅ F0 done |
 
 Counts: 9 bugs, 4 research-rule gaps, 9 partial, 6 missing, 6 debt, 1 doc = **35 items**.
 
@@ -89,6 +89,8 @@ Counts: 9 bugs, 4 research-rule gaps, 9 partial, 6 missing, 6 debt, 1 doc = **35
 ## 3. Bugs
 
 ### BUG-1 — "Daily loss" gauge and P&L tiles show lifetime P&L, not today's (P0, M)
+
+> **Status: ✅ done (F0).** Server computes today's P&L on the IST trading day (`pnl()` → `today_realized`, `trading_day`; the stream's P&L delta carries `today_realized`) and `GET /risk/daily` returns the **worst single deployment's** loss today. *Deviation from the plan:* the engine enforces `max_daily_loss` per deployment (each worker's `RiskManager`), not per account, so the gauge shows the worst single deployment, not an account sum (owner decision, option a). `dailyLoss` is gone from `aggregatePortfolio`; tiles show TODAY with since-start in the subtitle/tooltip. `day_start_equity` was not added (nothing used it).
 
 **Context.** The Monitor's RISK HEADROOM panel and the top strip compare "DAILY LOSS" with the global limit
 `max_daily_loss`, which blocks live starts and halts trading. The PAPER/LIVE P&L tiles sit next to it and read as
@@ -125,6 +127,8 @@ are labelled with their period.
 
 ### BUG-2 — Frontend and backend disagree on which deployment states are "active" (P0, S)
 
+> **Status: ✅ done (F0).** One server definition, `STREAM_STATES` = `ACTIVE_STATES` + `errored` (`services/deployments.py`), used by the stream snapshots and served at `GET /system/status → deployments.stream_states`. *Deviation:* the backend `ACTIVE_STATES` itself is **unchanged** — it also drives restart recovery, shutdown, committed capital and the live-context check, where adding `errored` would change behaviour. The UI keeps a fallback copy (`ACTIVE_STATES` in `utils/portfolio.ts`, now incl. `preflight` and `errored`); a pytest contract test fails if the two diverge. The UI does not fetch the list at runtime (the contract test replaces it).
+
 **Context.** "Active" decides whose P&L and positions are fetched, counted and shown.
 
 **Root cause.** `dashboard/src/utils/portfolio.ts:6`: `running, paused, pausing, stopping, errored`.
@@ -149,6 +153,8 @@ list. Contract test: the UI's fallback list equals the backend constant (fails i
 
 ### BUG-3 — Positions snapshot never clears a deployment that stopped while disconnected (P0, S)
 
+> **Status: ✅ done (F0) — smaller than described.** The audit overstated this: the stream hook already invalidated every `["v1","dep"]` query on each (re)connect, so stale positions were re-read from REST. Added on top: the positions snapshot now also invalidates cached positions of deployments it does not list, and the reconnect handler is a tested function (`onStreamStatus`). Regression tests pin the behaviour.
+
 **Context.** On (re)connect the server sends a positions snapshot and the client writes it into the query cache.
 
 **Root cause.** `dashboard/src/hooks/useDeploymentStream.ts` (snapshot branch) only writes the deployments present in
@@ -171,6 +177,8 @@ positions.
 
 ### BUG-4 — Reconnect snapshot caps the deployment list at 50 and overwrites the 100-row list (P1, S)
 
+> **Status: ✅ done (F0).** Snapshot = every streamed-state deployment + the 100 most recent, with `complete`; `applyFrame` merges instead of replacing and refetches the list when `complete` is false. *Not done:* Fleet pagination UI (the API already has `next_cursor`; schedule with F5/PAR-3).
+
 **Root cause.** REST loads `limit: 100` (`hooks/usePortfolio.ts:39`). The deployment snapshot is built with
 `self.list(limit=50)` (`services/deployments.py:592`) and `applyFrame` **replaces** the cached list with it.
 
@@ -187,6 +195,8 @@ snapshot.
 
 ### BUG-5 — "Orders today" counts at most 200 orders (P1, S)
 
+> **Status: ✅ done (F0).** `GET /orders/count` (`{count, rejected}`, ORD-05) feeds the ORDERS TODAY gauge (count − rejected, matching the engine, which counts submitted orders) and the Monitor KPI. *Note:* the day filter is the UTC date prefix of `created_at`, the same as the blotter; it is only wrong for orders created between 18:30 UTC and midnight UTC, outside market hours.
+
 **Root cause.** `hooks/usePortfolio.ts:74` fetches one page of 200 and ignores `has_more`. The ORDERS TODAY gauge and
 KPI count that page.
 
@@ -198,6 +208,8 @@ gauge. The Monitor tables keep showing the latest page.
 **Tests.** pytest for the count. Vitest: 250 orders → gauge shows 250.
 
 ### BUG-6 — Needs-attention list misses `failed` and auth-paused deployments (P0, S)
+
+> **Status: ✅ done (F0), UI only.** `failed` (within 24 h; crit live / warn paper) and `paused`/`pausing` **with an error** (crit live / warn paper; auth/token errors open the Broker screen) are now listed. *Deviations:* no `pause_reason` column/migration (the `error` text is already served, so no schema change was needed); the *preflight too long* rule was not added (the API exposes no state-change timestamp). Both can be revisited if the text match proves brittle.
 
 **Context.** NEEDS ATTENTION is the "is anything wrong?" list. The platform **pauses** a deployment when broker auth
 fails (`services/deployments.py:477-482`, error "broker auth failed: renew the token (F9) and resume").
@@ -218,6 +230,8 @@ pauses aren't distinguished from manual pauses either.
 **Tests.** Vitest table test over every state × mode × reason. pytest: auth failure sets `pause_reason`.
 
 ### BUG-7 — Backtest "clone" restores parameters after a 400 ms timer and can lose them (P1, S)
+
+> **Status: ✅ done (F0).** Clone parameters wait in a ref and are applied when that strategy's schema arrives (`utils/cloneParams.ts`); a late `?preset=` no longer resets the form (a second race found while fixing). The Playwright test delays the schema 1.5 s and fails on the old code (received the default `5`, expected the cloned `9`). The *"loaded from run X"* banner was not added (the existing toast stays).
 
 **Root cause.** `views/BacktestLabView.tsx:341`: `setTimeout(() => setParams(c.params), 400)`. Meanwhile the schema
 effect (`:243-248`) resets `params` to the strategy defaults whenever the schema loads. If the schema takes longer
@@ -553,6 +567,8 @@ density, modals). (4) Keep legacy routes server-side for one release, marked dep
 
 ### ARC-2 — No frontend linter (P1, S)
 
+> **Status: ✅ done (F0).** ESLint 9 (`eslint.config.js`: typescript-eslint, react-hooks, jsx-a11y), `pnpm run lint`, `make ui-lint`, part of `make verify-all`. *Deviations:* the repo uses **pnpm** (not npm); the existing accessibility violations (33 `jsx-a11y` findings: clickable divs, modal backdrops, `autoFocus`) are **warnings**, not errors, and tracked under ARC-5 — `--max-warnings 41` is the baseline so the count cannot grow. The real errors (unused imports) were fixed; the 8 `exhaustive-deps` warnings remain. *Not done:* the GitHub CI frontend job still uses npm/`package-lock.json`, which does not exist (see section 11).
+
 **Root cause.** No ESLint in `package.json`, but code has `eslint-disable-next-line react-hooks/exhaustive-deps`
 (`hooks/usePortfolio.ts:32`, `hooks/useUrlState.ts:21`). Hook-dependency bugs like BUG-7 are what that rule catches.
 
@@ -592,6 +608,8 @@ the kill switch and live start dialogs (the most important to get right). Add th
 
 ### DOC-1 — Dashboard guide contradicts itself on F4 (P2, S)
 
+> **Status: ✅ done (F0).** The F4 paragraph in `docs/guides/dashboard.md` now says the F&O block and fill model are on F4 and walk-forward/optimiser live in F12; the guide also documents today's P&L, the gauge definition, the exact orders count and the new attention rules.
+
 `docs/guides/dashboard.md:114` says F4 doesn't offer walk-forward, fill model/latency or F&O; the F&O, fill model and
 F12 sections say they exist. Rewrite the F4 paragraph; update the guide in the same commit as every item above.
 
@@ -604,7 +622,7 @@ needs them (CLAUDE.md rule 1).
 
 | Phase | Items | Why now | Effort |
 |---|---|---|---|
-| **F0 — wrong numbers and tooling** | BUG-1, BUG-2, BUG-3, BUG-6, BUG-5, BUG-4, BUG-7, ARC-2, DOC-1 | Risk screens must be right before any paper trading | ~2 sessions |
+| **F0 — wrong numbers and tooling** | BUG-1, BUG-2, BUG-3, BUG-6, BUG-5, BUG-4, BUG-7, ARC-2, DOC-1 | Risk screens must be right before any paper trading | ~2 sessions — **✅ done** (branch `feat/frontend-improvements`) |
 | **F1 — research guarantees** | PRC-1, PRC-2, PRC-3 | Must be in place before the M22 prereg is approved, or the hold-out and trial count can be spoiled from the UI | ~1.5 sessions |
 | **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions |
 | **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions |
@@ -622,3 +640,13 @@ strategy's milestones.
 3. **PRC-2 counting:** count UI runs of a pre-registered strategy in the ledger (recommended), or forbid UI runs of
    pre-registered strategies entirely?
 4. **ARC-4:** confirm the dashboard stays localhost-only (then auth hardening is P3), or plan for remote access.
+
+## 11. Found while executing F0 (not in the audit; none implemented, owner decides)
+
+1. **The e2e suite was red before F0.** Since M20 added `equity-sleeve`, it sorts before `reference-sma` and the forms select it by default, so four flows (F4, F12, F1, F5) failed on `dev`. F0 fixed the tests (select the strategy explicitly) — product code unchanged.
+2. **P5 phone test was racy** (scrolled the index strip before its quotes loaded); fixed by waiting for the items.
+3. **CI frontend job is broken:** `.github/workflows/ci.yml` uses `npm ci` and caches `dashboard/package-lock.json`, but the repo uses pnpm (`pnpm-lock.yaml`) and has no package-lock. It also does not run lint or Playwright.
+4. **"Active" has a third meaning:** the unique index `uq_deployments_active` (one active deployment per strategy+mode) ignores `errored`, so a new deployment of the same strategy can start while an errored one may still hold a position.
+5. **All three global gauges are per-deployment in the engine** (`max_daily_loss`, `max_open_positions`, `max_orders_per_day` live in each worker's `RiskManager`). Only daily loss was changed to match; OPEN POSITIONS and ORDERS TODAY still sum across deployments (a stricter reading than the engine enforces).
+6. **`execution/risk.py` keeps money as `float`** and defaults `daily_pnl_date` to `date.today` — both against CLAUDE.md rule 7 (Decimal; `clock.py`).
+7. **The orders day filter uses the UTC date** (`substr(created_at,1,10)`) while the UI sends the IST date.
