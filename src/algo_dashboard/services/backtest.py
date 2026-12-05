@@ -159,8 +159,11 @@ def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
     return LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
 
 
-def validate_request(body: dict[str, Any]) -> dict[str, Any]:
-    """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS."""
+def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> dict[str, Any]:
+    """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS.
+
+    ``enforce_limits=False`` lifts the symbol-count and date-range caps that protect the API; only offline research
+    commands (``algod strategy-test`` over a whole point-in-time universe) use it."""
     from ..services.coverage import validate_timeframe
 
     strategy_id = str(body.get("strategy_id") or "").strip()
@@ -175,7 +178,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         raw_symbols = []
     if not isinstance(raw_symbols, list) or (not raw_symbols and not fno):
         raise AppError("symbols must be a non-empty list (or provide an fno block)", error_code="INVALID_PARAMS", http_status=400)
-    if len(raw_symbols) > MAX_SYMBOLS:
+    if enforce_limits and len(raw_symbols) > MAX_SYMBOLS:
         raise AppError(f"at most {MAX_SYMBOLS} symbols per run", error_code="INVALID_PARAMS", http_status=400)
     symbols: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -203,7 +206,7 @@ def validate_request(body: dict[str, Any]) -> dict[str, Any]:
         raise AppError("from must be <= to", error_code="INVALID_PARAMS", http_status=400)
     span = (to_d - from_d).days + 1
     kind = "daily" if timeframe == "daily" else "intraday"
-    if span > MAX_RANGE_DAYS[kind]:
+    if enforce_limits and span > MAX_RANGE_DAYS[kind]:
         raise AppError(
             f"{timeframe} range of {span} days exceeds the {MAX_RANGE_DAYS[kind]}-day limit",
             error_code="INVALID_PARAMS",

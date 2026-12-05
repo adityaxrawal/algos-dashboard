@@ -17,6 +17,8 @@ Commands:
   constituents-apply     Write changes.csv from the draft plus the reviewed corrections.csv
   signal-test     Test a registered signal (IC, decay, spread net of costs, overlap); records the run in the ledger
   signal-accept   Add a signal to the accepted-signal register from its passing research report
+  strategy-test   Requirements §6.2 for a strategy over a point-in-time universe (grid, walk-forward, DSR, PBO,
+                  2x costs, plateau, sub-periods, drawdown, bets); records every grid point in the ledger
   index-close-check      Compare Dhan's daily index close with NSE's official close
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
@@ -359,6 +361,83 @@ def cmd_signal_test(args, settings: Settings) -> None:
         "failures": res.verdict.failures, "trials": ledger.trials(args.prereg),
         "missing_history": loaded.missing, "report": str(res.report_path.relative_to(research)),
     }, indent=2))
+
+
+def cmd_strategy_test(args, settings: Settings) -> None:
+    """§6.2 research run of a registered strategy; never reads the hold-out (QS-VAL-01/03/04, QS-SIG-05)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from pathlib import Path as _Path
+
+    from .research.ledger import ResearchLedger
+    from .research.strategy_gate import run_gate
+    from .services import backtest as bt
+    from .services import strategy_test as st
+    from .services.universes import load_point_in_time
+
+    research = _Path(args.research_dir)
+    if not (research / "prereg" / f"{args.prereg}.md").exists():
+        raise SystemExit(f"no pre-registration {research / 'prereg' / (args.prereg + '.md')}: write and commit it first")
+    start, end = date.fromisoformat(args.from_), date.fromisoformat(args.to)
+    holdout = date.fromisoformat(args.holdout_start)
+    if end >= holdout:
+        raise SystemExit(f"--to {end} reaches the locked hold-out (from {holdout}); research runs end before it")
+    grid = json.loads(args.grid)
+    if not isinstance(grid, dict) or not grid or not all(isinstance(v, list) and v for v in grid.values()):
+        raise SystemExit("--grid must be a JSON object of non-empty lists, e.g. '{\"n_names\": [8, 10, 12]}'")
+    universe = load_point_in_time(settings.data_dir, args.universe)
+    symbols = sorted(set(universe.members_over(start, end)))
+    config = bt.validate_request({
+        "strategy_id": args.strategy, "symbols": [{"symbol": s} for s in symbols], "timeframe": "daily",
+        "from": start.isoformat(), "to": end.isoformat(), "initial_capital": args.capital,
+        "slippage_bps": args.slippage_bps, "allow_overnight": True, "benchmark": args.benchmark or None,
+        "universe": {"name": args.universe}, "params": json.loads(args.params),
+    }, enforce_limits=False)
+    print(f"loading {len(symbols)} symbols…", file=sys.stderr)
+    runner = st.StrategyRunner(config, settings)
+    missing = sorted(set(symbols) - set(runner.data))
+    from contextlib import nullcontext
+
+    pool_cm = (ProcessPoolExecutor(max_workers=args.workers, initializer=st.pool_init, initargs=(config,))
+               if args.workers > 1 else nullcontext(None))
+    with pool_cm as pool:
+        def run_many(calls):
+            print(f"  {len(calls)} runs…", file=sys.stderr)
+            return list(pool.map(st.pool_run, calls)) if pool is not None else [runner.run(*c) for c in calls]
+
+        ledger = ResearchLedger(research / "ledger.md")
+        prior = ledger.trials(args.prereg)
+        report = run_gate(runner.run, grid, runner.timeline, capital=runner.capital, folds=args.folds,
+                          train_ratio=args.train_ratio, purge_bars=args.purge_bars,
+                          prior_trials=prior + args.prior_trials, dd_limit_pct=args.dd_limit, min_bets=args.min_bets,
+                          bet_days=args.bet_days, run_many=run_many)
+
+    window = f"{start}..{end}"
+    base = {"strategy": args.strategy, "universe": args.universe, "from": str(start), "to": str(end),
+            "capital": args.capital, "benchmark": args.benchmark, "slippage_bps": args.slippage_bps,
+            "fixed_params": json.loads(args.params)}
+    for g in report.grid_results:
+        ledger.record(args.prereg, {**base, "params": g["params"]}, args.what_changed or "grid point (full window)",
+                      window, f"Sharpe {g['sharpe']:.3f}, return {g['return_pct']:.1f} %, max DD {g['max_dd_pct']:.1f} %",
+                      "trial")
+    ledger.record(args.prereg, {**base, "params": report.selected},
+                  f"§6.2 gate: {args.folds}-fold walk-forward, selected = folds' mode", window,
+                  "; ".join(f"{k} {'pass' if c.passed else ('n/t' if c.passed is None else 'FAIL')}"
+                            for k, c in report.checks.items()), report.verdict.lower())
+    n = len({r["config"] for r in ledger.rows(args.prereg)})
+    path = research / "reports" / f"{args.prereg}-strategy-{args.strategy}-{n:03d}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = [f"# {args.prereg}: {args.strategy} — requirements §6.2", "",
+            (f"- Universe `{args.universe}` ({len(symbols)} members over the window, {len(missing)} without bars), "
+             f"{window}, capital ₹{args.capital}, benchmark {args.benchmark or 'none'}, slippage {args.slippage_bps} bps"),
+            f"- Hold-out from {holdout}: not read. Grid `{json.dumps(grid)}`; fixed params `{args.params}`",
+            f"- Walk-forward: rolling, {args.folds} folds, train ratio {args.train_ratio}, purge {args.purge_bars} bars",
+            (f"- Trials: {report.n_trials} = {len(report.grid_results)} grid points + "
+             f"{prior} earlier ledger trials of this prereg + {args.prior_trials} signal-stage trials"), ""]
+    path.write_text("\n".join(head) + report.to_markdown(), encoding="utf-8")
+    print(json.dumps({"verdict": report.verdict, "selected": report.selected, "trials": report.n_trials,
+                      "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4),
+                                     "passed": c.passed} for k, c in report.checks.items()},
+                      "missing_symbols": len(missing), "report": str(path)}, indent=2, default=str))
 
 
 def cmd_signal_accept(args, settings: Settings) -> None:
@@ -853,6 +932,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--what-changed", default="", help="ledger note: what differs from the previous run")
     p.add_argument("--research-dir", default="docs/research", help="ledger, register and reports folder")
     p.set_defaults(func=cmd_signal_test)
+
+    p = sub.add_parser("strategy-test", help="requirements §6.2 for a strategy; every grid point lands in the ledger")
+    p.add_argument("strategy", help="registered strategy id")
+    p.add_argument("--prereg", required=True, help="pre-registration id (docs/research/prereg/<id>.md must exist)")
+    p.add_argument("--universe", required=True, help="point-in-time universe name, e.g. nifty500-pit")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", required=True, help="last research date (before --holdout-start)")
+    p.add_argument("--holdout-start", required=True, help="first locked date")
+    p.add_argument("--grid", required=True, help='JSON: parameter -> list of values, e.g. \'{"n_names": [8, 10, 12]}\'')
+    p.add_argument("--params", default="{}", help="JSON: fixed parameters (not searched)")
+    p.add_argument("--capital", default="300000")
+    p.add_argument("--benchmark", default="NIFTY")
+    p.add_argument("--slippage-bps", type=float, default=5.0)
+    p.add_argument("--folds", type=int, default=5)
+    p.add_argument("--train-ratio", type=float, default=0.7)
+    p.add_argument("--purge-bars", type=int, default=21)
+    p.add_argument("--prior-trials", type=int, default=0, help="trials outside this prereg's ledger rows (e.g. signal stage)")
+    p.add_argument("--dd-limit", type=float, default=10.0, help="max drawdown %% of capital (⅔ of the sleeve stop)")
+    p.add_argument("--min-bets", type=int, default=200)
+    p.add_argument("--bet-days", type=int, default=21, help="trading days per position-period")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--what-changed", default="", help="ledger note")
+    p.add_argument("--research-dir", default="docs/research")
+    p.set_defaults(func=cmd_strategy_test)
 
     p = sub.add_parser("signal-accept", help="add a signal to the register from its passing research report")
     p.add_argument("report", help="report written by signal-test (docs/research/reports/...)")

@@ -161,11 +161,12 @@ class EquitySleeve(Strategy):
         return bool(close.iloc[-1] > close.iloc[-self.cfg.regime_sma:].mean())
 
     def _panel(self, ctx, today: date) -> dict[str, pd.DataFrame] | None:
-        frames = {s: h.iloc[-PANEL_ROWS:] for s, h in ctx.history.items()
+        frames = {s: h[list(FIELDS)].iloc[-PANEL_ROWS:] for s, h in ctx.history.items()
                   if len(h) and _ist_date(h.index[-1]) == today}  # members with today's bar only
         if not frames:
             return None
-        return {f: pd.DataFrame({s: h[f] for s, h in frames.items()}).sort_index() for f in FIELDS}
+        wide = pd.concat(frames, axis=1, sort=True)  # one aligned frame, columns (symbol, field)
+        return {f: wide.xs(f, axis=1, level=1) for f in FIELDS}
 
     def _liquid(self, panel: dict[str, pd.DataFrame]) -> set[str]:
         traded = (panel["close"] * panel["volume"]).iloc[-60:].median()
