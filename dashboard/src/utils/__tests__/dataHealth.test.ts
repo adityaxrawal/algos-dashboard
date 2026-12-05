@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { DataHealth, DatasetHealth } from "../../api/v1";
+import { hasDrilldown, lagText, statusTone, tokenLeft, topBarHealth } from "../dataHealth";
+
+const health = (red: string[], amber: string[] = []) =>
+  ({ summary: { status: red.length ? "red" : amber.length ? "amber" : "green", red, amber } }) as unknown as DataHealth;
+
+describe("topBarHealth", () => {
+  it("is green only when nothing monitored is red or amber", () => {
+    expect(topBarHealth(health([]))).toMatchObject({ tone: "pos", label: "DATA OK" });
+  });
+  it("turns amber (not alarm-red) when anything is red, and says how many", () => {
+    const t = topBarHealth(health(["bhavcopy", "nightly"]));
+    expect(t.tone).toBe("amber");
+    expect(t.label).toBe("DATA 2 STALE");
+    expect(t.title).toContain("nightly");
+  });
+  it("one day behind is amber too", () => {
+    expect(topBarHealth(health([], ["dhan_daily"]))).toMatchObject({ tone: "amber", label: "DATA 1 DAY BEHIND" });
+  });
+  it("is muted while the data is unavailable", () => {
+    expect(topBarHealth(undefined).tone).toBe("muted");
+  });
+});
+
+describe("row helpers", () => {
+  it("lagText", () => {
+    expect(lagText({ lag_days: 0, status: "green" })).toBe("current");
+    expect(lagText({ lag_days: 1, status: "amber" })).toBe("1 trading day behind");
+    expect(lagText({ lag_days: 3, status: "red" })).toBe("3 trading days behind");
+    expect(lagText({ lag_days: null, status: "missing" })).toBe("—");
+  });
+  it("statusTone", () => {
+    expect([statusTone("green"), statusTone("amber"), statusTone("red"), statusTone("missing")]).toEqual(["pos", "amber", "neg", "muted"]);
+  });
+  it("tokenLeft", () => {
+    expect(tokenLeft(null)).toBe("unknown");
+    expect(tokenLeft(-1)).toBe("expired");
+    expect(tokenLeft(5.5)).toBe("5.5h left");
+    expect(tokenLeft(53)).toBe("2d 5h left");
+  });
+  it("only NSE archive datasets drill down", () => {
+    const d = (id: string, group: string) => ({ id, group }) as DatasetHealth;
+    expect(hasDrilldown(d("bhavcopy", "NSE"))).toBe(true);
+    expect(hasDrilldown(d("press_releases", "NSE"))).toBe(false);
+    expect(hasDrilldown(d("dhan_daily", "Dhan"))).toBe(false);
+  });
+});

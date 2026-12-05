@@ -75,7 +75,7 @@ click opens that deployment's Fleet detail); **Open positions** across active de
 decimal exposure); **Working orders** and **Recent fills** (today); and a right rail: **Needs attention** (kill switch, errored deployments,
 recently failed starts (24 h), deployments paused with an error such as an expired broker token (critical for live), stale heartbeats,
 broker reconciliation mismatch/stale, missing credentials; critical first), **Risk headroom** gauges,
-**Market hours** (NSE equity / F&O, IST; weekends only, holidays live in Settings → Calendar) and recent risk events. A missing
+**Market hours** (NSE equity / F&O, IST, from the server calendar: holidays show "Market closed — <name>", a Muhurat session shows its own window; if the calendar call fails the weekday rules are used and the panel says "Calendar unavailable") and recent risk events. A missing
 P&L shows `—`, never a made-up 0. "Orders today" is the IST trading day (the UTC date would still show yesterday until 05:30 IST).
 
 ## F1 Deployments
@@ -183,6 +183,14 @@ describes current contracts only, so it writes verified rows effective **today**
   expiry-date preview to compare against NSE's calendar. The seeds are unverified — fill them in before trusting F&O results.
 - **Live:** orders that open or grow F&O exposure are checked against Dhan's margin calculator first (risk-reducing orders are never blocked; if the calculator
   is unreachable the entry is refused).
+
+## F6 data health (MIS-1, MIS-5, PAR-8)
+The top of F6 answers "is yesterday's data in?" without a terminal:
+- **Datasets** — one row per dataset (Dhan daily and 5-minute bars, the NSE archives, press releases, F&O minute cache): last date stored, the last trading day that *should* be stored (from the NSE calendar and each file's publication time), and the lag in **trading days** (a holiday is not lag). Green = current, amber = 1 day behind, red = 2+ days behind or an error in the ingest log, "no data" = nothing stored. The Dhan bar stores use the date half of the symbols have reached, so a fetch that only refreshed a few symbols still reads stale; "N behind" counts the rest. Datasets the nightly job does not refresh are marked and never turn the top bar amber.
+- **COVERAGE** (NSE datasets) — the last 60 days as a calendar: stored, closed, not published (404), fetch error, or ▲ a trading day that was never fetched; plus duplicate keys and per-row quality flags from `nse-report`.
+- **Nightly job** — last run (per-step result, log tail), next run, and whether the LaunchAgent is installed. **Dhan token** — validity and time left (the Dhan fetch fails once it expires). **OPEN <report>** shows the latest `make data-check` report.
+- The top bar's **DATA** badge is amber when any monitored dataset is stale or the nightly run failed (red is reserved for trading risk) and opens this screen.
+- Email: one message per stale dataset (or failed nightly run) per day through the alert outbox (Settings → Alerts → "Stale or failed data"); sent after each nightly run and by `algod eod-report`.
 
 ## F6 data integrity (MD-07..10, UNI-01..05)
 Below the market-data panels, F6 has a **Data integrity** grid (corporate actions, universes and liquidity scan side by side, no tabs):

@@ -3418,6 +3418,121 @@
         "summary": "Token Renew"
       }
     },
+    "/api/v1/data/health": {
+      "get": {
+        "description": "DHL-01 — per-dataset freshness (last date, expected date, lag in trading days), nightly job card, token, latest report.",
+        "operationId": "data_health_get_api_v1_data_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Data Health Get Api V1 Data Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Data Health Get"
+      }
+    },
+    "/api/v1/data/health/{dataset}": {
+      "get": {
+        "description": "DHL-02 — coverage calendar (ok / no_session / not_published / error / missing) and quality flags of one NSE dataset.",
+        "operationId": "data_health_dataset_api_v1_data_health__dataset__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 400,
+              "minimum": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Data Health Dataset Api V1 Data Health  Dataset  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Health Dataset"
+      }
+    },
+    "/api/v1/data/reports/{name}": {
+      "get": {
+        "description": "DHL-03 — text of one `data-check-YYYY-MM-DD.txt` report.",
+        "operationId": "data_report_api_v1_data_reports__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Report"
+      }
+    },
     "/api/v1/deployments": {
       "get": {
         "description": "DEP-02",
@@ -5369,6 +5484,55 @@
           }
         },
         "summary": "Market Indices Get"
+      }
+    },
+    "/api/v1/market/session": {
+      "get": {
+        "description": "MKT-02 — the NSE session of a date (default: today, IST): trading day or not, open/close, reason, live state.",
+        "operationId": "market_session_get_api_v1_market_session_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Session Get Api V1 Market Session Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Session Get"
       }
     },
     "/api/v1/orders": {

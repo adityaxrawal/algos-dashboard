@@ -8,7 +8,8 @@ import { useTerminalStore } from "../../store/terminalStore";
 
 const EVENT_LABELS: Record<string, string> = {
   fill: "Order fills", order_reject: "Order rejects", error: "Errors (worker died, reconciliation)",
-  kill_switch: "Kill-switch trips", token_expiry: "Token expiry / broker auth failure", daily_summary: "Daily summary email",
+  kill_switch: "Kill-switch trips", token_expiry: "Token expiry / broker auth failure",
+  data_health: "Stale or failed data (a dataset 2+ trading days behind, nightly job failed)", daily_summary: "Daily summary email",
 };
 
 /** SET-06..08: which events email me, to whom, daily summary time, SMTP status and a test send. */

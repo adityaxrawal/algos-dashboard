@@ -11,7 +11,7 @@ import { fmtDec, sumDec } from "../../utils/decimal";
 import { fmtIstTime } from "../../utils/istTime";
 import { attentionItems, buildDeploymentRows, flattenPositions, splitOrders } from "../../utils/monitor";
 import { isActiveState } from "../../utils/portfolio";
-import { marketSessions } from "../../utils/session";
+import { istDate, marketSessions } from "../../utils/session";
 
 /** Props that make a clickable table row reachable and activatable from the keyboard. */
 const rowActivate = (fn: () => void) => ({
@@ -159,7 +159,10 @@ function AttentionPanel({ items }: { items: ReturnType<typeof attentionItems> })
 
 function SessionsPanel() {
   const now = useNow(15_000);
-  const sessions = marketSessions(now);
+  const today = istDate(now);
+  const calQ = useQuery({ queryKey: ["v1", "market", "session", today], queryFn: () => v1.marketSession(today), staleTime: 60 * 60_000, retry: 1 });
+  const cal = calQ.data ?? null;
+  const sessions = marketSessions(now, cal);
   return (
     <Panel title="MARKET HOURS (IST)">
       <div className="stack-sm">
@@ -172,7 +175,13 @@ function SessionsPanel() {
             </span>
           </div>
         ))}
-        <div className="mono muted fs-micro">Weekends only — exchange holidays are in Settings → Calendar.</div>
+        {cal ? (
+          <div className="mono muted fs-micro" data-testid="session-reason">
+            {cal.is_trading_day ? (cal.special ? `${cal.reason} · ${cal.open}–${cal.close}` : `Regular session ${cal.open}–${cal.close}`) : `Market closed — ${cal.reason}`}
+          </div>
+        ) : (
+          <div className="mono amber fs-micro" data-testid="session-reason">{calQ.isError ? "Calendar unavailable — weekday hours shown; holidays are not reflected." : "Loading calendar…"}</div>
+        )}
       </div>
     </Panel>
   );

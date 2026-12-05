@@ -3,6 +3,8 @@ import { ChevronDown, Search, ShieldAlert, Terminal, Wifi, WifiOff } from "lucid
 import { useTerminalStore } from "../../store/terminalStore";
 import { getISTClock } from "../../utils/format";
 import { useRiskHeadroom, usePortfolio } from "../../hooks/usePortfolio";
+import { useDataHealth } from "../../hooks/useDataHealth";
+import { topBarHealth } from "../../utils/dataHealth";
 import { Badge, Stat } from "../ui";
 import { fmtDec, sumDec } from "../../utils/decimal";
 import type { ModeTotals } from "../../utils/portfolio";
@@ -62,6 +64,7 @@ export function TopBar() {
   const setWorkspace = useTerminalStore((s) => s.setWorkspace);
   const { portfolio } = usePortfolio();
   const risk = useRiskHeadroom();
+  const dataBadge = topBarHealth(useDataHealth().data);
 
   // Keep the displayed clock synchronised to the server's IST clock.
   const serverSkewMs = useMemo(() => {
@@ -106,6 +109,10 @@ export function TopBar() {
           >
             <span className="strip-label">RISK</span>
             <span className={`mono ${riskTone}`}>{risk.worst.level === "none" ? "no limits" : `${Math.round(risk.worst.pct)}% ${risk.worst.label}`}</span>
+          </button>
+          <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F6_DATA")} title={dataBadge.title} data-testid="data-health-dot">
+            <span className="strip-label">DATA</span>
+            <Badge tone={dataBadge.tone}>{dataBadge.label.replace(/^DATA /, "")}</Badge>
           </button>
           <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F5_BLOTTER")} title={risk.killReason ?? "Global kill switch"}>
             <span className="strip-label">KILL</span>

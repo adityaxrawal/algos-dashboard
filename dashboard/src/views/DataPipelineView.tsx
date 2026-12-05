@@ -10,6 +10,7 @@ import { useTerminalStore } from "../store/terminalStore";
 import type { BarPoint } from "../types/terminal";
 import { fmtNum } from "../utils/format";
 import { DataIntegrityPanel } from "./DataIntegrityPanel";
+import { HealthPanel } from "./data/HealthPanel";
 import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
@@ -163,6 +164,7 @@ export function DataPipelineView() {
 
   return (
     <HGrid>
+      <HCell span={12}><HealthPanel /></HCell>
       <HCell span={12}>
       {/* ---- status strip ---- */}
       <div className="panel">

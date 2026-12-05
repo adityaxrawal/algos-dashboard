@@ -54,7 +54,7 @@ code changes.
 | BUG-6 | Needs-attention list misses `failed` and auth-paused deployments | bug | P0 | S | ✅ F0 done |
 | BUG-7 | Backtest "clone" restores parameters after a 400 ms timer and can lose them | bug | P1 | S | ✅ F0 done |
 | BUG-8 | Stream client never detects a sequence gap while connected; P&L delta can write "undefined" | bug | P2 | S | now |
-| BUG-9 | Market-hours panel ignores holidays and special sessions | bug | P2 | S | now |
+| BUG-9 | Market-hours panel ignores holidays and special sessions | bug | P2 | S | ✅ F2 done |
 | PRC-1 | Backtest lab and Research can read the locked hold-out window | research rule | P0 | M | ✅ F1 done |
 | PRC-2 | Runs started from the UI are not counted as trials in the research ledger | research rule | P0 | M | ✅ F1 done |
 | PRC-3 | The research universe `nifty500-pit` can be deleted or overwritten from F6 | research rule | P1 | S | ✅ F1 done |
@@ -66,13 +66,13 @@ code changes.
 | PAR-5 | Exposure is "at cost": no live price, no mark-to-market, wrong for options | partial | P1 | M | M22 paper |
 | PAR-6 | F&O positions shown as loose legs: no grouping, payoff, Greeks or max loss | partial | P1 | L | M22 paper |
 | PAR-7 | Event calendar API exists (`/api/data/events`) but has no screen | partial | P1 | S | M22 (event gate) |
-| PAR-8 | Bar-store inventory API (`/api/data/store`) unused; F6 shows only the database table | partial | P2 | S | data health |
+| PAR-8 | Bar-store inventory API (`/api/data/store`) unused; F6 shows only the database table | partial | P2 | S | ✅ F2 done |
 | PAR-9 | Deployment P&L re-downloads the whole series every 20 s | partial | P2 | S | any |
-| MIS-1 | Data health: dataset freshness, data-check results, nightly job, token expiry | missing | P1 | L | nightly pipeline |
+| MIS-1 | Data health: dataset freshness, data-check results, nightly job, token expiry | missing | P1 | L | ✅ F2 done |
 | MIS-2 | Research view: preregs, ledger, register, reports, verdicts, hold-out state | missing | P1 | L | M22 |
 | MIS-3 | F&O verification results (expiry check, reference check, option spreads) | missing | P2 | M | M22 |
 | MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | M21 |
-| MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | data health |
+| MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | ✅ F2 done |
 | MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | later |
 | ARC-1 | Two API generations, two WebSockets and 5 s polling feed two state stores | debt | P2 | L | later |
 | ARC-2 | No frontend linter | debt | P1 | S | ✅ F0 done |
@@ -267,6 +267,8 @@ console warning.
 
 ### BUG-9 — Market-hours panel ignores holidays and special sessions (P2, S)
 
+> **Status: ✅ done (F2).** `GET /market/session?date=` (MKT-02, `services/market_session.py`) answers from `NSECalendar`; the Monitor panel uses it (holiday → "Market closed — <name>", Muhurat → its own window, no pre-open) and falls back to the weekday rules with "Calendar unavailable" if the call fails. Tests: `tests/test_frontend_f2_session.py` (holiday, Muhurat Sunday, weekend, clock states, HTTP), Vitest on the panel states, e2e.
+
 **Root cause.** `utils/session.ts` hard-codes weekday hours and says so. The backend has the NSE calendar (holidays
 2021→, special sessions such as Muhurat, verified in M17).
 
@@ -460,6 +462,8 @@ import CSV, and a "used by" note. Validation: date in IST, type from a fixed lis
 
 ### PAR-8 — Bar-store inventory unused (P2, S)
 
+> **Status: ✅ done (F2).** The freshness grid reads the parquet bar store itself (one column per file, cached by mtime: ~1 s cold for 3,400 files, then instant) instead of calling `/api/data/store`, which reads every file's index on each request and returns one row per symbol. Per Dhan store the grid shows symbols, rows, first/newest date and how many symbols are behind. The legacy endpoint is still unused by the UI.
+
 **Root cause.** `GET /api/data/store` (parquet inventory: symbol, timeframe, rows, first/last bar) has no UI; F6
 coverage reads the database table only.
 
@@ -482,6 +486,8 @@ Principle for all of these: **read-only screens over data that already exists.**
 something passes.
 
 ### MIS-1 — Data health (P1, L)
+
+> **Status: ✅ done (F2).** *Owner decisions (2026-12-05):* (1) the nightly job is extended to Dhan — new `algod nightly` (`ops/nightly.py`, LaunchAgent `com.algod.nightly` at 22:00 IST Mon–Fri under `caffeinate`) runs the `make data-update` sequence, keeps going past a failed step and writes `data/logs/nightly-status.json` + `nightly-<date>.log`; it replaces `com.algod.nse-nightly`; (2) a red dataset or failed nightly run queues one email per day through the outbox (new alert event `data_health`, sent after each nightly run and by `algod eod-report`; `algod data-health --alert` by hand). *Deviations:* no "HEALTH tab" (the dashboard rule is no tabs) — it is the top section of F6; "errors in the last check" come from the ingest log (`nse_ingests`, last 30 days) rather than a JSON written next to the text report, which is shown as an OPEN REPORT viewer; the Dhan stores' headline date is the date half the symbols reached; `fo_bhavcopy`, press releases and the F&O minute cache are shown but are not in the nightly job, so they never turn the top bar amber. The top-bar DATA badge is amber for red (as planned), not red. *Not done:* the LaunchAgent is not installed on this Mac (`algod generate-launchd` + `launchctl load`); the Dhan token is still renewed by hand — the screen shows its expiry. *Real finding on first run:* the local Dhan daily store is 1 trading day behind (803 of 1,193 symbols lack 2026-12-04).
 
 **Context.** Data updates will run unattended (nightly pipeline, NSE + Dhan). Paper/live warm-up will read the local
 store (status item 10). A silent failure then corrupts backtests and warm-ups.
@@ -547,6 +553,8 @@ pauses new entries, alerts, needs a typed release. ES (95 %) in analytics. Not b
 - Tests: Playwright trip/release with the fake engine; negative test that release without typed text fails.
 
 ### MIS-5 — NSE archive datasets (P2, M)
+
+> **Status: ✅ done (F2, basic as planned).** `GET /data/health/{dataset}` (DHL-02) and the COVERAGE drill-down for bhavcopy, delivery, participant OI, F&O ban, index close and F&O bhavcopy: 60-day coverage calendar (stored / closed / not published / error / trading day never fetched), status counts, errors, duplicate keys and per-row quality flags from the same `quality_report` as `nse-report`. No charts of the data, as planned.
 
 **Plan.** Under F6 → HEALTH, a per-dataset drill-down (bhavcopy, delivery, participant OI, F&O ban, index close, F&O
 bhavcopy): coverage calendar, quality flags from `nse-report`, last fetch. No charts of the data itself until a
@@ -635,7 +643,7 @@ needs them (CLAUDE.md rule 1).
 |---|---|---|---|
 | **F0 — wrong numbers and tooling** | BUG-1, BUG-2, BUG-3, BUG-6, BUG-5, BUG-4, BUG-7, ARC-2, DOC-1 | Risk screens must be right before any paper trading | ~2 sessions — **✅ done** (branch `feat/frontend-improvements`) |
 | **F1 — research guarantees** | PRC-1, PRC-2, PRC-3 | Must be in place before the M22 prereg is approved, or the hold-out and trial count can be spoiled from the UI | ~1.5 sessions — **✅ done** (branch `feat/frontend-f1-research-guarantees`) |
-| **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions |
+| **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions — **✅ done** (branch `feat/frontend-f2-data-health`) |
 | **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions |
 | **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions |
 | **F5 — equity universes** | PAR-1, PAR-2, PAR-3 | When the next equity strategy is attempted | ~1.5 sessions |
