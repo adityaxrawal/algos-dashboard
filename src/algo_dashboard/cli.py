@@ -19,6 +19,7 @@ Commands:
   signal-accept   Add a signal to the accepted-signal register from its passing research report
   index-close-check      Compare Dhan's daily index close with NSE's official close
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
+  fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -561,6 +562,37 @@ def cmd_fo_reference_check(args, settings: Settings) -> None:
     print(json.dumps(report, indent=2))
 
 
+def cmd_fno_expiry_check(args, settings: Settings) -> None:
+    """Every settled expiry in [from, to] (NSE F&O bhavcopy; run fo-reference-check --fetch --expiry-days first)."""
+    from .data import fo_reference_check as frc
+    from .data.expiry_check import check_settlement, nse_settlement_prices, run
+    from .data.fno_data import FnoDataService
+    from .data.fno_reference import FnoReference
+    from .data.index_settlement import official_closes
+    from .data.instruments import INDEX_SEEDS
+    from .db import Database
+
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    frame = frc.load_index_fo(archive, start, end)
+    u = args.underlying.upper()
+    expiries = frc.settled_expiries(frame, u)
+    if not expiries:
+        sys.exit(f"No settled {u} expiries stored for {start}..{end}: run fo-reference-check --fetch --expiry-days first")
+    closes = official_closes(archive, [u], start, end).get(u, {})
+    report: dict = {"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "settled_expiries": len(expiries),
+                    "settlement": check_settlement(nse_settlement_prices(frame, u), closes)}
+    if args.dhan:
+        ref = FnoReference(Database(settings.data_dir / "algo.db"))
+        svc = FnoDataService(_client(settings), settings.data_dir, ref)  # the cache backtests read (data/fno)
+        offsets = list(range(-args.strikes, args.strikes + 1))
+        report["dhan"] = run(svc, ref, closes, u, INDEX_SEEDS[u].security_id, expiries, offsets, interval=args.interval)
+        if not args.full:
+            report["dhan"]["per_expiry"] = [r for r in report["dhan"]["per_expiry"]
+                                            if r["missing"] or r["thin"] or r["ends_early"] or r["not_this_expiry"]]
+    print(json.dumps(report, indent=2, default=str))
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -839,6 +871,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fetch", action="store_true", help="download the weekly sample files first (1 request/s)")
     p.add_argument("--expiry-days", action="store_true", help="with --fetch: also download each expiry day's file")
     p.set_defaults(func=cmd_fo_reference_check)
+
+    p = sub.add_parser("fno-expiry-check", help="NSE settlement vs official close; Dhan expiry-day option bars")
+    p.add_argument("--underlying", default="NIFTY")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--dhan", action="store_true", help="also fetch/check Dhan's expired-option bars (cached; read-only API)")
+    p.add_argument("--strikes", type=int, default=2, help="strike offsets each side of ATM")
+    p.add_argument("--interval", type=int, default=1, help="bar minutes")
+    p.add_argument("--full", action="store_true", help="list every expiry, not just those with findings")
+    p.set_defaults(func=cmd_fno_expiry_check)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
