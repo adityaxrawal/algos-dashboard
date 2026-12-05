@@ -86,6 +86,11 @@ Counts: 9 bugs, 4 research-rule gaps, 9 partial, 6 missing, 6 debt, 1 doc = **35
 
 ---
 
+> **Phase F0 — complete and verified twice (2026-12-05).** Pass 1 (after implementation) and pass 2 (from the committed tree, independent re-run), both green:
+> `make verify-all` (ruff clean · 923 pytest · ESLint 0 errors / 41 baseline warnings · `tsc` + build), 157 Vitest, `scripts/check_openapi.py`,
+> `scripts/check_no_strategy_names.py`, Playwright 23/23 (22 existing + the new BUG-7 flow). Each fix started from a failing test; the BUG-7 browser
+> test was also run against the old code and fails there (received `5`, expected `9`). Not merged to `dev` yet.
+
 ## 3. Bugs
 
 ### BUG-1 — "Daily loss" gauge and P&L tiles show lifetime P&L, not today's (P0, M)
