@@ -12,6 +12,7 @@ export const depKeys = {
   orders: (id: string) => ["v1", "dep", id, "orders"] as const,
   logs: (id: string) => ["v1", "dep", id, "logs"] as const,
   risk: ["v1", "risk"] as const,
+  riskDaily: ["v1", "risk", "daily"] as const,
 };
 
 function payload(frame: Frame): Record<string, unknown> {
@@ -28,15 +29,24 @@ export function applyFrame(qc: QueryClient, frame: Frame): void {
   if (frame.channel === "system") return; // surfaced in the System view via the store (see useDeploymentStream)
   if (frame.type === "snapshot") {
     if (frame.channel === "deployment") {
-      qc.setQueryData<Page<DeploymentV1>>(depKeys.list, (old) => ({
-        items: (d.items as DeploymentV1[]) ?? [],
-        next_cursor: old?.next_cursor ?? null,
-        has_more: old?.has_more ?? false,
-      }));
+      // Merge, never replace: the snapshot is the streamed-state rows plus a recent page, the cache may hold more.
+      const incoming = (d.items as DeploymentV1[]) ?? [];
+      qc.setQueryData<Page<DeploymentV1>>(depKeys.list, (old) => {
+        const fresh = new Set(incoming.map((x) => x.deployment_id));
+        const kept = (old?.items ?? []).filter((x) => !fresh.has(x.deployment_id));
+        return { items: [...incoming, ...kept], next_cursor: old?.next_cursor ?? null, has_more: old?.has_more ?? false };
+      });
+      if (d.complete === false) void qc.invalidateQueries({ queryKey: depKeys.list });
     } else if (frame.channel === "positions") {
       const by = (d.by_deployment ?? {}) as Record<string, DeploymentPosition[]>;
       for (const [id, items] of Object.entries(by)) {
         qc.setQueryData<Page<DeploymentPosition>>(depKeys.positions(id), { items, next_cursor: null, has_more: false });
+      }
+      // A deployment missing from the snapshot may have stopped while we were disconnected: its cached positions
+      // are untrustworthy, so re-read them from REST (invalidate, don't delete — REST still shows its true state).
+      for (const q of qc.getQueryCache().findAll({ queryKey: ["v1", "dep"] })) {
+        const [, , depId, kind] = q.queryKey as unknown as [string, string, string, string];
+        if (kind === "positions" && !(depId in by)) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
       }
     } else if (frame.channel === "pnl" || frame.channel === "orders") {
       void qc.invalidateQueries({ queryKey: ["v1", "dep"] });
@@ -67,6 +77,7 @@ export function applyFrame(qc: QueryClient, frame: Frame): void {
             ...old,
             realized: String(d.realized),
             unrealized: String(d.unrealized),
+            today_realized: d.today_realized === undefined ? old.today_realized : String(d.today_realized),
             equity: String(d.equity),
             series: [
               ...old.series.slice(-499),
@@ -89,6 +100,15 @@ export function applyFrame(qc: QueryClient, frame: Frame): void {
   }
 }
 
+/** Socket up/down. On (re)connect every per-deployment query is re-read from REST so the screen equals the server. */
+export function onStreamStatus(qc: QueryClient, up: boolean): void {
+  if (up) {
+    void qc.invalidateQueries({ queryKey: ["v1", "dep"] });
+    void qc.invalidateQueries({ queryKey: depKeys.list });
+    void qc.invalidateQueries({ queryKey: depKeys.riskDaily });
+  }
+}
+
 /** Mounts the RT-01 connection once (App level) and keeps TanStack Query caches in sync. */
 export function useDeploymentStream(): void {
   const qc = useQueryClient();
@@ -105,7 +125,7 @@ export function useDeploymentStream(): void {
       },
       onStatus: (up) => {
         setStreamConnected(up);
-        if (up) void qc.invalidateQueries({ queryKey: ["v1", "dep"] }); // reconnect: reconcile with REST
+        onStreamStatus(qc, up); // reconnect: reconcile with REST
       },
     });
     client.start();

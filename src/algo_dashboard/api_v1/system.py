@@ -55,6 +55,7 @@ def system_status() -> dict[str, Any]:
     from ..config import Settings
     from ..db.migrations import current_schema_version
     from ..services.coverage import TIMEFRAMES, list_files
+    from ..services.deployments import STREAM_STATES
 
     settings = Settings.load()
     conn = db().connect()
@@ -85,6 +86,8 @@ def system_status() -> dict[str, Any]:
             "coverage_cells": coverage_rows,
         },
         "instruments": {"rows": instrument_rows},
+        # Deployment states whose positions/P&L the UI fetches and the stream snapshots (one definition, server side).
+        "deployments": {"stream_states": list(STREAM_STATES)},
     }
 
 

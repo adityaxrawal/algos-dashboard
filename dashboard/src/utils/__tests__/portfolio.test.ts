@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVE_STATES, aggregatePortfolio, worstHeadroom } from "../portfolio";
+import { ACTIVE_STATES, aggregatePortfolio, buildGauges, isActiveState, worstHeadroom } from "../portfolio";
 
 const dep = (id: string, mode: "paper" | "live", state = "running") => ({ deployment_id: id, mode, state }) as never;
-const pnl = (realized: string, unrealized: string) => ({ realized, unrealized });
+const pnl = (realized: string, unrealized: string, today_realized = "0") => ({ realized, unrealized, today_realized });
 const pos = (qty: number, avg: string) => ({ qty, avg_price: avg });
 
 describe("aggregatePortfolio", () => {
@@ -36,17 +36,42 @@ describe("aggregatePortfolio", () => {
     const out = aggregatePortfolio([dep("a", "paper")], { a: pnl("1", "1") }, { a: [] });
     expect(out.paper.loaded).toBe(true);
   });
-  it("daily-loss usage = sum of the losing deployments' totals (winners do not offset losers)", () => {
+  it("totals today's P&L (today realized + current unrealized) separately from lifetime", () => {
     const out = aggregatePortfolio(
-      [dep("a", "paper"), dep("b", "paper")],
-      { a: pnl("-300", "-50"), b: pnl("500", "0") },
-      { a: [], b: [] },
+      [dep("a", "paper"), dep("b", "paper"), dep("c", "live")],
+      { a: pnl("-8000", "0", "0"), b: pnl("500", "-50", "-120"), c: pnl("10", "5", "10") },
+      { a: [], b: [], c: [] },
     );
-    expect(out.dailyLoss).toBe("350");
+    expect(out.paper.total).toBe("-7550"); // lifetime
+    expect(out.paper.todayRealized).toBe("-120");
+    expect(out.paper.todayTotal).toBe("-170"); // today: -120 realized, -50 unrealized
+    expect(out.live.todayTotal).toBe("15");
   });
-  it("covers the states in which positions can still be open", () => {
-    for (const s of ["running", "paused", "pausing", "stopping", "errored"]) expect(ACTIVE_STATES).toContain(s);
-    expect(ACTIVE_STATES).not.toContain("stopped");
+  it("covers every state in which positions or P&L can matter, including errored and preflight", () => {
+    for (const s of ["preflight", "running", "paused", "pausing", "stopping", "errored"]) expect(ACTIVE_STATES).toContain(s);
+    for (const s of ["stopped", "created", "failed"]) expect(isActiveState(s)).toBe(false);
+  });
+  it("an errored deployment counts toward the portfolio (it can hold an orphaned position)", () => {
+    const out = aggregatePortfolio([dep("e", "live", "errored")], { e: pnl("0", "-30", "0") }, { e: [pos(1, "10")] });
+    expect(out.live.deployments).toBe(1);
+    expect(out.live.openPositions).toBe(1);
+  });
+});
+
+describe("buildGauges", () => {
+  const lim = { max_daily_loss: "10000", max_open_positions: "5", max_orders_per_day: "300" } as never;
+  it("DAILY LOSS uses the server's worst-loss figure, never a browser-side sum", () => {
+    const g = buildGauges({ limits: lim, dailyLoss: "8200.00", openPositions: 2, ordersToday: 4 });
+    expect(g[0]).toMatchObject({ label: "DAILY LOSS", used: "8200.00", limit: "10000", unit: "inr" });
+    expect(g[2]).toMatchObject({ label: "ORDERS TODAY", used: "4", limit: "300" });
+  });
+  it("shows no usage (not a made-up 0) until the server figure has loaded", () => {
+    const g = buildGauges({ limits: lim, dailyLoss: undefined, openPositions: 0, ordersToday: undefined });
+    expect(g[0].used).toBeUndefined();
+    expect(g[2].used).toBeUndefined();
+  });
+  it("250 orders today shows 250 (not the 200-row page cap)", () => {
+    expect(buildGauges({ limits: lim, dailyLoss: "0", openPositions: 0, ordersToday: 250 })[2].used).toBe("250");
   });
 });
 

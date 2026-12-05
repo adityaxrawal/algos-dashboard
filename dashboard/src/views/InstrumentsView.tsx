@@ -1,7 +1,7 @@
 import { HCell, HGrid } from "../components/ui";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Download, Plus, Trash2 } from "lucide-react";
 import { formatError } from "../api/client";
 import { v1, type InstrumentV1 } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";

@@ -10,9 +10,9 @@ import type { ModeTotals } from "../../utils/portfolio";
 function PnlCell({ label, t, tone }: { label: string; t: ModeTotals; tone: "paper" | "live" }) {
   const idle = t.deployments === 0;
   return (
-    <div className="telem-item strip-cell" title={`${label}: realized ${fmtDec(t.realized, { inr: true })} + unrealized ${fmtDec(t.unrealized, { inr: true })} · ${t.deployments} active`}>
+    <div className="telem-item strip-cell" title={`${label}: today realized ${fmtDec(t.todayRealized, { inr: true })} + unrealized ${fmtDec(t.unrealized, { inr: true })} · since start ${fmtDec(t.total, { inr: true })} · ${t.deployments} active`}>
       <span className={`strip-label ${tone === "live" ? "neg" : "violet"}`}>{label}</span>
-      {idle ? <span className="muted">—</span> : t.loaded ? <Stat value={t.total} signed inr dp={0} /> : <span className="muted">…</span>}
+      {idle ? <span className="muted">—</span> : t.loaded ? <Stat value={t.todayTotal} signed inr dp={0} /> : <span className="muted">…</span>}
     </div>
   );
 }
@@ -93,8 +93,8 @@ export function TopBar() {
 
       <div className="topbar-right">
         <div className="telemetry-strip">
-          <PnlCell label="PAPER P&L" t={portfolio.paper} tone="paper" />
-          <PnlCell label="LIVE P&L" t={portfolio.live} tone="live" />
+          <PnlCell label="PAPER P&L TODAY" t={portfolio.paper} tone="paper" />
+          <PnlCell label="LIVE P&L TODAY" t={portfolio.live} tone="live" />
           <div className="telem-item strip-cell telem-secondary" title="Exposure at cost (Σ |qty| × avg price), paper + live">
             <span className="strip-label">EXPOSURE</span>
             <Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />

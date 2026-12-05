@@ -258,6 +258,18 @@ def list_orders(
     return page(items, nxt, more)
 
 
+@router.get("/orders/count")
+def count_orders(
+    mode: str | None = None, status: str | None = None, deployment_id: str | None = None,
+    from_: str | None = Query(default=None, alias="from"), to: str | None = None,
+) -> dict[str, Any]:
+    """ORD-05 — exact order counts for a window: `count` and how many of them are `rejected` (the page endpoint caps
+    at 200 rows, so gauges and KPIs must not count pages)."""
+    from ..services import orders as order_svc
+
+    return order_svc.count_orders(db(), mode=mode, status=status, deployment_id=deployment_id, date_from=from_, date_to=to)
+
+
 @router.get("/orders/{order_id}")
 def get_order(order_id: str) -> dict[str, Any]:
     """ORD-02 — detail incl. transition timeline and fills."""

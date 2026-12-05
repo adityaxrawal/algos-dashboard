@@ -69,6 +69,27 @@ def list_orders(
     return [_order(r) for r in rows[:limit]], len(rows) > limit
 
 
+def count_orders(db, *, mode=None, status=None, deployment_id=None, date_from=None, date_to=None) -> dict[str, int]:
+    """Exact order counts for a window: `count` (all matching) and `rejected` (of those). The page endpoint caps at
+    200 rows, so gauges and KPIs must not be derived from it."""
+    where, args = [], []
+    for col, val in (("d.mode", mode), ("o.state", status), ("o.run_id", deployment_id)):
+        if val:
+            where.append(f"{col} = ?")
+            args.append(val)
+    if date_from:
+        where.append("substr(o.created_at, 1, 10) >= ?")
+        args.append(date_from)
+    if date_to:
+        where.append("substr(o.created_at, 1, 10) <= ?")
+        args.append(date_to)
+    sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(o.state = 'rejected'), 0) AS rej FROM orders o "
+           "LEFT JOIN deployments d ON d.deployment_id = o.run_id" + (" WHERE " + " AND ".join(where) if where else ""))
+    with db.connection() as conn:
+        r = conn.execute(sql, args).fetchone()
+    return {"count": int(r["n"]), "rejected": int(r["rej"])}
+
+
 def get_order(db, order_id: str) -> dict[str, Any]:
     with db.connection() as conn:
         r = conn.execute(_SELECT + " WHERE o.order_uid = ?", (order_id,)).fetchone()

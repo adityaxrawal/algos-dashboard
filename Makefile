@@ -1,4 +1,4 @@
-.PHONY: help setup app api ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-build
+.PHONY: help setup app api ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -17,7 +17,7 @@ help:
 	@echo "  make db-backup    Back up the database and config, and check the backup restores"
 	@echo "Checks"
 	@echo "  make verify       Lint + backend tests (before every commit)"
-	@echo "  make verify-all   verify + frontend build (before merging)"
+	@echo "  make verify-all   verify + frontend lint + build (before merging)"
 	@echo "  make ui-test      Frontend unit tests"
 	@echo "  make e2e          Browser tests (starts its own fake-broker stack)"
 	@echo "Market data"
@@ -73,12 +73,15 @@ lint:
 test:
 	$(PYTEST) -q
 
+ui-lint:
+	cd dashboard && pnpm run lint
+
 ui-build:
 	cd dashboard && pnpm run build
 
 verify: lint test
 
-verify-all: verify ui-build
+verify-all: verify ui-lint ui-build
 
 # --- Market data (docs/operations/commands.md) ------------------------------------------------------------------
 # Every command is safe to re-run: stored days are skipped, failed or missing days are retried.

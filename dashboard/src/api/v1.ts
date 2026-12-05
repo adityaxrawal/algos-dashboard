@@ -359,10 +359,22 @@ export interface DeploymentPosition {
 export interface PnlPoint { ts: string; realized: string; unrealized: string; equity: string }
 export interface PnlResp {
   deployment_id: string;
+  /** Lifetime (since the deployment started). */
   realized: string;
   unrealized: string;
+  /** Realized on today's IST trading day only — the figure the engine's daily-loss limit works on. */
+  today_realized: string;
+  trading_day: string;
   equity: string | null;
   series: PnlPoint[];
+}
+
+export interface DailyRiskResp {
+  trading_day: string;
+  /** Worst single deployment's loss today (positive number, "0.00" when none) — what the engine limits per deployment. */
+  worst_loss: string;
+  worst_deployment_id: string | null;
+  deployments: { deployment_id: string; mode: "paper" | "live"; state: string; today_realized: string; today_unrealized: string; today_total: string }[];
 }
 
 export interface LogRow { id: number; ts: string; level: string; message: string }
@@ -756,6 +768,7 @@ export const v1 = {
 
   // RSK
   riskLimits: () => req<RiskLimitsResp>("/api/v1/risk/limits"),
+  riskDaily: () => req<DailyRiskResp>("/api/v1/risk/daily"),
   putRiskLimits: (body: Record<string, string | number | null>) =>
     req<RiskLimitsResp>("/api/v1/risk/limits", { method: "PUT", body: JSON.stringify(body) }),
   engageKillSwitch: (reason: string, opts: { layers?: number[]; confirm?: string } = {}) =>
@@ -859,6 +872,8 @@ export const v1 = {
     req<Page<AlertRow>>(`/api/v1/alerts${qs(params)}`),
 
   // ORD
+  ordersCount: (params: Record<string, string | number | undefined> = {}) =>
+    req<{ count: number; rejected: number }>(`/api/v1/orders/count${qs(params)}`),
   orders: (params: Record<string, string | number | undefined> = {}) => req<Page<OrderRow>>(`/api/v1/orders${qs(params)}`),
   order: (id: string) => req<OrderDetail>(`/api/v1/orders/${encodeURIComponent(id)}`),
   cancelOrder: (id: string) =>

@@ -92,3 +92,36 @@ describe("attentionItems", () => {
     expect(items[0].severity).toBe("warn");
   });
 });
+
+describe("attentionItems — failed and paused-with-error deployments (BUG-6)", () => {
+  const attn = (over: Record<string, unknown>) =>
+    attentionItems({
+      rows: buildDeploymentRows([dep(over)], {}, {}, NOW),
+      killEngaged: false, reconciliation: null, hasCredentials: true, nowMs: NOW,
+    });
+  const RECENT = "2026-12-02T03:00:00Z";
+  it("a recently failed deployment is critical for live and a warning for paper", () => {
+    expect(attn({ state: "failed", mode: "live", error: "preflight: no feed", created_at: RECENT })[0]).toMatchObject({ kind: "failed", severity: "crit" });
+    expect(attn({ state: "failed", mode: "paper", error: "x", created_at: RECENT })[0]).toMatchObject({ kind: "failed", severity: "warn" });
+  });
+  it("an old failure is history, not an alert", () => {
+    expect(attn({ state: "failed", mode: "live", created_at: "2026-11-20T03:00:00Z" })).toEqual([]);
+  });
+  it("a deployment paused with an error is flagged: crit live, warn paper; an auth failure points at the broker screen", () => {
+    const auth = attn({ state: "paused", mode: "live", error: "broker auth failed: renew the token (F9) and resume" });
+    expect(auth).toHaveLength(1);
+    expect(auth[0]).toMatchObject({ kind: "paused", severity: "crit", workspace: "F9_BROKER" });
+    expect(auth[0].text).toContain("broker auth failed");
+    expect(attn({ state: "paused", mode: "paper", error: "something else" })[0]).toMatchObject({ severity: "warn", workspace: "F1_FLEET" });
+    expect(attn({ state: "pausing", mode: "live", error: "x" })[0]).toMatchObject({ kind: "paused", severity: "crit" });
+  });
+  it("a plain manual pause (no error) and healthy states stay quiet", () => {
+    for (const state of ["paused", "pausing", "running", "stopped", "created", "preflight", "stopping"]) {
+      expect(attn({ state, error: null })).toEqual([]);
+    }
+  });
+  it("errored is still critical", () => {
+    expect(attn({ state: "errored", error: "boom" })[0]).toMatchObject({ kind: "errored", severity: "crit" });
+  });
+});
+

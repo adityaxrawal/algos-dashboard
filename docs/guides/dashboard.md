@@ -23,9 +23,10 @@ there (the cockpit's "Needs attention"). The only tab-like navigation left is th
 **Persistent chrome** (every screen): a red **LIVE TRADING ACTIVE** bar while any live deployment is active, a red **KILL SWITCH
 ENGAGED** bar while the kill switch is on, the **trading strip** (paper P&L, live P&L, exposure at cost, worst risk-headroom gauge,
 kill state, broker, IST clock + session; system details sit in the SYS popover), and the **index strip** (NIFTY / BANKNIFTY /
-INDIA VIX from `MKT-01`; hidden without broker credentials, marked STALE if the feed fails). P&L = realized + unrealized as the
-engine reports it, summed per mode from decimal strings across active deployments (running, paused, pausing, stopping, errored);
-it is not a since-open "day P&L". The footer shows real-time frame age (amber > 20 s, red > 45 s), API latency (median of the last 20
+INDIA VIX from `MKT-01`; hidden without broker credentials, marked STALE if the feed fails). The P&L cells are **today's** P&L
+(IST trading day: realized today + current unrealized, summed per mode from decimal strings across deployments in a streamed state:
+preflight, running, paused, pausing, stopping, errored); the lifetime figure (since each deployment started) sits in the tooltip and
+in the Monitor subtitle. The footer shows real-time frame age (amber > 20 s, red > 45 s), API latency (median of the last 20
 calls), session phase and the status line. `?` opens the keyboard help.
 
 **Navigation.** Four modes, each with numbered screens (`dashboard/src/nav.ts` is the single model; a unit test asserts every
@@ -68,11 +69,12 @@ errors `role="alert"`, the footer status line is `aria-live`; animations stop un
 | F12 | Research: optimiser, walk-forward, overfitting statistics | RES-01..04, STR-03 |
 
 ## Monitor (`` ` `` key, landing page)
-The "am I OK right now?" screen. Read-only: every action deep-links to Fleet, Blotter or Broker. Layout: a KPI strip (paper P&L, live
-P&L, combined, exposure at cost, running, orders today); **Deployments** (live first, P&L, positions, capital, heartbeat — a row
+The "am I OK right now?" screen. Read-only: every action deep-links to Fleet, Blotter or Broker. Layout: a KPI strip (paper P&L today, live
+P&L today, combined, each with the since-start figure in its subtitle; exposure at cost, running, orders today — an exact count, not the first page); **Deployments** (live first, P&L, positions, capital, heartbeat — a row
 click opens that deployment's Fleet detail); **Open positions** across active deployments (biggest exposure first, exact
-decimal exposure); **Working orders** and **Recent fills** (today); and a right rail: **Needs attention** (kill switch, errored or
-stale deployments, broker reconciliation mismatch/stale, missing credentials; critical first), **Risk headroom** gauges,
+decimal exposure); **Working orders** and **Recent fills** (today); and a right rail: **Needs attention** (kill switch, errored deployments,
+recently failed starts (24 h), deployments paused with an error such as an expired broker token (critical for live), stale heartbeats,
+broker reconciliation mismatch/stale, missing credentials; critical first), **Risk headroom** gauges,
 **Market hours** (NSE equity / F&O, IST; weekends only, holidays live in Settings → Calendar) and recent risk events. A missing
 P&L shows `—`, never a made-up 0. "Orders today" is the IST trading day (the UTC date would still show yesterday until 05:30 IST).
 
@@ -111,13 +113,17 @@ Setup form from the supported request fields (symbols NSE equity, timeframe, dat
 overnight / intraday square-off, six risk limits) + strategy params from the schema + presets; defaults come from F8.
 Queue panel (jobs, cancel); run history with open / **clone** (loads the config into the form) / delete / compare
 (2–6); results: metric tiles, hashes, CSV exports, equity + drawdown, **IS vs OOS** (by exit date), year/month/weekday
-breakdowns, trades. Position sizing (mode + value + cap) is chosen here and in F1 create. The fill model (price, latency, spread, vol-scaled slippage, participation cap) is set here. Stops/targets/trailing are strategy-managed (`strategies/toolkit.py`). Not offered because the engine cannot honour them yet:
-walk-forward, fill-model/latency, F&O.
+breakdowns, trades. Position sizing (mode + value + cap) is chosen here and in F1 create. The fill model (price, latency, spread, vol-scaled slippage, participation cap) is set here. Stops/targets/trailing are strategy-managed (`strategies/toolkit.py`). The setup form also carries the F&O block (see *F&O backtesting*
+below). Walk-forward and the optimiser are not on this screen: they live in **F12 Research**, over the same setup.
+Cloning a run restores its parameters as soon as that strategy's schema is available (no timer): they are never replaced by defaults.
 
 ## F5 Blotter & risk
 - **Kill switch**: reason (required), engage (typed `KILL`; optional layer 2 broker cancel/close-all and layer 3 Dhan
   account switch), release (typed `RELEASE`; with live exposure also needs a clean reconciliation).
-- **Headroom gauges**: daily loss, open positions, orders today vs the global limits (amber above 80 %).
+- **Headroom gauges**: daily loss, open positions, orders today vs the global limits (amber above 80 %). **Daily loss** is the
+  server's figure (`GET /risk/daily`): the *worst single deployment's* loss today (realized today + unrealized, IST day), because the
+  engine enforces `max_daily_loss` inside each deployment; a winning deployment never offsets another's loss. Orders today is an
+  exact server count (rejected orders excluded).
 - **Global limits** (max daily loss, open positions, orders/day, position value). Removing the daily loss limit needs a
   typed `REMOVE` (live cannot start without it). Limits apply at each deployment's next start.
 - **Risk events** (kill switch, limit breach, risk reject) with CSV export.

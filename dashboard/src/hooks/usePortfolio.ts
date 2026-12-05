@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { v1, type DeploymentPosition, type PnlResp } from "../api/v1";
 import { istDate } from "../utils/istTime";
-import { aggregatePortfolio, isActiveState, type GaugeInput, type Portfolio, worstHeadroom } from "../utils/portfolio";
+import { aggregatePortfolio, buildGauges, isActiveState, type GaugeInput, worstHeadroom } from "../utils/portfolio";
 import { depKeys } from "./useDeploymentStream";
 
 /**
@@ -49,15 +49,16 @@ export interface RiskHeadroom {
 /** Used-vs-limit for daily loss, open positions and orders today, plus the worst of them for the top strip. */
 export function useRiskHeadroom(): RiskHeadroom {
   const limitsQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
+  // Server-computed worst single-deployment loss today (the engine enforces the limit per deployment).
+  const dailyQ = useQuery({ queryKey: depKeys.riskDaily, queryFn: v1.riskDaily, refetchInterval: 10_000 });
   const { portfolio } = usePortfolio();
-  const ordersQ = useOrdersToday();
-  const lim = limitsQ.data?.limits;
-  const ordersToday = String(ordersQ.rows.filter((o) => o.state !== "rejected").length);
-  const gauges: RiskHeadroom["gauges"] = [
-    { label: "DAILY LOSS", used: portfolio.dailyLoss, limit: lim?.max_daily_loss, unit: "inr" },
-    { label: "OPEN POSITIONS", used: String(portfolio.openPositions), limit: lim?.max_open_positions, unit: "n" },
-    { label: "ORDERS TODAY", used: ordersToday, limit: lim?.max_orders_per_day, unit: "n" },
-  ];
+  const counts = useOrdersTodayCounts();
+  const gauges = buildGauges({
+    limits: limitsQ.data?.limits,
+    dailyLoss: dailyQ.data?.worst_loss,
+    openPositions: portfolio.openPositions,
+    ordersToday: counts.accepted, // rejected orders never count toward the per-day cap
+  });
   return {
     gauges,
     worst: worstHeadroom(gauges),
@@ -75,4 +76,16 @@ export function useOrdersToday() {
     refetchInterval: 20_000,
   });
   return { ...q, rows: q.data?.items ?? [] };
+}
+
+/** Exact counts of today's (IST) orders in one request: all, and how many were rejected (the list below is capped at 200). */
+export function useOrdersTodayCounts(): { total: number | undefined; rejected: number | undefined; accepted: number | undefined } {
+  const today = istDate();
+  const q = useQuery({
+    queryKey: ["v1", "orders", "count", today],
+    queryFn: () => v1.ordersCount({ from: today, to: today }),
+    refetchInterval: 20_000,
+  });
+  const d = q.data;
+  return { total: d?.count, rejected: d?.rejected, accepted: d ? d.count - d.rejected : undefined };
 }

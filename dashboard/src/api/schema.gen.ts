@@ -1655,6 +1655,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Orders
+         * @description ORD-05 — exact order counts for a window: `count` and how many of them are `rejected` (the page endpoint caps
+         *     at 200 rows, so gauges and KPIs must not count pages).
+         */
+        get: operations["count_orders_api_v1_orders_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -1798,6 +1819,27 @@ export interface paths {
          * @description RES-04 — delete a research artifact.
          */
         delete: operations["delete_research_api_v1_research__run_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Daily Risk
+         * @description RSK-07 — today's (IST) P&L per streamed-state deployment and the worst single loss: the figure the
+         *     DAILY LOSS gauge compares with `max_daily_loss` (the engine enforces that limit per deployment).
+         */
+        get: operations["daily_risk_api_v1_risk_daily_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5987,6 +6029,43 @@ export interface operations {
             };
         };
     };
+    count_orders_api_v1_orders_count_get: {
+        parameters: {
+            query?: {
+                mode?: string | null;
+                status?: string | null;
+                deployment_id?: string | null;
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_order_api_v1_orders__order_id__get: {
         parameters: {
             query?: never;
@@ -6279,6 +6358,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    daily_risk_api_v1_risk_daily_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

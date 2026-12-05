@@ -71,7 +71,7 @@ Legend: **Sync** = plain request/response; **Async** = 202 + job.
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
 | SYS-01 | GET `/api/v1/health` | liveness + basic state (no auth) | — → `HealthResponse{status, utc_time, db_ok, version}` | — | Sync |
-| SYS-02 | GET `/api/v1/system/status` | rich status: API, DB, feed, workers, kill-switch, outbox, token state | — → `SystemStatusResponse` | — | Sync |
+| SYS-02 | GET `/api/v1/system/status` | rich status: API, DB, feed, workers, kill-switch, outbox, token state; `deployments.stream_states` = the deployment states whose positions/P&L the UI fetches and the stream snapshots (includes `errored`) | — → `SystemStatusResponse` | — | Sync |
 | SYS-03 | GET `/api/v1/system/jobs` | list jobs (cursor) `?status=&kind=` | — → `CursorPage[JobRecord]` | — | Sync |
 | SYS-04 | GET `/api/v1/system/jobs/{id}` | job detail + progress + result/error | — → `JobRecord{job_id, kind, status, progress_pct, params, result, error, created_at, updated_at}` | `NOT_FOUND` | Sync |
 | SYS-05 | POST `/api/v1/system/jobs/{id}/cancel` | cancel queued/running job (cooperative) | `{reason?}` → `JobRecord` (status→`cancelled`; running jobs show `cancel_requested: true` until the worker exits) | `NOT_FOUND`, `CONFLICT` (already terminal) | Sync |
@@ -188,7 +188,7 @@ Optimisation and walk-forward reuse the BT-01 request (`base`) so costs, sizing,
 | DEP-07 | GET `/api/v1/deployments/{id}/preflight` | checklist: token, IP, funds, risk limits, market open, kill switch | — → `PreflightResponse{checks:[{id, passed, detail}]}` | `NOT_FOUND` | Sync |
 | DEP-08 | GET `/api/v1/deployments/{id}/orders` | orders for this deployment `?cursor` | — → `CursorPage[Order]` | `NOT_FOUND` | Sync |
 | DEP-09 | GET `/api/v1/deployments/{id}/positions` | positions snapshot | — → `Position[]` | `NOT_FOUND` | Sync |
-| DEP-10 | GET `/api/v1/deployments/{id}/pnl` | intraday P&L series + day/total | `?since` → `PnlResponse` | `NOT_FOUND` | Sync |
+| DEP-10 | GET `/api/v1/deployments/{id}/pnl` | intraday P&L series + lifetime and **today (IST)** figures (`today_realized`, `trading_day`) | `?since` → `PnlResponse` | `NOT_FOUND` | Sync |
 | DEP-11 | GET `/api/v1/deployments/{id}/logs` | log tail `?cursor&level` | — → `CursorPage[LogEntry]` | `NOT_FOUND` | Sync |
 
 Live confirmation flow (DEP-04, live): `GET DEP-07` → all checks pass →
@@ -204,6 +204,7 @@ Both steps require `Idempotency-Key`.
 | ORD-02 | GET `/api/v1/orders/{id}` | detail incl. transition timeline | — → `OrderDetail` | `NOT_FOUND` | Sync |
 | ORD-03 | POST `/api/v1/orders/{id}/cancel` | cancel a working order | `{}` → `Order` | `NOT_FOUND`, `CONFLICT` (terminal), `UPSTREAM_ERROR` | Sync |
 | ORD-04 | POST `/api/v1/positions/flatten` | market-flatten position(s) | `{position_ids[], confirm: "SYMBOL"}` → `202 {job_id}` | `INVALID_PARAMS`, `CONFLICT` | Async |
+| ORD-05 | GET `/api/v1/orders/count` | exact order count `?mode&status&deployment_id&from&to` (the page endpoint caps at 200 rows) | — → `{count, rejected}` | `INVALID_PARAMS` | Sync |
 
 ### Risk (`RSK-*`)
 
@@ -214,6 +215,7 @@ Both steps require `Idempotency-Key`.
 | RSK-03 | POST `/api/v1/risk/kill-switch/engage` | engage global kill switch | `{reason}` → `RiskState` | `INVALID_PARAMS` (reason required) | Sync |
 | RSK-04 | POST `/api/v1/risk/kill-switch/release` | release (requires reason; audited) | `{reason}` → `RiskState` | `PRECONDITION_FAILED` (live release blocked without pre-flight re-check) | Sync |
 | RSK-05 | GET `/api/v1/risk/events` | kill-switch trips, limit breaches, risk rejects `?type&cursor` | — → `CursorPage[RiskEvent]` | — | Sync |
+| RSK-07 | GET `/api/v1/risk/daily` | today's (IST) P&L per streamed-state deployment and the **worst single loss** — what the DAILY LOSS gauge compares with `max_daily_loss` (the engine enforces that limit per deployment: realized-today + unrealized) | — → `{trading_day, worst_loss, worst_deployment_id, deployments[]}` | — | Sync |
 
 ### Settings & alerts (`SET-*`, `ALR-01`)
 

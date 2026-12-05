@@ -6,6 +6,8 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await page.goto("/");
   await page.keyboard.press("F4");
   await expect(page.locator(".panel-head", { hasText: "BACKTEST LAB" })).toBeVisible();
+  // the first listed strategy is whichever sorts first (equity-sleeve since M20); this flow needs the SMA reference
+  await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
   await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
   const dates = page.locator('input[type="date"]');
   await dates.nth(0).fill("2025-01-01");
@@ -45,6 +47,7 @@ test("F12: optimise a parameter, get overfitting statistics and a verdict", asyn
   await page.goto("/");
   await page.keyboard.press("F12");
   await expect(page.locator(".panel-head", { hasText: "RESEARCH" }).first()).toBeVisible();
+  await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
   await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
   const dates = page.locator('input[type="date"]');
   await dates.nth(0).fill("2025-01-01");
@@ -64,6 +67,7 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await page.goto("/");
   await page.keyboard.press("F1"); // the app lands on Monitor
   await page.getByRole("button", { name: "+ NEW" }).click();
+  await page.getByRole("combobox", { name: "STRATEGY", exact: true }).selectOption({ label: "reference-sma v1.0.0" });
   await page.getByPlaceholder("RELIANCE").fill("GOLD");
   await page.getByRole("button", { name: /\+ GOLD/ }).click();
   await page.getByTestId("sizing-mode").selectOption("fixed_notional");
@@ -121,6 +125,7 @@ test("F5: kill switch needs typed KILL / RELEASE; engage blocks starting", async
 
   // while engaged, going live fails pre-flight with remediation (never reaches the typed phrase)
   await page.getByRole("button", { name: "+ NEW" }).click();
+  await page.getByRole("combobox", { name: "STRATEGY", exact: true }).selectOption({ label: "reference-sma v1.0.0" });
   await page.getByLabel("MODE").selectOption("live").catch(async () => page.locator("select").filter({ hasText: "LIVE (real money)" }).selectOption("live"));
   await page.getByPlaceholder("RELIANCE").fill("HDFC");
   await page.getByRole("button", { name: /\+ HDFCBANK/ }).click();
@@ -357,6 +362,7 @@ test("F1: an F&O deployment needs its underlying among the instruments, and stor
   await page.goto("/");
   await page.keyboard.press("F1"); // the app lands on Monitor
   await page.getByRole("button", { name: "+ NEW" }).click();
+  await page.getByRole("combobox", { name: "STRATEGY", exact: true }).selectOption({ label: "reference-sma v1.0.0" });
   await page.getByPlaceholder("RELIANCE").fill("GOLD");
   await page.getByRole("button", { name: /\+ GOLD/ }).click();
   await page.getByTestId("fno-enabled").check();
@@ -377,4 +383,44 @@ test("F1: an F&O deployment needs its underlying among the instruments, and stor
   const made = items.find((d: { fno?: { underlyings?: unknown[] } }) => d.fno?.underlyings?.length);
   expect(made.allow_overnight).toBe(true);
   expect(made.fno.underlyings[0].symbol).toBe("NIFTY");
+});
+
+test("F4: cloning a run keeps its parameters even when the strategy schema loads late (BUG-7)", async ({ page }) => {
+  const fillSetup = async () => {
+    await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
+    await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
+    const dates = page.locator('input[type="date"]');
+    await dates.nth(0).fill("2025-01-01");
+    await dates.nth(1).fill("2025-03-24");
+    await page.getByText("ALLOW OVERNIGHT").locator("..").locator("input").check();
+  };
+  const fast = () => page.getByText("FAST", { exact: true }).locator("..").locator("input");
+
+  // 1. a run with a non-default parameter (the schema default is 5)
+  await page.goto("/");
+  await page.keyboard.press("F4");
+  await fillSetup();
+  await expect(fast()).toBeVisible();
+  await fast().fill("9");
+  await page.getByRole("button", { name: "RUN BACKTEST" }).click();
+  await expect(page.locator(".panel-head", { hasText: "RESULTS" })).toBeVisible({ timeout: 30_000 });
+
+  // 2. fresh page, schema responses delayed well past the old 400 ms timer
+  await page.route("**/api/v1/strategies/*/schema", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.goto("/");
+  await page.keyboard.press("F4");
+  await expect(page.getByRole("button", { name: "CLONE" }).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "CLONE" }).first().click();
+  await expect(fast()).toBeVisible({ timeout: 15_000 }); // the delayed schema has now arrived
+  await expect(fast()).toHaveValue("9"); // …and did not overwrite the cloned value with the default
+  await page.waitForTimeout(1000);
+  await expect(fast()).toHaveValue("9");
+
+  // 3. the request that runs carries the cloned parameter
+  const req = page.waitForRequest((r) => r.method() === "POST" && /\/api\/v1\/backtests$/.test(r.url()));
+  await page.getByRole("button", { name: "RUN BACKTEST" }).click();
+  expect((await req).postDataJSON().params.fast).toBe(9);
 });
