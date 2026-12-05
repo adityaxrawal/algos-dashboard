@@ -387,7 +387,8 @@ class BacktestEngine:
                 self._enforce_intraday_squareoff(ts, data, present_bars, last_prices)
             if self.enforce_max_hold:
                 self._enforce_max_hold(ts, data, present_bars, last_prices)
-            self._enforce_expiry(ts, data, present_bars, last_prices)
+            day_end = bar_i + 1 >= len(timeline) or timeline[bar_i + 1].date() != ts.date()
+            self._enforce_expiry(ts, data, present_bars, last_prices, day_end=day_end)
 
             visible_prices = (
                 {s: p for s, p in last_prices.items() if s in allowed}
@@ -650,11 +651,15 @@ class BacktestEngine:
             d = self.calendar.prev_trading_day(d) if self.calendar is not None else d - timedelta(days=1)
         return d
 
-    def _enforce_expiry(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int], last_prices: dict[str, float]) -> None:
-        """Index F&O cash-settles at the last bar of expiry day; stock F&O is closed `expiry_exit_days` trading days
-        before expiry (no physical settlement is modelled — it is counted as `physical_settlement_avoided`)."""
+    def _enforce_expiry(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int], last_prices: dict[str, float],
+                        day_end: bool = False) -> None:
+        """Index F&O cash-settles at the run's last bar of expiry day (`day_end`, across ALL symbols: a contract whose own
+        bars stop early, e.g. one that drifted out of Dhan's ATM window, still exists until the close); stock F&O is closed
+        `expiry_exit_days` trading days before expiry (no physical settlement is modelled — counted as
+        `physical_settlement_avoided`)."""
         today = ts.date()
-        for sym, pos in list(self.positions.items()):
+        # shorts first: a hedge settling before the short it covers would leave that short naked for an instant
+        for sym, pos in sorted(self.positions.items(), key=lambda kv: kv[1].quantity):
             inst = self.instruments.get(sym)
             if not pos.is_open or inst is None or inst.expiry is None:
                 continue
@@ -662,8 +667,7 @@ class BacktestEngine:
             days = self.index_expiry_exit_days if is_index else self.expiry_exit_days
             row = present_bars.get(sym)
             if is_index and days == 0:
-                last_bar = row is not None and (row + 1 >= len(data[sym]) or data[sym].index[row + 1].date() != today)
-                if today > inst.expiry or (today == inst.expiry and last_bar):
+                if today > inst.expiry or (today == inst.expiry and day_end):
                     self._settle_at_expiry(sym, pos, inst, ts, last_prices)
                 continue
             else:

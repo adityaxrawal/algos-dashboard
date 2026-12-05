@@ -87,6 +87,21 @@ def test_golden_long_itm_call_settles_at_intrinsic_with_exercise_stt():
     assert res.skipped_trades.get("expiry_settled_official_close") == 1
 
 
+def test_a_contract_whose_bars_stop_early_on_expiry_day_still_settles_at_the_sessions_end():
+    """Real Dhan data (17 Nov 2026): series are relative to spot, so a hedge strike drifts out of the fetched window and its
+    bars stop at 13:26. It must settle with the rest at the end of expiry day, not when its own bars run out, or the short
+    it covers is left naked for the afternoon."""
+    hedge, short = _opt(23_900, "PE"), _opt(24_000, "PE")
+    full = _bars(price=20.0, spot=24_030.0)
+    early = full[~((full.index.date == EXP) & (full.index.time > pd.Timestamp("15:10").time()))]  # stops at 15:10 on expiry day
+    data = {hedge.symbol: early.assign(close=5.0, open=5.0, high=5.0, low=5.0), short.symbol: full}
+    plan = {1: [(hedge.symbol, Side.BUY, 25)], 2: [(short.symbol, Side.SELL, 25)]}
+    res = _engine([hedge, short], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script(plan), data)
+    exits = res.trades.set_index("symbol")["exit_ts"]
+    assert pd.Timestamp(exits[hedge.symbol]) == pd.Timestamp(exits[short.symbol]) == full.index[-1]  # both at the session's last bar
+    assert not res.skipped_trades.get("hedge_closed_before_short")
+
+
 def test_otm_put_expires_worthless_paying_only_dhans_expiry_brokerage():
     pe = _opt(24_000, "PE")
     data = {pe.symbol: _bars(price=3.0, spot=24_030.0)}
