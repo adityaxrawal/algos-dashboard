@@ -10,7 +10,9 @@ Accepts any forecast frame (dates × symbols); never names a signal or strategy 
   first k at which it is at most half of k = 0 (censored at n when it never is).
 - **Quantile spread**: on every ``horizon``-th date, mean forward return of the top quantile minus the bottom one.
 - **Turnover**: share of each extreme quantile's names replaced at each rebalance (mean of the two legs).
-- **Net spread**: spread − 2 × turnover × round-trip cost; the cost comes from ``backtest/costs.py``.
+- **Net spread**: spread − 2 × traded share × round-trip cost; the traded share is the turnover for positions held
+  from the close, and 1 for the ``next_open_to_close`` basis (opened and closed every period). The cost comes from
+  ``backtest/costs.py``.
 - **Overlap**: mean per-date rank correlation with another forecast.
 """
 
@@ -235,7 +237,10 @@ def evaluate(
     turn = quantile_turnover(signal, quantiles, horizon, min_names)
     gross = float(spread.mean()) if len(spread) else math.nan
     turnover = float(turn.mean()) if len(turn) else 0.0
-    net = None if cost is None else gross - 2 * turnover * float(cost)
+    # Held from the close (close_to_close): only replaced names trade. Opened at the next open and closed by the
+    # horizon's close (next_open_to_close): every name is bought and sold every period, so the traded share is 1.
+    traded = 1.0 if returns == "next_open_to_close" else turnover
+    net = None if cost is None else gross - 2 * traded * float(cost)
 
     denom = member.sum(axis=1)
     cov = (signal.notna().sum(axis=1) / denom.replace(0, np.nan)).dropna()

@@ -242,6 +242,17 @@ def test_next_open_to_close_basis_measures_the_next_session_intraday_return():
         ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close")
 
 
+def test_next_open_to_close_basis_pays_a_full_round_trip_every_period():
+    """A position opened at the next open and closed by the close is traded in and out every period, whatever the
+    quantile turnover: both legs pay a whole round trip each time."""
+    panel = _panel(seed=8, n_days=120, n_sym=20)
+    sig = _Mom().compute(panel)  # slow-moving: quantile turnover far below 1
+    rep = ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close", open_=panel["open"],
+                      cost=Decimal("0.002"), decay_horizons=2, folds=2)
+    assert rep.turnover < 0.5
+    assert rep.net_spread == pytest.approx(rep.quantile_spread - 2 * 0.002)
+
+
 def test_next_open_to_close_basis_spans_the_horizon():
     panel = _panel(seed=6, n_days=60, n_sym=10)
     fwd = ev.forward_returns(panel["close"], 3, basis="next_open_to_close", open_=panel["open"])
