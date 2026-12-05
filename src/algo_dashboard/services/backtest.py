@@ -589,7 +589,8 @@ def run_warnings(result, input_warnings: list[str]) -> list[str]:
     if n := sk.get("hedge_closed_before_short"):
         w.append(f"{n} forced close(s) of a long option left the short it covered on naked margin (cash was moved into that margin)")
     if n := sk.get("expiry_day_bars_missing"):
-        w.append(f"{n} contract(s) had no bars on expiry day (data gap); they were still settled against that day's close")
+        w.append(f"{n} contract(s) had no bars on expiry day - usually the strike had moved outside the fetched window (Dhan serves "
+                 "strikes relative to spot; widen the offsets to see it), else a data gap; they were still settled at that day's official close")
     return w
 
 
