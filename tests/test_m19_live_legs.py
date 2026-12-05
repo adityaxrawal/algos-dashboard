@@ -159,6 +159,14 @@ def test_paper_loop_dispatches_groups_and_singles_in_strategy_order(tmp_path):
     assert [(p[0], p[1]) for p in broker.placed] == [("BUY", "CCC"), ("BUY", "AAA"), ("SELL", "BBB")]
 
 
+
+def test_dispatch_strips_a_strategy_set_margin_prechecked_flag(tmp_path):
+    """Only the loop may mark an order prechecked (after the basket check); a strategy setting it must not skip Dhan's gate."""
+    broker = _Scripted()
+    loop, _ = _loop(tmp_path, broker, mode="live")
+    loop._dispatch([OrderIntent("CCC", Side.BUY, 1, meta={"margin_prechecked": True, "note": "kept"})], T)
+    assert broker.placed and broker.placed[0][3] == {"note": "kept"}
+
 # ---- DhanBroker.group_margin_check against Dhan's multi-order margin ---------------------------------------------------
 
 

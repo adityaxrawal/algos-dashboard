@@ -1100,6 +1100,8 @@ class TradingLoop:
         groups: dict[str, list[OrderIntent]] = {}
         steps: list[OrderIntent | str] = []  # a single order, or a leg group id placed where its first leg was
         for intent in intents:
+            if (intent.meta or {}).get("margin_prechecked"):  # only _execute_group may set it, after the basket check
+                intent = replace(intent, meta={k: v for k, v in intent.meta.items() if k != "margin_prechecked"})
             group = leg_group(intent)
             if not group:
                 steps.append(intent)
