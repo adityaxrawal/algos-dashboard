@@ -290,10 +290,12 @@ def test_strategies_registry_empty_shape_and_404(env):
 
     with _LocalUvicorn(api_mod.app) as srv:
         base = srv.base_url
-        # M6: the only shipped plugin is the reference one (discovered on app start)
+        # every shipped plugin is discovered on app start (reference-sma since M6, more from M20)
         lst = requests.get(f"{base}/api/v1/strategies", timeout=10).json()
         assert set(lst) == {"items", "next_cursor", "has_more"}
-        assert [s["strategy_id"] for s in lst["items"]] == ["reference-sma"]
+        listed = [s["strategy_id"] for s in lst["items"]]
+        registry.discover()
+        assert "reference-sma" in listed and set(listed) == set(registry.ids())
         nf = requests.get(f"{base}/api/v1/strategies/ghost", timeout=10)
         assert nf.status_code == 404
         assert nf.json()["error"]["code"] == "NOT_FOUND"

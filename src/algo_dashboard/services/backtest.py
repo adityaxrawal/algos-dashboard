@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..backtest.costs import CostModel
 from ..backtest.engine import BacktestEngine
@@ -31,6 +31,9 @@ from ..errors import AppError
 from ..sizing import SizingConfig
 from ..strategies import registry as strategy_registry
 from ..types import Instrument, Segment
+
+if TYPE_CHECKING:  # pragma: no cover
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -617,6 +620,20 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
                            settlement_closes=inputs.settlement_closes)
 
 
+def load_benchmark(config: dict[str, Any], settings: Settings, store: BarStore | None = None) -> pd.DataFrame | None:
+    """The run's benchmark bars (None when none is chosen); a chosen benchmark without bars is a 412."""
+    if not config.get("benchmark"):
+        return None
+    bench = (store or BarStore(settings.data_dir)).load(config["benchmark"], config["timeframe"])
+    if bench is None or bench.empty:
+        raise AppError(
+            f"No benchmark bars for {config['benchmark']!r}",
+            error_code="PRECONDITION_FAILED",
+            http_status=412,
+        )
+    return bench
+
+
 def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None,
                  settlement_closes: dict[str, dict[date, float]] | None = None) -> BacktestEngine:
     """One engine per run, configured exactly as BT-01 specifies (shared by backtests and research runs)."""
@@ -658,17 +675,9 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
     log(f"Running engine over {len(data)} symbol(s)…", 30)
     engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir),
                           settlement_closes=settlement_closes)
-    benchmark = None
-    if config["benchmark"]:
-        bench = store.load(config["benchmark"], config["timeframe"])
-        if bench is None or bench.empty:
-            raise AppError(
-                f"No benchmark bars for {config['benchmark']!r}",
-                error_code="PRECONDITION_FAILED",
-                http_status=412,
-            )
-        benchmark = bench
-    result = engine.run(strategy, data, benchmark=benchmark)
+    benchmark = load_benchmark(config, settings, store)
+    bench_kw = {"benchmark_symbol": config["benchmark"]} if benchmark is not None else {}
+    result = engine.run(strategy, data, benchmark=benchmark, **bench_kw)
 
     log("Persisting artifacts + hashes…", 85)
     run_id = str(params.get("run_id") or "").strip() or None

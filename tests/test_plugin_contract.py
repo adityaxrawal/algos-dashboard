@@ -22,12 +22,19 @@ INST = {"SYN": Instrument(security_id="1", symbol="SYN", segment=Segment.NSE_EQ,
 ZERO = CostModel(**{f: 0.0 for f in CostModel.__dataclass_fields__})
 
 
+def _n_bars(pid: str) -> int:
+    """Contract data covers the plugin's declared warm-up with room to trade (at least 140 bars)."""
+    cls = registry.get(pid)
+    warmup = getattr(cls, "warmup_bars", 0)
+    return max(140, (warmup if isinstance(warmup, int) else 0) + 100)
+
+
 def _bars(seed: int, n: int = 140) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
-    close = 100 + np.cumsum(rng.normal(0, 1.5, n))
+    close = 100 + np.cumsum(rng.normal(0.05, 1.5, n))  # slight up-drift: trend-gated plugins get to trade
     open_ = np.concatenate([[close[0]], close[:-1]])
     df = pd.DataFrame({"open": open_, "high": np.maximum(open_, close) + 1, "low": np.minimum(open_, close) - 1,
-                       "close": close, "volume": 1000.0}, index=pd.bdate_range("2025-01-01", periods=n, tz="UTC"))
+                       "close": close, "volume": 1_000_000.0}, index=pd.bdate_range("2025-01-01", periods=n, tz="UTC"))
     df.index.name = "timestamp"
     return df
 
@@ -48,7 +55,7 @@ def _run(pid: str, df: pd.DataFrame):
 
     s.on_bar = spy  # type: ignore[method-assign]
     eng = BacktestEngine(INST, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True)
-    return seen, eng.run(s, {"SYN": df})
+    return seen, eng.run(s, {"SYN": df}, benchmark=df)  # the same bars stand in for a benchmark
 
 
 @pytest.mark.parametrize("pid", PLUGINS)
@@ -63,7 +70,7 @@ def test_params_model_and_metadata(pid):
 
 @pytest.mark.parametrize("pid", PLUGINS)
 def test_deterministic(pid):
-    df = _bars(1)
+    df = _bars(1, _n_bars(pid))
     _, a = _run(pid, df)
     _, b = _run(pid, df)
     pd.testing.assert_frame_equal(a.trades, b.trades)
@@ -72,8 +79,8 @@ def test_deterministic(pid):
 
 @pytest.mark.parametrize("pid", PLUGINS)
 def test_no_lookahead(pid):
-    df = _bars(2)
-    k = 90
+    df = _bars(2, _n_bars(pid))
+    k = len(df) - 50
     mutated = df.copy()
     mutated.iloc[k + 1 :, :4] = mutated.iloc[k + 1 :, :4].to_numpy() * 3.0 + 17.0
     s1, r1 = _run(pid, df)
@@ -101,7 +108,9 @@ def test_intents_are_valid(pid):
         return out
 
     s.on_bar = collect  # type: ignore[method-assign]
-    BacktestEngine(INST, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True).run(s, {"SYN": _bars(3)})
+    df = _bars(3, _n_bars(pid))
+    BacktestEngine(INST, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True).run(s, {"SYN": df},
+                                                                                                 benchmark=df)
     lot = INST["SYN"].lot_size
     assert got, f"{pid} produced no intents on the contract data"
     for it in got:

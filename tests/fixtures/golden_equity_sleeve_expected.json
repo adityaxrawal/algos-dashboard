@@ -1,0 +1,28 @@
+{
+  "_comment": "hand-computed. Two symbols, 300 weekday bars from 2024-01-01 (IST), volume 1e6, zero costs. close_k = 100 * step ** ((k+1)//2) with step UP 1.004, DOWN 0.998; open_k = close_(k-1) (open_0 = close_0). Params: signals=momentum-12-1, n_names=1, buffer=1, regime_sma=0, name_cap=0.5, industry_cap=1.0, defaults otherwise (cash_buffer 1 %). Momentum needs row >= 252, so the first month-end with a forecast is 2024-12-31 (row 261): UP ranks first. Target = 0.5 * 1,000,000 * 0.99 = 495,000; qty = floor(495,000 / close_261) with close_261 = 100 * 1.004**131. Fills at the open of row 262 = close_261. 2025-01-31: UP is within the 25 % band, no trade. End of data (row 299): closed at close_299 = 100 * 1.004**150.",
+  "rows": 300,
+  "start": "2024-01-01",
+  "steps": {
+    "UP": 1.004,
+    "DOWN": 0.998
+  },
+  "params": {
+    "signals": "momentum-12-1",
+    "n_names": 1,
+    "buffer": 1.0,
+    "regime_sma": 0,
+    "name_cap": 0.5,
+    "industry_cap": 1.0
+  },
+  "trades": [
+    {
+      "symbol": "UP",
+      "side": "BUY",
+      "quantity": 2934,
+      "entry_price": 168.700503,
+      "exit_price": 181.993938,
+      "net_pnl": 39002.9364
+    }
+  ],
+  "final_equity": 1039002.9364
+}
