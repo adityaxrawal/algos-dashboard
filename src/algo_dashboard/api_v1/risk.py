@@ -20,6 +20,13 @@ def get_limits() -> dict[str, Any]:
     return get_service().get_limits()
 
 
+@router.get("/risk/daily")
+def daily_risk() -> dict[str, Any]:
+    """RSK-07 — today's (IST) P&L per streamed-state deployment and the worst single loss: the figure the
+    DAILY LOSS gauge compares with `max_daily_loss` (the engine enforces that limit per deployment)."""
+    return get_service().daily_risk()
+
+
 @router.put("/risk/limits")
 def put_limits(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
     """RSK-02 — update global limits (applied to deployments at their next start)."""

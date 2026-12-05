@@ -69,6 +69,27 @@ def list_orders(
     return [_order(r) for r in rows[:limit]], len(rows) > limit
 
 
+def count_orders(db, *, mode=None, status=None, deployment_id=None, date_from=None, date_to=None, exclude_rejected=False) -> int:
+    """Exact number of orders in a window (the blotter page is capped at 200, so counts must not be derived from it)."""
+    where, args = [], []
+    for col, val in (("d.mode", mode), ("o.state", status), ("o.run_id", deployment_id)):
+        if val:
+            where.append(f"{col} = ?")
+            args.append(val)
+    if exclude_rejected:
+        where.append("o.state <> 'rejected'")
+    if date_from:
+        where.append("substr(o.created_at, 1, 10) >= ?")
+        args.append(date_from)
+    if date_to:
+        where.append("substr(o.created_at, 1, 10) <= ?")
+        args.append(date_to)
+    sql = "SELECT COUNT(*) AS n FROM orders o LEFT JOIN deployments d ON d.deployment_id = o.run_id" + (
+        " WHERE " + " AND ".join(where) if where else "")
+    with db.connection() as conn:
+        return int(conn.execute(sql, args).fetchone()["n"])
+
+
 def get_order(db, order_id: str) -> dict[str, Any]:
     with db.connection() as conn:
         r = conn.execute(_SELECT + " WHERE o.order_uid = ?", (order_id,)).fetchone()

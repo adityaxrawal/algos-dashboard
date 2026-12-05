@@ -15,10 +15,11 @@ import sqlite3
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
+from ..clock import IST, Clock, RealClock
 from ..db import Database
 from ..errors import AppError, sanitize_text
 from ..sizing import SizingConfig, SizingError
@@ -28,6 +29,20 @@ from .orders import split_fill_costs
 logger = logging.getLogger(__name__)
 
 ACTIVE_STATES = ("preflight", "running", "pausing", "paused", "stopping")
+# States whose positions / P&L matter right now and so are streamed and shown. A superset of ACTIVE_STATES: an
+# `errored` deployment can hold an orphaned position, but it must NOT count as active for restart recovery,
+# shutdown or committed capital (those keep using ACTIVE_STATES). The UI reads this list from /system/status.
+STREAM_STATES = (*ACTIVE_STATES, "errored")
+SNAPSHOT_RECENT = 100  # same page size the UI loads for the fleet list
+
+
+def _ist_day(ts: str) -> date | None:
+    """IST calendar day of a stored timestamp (ISO-8601, `T` or space separated; naive values are IST)."""
+    try:
+        dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (dt.replace(tzinfo=IST) if dt.tzinfo is None else dt).astimezone(IST).date()
 
 
 class Worker(Protocol):
@@ -69,9 +84,11 @@ def _risk_fields() -> frozenset[str]:
 
 class DeploymentService:
     def __init__(
-        self, db: Database, worker_factory: WorkerFactory, *, heartbeat_s: float = 2.0, snapshot_every_s: float = 30.0
+        self, db: Database, worker_factory: WorkerFactory, *, heartbeat_s: float = 2.0, snapshot_every_s: float = 30.0,
+        clock: Clock | None = None,
     ) -> None:
         self.db = db
+        self._clock: Clock = clock or RealClock()
         self._factory = worker_factory
         self._heartbeat_s = heartbeat_s
         self._snapshot_every_s = snapshot_every_s
@@ -589,12 +606,20 @@ class DeploymentService:
     def stream_snapshot(self, channel: str) -> dict[str, Any]:
         """State as-of-now for a channel (sent on connect / resume-too-old)."""
         if channel == "deployment":
-            items, _ = self.list(limit=50)
-            return {"items": items}
-        marks = ",".join("?" for _ in ACTIVE_STATES)
+            # Every streamed-state deployment is always included; the rest is the most recent page. `complete` is
+            # False when older rows were left out, so the client keeps (and refetches) what it already has.
+            items, more = self.list(limit=SNAPSHOT_RECENT)
+            have = {d["deployment_id"] for d in items}
+            marks = ",".join("?" for _ in STREAM_STATES)
+            with self.db.connection() as conn:
+                extra = [r["deployment_id"] for r in conn.execute(
+                    f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES) if r["deployment_id"] not in have]
+            items.extend(self.get(i) for i in extra)
+            return {"items": items, "complete": not more}
+        marks = ",".join("?" for _ in STREAM_STATES)
         with self.db.connection() as conn:
             ids = [r["deployment_id"] for r in conn.execute(
-                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", ACTIVE_STATES)]
+                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES)]
         if channel == "positions":
             return {"by_deployment": {i: self.positions(i) for i in ids}}
         if channel == "pnl":
@@ -907,6 +932,7 @@ class DeploymentService:
             realized = conn.execute(
                 "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
             ).fetchone()["r"]
+            today_realized = self._today_realized(conn, deployment_id)
         series = [dict(r) for r in rows]
         last = series[-1] if series else None
         return {
@@ -914,8 +940,53 @@ class DeploymentService:
             "realized": _money(realized),
             "unrealized": last["unrealized"] if last else "0.00",
             "equity": last["equity"] if last else None,
+            "today_realized": _money(today_realized),
+            "trading_day": self._clock.today_ist().isoformat(),
             "series": series,
         }
+
+    def _today_realized(self, conn: sqlite3.Connection, deployment_id: str) -> Decimal:
+        """Σ net P&L of the deployment's trades closed on today's IST trading day (same day the engine rolls on)."""
+        today = self._clock.today_ist()
+        # Narrow in SQL by a UTC-date window wide enough for any IST/UTC offset, then decide the day in Python.
+        floor = (today - timedelta(days=1)).isoformat()
+        total = Decimal(0)
+        for r in conn.execute(
+            "SELECT exit_ts, net_pnl FROM trades WHERE run_id = ? AND substr(exit_ts, 1, 10) >= ?", (deployment_id, floor)
+        ):
+            if _ist_day(r["exit_ts"]) == today:
+                total += Decimal(str(r["net_pnl"]))
+        return total
+
+    def daily_risk(self) -> dict[str, Any]:
+        """Today's P&L per streamed-state deployment and the worst single loss.
+
+        The engine enforces `max_daily_loss` inside each deployment's own RiskManager (realized-today + unrealized
+        against the limit), so the comparable figure is the worst single deployment, not a sum across deployments.
+        A winner never offsets another deployment's loss.
+        """
+        marks = ",".join("?" for _ in STREAM_STATES)
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                f"SELECT deployment_id, mode, state FROM deployments WHERE state IN ({marks}) ORDER BY deployment_id", STREAM_STATES
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                today_real = self._today_realized(conn, r["deployment_id"])
+                last = conn.execute(
+                    "SELECT unrealized FROM deployment_pnl WHERE deployment_id = ? ORDER BY ts DESC LIMIT 1", (r["deployment_id"],)
+                ).fetchone()
+                unreal = Decimal(str(last["unrealized"])) if last else Decimal(0)
+                out.append({"deployment_id": r["deployment_id"], "mode": r["mode"], "state": r["state"],
+                            "today_realized": _money(today_real), "today_unrealized": _money(unreal),
+                            "today_total": _money(today_real + unreal)})
+        worst, worst_id = Decimal(0), None
+        for d in out:
+            loss = -Decimal(d["today_total"])
+            if loss > worst:
+                worst, worst_id = loss, d["deployment_id"]
+        return {"trading_day": self._clock.today_ist().isoformat(), "worst_loss": _money(worst),
+                "worst_deployment_id": worst_id, "deployments": out}
 
     def logs(self, deployment_id: str, level: str | None = None, limit: int = 100, after_id: int | None = None) -> tuple[list[dict[str, Any]], bool]:
         self.get(deployment_id)

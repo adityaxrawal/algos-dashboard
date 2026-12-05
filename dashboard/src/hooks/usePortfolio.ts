@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { v1, type DeploymentPosition, type PnlResp } from "../api/v1";
 import { istDate } from "../utils/istTime";
-import { aggregatePortfolio, isActiveState, type GaugeInput, type Portfolio, worstHeadroom } from "../utils/portfolio";
+import { aggregatePortfolio, isActiveState, type GaugeInput, worstHeadroom } from "../utils/portfolio";
 import { depKeys } from "./useDeploymentStream";
 
 /**

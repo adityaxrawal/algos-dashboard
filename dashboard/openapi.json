@@ -5558,6 +5558,129 @@
         "summary": "List Orders"
       }
     },
+    "/api/v1/orders/count": {
+      "get": {
+        "description": "ORD-05 — exact order count for a window (the page endpoint caps at 200 rows, so gauges must not count pages).",
+        "operationId": "count_orders_api_v1_orders_count_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deployment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deployment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_rejected",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Exclude Rejected",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Count Orders Api V1 Orders Count Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count Orders"
+      }
+    },
     "/api/v1/orders/{order_id}": {
       "get": {
         "description": "ORD-02 — detail incl. transition timeline and fills.",
@@ -5978,6 +6101,27 @@
           }
         },
         "summary": "Get Research"
+      }
+    },
+    "/api/v1/risk/daily": {
+      "get": {
+        "description": "RSK-07 — today's (IST) P&L per streamed-state deployment and the worst single loss: the figure the\nDAILY LOSS gauge compares with `max_daily_loss` (the engine enforces that limit per deployment).",
+        "operationId": "daily_risk_api_v1_risk_daily_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Daily Risk Api V1 Risk Daily Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Daily Risk"
       }
     },
     "/api/v1/risk/events": {
