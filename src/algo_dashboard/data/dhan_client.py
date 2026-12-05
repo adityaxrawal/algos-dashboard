@@ -630,6 +630,21 @@ class DhanClient:
         except ValidationError as exc:
             raise DhanSchemaError(f"Invalid /margincalculator response: {exc}") from exc
 
+    def margin_calculator_multi(self, scrips: list[dict[str, Any]], *, include_position: bool = True) -> float:
+        """Combined margin of several orders WITH hedge benefit (`POST /margincalculator/multi`): returns `totalMargin`.
+        Each scrip: {securityId, exchangeSegment, transactionType, quantity, productType, price, triggerPrice}."""
+        body = self._request(
+            "POST",
+            "/margincalculator/multi",
+            {"dhanClientId": self.client_id, "includePosition": "true" if include_position else "false", "includeOrder": "false",
+             "scripList": scrips},
+            category="non_trading",
+        )
+        try:
+            return float(body["totalMargin"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DhanSchemaError(f"Invalid /margincalculator/multi response: {body!r:.200}") from exc
+
     # ---- trading / kill-switch / token lifecycle --------------------------
 
     def get_orders(self) -> list[dict[str, Any]]:

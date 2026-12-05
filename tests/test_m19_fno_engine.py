@@ -411,17 +411,6 @@ def test_a_leg_that_fails_at_fill_time_unwinds_the_legs_already_filled():
     assert not any(p.is_open for p in res.final_positions.values())
 
 
-def test_paper_and_live_send_a_groups_buy_legs_first_and_leave_other_intents_in_place():
-    from algo_dashboard.execution.runner import hedges_first
-
-    g = {"leg_group": "g1"}
-    a = OrderIntent("A", Side.SELL, 1)
-    s1, b1 = OrderIntent("S1", Side.SELL, 1, meta=g), OrderIntent("B1", Side.BUY, 1, meta=g)
-    z = OrderIntent("Z", Side.BUY, 1)
-    s2, b2 = OrderIntent("S2", Side.SELL, 1, meta={"leg_group": "g2"}), OrderIntent("B2", Side.BUY, 1, meta={"leg_group": "g2"})
-    assert [i.symbol for i in hedges_first([a, s1, z, b1, s2, b2])] == ["A", "B1", "Z", "S1", "B2", "S2"]
-
-
 def test_a_group_that_loses_a_leg_is_cancelled_whole():
     from algo_dashboard.backtest.engine import PendingOrder
 

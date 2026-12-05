@@ -572,6 +572,20 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
             "leverage": "5.00X" if prod == "INTRADAY" else "1.00X",
         }
 
+    @app.post("/v2/margincalculator/multi")
+    def margin_calc_multi(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
+        """Fake basket margin: 12 % of notional per F&O SELL leg, cut to 30 % when the basket also BUYS F&O (a hedge);
+        BUY legs pay their premium. Deterministic, for tests only."""
+        _require_auth(access_token)
+        legs = body.get("scripList") or []
+        fno = [x for x in legs if str(x.get("exchangeSegment")) == "NSE_FNO"]
+        sells = sum(int(x.get("quantity", 0)) * float(x.get("price", 0.0)) * 0.12 for x in fno if x.get("transactionType") == "SELL")
+        buys = sum(int(x.get("quantity", 0)) * float(x.get("price", 0.0)) for x in legs if x.get("transactionType") == "BUY")
+        hedged = any(x.get("transactionType") == "BUY" for x in fno)
+        total = round(buys + sells * (0.3 if hedged else 1.0), 2)
+        return {"clientId": "fake", "totalMargin": total, "spanMargin": round(total * 0.7, 2), "exposure": round(total * 0.3, 2),
+                "equityMargin": 0.0, "foMargin": total, "commodity": 0.0, "currency": 0.0}
+
     @app.post("/v2/charts/historical")
     def charts_historical(body: dict[str, Any], access_token: str | None = Header(default=None, alias="access-token")):
         _require_auth(access_token)
