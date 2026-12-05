@@ -491,16 +491,23 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
   margin calculator before the order is sent (risk-reducing orders are never blocked; if the calculator is unreachable the entry is refused).
 - **Multi-leg orders (QS-STR-06):** intents sharing `meta["leg_group"]` are one order. Backtest: queued whole or not at all (`multileg_rejected`), BUY legs
   (hedges) first, filled on one bar on which every leg can fill (otherwise all wait; all expire together), and if a leg is refused while filling the legs
-  already filled are traded back on that bar (`multileg_unwound`). Paper/live only send a group's BUY legs first — no all-or-none or unwind there yet.
+  already filled are traded back on that bar (`multileg_unwound`). Paper/live: every leg pre-checked (risk, short-option rules, paper cash or live Dhan
+  `/margincalculator/multi` + fund limit for the basket, fail closed), BUY legs sent first one at a time; a refused, errored or unfilled-within-the-wait
+  leg is cancelled and the filled legs are closed at market (journal row + alert per step; an order that cannot be cancelled is alerted as still working).
 - **Option fills** pay half of `option_spread_ticks` (the full bid-ask spread, whole ticks, default 2; half of an odd spread rounds up) instead of
   the % slippage; a sell never fills below one tick. Futures keep the % slippage.
 - **Expiry:** index F&O held into expiry (`index_expiry_exit_days` = 0) is **cash-settled**, not traded: at its intrinsic value (futures: the index
-  value) against NSE's official closing index value for the expiry date (`index_close` archive, M17), on the day's last bar (or the next bar if the contract
-  has no bars that day — counted as `expiry_day_bars_missing`). Long in-the-money options pay exercise STT (0.15 % of intrinsic); nothing else is charged.
+  value) against NSE's official closing index value for the expiry date (`index_close` archive, M17), on the run's last bar of expiry day across all
+  symbols, shorts before longs (a contract whose own bars stop early still settles then; one with no bars that day is counted as
+  `expiry_day_bars_missing`). Every settled option pays Dhan's ₹20 + GST; long in-the-money options also pay exercise STT (0.15 % of intrinsic). NSE's
+  final settlement price equals this official close on every NIFTY and BANKNIFTY expiry Dec 2021–Dec 2026 (`algod fno-expiry-check`).
   Without an official close it settles on Dhan's spot (`expiry_settled_on_spot`), then on the contract's last price; both are run warnings. Stock F&O is closed `expiry_exit_days` trading days before expiry and
   reported (`physical_settlement_avoided`) — physical settlement is not modelled. Warnings in the run manifest list unhedged shorts, unverified lot sizes and missing data.
-- **Reference tables** are editable and every row has `verified`: lot sizes and expiry-weekday rules are seeds from memory/constants and **unverified**. Holiday-shifting of
-  expiries uses the 2024–2026 NSE holiday list only.
+- **Reference tables** are editable and every row has `verified`. **Lot sizes are keyed by contract expiry** (`effective_from` = first expiry on that lot:
+  NSE revises per contract). NIFTY and BANKNIFTY lots from Apr 2021 and their expiry rules from Dec 2021 are verified (NSE circulars FAOP/47854, 56233,
+  61415, 64625 and F&O bhavcopies; every settled expiry and its lot checked by `algod fo-reference-check`); earlier rows and other underlyings are
+  unverified seeds. Rule weekday `-1` = no expiries of that kind from that date; while weeklies run, the monthly expiry replaces the weekly in its
+  week; expiries shift back over holidays and special sessions (Muhurat), holidays before 2024 derived from the bhavcopy archive.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
@@ -508,7 +515,7 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
 | FNO-02 | PUT `/api/v1/fno/lot-sizes` | create/replace an entry | `{symbol, effective_from, lot_size, verified?, note?}` → entry | `INVALID_PARAMS` | Sync |
 | FNO-03 | DELETE `/api/v1/fno/lot-sizes` | delete `?symbol&effective_from` | — → `204` | `NOT_FOUND` | Sync |
 | FNO-04 | GET `/api/v1/fno/expiry-rules` | expiry weekday rules `?underlying` (`*` = stock default) | — → `{items}` | — | Sync |
-| FNO-05 | PUT `/api/v1/fno/expiry-rules` | create/replace a rule (weekday 0=Mon … 6=Sun) | `{underlying, kind: weekly\|monthly, effective_from, weekday, verified?}` → rule | `INVALID_PARAMS` | Sync |
+| FNO-05 | PUT `/api/v1/fno/expiry-rules` | create/replace a rule (weekday 0=Mon … 6=Sun, -1 = none from that date) | `{underlying, kind: weekly\|monthly, effective_from, weekday, verified?}` → rule | `INVALID_PARAMS` | Sync |
 | FNO-06 | DELETE `/api/v1/fno/expiry-rules` | delete `?underlying&kind&effective_from` | — → `204` | `NOT_FOUND` | Sync |
 | FNO-07 | GET `/api/v1/fno/expiries` | dates the rules generate `?underlying&kind&start&end` (≤ 800 days) — check them against NSE | — → `{items:[date]}` | `INVALID_PARAMS` | Sync |
 | FNO-08 | POST `/api/v1/fno/reference/sync-from-dhan` | cross-check lot sizes + expiry weekdays with the cached Dhan NSE_FNO master; writes **verified rows effective today only** (history stays unverified); returns `{as_of, lot_sizes:{confirmed,changed,added,unchanged,conflicts}, expiry_rules:{confirmed,changed,unchanged,insufficient}}` | — | `PRECONDITION_FAILED` (master not synced) | Sync |
