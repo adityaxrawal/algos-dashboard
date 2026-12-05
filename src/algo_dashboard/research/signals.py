@@ -24,6 +24,10 @@ import pandas as pd
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 KINDS = ("score", "rank")
+# How the forecast is traded, for its evaluation: hold from the close of t (delivery), or open at the next session's
+# open and close by a later session's close (intraday when horizon = 1).
+RETURN_BASES = ("close_to_close", "next_open_to_close")
+PRODUCTS = ("CNC", "INTRADAY")  # which cost model round trip the net spread pays
 MAX_HORIZON = 60
 
 Panel = dict[str, pd.DataFrame]
@@ -36,6 +40,8 @@ class SignalSpec:
     horizon: int  # trading days the forecast is meant for
     kind: str  # "score" (−1..+1) or "rank" (0..1)
     rationale: str  # the economic reason, written before testing (§6.1)
+    returns: str = "close_to_close"
+    product: str = "CNC"
 
     def __post_init__(self) -> None:
         if not _ID.match(self.id or ""):
@@ -48,6 +54,10 @@ class SignalSpec:
             raise ValueError(f"signal kind must be one of {KINDS}")
         if not (self.rationale or "").strip():
             raise ValueError("a signal needs a written economic rationale")
+        if self.returns not in RETURN_BASES:
+            raise ValueError(f"signal returns basis must be one of {RETURN_BASES}")
+        if self.product not in PRODUCTS:
+            raise ValueError(f"signal product must be one of {PRODUCTS}")
 
 
 class Signal(ABC):
