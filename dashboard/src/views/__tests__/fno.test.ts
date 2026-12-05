@@ -18,6 +18,8 @@ describe("F&O form helpers", () => {
     expect(o.short_option_margin_pct).toBeCloseTo(0.2);
     expect(o.futures_margin_pct).toBeCloseTo(0.1);
     expect(o.expiry_exit_days).toBe(2);
+    expect(o.option_spread_ticks).toBeUndefined();
+    expect(toFnoPayload(on({ option_spread_ticks: "4" }))!.option_spread_ticks).toBe(4);
   });
 
   it("guesses the safer kind for an underlying name", () => {
@@ -41,13 +43,18 @@ describe("F&O form helpers", () => {
     expect(fnoError(on({ options: false, futures: true }), "daily")).toBeNull();
     expect(fnoError(on({ futures: true }), "5m")).toMatch(/separately/i);
     expect(fnoError(on({ interval: "15" }), "5m")).toMatch(/timeframe/i);
+    expect(fnoError(on({ option_spread_ticks: "101" }), "5m")).toMatch(/spread/i);
+    expect(fnoError(on({ option_spread_ticks: "1.5" }), "5m")).toMatch(/spread/i);
+    expect(fnoError(on({ option_spread_ticks: "0" }), "5m")).toBeNull();
   });
 
   it("restores a stored block", () => {
     const f = fromServerFno({
       underlyings: [{ symbol: "RELIANCE", security_id: "2885", kind: "stock" }], options: false, futures: true, expiry_kind: "monthly",
       expiry_code: 2, offsets: 2, types: ["CE"], interval: 15, allow_shorts: false, short_option_margin_pct: 0.2, futures_margin_pct: 0.1, expiry_exit_days: 2, index_expiry_exit_days: 0,
+      option_spread_ticks: 3,
     });
+    expect(f.option_spread_ticks).toBe("3");
     expect(f.enabled).toBe(true);
     expect(f.short_option_margin_pct).toBe("20");
     expect(f.allow_shorts).toBe(false);

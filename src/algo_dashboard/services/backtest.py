@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -59,7 +59,7 @@ def _parse_date(value: str, field: str) -> date:
 
 INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
 _FNO_KEYS = {"underlyings", "options", "futures", "expiry_kind", "expiry_code", "offsets", "types", "interval", "allow_shorts",
-             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days"}
+             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks"}
 
 
 def _fno_bad(msg: str) -> AppError:
@@ -97,6 +97,7 @@ def normalise_fno(raw: Any) -> dict[str, Any]:
         code, offsets, interval = int(raw.get("expiry_code", 1)), int(raw.get("offsets", 3)), int(raw.get("interval", 5))
         margins = {k: (None if raw.get(k) is None else float(raw[k])) for k in ("short_option_margin_pct", "futures_margin_pct")}
         exits = {k: (None if raw.get(k) is None else int(raw[k])) for k in ("expiry_exit_days", "index_expiry_exit_days")}
+        spread = None if raw.get("option_spread_ticks") is None else int(raw["option_spread_ticks"])
     except (TypeError, ValueError) as exc:
         raise _fno_bad("fno numeric fields must be numbers") from exc
     types = raw.get("types") or ["CE", "PE"]
@@ -106,9 +107,11 @@ def normalise_fno(raw: Any) -> dict[str, Any]:
         raise _fno_bad("types must be a non-empty subset of CE, PE")
     if any(v is not None and not (0 < v <= 1) for v in margins.values()) or any(v is not None and not (0 <= v <= 10) for v in exits.values()):
         raise _fno_bad("margins must be fractions in (0, 1] and exit days 0-10")
+    if spread is not None and not 0 <= spread <= 100:
+        raise _fno_bad("option_spread_ticks must be 0-100 ticks")
     return {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
             "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
-            **margins, **exits}
+            **margins, **exits, "option_spread_ticks": spread}
 
 
 def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
@@ -513,6 +516,8 @@ class RunInputs:
     data: dict[str, Any]
     instruments: dict[str, Instrument]
     warnings: list[str]
+    # index underlying -> {date -> NSE official close}: the settlement price of index F&O (QS-DATA-07)
+    settlement_closes: dict[str, dict[date, float]] = field(default_factory=dict)
 
 
 def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) -> RunInputs:
@@ -523,6 +528,7 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
     data = load_run_data(config, settings, db) if config["symbols"] else {}
     instruments = _instruments_for(config) if config["symbols"] else {}
     warnings: list[str] = []
+    settlement: dict[str, dict[date, float]] = {}
     fno = config.get("fno") or {}
     if fno:
         ref = FnoReference(db)
@@ -552,9 +558,19 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
                 if fd.missing:
                     days = sorted(fd.missing)
                     warnings.append(f"{u['symbol']}: Dhan had no data for {len(days)} day(s) or offset(s), e.g. {days[0]} ({fd.missing[days[0]][0]}) - those bars are absent, not estimated")
+        index_uls = [u["symbol"] for u in fno["underlyings"] if u["kind"] == "index"]
+        if index_uls:
+            from ..data.index_settlement import official_closes
+            from ..data.nse_archives import NSEArchive
+
+            settlement = official_closes(NSEArchive(settings.data_dir, db), index_uls, start, end)
+            for u in index_uls:
+                if not settlement.get(u.upper()):
+                    warnings.append(f"{u}: no NSE official closing values on file for {start}..{end} - index F&O held to expiry "
+                                    "settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)")
     if not data:
         raise AppError("No bars to run on", error_code="PRECONDITION_FAILED", http_status=412)
-    return RunInputs(data, instruments, list(dict.fromkeys(warnings)))
+    return RunInputs(data, instruments, list(dict.fromkeys(warnings)), settlement)
 
 
 def run_warnings(result, input_warnings: list[str]) -> list[str]:
@@ -566,6 +582,15 @@ def run_warnings(result, input_warnings: list[str]) -> list[str]:
                  "(undefined risk; the margin shown is an approximation and may understate the real requirement)")
     if n := sk.get("physical_settlement_avoided"):
         w.append(f"{n} stock F&O position(s) were closed before expiry; physical settlement is not modelled")
+    if n := sk.get("expiry_settled_on_spot"):
+        w.append(f"{n} index F&O settlement(s) had no NSE official close and used Dhan's spot on the contract's last bar")
+    if n := sk.get("expiry_settled_on_last_price"):
+        w.append(f"{n} index F&O settlement(s) had neither an official close nor a spot value and used the contract's last price")
+    if n := sk.get("hedge_closed_before_short"):
+        w.append(f"{n} forced close(s) of a long option left the short it covered on naked margin (cash was moved into that margin)")
+    if n := sk.get("expiry_day_bars_missing"):
+        w.append(f"{n} contract(s) had no bars on expiry day - usually the strike had moved outside the fetched window (Dhan serves "
+                 "strikes relative to spot; widen the offsets to see it), else a data gap; they were still settled at that day's official close")
     return w
 
 
@@ -588,10 +613,12 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
 
     log("Waiting for a backtest slot…", 25)
     with backtest_slot():
-        return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings)
+        return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings,
+                           settlement_closes=inputs.settlement_closes)
 
 
-def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None) -> BacktestEngine:
+def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cost_model: CostModel, universe=None,
+                 settlement_closes: dict[str, dict[date, float]] | None = None) -> BacktestEngine:
     """One engine per run, configured exactly as BT-01 specifies (shared by backtests and research runs)."""
     return BacktestEngine(
         instruments,
@@ -609,6 +636,7 @@ def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cos
         allow_overnight=config["allow_overnight"],
         sizing=SizingConfig.from_dict(config.get("sizing")),
         fill_model=FillModel.from_dict(config.get("fill_model")),
+        settlement_closes=settlement_closes,
         **_fno_engine_kwargs(config.get("fno") or {}),
     )
 
@@ -621,12 +649,15 @@ def _fno_engine_kwargs(fno: dict[str, Any]) -> dict[str, Any]:
         "short_option_margin_pct": float(fno.get("short_option_margin_pct") or 0.15),
         "expiry_exit_days": int(fno.get("expiry_exit_days") if fno.get("expiry_exit_days") is not None else 1),
         "index_expiry_exit_days": int(fno.get("index_expiry_exit_days") or 0),
+        # None only for an fno block recorded before M19 (no resolved value): keep that run's % slippage
+        "option_spread_ticks": None if fno.get("option_spread_ticks") is None else float(fno["option_spread_ticks"]),
     }
 
 
-def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=()):
+def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=(), settlement_closes=None):
     log(f"Running engine over {len(data)} symbol(s)…", 30)
-    engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir))
+    engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir),
+                          settlement_closes=settlement_closes)
     benchmark = None
     if config["benchmark"]:
         bench = store.load(config["benchmark"], config["timeframe"])
@@ -651,6 +682,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         db=db,
         run_id=run_id,
         warnings=run_warnings(result, list(input_warnings)),
+        settlement_closes=settlement_closes,
     )
     log("Backtest complete", 100)
     return {

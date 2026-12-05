@@ -18,7 +18,9 @@ DEFAULTS: dict[str, Any] = {
     "default_slippage_bps": 5.0,
     "session": {"entry_start": "09:20", "entry_end": "14:45", "square_off": "15:00"},
     # F&O backtests: margin is an editable APPROXIMATION (% of the underlying/contract value), not Dhan's SPAN
-    "fno": {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0},
+    # option_spread_ticks: full bid-ask spread of an option in ticks; a backtest fill pays half of it (QS-STR-08)
+    "fno": {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0,
+            "option_spread_ticks": 2},
 }
 
 
@@ -105,6 +107,9 @@ def put_settings(db, body: dict[str, Any]) -> dict[str, Any]:
             v = merged_f[k]
             if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10:
                 raise AppError(f"{k} must be a whole number of days, 0-10", error_code="INVALID_PARAMS", http_status=400)
+        v = merged_f["option_spread_ticks"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 100:
+            raise AppError("option_spread_ticks must be a whole number of ticks, 0-100", error_code="INVALID_PARAMS", http_status=400)
         cur["fno"] = merged_f
     kv_put(db, KEY, cur)
     return get_settings(db)

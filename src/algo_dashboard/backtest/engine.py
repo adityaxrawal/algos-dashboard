@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from datetime import date, time, timedelta
+from decimal import Decimal
 from typing import Protocol
 
 import numpy as np
@@ -60,6 +61,8 @@ class PendingOrder:
     instrument: Instrument
     bars_held: int = 0
     ref_price: float = 0.0  # fill price before slippage/spread, set when the order fills
+    from_strategy: bool = False  # sent by the strategy (may be refused); engine-forced closes are never refused
+    group_size: int = 0  # legs in this order's leg group when it was queued (0 = not a leg)
 
 
 def _bump_day(skip_log: dict[str, dict[str, int]], ts, reason: str, count: int = 1) -> None:
@@ -186,11 +189,17 @@ class BacktestEngine:
         short_option_margin_pct: float = 0.15,
         expiry_exit_days: int = 1,
         index_expiry_exit_days: int = 0,
+        settlement_closes: dict[str, dict[date, float]] | None = None,
+        option_spread_ticks: float | None = None,
     ) -> None:
         self.allow_short_options = allow_short_options
         self.short_option_margin_pct = float(short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
         self.index_expiry_exit_days = int(index_expiry_exit_days)
+        # underlying -> {expiry date -> NSE official closing index value} (QS-DATA-07); index F&O settles against it
+        self.settlement_closes = {k.upper(): v for k, v in (settlement_closes or {}).items()}
+        # QS-STR-08: options pay half this bid-ask spread (in ticks) per fill INSTEAD of % slippage; None = % slippage
+        self.option_spread_ticks = None if option_spread_ticks is None else float(option_spread_ticks)
         self._brackets: dict[str, dict[str, float]] = {}  # symbol -> {stop, target, trail, anchor} (Super Order emulation)
         self._has_fno = any(i.expiry is not None for i in instruments.values())
         self._margin_override: dict[str, float] = {}  # short options: margin rate on the PREMIUM that equals pct x spot
@@ -378,7 +387,8 @@ class BacktestEngine:
                 self._enforce_intraday_squareoff(ts, data, present_bars, last_prices)
             if self.enforce_max_hold:
                 self._enforce_max_hold(ts, data, present_bars, last_prices)
-            self._enforce_expiry(ts, data, present_bars, last_prices)
+            day_end = bar_i + 1 >= len(timeline) or timeline[bar_i + 1].date() != ts.date()
+            self._enforce_expiry(ts, data, present_bars, last_prices, day_end=day_end)
 
             visible_prices = (
                 {s: p for s, p in last_prices.items() if s in allowed}
@@ -390,10 +400,17 @@ class BacktestEngine:
                 daily_view = _daily_for(cached_daily_date, allowed)
             ctx = self._context(ts, _prefixes(allowed), visible_prices, bench_view, daily_view)
             intents = strategy.on_bar(ctx) or []
+            groups: dict[str, list[OrderIntent]] = {}
             for intent in intents:
                 if allowed is not None and intent.symbol not in allowed:
                     continue
-                self._queue(intent, ts, visible_prices.get(intent.symbol, 0.0))
+                group = _leg_group(intent)
+                if group:
+                    groups.setdefault(group, []).append(intent)
+                else:
+                    self._queue(intent, ts, visible_prices.get(intent.symbol, 0.0))
+            for legs in groups.values():
+                self._queue_group(legs, ts, visible_prices)
 
             equity_curve.append((ts, self._equity(last_prices)))
             invested_curve.append((ts, self._invested_capital()))
@@ -566,9 +583,53 @@ class BacktestEngine:
                 return self._margin_override[sym], False
             spot = self._spot_at(sym, ts)
             if spot and price > 0:
-                return self.short_option_margin_pct * spot / price, prev_qty == 0
+                return self._short_option_unit_margin(sym, intent.quantity, spot) / price, prev_qty == 0
             return inst.margin_pct, prev_qty == 0
         return self._margin_override.get(sym, inst.margin_pct), False
+
+    def _hedge_for(self, sym: str, short_qty: int, skip_long: str | None = None, long_qty_change: int = 0) -> tuple[int, float]:
+        """(units of `sym`'s short covered, widest strike gap) by LONG options of the same underlying, expiry and type
+        already held (QS-STR-09). Longs already covering other shorts of that group are not counted twice.
+        `skip_long`/`long_qty_change` evaluate the book as if that long's quantity changed by the given amount."""
+        me = parse_contract_symbol(sym)
+        if me is None or me["kind"] != "OPT":
+            return 0, 0.0
+        longs, other_shorts, width = 0, 0, 0.0
+        for other, p in self.positions.items():
+            o = parse_contract_symbol(other)
+            if other == sym or o is None or o["kind"] != "OPT" or (o["underlying"], o["expiry"], o["option_type"]) != (me["underlying"], me["expiry"], me["option_type"]):
+                continue
+            qty = p.quantity + (long_qty_change if other == skip_long else 0)
+            if qty > 0:
+                longs += qty
+                width = max(width, abs(float(o["strike"]) - float(me["strike"])))
+            elif qty < 0:
+                other_shorts += -qty
+        return max(0, min(short_qty, longs - other_shorts)), width
+
+    def _short_option_unit_margin(self, sym: str, short_qty: int, spot: float, **book_change) -> float:
+        """Margin per unit of a short option: `short_option_margin_pct` x spot for the naked part; for the part covered by a
+        long option (entered FIRST) the spread's worst case, the strike gap, if that is smaller."""
+        naked = self.short_option_margin_pct * spot
+        if short_qty <= 0:
+            return naked
+        covered, width = self._hedge_for(sym, short_qty, **book_change)
+        return (covered * min(width, naked) + (short_qty - covered) * naked) / short_qty
+
+    def _rerate_shorts_after_long_change(self, long_sym: str, qty_change: int, ts: pd.Timestamp) -> dict[str, float]:
+        """New margin rates for open shorts whose cover changes when `long_sym` changes by `qty_change` units; only
+        increases are returned (a later hedge never lowers an existing short's margin)."""
+        out: dict[str, float] = {}
+        for other, p in self.positions.items():
+            if other == long_sym or p.quantity >= 0 or other not in self._margin_override or p.avg_price <= 0:
+                continue
+            spot = self._spot_at(other, ts)
+            if not spot:
+                continue
+            rate = self._short_option_unit_margin(other, -p.quantity, spot, skip_long=long_sym, long_qty_change=qty_change) / p.avg_price
+            if rate > self._margin_override[other] + 1e-12:
+                out[other] = rate
+        return out
 
     def _note_short_option_entry(self, sym: str, inst: Instrument, rate: float) -> None:
         self._margin_override[sym] = rate
@@ -590,11 +651,15 @@ class BacktestEngine:
             d = self.calendar.prev_trading_day(d) if self.calendar is not None else d - timedelta(days=1)
         return d
 
-    def _enforce_expiry(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int], last_prices: dict[str, float]) -> None:
-        """Index F&O cash-settles at the last bar of expiry day; stock F&O is closed `expiry_exit_days` trading days
-        before expiry (no physical settlement is modelled — it is counted as `physical_settlement_avoided`)."""
+    def _enforce_expiry(self, ts: pd.Timestamp, data: dict[str, pd.DataFrame], present_bars: dict[str, int], last_prices: dict[str, float],
+                        day_end: bool = False) -> None:
+        """Index F&O cash-settles at the run's last bar of expiry day (`day_end`, across ALL symbols: a contract whose own
+        bars stop early, e.g. one that drifted out of Dhan's ATM window, still exists until the close); stock F&O is closed
+        `expiry_exit_days` trading days before expiry (no physical settlement is modelled — counted as
+        `physical_settlement_avoided`)."""
         today = ts.date()
-        for sym, pos in list(self.positions.items()):
+        # shorts first: a hedge settling before the short it covers would leave that short naked for an instant
+        for sym, pos in sorted(self.positions.items(), key=lambda kv: kv[1].quantity):
             inst = self.instruments.get(sym)
             if not pos.is_open or inst is None or inst.expiry is None:
                 continue
@@ -602,10 +667,9 @@ class BacktestEngine:
             days = self.index_expiry_exit_days if is_index else self.expiry_exit_days
             row = present_bars.get(sym)
             if is_index and days == 0:
-                last_bar = row is not None and (row + 1 >= len(data[sym]) or data[sym].index[row + 1].date() != today)
-                due = today > inst.expiry or (today == inst.expiry and last_bar)
-                reason = "expiry settlement"
-                price = float(data[sym]["close"].iloc[row]) if row is not None else last_prices.get(sym)
+                if today > inst.expiry or (today == inst.expiry and day_end):
+                    self._settle_at_expiry(sym, pos, inst, ts, last_prices)
+                continue
             else:
                 due = today >= self._exit_date(inst.expiry, days)
                 reason = "expiry exit"
@@ -623,6 +687,48 @@ class BacktestEngine:
             self._diagnostics["expiry_forced_close"] = self._diagnostics.get("expiry_forced_close", 0) + 1
             if not is_index:
                 self._diagnostics["physical_settlement_avoided"] = self._diagnostics.get("physical_settlement_avoided", 0) + 1
+
+    def _settlement_price(self, sym: str, inst: Instrument, ts: pd.Timestamp, last_prices: dict[str, float]) -> float | None:
+        """Final settlement price of an index contract: intrinsic value (options) or the index value (futures) against
+        NSE's official close on expiry day; Dhan's spot on the contract's last bar if that close is missing; the
+        contract's own last price only when neither exists (each fallback is counted)."""
+        assert inst.expiry is not None
+        underlying_value: float | None = self.settlement_closes.get((inst.underlying or "").upper(), {}).get(inst.expiry)
+        if underlying_value is not None:
+            self._bump_skip("expiry_settled_official_close", ts)
+        else:
+            underlying_value = self._spot_at(sym, ts)
+            if underlying_value is not None:
+                self._bump_skip("expiry_settled_on_spot", ts)
+        info = parse_contract_symbol(sym)
+        if underlying_value is None or (info is None and not inst.instrument_type.upper().startswith("FUT")):
+            self._bump_skip("expiry_settled_on_last_price", ts)
+            return last_prices.get(sym)
+        s_val = Decimal(str(underlying_value))
+        if info is None or info["kind"] == "FUT":
+            return float(s_val)
+        k_val = Decimal(str(info["strike"]))
+        intrinsic = s_val - k_val if info["option_type"] == "CE" else k_val - s_val
+        return float(max(intrinsic, Decimal(0)))
+
+    def _settle_at_expiry(self, sym: str, pos: Position, inst: Instrument, ts: pd.Timestamp, last_prices: dict[str, float]) -> None:
+        """Cash-settle an index contract at expiry: no order, no slippage; charges per `CostModel.settlement_cost_decimal`."""
+        assert inst.expiry is not None
+        frame = self._data.get(sym)
+        if frame is not None and not bool((frame.index.date == inst.expiry).any()):
+            self._bump_skip("expiry_day_bars_missing", ts)  # QS-DATA-04: a data gap, not a reason to skip settlement
+        price = self._settlement_price(sym, inst, ts, last_prices)
+        if price is None:
+            return
+        intent = OrderIntent(
+            symbol=sym, side=Side.SELL if pos.quantity > 0 else Side.BUY, quantity=abs(pos.quantity),
+            order_type=OrderType.MARKET, product=pos.product, tag=pos.tag or "expiry", reason="expiry settlement",
+        )
+        order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst, ref_price=price)
+        costs = self.costs.settlement_cost_decimal(price, abs(pos.quantity), is_long=pos.quantity > 0, instrument_type=inst.instrument_type)
+        self._apply_fill(order, price, ts, cost_breakdown={k: float(v) for k, v in costs.items()})
+        self.pending = [o for o in self.pending if o.intent.symbol != sym]
+        self._diagnostics["expiry_forced_close"] = self._diagnostics.get("expiry_forced_close", 0) + 1
 
     # ---- bracket (Super Order) emulation -----------------------------------------------------------------------------
 
@@ -877,8 +983,25 @@ class BacktestEngine:
             self._bump_skip("rejected_risk", ts)
             self.order_log.append(_order_row(ts, intent, "rejected", reason))
             return
-        self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst))
+        self.pending.append(PendingOrder(intent=intent, emitted_at=ts, instrument=inst, from_strategy=True))
         self.order_log.append(_order_row(ts, intent, "queued", ""))
+
+    def _queue_group(self, legs: list[OrderIntent], ts: pd.Timestamp, prices: dict[str, float]) -> None:
+        """QS-STR-06: a leg group is queued whole or not at all. Buy legs (the hedges) go first, so they also fill first."""
+        legs = sorted(legs, key=lambda i: 0 if i.side == Side.BUY else 1)
+        mark = len(self.pending)
+        for i, leg in enumerate(legs):
+            self._queue(leg, ts, prices.get(leg.symbol, 0.0))
+            if len(self.pending) != mark + i + 1:  # this leg was refused: withdraw the ones already queued
+                for queued in self.pending[mark:]:
+                    self.order_log.append(_order_row(ts, queued.intent, "cancelled", f"leg group {_leg_group(leg)}: another leg was refused"))
+                del self.pending[mark:]
+                for later in legs[i + 1:]:
+                    self.order_log.append(_order_row(ts, later, "cancelled", f"leg group {_leg_group(leg)}: another leg was refused"))
+                self._bump_skip("multileg_rejected", ts)
+                return
+        for queued in self.pending[mark:]:
+            queued.group_size = len(legs)
 
     def _risk_approve(self, intent: OrderIntent, ts: pd.Timestamp, ref_price: float, lot_size: int) -> str | None:
         if self.risk is None:
@@ -905,7 +1028,8 @@ class BacktestEngine:
                 return 1
             return 2
 
-        ordered = sorted(self.pending, key=_priority)
+        grouped = [o for o in self.pending if _leg_group(o.intent)]
+        ordered = sorted([o for o in self.pending if not _leg_group(o.intent)], key=_priority)
         still: list[PendingOrder] = []
         closed_this_bar: set[str] = set()
         for order in ordered:
@@ -948,7 +1072,69 @@ class BacktestEngine:
                 self.order_log.append(_order_row(ts, order.intent, "expired", ""))
             else:
                 still.append(order)
+        by_group: dict[str, list[PendingOrder]] = {}
+        for order in grouped:
+            by_group.setdefault(_leg_group(order.intent), []).append(order)
+        for legs in by_group.values():
+            still.extend(self._resolve_group(legs, ts, data, present_bars))
         self.pending = still
+
+    def _resolve_group(self, legs: list[PendingOrder], ts: pd.Timestamp, data: dict[str, pd.DataFrame],
+                       present_bars: dict[str, int] | None) -> list[PendingOrder]:
+        """Fill every leg on this bar or none; a leg refused while filling unwinds the legs already filled (same bar)."""
+        bars: dict[int, pd.Series] = {}
+        for i, order in enumerate(legs):
+            sym = order.intent.symbol
+            if present_bars is not None:
+                row = present_bars.get(sym)
+                if row is not None:
+                    bars[i] = data[sym].iloc[row]
+            elif ts in data[sym].index:
+                bars[i] = data[sym].loc[ts]
+        for order in legs:
+            order.bars_held += 1
+        group = _leg_group(legs[0].intent)
+        if len(legs) != legs[0].group_size:  # a forced close dropped a leg: never fill the rest of the group alone
+            for order in legs:
+                self.order_log.append(_order_row(ts, order.intent, "cancelled", f"leg group {group}: a leg was withdrawn"))
+            self._bump_skip("multileg_rejected", ts)
+            return []
+        expired = legs[0].bars_held > self.order_ttl_bars + self.fill.latency_bars
+        prices: list[float] = []
+        if len(bars) == len(legs) and legs[0].bars_held > self.fill.latency_bars:
+            for i, order in enumerate(legs):
+                want = order.intent.quantity
+                price = self._try_fill(order, bars[i], ts)
+                if price is None or not self._cap_participation(order, bars[i], ts) or order.intent.quantity != want:
+                    order.intent = replace(order.intent, quantity=want)
+                    prices = []
+                    break
+                prices.append(price)
+        if not prices:
+            if expired:
+                for order in legs:
+                    self.order_log.append(_order_row(ts, order.intent, "expired", f"leg group {group}: not every leg could fill on one bar"))
+                return []
+            return legs
+        done: list[tuple[PendingOrder, int]] = []
+        for i, (order, price) in enumerate(zip(legs, prices, strict=True)):
+            if self._apply_fill(order, price, ts):
+                done.append((order, i))
+                continue
+            for filled, j in reversed(done):  # unwind: trade each filled leg back at this bar
+                back = OrderIntent(symbol=filled.intent.symbol, side=Side.SELL if filled.intent.side == Side.BUY else Side.BUY,
+                                   quantity=filled.intent.quantity, order_type=OrderType.MARKET, product=filled.intent.product,
+                                   tag=filled.intent.tag, reason=f"leg group {group} unwound", meta=dict(filled.intent.meta or {}))
+                unwind = PendingOrder(intent=back, emitted_at=ts, instrument=filled.instrument)
+                bar = bars[j]
+                fill_price = self._try_fill(unwind, pd.Series({"open": float(bar["close"]) if self.fill.fill_price == "close" else float(bar["open"]),
+                                                               "high": float(bar["high"]), "low": float(bar["low"]), "close": float(bar["close"])}), ts)
+                self._apply_fill(unwind, fill_price if fill_price is not None else float(bar["open"]), ts)
+            for later in legs[i + 1:]:
+                self.order_log.append(_order_row(ts, later.intent, "cancelled", f"leg group {group}: another leg was refused"))
+            self._bump_skip("multileg_unwound", ts)
+            break
+        return []
 
     def _extra_slip_pct(self, symbol: str, bar: pd.Series) -> float:
         """Half-spread + vol-scaled slippage (prior 20 bars only, so never uses the fill bar's range)."""
@@ -981,6 +1167,8 @@ class BacktestEngine:
 
     def _slip(self, order: PendingOrder, ref: float, side: str, tick: float, extra: float) -> float:
         order.ref_price = float(ref)
+        if self.option_spread_ticks is not None and order.instrument.instrument_type.upper().startswith("OPT"):
+            return self.costs.half_spread_price(ref, side, spread_ticks=self.option_spread_ticks, tick_size=tick)
         return self.costs.slippage_price(ref, side, tick_size=tick, extra_pct=extra)
 
     def _try_fill(self, order: PendingOrder, bar: pd.Series, ts: pd.Timestamp) -> float | None:
@@ -1027,7 +1215,8 @@ class BacktestEngine:
             return self._slip(order, raw, side.value, tick, extra)
         return None
 
-    def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp) -> None:
+    def _apply_fill(self, order: PendingOrder, price: float, ts: pd.Timestamp, cost_breakdown: dict[str, float] | None = None) -> bool:
+        """Apply one fill; False when it was refused (capital/margin) and nothing changed."""
         intent = order.intent
         sym = intent.symbol
         inst = order.instrument
@@ -1036,9 +1225,10 @@ class BacktestEngine:
 
         dp_key = (ts.date(), sym)
         charge_dp = (not inst.is_deriv) and intent.product.value == "CNC" and intent.side == Side.SELL and (dp_key not in self._dp_charged)
-        cost_breakdown = self.costs.fill_cost(
-            price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type, charge_dp=charge_dp
-        )
+        if cost_breakdown is None:
+            cost_breakdown = self.costs.fill_cost(
+                price, qty, intent.side.value, intent.product, inst.segment, inst.instrument_type, charge_dp=charge_dp
+            )
         if charge_dp and cost_breakdown.get("dp_charge", 0.0) > 0:
             self._dp_charged.add(dp_key)
         total_cost = sum(cost_breakdown.values())
@@ -1061,11 +1251,13 @@ class BacktestEngine:
                 self._bump_skip("rejected_margin", ts)
                 self._rejected_count += 1
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
-                return
+                return False
             self.cash += acc.cash_delta
             self._register_bracket(sym, intent, acc.new_avg_price, acc.new_qty, ts)
             if opens_short_option:
                 self._note_short_option_entry(sym, inst, margin_rate)
+                if self._hedge_for(sym, qty)[0]:
+                    self._bump_skip("hedged_short_option_entries", ts)
             if prev_qty == 0:
                 self._hold_bars[sym] = 0
                 self._hold_last_date.pop(sym, None)
@@ -1098,9 +1290,25 @@ class BacktestEngine:
             # so an underfunded flip is rejected atomically (no negative cash).
             if acc.reversed_side and self.cash + acc.cash_delta < 0:
                 self.order_log.append(_order_row(ts, intent, "rejected", "insufficient capital"))
-                return
+                return False
+            # QS-STR-09: selling a long option that covers a short moves that short back towards naked margin
+            rerate: dict[str, float] = {}
+            extra_margin = 0.0
+            if prev_qty > 0 and inst.instrument_type.upper().startswith("OPT"):
+                rerate = self._rerate_shorts_after_long_change(sym, -acc.closed_qty, ts)
+                extra_margin = sum(abs(self.positions[s].quantity) * self.positions[s].avg_price * (r - self._margin_override[s])
+                                   for s, r in rerate.items())
+                if extra_margin and order.from_strategy and self.cash + acc.cash_delta < extra_margin:
+                    self._bump_skip("rejected_margin", ts)
+                    self._rejected_count += 1
+                    self.order_log.append(_order_row(ts, intent, "rejected", "closing this hedge needs more margin for the short it covers"))
+                    return False
             avg = pos.avg_price
-            self.cash += acc.cash_delta
+            self.cash += acc.cash_delta - extra_margin
+            for s_sym, r in rerate.items():
+                self._margin_override[s_sym] = r
+            if extra_margin and not order.from_strategy:
+                self._bump_skip("hedge_closed_before_short", ts)
 
             key = (sym, pos.tag)
             entry = self._open_trades.get(key)
@@ -1187,10 +1395,16 @@ class BacktestEngine:
                 **meta_cols,
             }
         )
+        return True
 
     def _force_close(self, ts: pd.Timestamp, last_prices: dict[str, float]) -> None:
         for sym, pos in list(self.positions.items()):
             if not pos.is_open or sym not in last_prices:
+                continue
+            inst = self.instruments[sym]
+            if (inst.expiry is not None and inst.expiry <= ts.date() and inst.instrument_type.upper().endswith("IDX")
+                    and self.index_expiry_exit_days == 0):
+                self._settle_at_expiry(sym, pos, inst, ts, last_prices)  # data ends on/after expiry day: settle, don't trade
                 continue
             price = last_prices[sym]
             intent = OrderIntent(
@@ -1206,6 +1420,11 @@ class BacktestEngine:
             order = PendingOrder(intent=intent, emitted_at=ts, instrument=inst)
             fill_price = self._try_fill(order, pd.Series({"open": price, "high": price, "low": price, "close": price}), ts)
             self._apply_fill(order, fill_price if fill_price is not None else price, ts)
+
+
+def _leg_group(intent: OrderIntent) -> str:
+    """Leg-group id from `meta["leg_group"]` ('' = an ordinary single order)."""
+    return str((intent.meta or {}).get("leg_group") or "")
 
 
 def _meta_cols(meta: dict) -> dict:

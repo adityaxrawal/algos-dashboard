@@ -52,6 +52,12 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   `docs/reference/nifty500-corrections.csv` in step. Retire corrections `apply` lists as `stale`. Then
   `algod constituents-build nifty500 --from 2011-03-01`; resolve every `inferred` entry and `warnings` line it prints.
 - Before trusting F&O settlement: `algod index-close-check --from 2021-01-01`.
+- F&O reference data (M19): `algod fo-reference-check --from 2021-12-01 --fetch --expiry-days` downloads the NSE F&O bhavcopies
+  (weekly + every candidate expiry day) and checks expiry rules and lot sizes against what settled; then
+  `algod fno-expiry-check --from 2021-12-01` (NSE settlement vs official close) and, with `--dhan`, Dhan's expiry-day option bars
+  (cached for backtests). Re-run after each NSE lot or expiry change.
+- Option spread (QS-STR-08, needs a trading day, 09:30–15:15 IST): `algod option-spreads --samples 20 --interval 60`
+  (~25 min, NIFTY + BANKNIFTY, ATM±5); set Settings → F&O "option spread (ticks)" from the report's median at ATM±2.
 
 ## Going live (first time, and for every new strategy)
 

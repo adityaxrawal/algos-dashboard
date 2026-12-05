@@ -37,7 +37,9 @@ def get_code_git_hash(repo_dir: Path | None = None) -> str:
         return "unknown"
 
 
-def compute_data_version_hash(data: dict[str, pd.DataFrame]) -> str:
+def compute_data_version_hash(data: dict[str, pd.DataFrame], settlement_closes: dict[str, dict] | None = None) -> str:
+    """Hash of the bars a run used. Index F&O settlement closes (QS-DATA-07) change results too, so they are included
+    when present; runs without them keep their earlier hash."""
     h = hashlib.sha256()
     for sym in sorted(data):
         df = data[sym]
@@ -50,6 +52,9 @@ def compute_data_version_hash(data: dict[str, pd.DataFrame]) -> str:
         close_sum = f"{float(df['close'].sum()):.6f}"
         vol_sum = f"{float(df['volume'].sum()):.2f}" if "volume" in df.columns else "0"
         h.update(f":{len(df)}:{first_ts}:{last_ts}:{close_sum}:{vol_sum};".encode())
+    for underlying in sorted(settlement_closes or {}):
+        closes = settlement_closes[underlying]  # type: ignore[index]
+        h.update(f"settle:{underlying}:" .encode() + ";".join(f"{d}={closes[d]:.4f}" for d in sorted(closes)).encode())
     return h.hexdigest()
 
 
@@ -124,6 +129,7 @@ def save_backtest_run(
     repo_dir: Path | None = None,
     metrics: dict[str, Any] | None = None,
     warnings: list[str] | None = None,
+    settlement_closes: dict[str, dict] | None = None,
 ) -> dict[str, Any]:
     """Persist immutable backtest artifacts (files + SQLite `backtest_runs` row).
 
@@ -133,7 +139,7 @@ def save_backtest_run(
     rid = run_id or f"bt-{strategy}-{uuid.uuid4().hex[:12]}"
     cfg_hash = compute_config_hash(config)
     git_hash = get_code_git_hash(repo_dir)
-    data_hash = compute_data_version_hash(data)
+    data_hash = compute_data_version_hash(data, settlement_closes)
 
     all_starts = [df.index[0] for df in data.values() if not df.empty]
     all_ends = [df.index[-1] for df in data.values() if not df.empty]

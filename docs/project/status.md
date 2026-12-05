@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-05 · branch `dev` · backend 797 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-05 · branch `feat/m19-fno-engine` · backend 857 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
 
 ## What exists
 
@@ -15,7 +15,8 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. O
 | M7 strategies one at a time | gate tooling built; needs real elapsed sessions |
 | M8–M15 platform-completeness track (sizing, research, data integrity, F&O backtests, portfolio limits + process isolation, Super Order/brackets, scaffold, notebooks, reports) | done and tested against the **fake Dhan only** for live paths; see roadmap |
 | M16 follow-ups · **M17 data extension** (NSE archives, point-in-time universe from constituents, official-close check, signal store, 2021–23 holidays) | done; NIFTY 500 change log reviewed 2011→ (see open item 7) |
-| **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — M19–M23 next, see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
+| **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
+| **M19 F&O engine correctness** (settlement at NSE's official close + exercise STT, option spread in ticks, delta on `ctx.contracts`, hedged-spread margin, atomic leg groups) | **done** end to end 2026-12-05: backtest, paper/live leg groups, real-data checks (item 8); open: measure the option spread — M20–M23 next |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
@@ -45,9 +46,10 @@ from secondary sources, flagged unverified.
    or ₹-minimum size, watching F9/F5, with the kill switch within reach.
 2. **Dhan data basis (verified live 2026-12-01).** Prices adjusted for splits/bonuses; daily volume raw (handled by M11); dividend adjustment untested. Re-verify if Dhan changes its history API.
 3. **Cost rates.** Equity brokerage/STT/stamp/SEBI/GST/exchange charge and DP charge verified against dhan.co/pricing
-   (2026-12-01). **Unverified:** F&O exchange charges (now **modelled at the secondary-source 1.83 / 35.53 per lakh** from 1 Mar 2026,
-   adopted on the owner's decision; primary circular unread), F&O STT (0.05 % / 0.15 % from 1 Apr 2026) and physical-delivery brokerage — NSE PDFs were
-   unreadable. Reconcile against a real contract note (F8 → Advanced).
+   (2026-12-01). F&O verified 2026-12-05 against NSE circulars: exchange charges NSE/FA/73061 (futures ₹182.99, options ₹3,552.99 per crore
+   from 1 Mar 2026), STT NSE/FATAX/73524 (futures 0.05 %, option sale 0.15 %, exercise 0.15 % of intrinsic); Dhan's ₹20 on expired/exercised
+   options. Today's rates apply to all history (owner decision). **Unverified:** F&O stamp duty (secondary source only) and physical-delivery
+   brokerage. Reconcile against a real contract note (F8 → Advanced).
 4. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
 5. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright and pytest (advisory
    pip-audit/npm-audit). `tests/` and `docs/` are tracked since 2026-12-01.
@@ -114,6 +116,24 @@ from secondary sources, flagged unverified.
      where NSE moved < 15 %): 192 → 3, the 3 being real undetectable bonuses/rights where Dhan is right. Moves
      > 50 % within a year of membership are all real (YESBANK 2020, DHFL 2018, Jet Airways 2019, ...).
    - Idempotent (a second run changes nothing); originals kept in `data/backups/daily-2026-12-04/`.
+
+8. **M19 F&O engine — done end to end (2026-12-05).** Verified on real data, and what stays open:
+   - **Settlement** at NSE's official close: equal to NSE's own final settlement price on every NIFTY (262) and BANKNIFTY (180) expiry
+     Dec 2021–Dec 2026 (`algod fno-expiry-check`). Settles on the run's last bar of expiry day, shorts first (a strike that left Dhan's
+     window no longer settles early — found on real data). End-to-end probe on cached Dhan options, 8 expiries 2022–2026 incl. the
+     Jan 2025 lot steps and the Muhurat-shifted 20 Oct 2025: every settlement at intrinsic at 15:29, lots per contract, hedged entry counted.
+   - **Dhan expiry-day data** (NIFTY, expiry day + day before, ATM±2 CE/PE, 1-min, 262 expiries, cached for backtests): no missing
+     series, no early end, every series on expiry day is the expiring contract (2,756 closes vs intrinsic: median ₹0.05). Dhan adds up to
+     10 bars stamped 15:30–15:39: **dropped** from contract bars (owner decision 2026-12-05; raw cache keeps them). Near the close
+     Dhan's `spot` already shows the official close, not the live index — don't use `spot` after ~15:25 as a live level.
+   - **Reference data**: NIFTY/BANKNIFTY expiry rules match every settled expiry; lot sizes keyed by contract expiry, verified from NSE
+     circulars FAOP/47854, 56233, 61415, 64625 and the bhavcopy (migrations 18–19). FINNIFTY, MIDCPNIFTY, stocks, and anything before
+     Apr 2021 (lots) / Dec 2021 (rules) stay unverified seeds. A far quarterly traded before its mid-life lot switch gets the later lot.
+   - **Leg groups** all-or-none in backtest, paper and live (pre-check incl. Dhan `/margincalculator/multi`, BUY legs first,
+     cancel-and-unwind, alerts) — tested against the paper broker and the fake Dhan only; no real order has been sent (item 1).
+   - **Open — option spread:** default 2 ticks is still unmeasured. Run `algod option-spreads` on a trading day (runbook) and set the
+     default from the ATM±2 median.
+   - **Approximations kept:** hedged margin is the strike-gap worst case, not SPAN; F&O stamp duty secondary-sourced (item 3).
 
 ## Known caveats
 

@@ -126,6 +126,15 @@ def test_instruments_carry_expiry_lot_size_and_unverified_warnings(env):
     assert any("lot size" in w.lower() and "TESTIDX" in w for w in svc.instruments_warnings(res2, lot_ref=ref))
 
 
+def test_a_contracts_lot_follows_its_expiry_not_its_first_bar(env):
+    """NSE revises lots by contract: on 18 Mar 2025 the 20 Mar weekly still had the old lot while later expiries had the new one
+    (e.g. NIFTY Nov 2024: Dec weeklies at 25, Jan 2025 contracts at 75). `effective_from` is the FIRST EXPIRY on the new lot."""
+    svc, _, ref = env
+    ref.set_lot_size("TESTIDX", "2025-03-19", 75, verified=True)  # contracts expiring from 19 Mar 2025 on: 75
+    insts = svc.instruments(_opts(svc), lot_ref=ref)
+    assert insts[format_option_symbol("TESTIDX", date(2025, 3, 20), 25_000, "CE")].lot_size == 75  # first bar 18 Mar, expiry 20 Mar
+
+
 def test_stock_options_use_the_stock_instrument_type(env):
     svc, _, ref = env
     ref.set_lot_size("RELIANCE", "2000-01-01", 500)
@@ -149,3 +158,27 @@ def test_near_month_series_is_split_into_contracts_at_each_expiry(env):
     insts = svc.instruments(res, lot_ref=ref)
     assert insts[mar].instrument_type == "FUTIDX" and insts[mar].expiry == date(2025, 3, 27) and insts[mar].lot_size == 50
     assert insts[mar].margin_pct == pytest.approx(0.12)  # default futures margin; the engine/service overrides from Settings
+
+
+class _AfterClose(FakeRolling):
+    """Dhan's expired-option series carry bars stamped 15:30-15:39 IST; NSE index F&O stops at 15:30."""
+
+    def rolling_option(self, security_id, exchange_segment, instrument, from_date, to_date, **kw):
+        d = date.fromisoformat(from_date)
+        stamps = [datetime(d.year, d.month, d.day, 15, m, tzinfo=IST) for m in (27, 28, 29, 30, 35, 39)]
+        n = len(stamps)
+        leg = {"open": [10.0] * n, "high": [11.0] * n, "low": [9.0] * n, "close": [10.0] * n, "volume": [100.0] * n, "oi": [1.0] * n,
+               "iv": [14.0] * n, "spot": [25_000.0] * n, "strike": [25_000.0] * n, "timestamp": [float(int(s.timestamp())) for s in stamps]}
+        call = kw.get("drv_option_type", "CALL") == "CALL"
+        return {"data": {"ce": leg if call else None, "pe": None if call else leg}}
+
+
+def test_option_bars_after_the_session_close_are_dropped_but_kept_in_the_cache(tmp_path):
+    ref = FnoReference(Database(tmp_path / "algo.db"))
+    ref.set_expiry_rule("TESTIDX", "weekly", "2000-01-01", 3, verified=True)
+    svc = FnoDataService(_AfterClose(), tmp_path / "cache", ref)
+    res = _opts(svc, offsets=[0], types=["CE"], interval=1)
+    frame = next(iter(res.frames.values()))
+    assert [t.strftime("%H:%M") for t in frame.index] == ["15:27", "15:28", "15:29"]  # owner decision 2026-12-05
+    cached = pd.read_parquet(next((tmp_path / "cache" / "fno").glob("*.parquet")))
+    assert len(cached) == 6  # the raw cache keeps what Dhan sent: the cut is reversible

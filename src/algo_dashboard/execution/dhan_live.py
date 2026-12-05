@@ -366,6 +366,8 @@ class DhanBroker(Broker):
         Risk-reducing orders are never blocked; if the calculator cannot be reached the ENTRY is refused (fail closed)."""
         if self._margin is None or segment != "NSE_FNO":
             return None
+        if (intent.meta or {}).get("margin_prechecked"):
+            return None  # a leg of a group whose whole basket passed `group_margin_check` (QS-STR-06)
         try:
             held = self.positions().get(intent.symbol, 0)
         except Exception:  # noqa: BLE001 - unknown position: treat as no position, so the check still runs
@@ -384,6 +386,27 @@ class DhanBroker(Broker):
         if m.insufficientBalance > 0:
             return (f"Insufficient margin: need ₹{m.totalMargin:,.0f}, available ₹{m.availableBalance:,.0f} "
                     f"(short by ₹{m.insufficientBalance:,.0f})")
+        return None
+
+    def group_margin_check(self, legs: list[OrderIntent], instruments: dict[str, Instrument], prices: dict[str, float]) -> str | None:
+        """Margin for a leg group as ONE basket (Dhan `/margincalculator/multi`, existing positions included, so a hedge
+        counts) against the account's available balance. Fails closed: if either call fails the group is refused."""
+        if self._margin is None:
+            return None
+        scrips = [{
+            "securityId": str(instruments[leg.symbol].security_id), "exchangeSegment": self._segment_for(instruments[leg.symbol]),
+            "transactionType": leg.side.value, "quantity": int(leg.quantity), "productType": leg.product.value,
+            "price": float(leg.limit_price or prices.get(leg.symbol, 0.0)), "triggerPrice": float(leg.stop_price or 0),
+        } for leg in legs]
+        try:
+            need = self._margin.margin_calculator_multi(scrips, include_position=True)
+            funds = self._margin.fund_limits()
+            available = float(funds.get("availabelBalance", funds.get("availableBalance")))  # Dhan's spelling first
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("group margin check failed: %s", exc)
+            return f"margin check unavailable ({exc}); group refused"
+        if need > available:
+            return f"Insufficient margin for the group: need ₹{need:,.0f}, available ₹{available:,.0f}"
         return None
 
     def cancel(self, order_id: str) -> bool:

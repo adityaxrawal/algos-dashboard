@@ -89,12 +89,18 @@ persists nothing), `research` (runs F12's job and saves its artifact) and `plot_
 
 ## F&O in paper and live (M16)
 
-A deployment with an `fno` block gives the strategy the **same** `ctx.contracts` as a backtest (`spot`, `chain`, `atm`, `nearest_expiry`) and the
+A deployment with an `fno` block gives the strategy the **same** `ctx.contracts` as a backtest (`spot`, `chain`, `atm`, `by_delta`, `nearest_expiry`; quotes carry `delta`) and the
 same contract symbols (`NIFTY-08DEC2026-25700-CE`), so a plugin needs no mode-specific code. Differences to know about:
 - Contracts come from the cached **Dhan NSE_FNO instrument master** (sync it in F3): real expiries/strikes, Dhan's lot size, tick and freeze quantity.
   Only the nearest `expiry_code` expiries and `offsets` strikes either side of at-the-money are tracked; the window follows spot, and a contract you hold
   is never dropped before it expires.
-- Contract bars carry `spot` always and `oi`/`iv` once Dhan's option-chain poll (1 request / 3 s, run by the feed) has the strike — treat `oi`/`iv` as optional.
+- Contract bars carry `spot` always and `oi`/`iv` once Dhan's option-chain poll (1 request / 3 s, run by the feed) has the strike — treat `oi`/`iv` as optional,
+  and `delta`/`by_delta` too (they need `iv`).
+- **Spreads:** give every leg the same `meta={"leg_group": "<id>"}`. The group is all-or-none, hedge (BUY) legs first, in every mode. Backtest:
+  filled on one bar, filled legs unwound if one is refused. Paper/live: every leg is checked first (working orders, short-option rules, risk, and the
+  basket's capital — paper cash, live Dhan's multi-order margin with the hedge counted); then legs go one at a time, and a leg that is refused, errors
+  or is not filled within the order wait is cancelled and the filled legs are closed at market, each step journalled and alerted. Buy the hedge
+  first anyway: only a short entered after its long gets the spread margin.
 - Opening a **short option** needs `allow_shorts`; paper reserves `short_option_margin_pct` of the underlying (the backtest's rule), live asks Dhan's margin
   calculator before each entry. Index options are closed `index_expiry_exit_days` trading days before expiry (0 = on expiry day at the square-off time);
   stock F&O is closed before expiry as always — nothing is ever left to settle.

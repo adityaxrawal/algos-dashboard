@@ -408,7 +408,7 @@ export interface SettingsResp {
     default_capital: string;
     default_slippage_bps: number;
     session: { entry_start: string; entry_end: string; square_off: string };
-    fno: { short_option_margin_pct: number; futures_margin_pct: number; expiry_exit_days: number; index_expiry_exit_days: number };
+    fno: { short_option_margin_pct: number; futures_margin_pct: number; expiry_exit_days: number; index_expiry_exit_days: number; option_spread_ticks: number };
     updated_at: string | null;
   };
   calendar: { timezone: string; upcoming_holidays: { date: string; name: string }[] };

@@ -88,7 +88,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 export PYTHONUNBUFFERED := 1
 
-.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-everything
+.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-fno data-everything
 
 ALGOD := .venv/bin/algod
 TODAY := $(shell date +%F)
@@ -111,6 +111,7 @@ data-help:
 	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
 	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
 	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
+	@echo "make data-fno         NSE F&O bhavcopies; expiry rules, lot sizes, settlement vs NSE (M19) ~10 min"
 	@echo "make data-everything  data-nse, data-dhan, data-releases one after another, then data-check"
 
 data-update:
@@ -174,5 +175,10 @@ data-check:
 	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY)' \
 	  2>&1 | tee data/reports/data-check-$(TODAY).txt
 	@echo "report: data/reports/data-check-$(TODAY).txt"
+
+data-fno:
+	@mkdir -p data/reports data/logs
+	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days 	    > data/reports/fo-reference-check-$(TODAY).json; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY)' 2>&1 | tee -a $(LOG)
+	@echo "reports: data/reports/fo-reference-check-$(TODAY).json (settled.nse_only / rules_only / settled_lots.mismatches must be empty)"
 
 data-everything: data-nse data-dhan data-releases data-check

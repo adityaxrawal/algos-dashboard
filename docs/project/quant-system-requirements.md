@@ -80,7 +80,7 @@ this conversation and must be confirmed against the code when the milestone star
 | QS-DATA-01 | Daily and 1-min OHLCV for equities and NIFTY from Dhan, cached | ✅ | M1; Dhan intraday = last 5 years, active instruments only |
 | QS-DATA-02 | Point-in-time universe (no survivorship) | ✅ | M17: NIFTY 500 membership is point-in-time from 2011 (`changes.csv` reviewed 2026-12-04, 2 conflicts open: BALKRISIND, MUNJALSHOW). Prices: the 689 past members Dhan lacks are built from NSE bhavcopy, adjusted for detected splits/bonuses/demergers (`algod nse-prices`); every member has daily bars. Limits: 1:4/1:5 bonuses and rights issues are not detectable from NSE prices, so those past members' series keep a ≤ 25 % step on such ex-dates; see status.md item 7(f) |
 | QS-DATA-03 | Corporate actions / adjusted prices | ✅ | Dhan prices adjusted; volume fixed in M11; dividend adjustment untested |
-| QS-DATA-04 | Expired NIFTY options 1-min with IV/OI/spot (ATM±10, weekly, Dec 2021→) | ✅ | M12 `/charts/rollingoption`; **expiry-day bars missing** for 2026-11-24 — gap check required |
+| QS-DATA-04 | Expired NIFTY options 1-min with IV/OI/spot (ATM±10, weekly, Dec 2021→) | ✅ | M12 `/charts/rollingoption`. M19: checked on real data — 262 NIFTY expiries (expiry day + day before, ATM±2, 1-min) cached; no missing series, every expiry-day series is the expiring contract; post-15:29 bars dropped (owner decision). Expiry rules and lot sizes verified against NSE (`fo-reference-check`) |
 | QS-DATA-05 | India VIX daily history | ✅ | M17: `fetch-history` IDX_I id 21 into the bar store (round-trip test); fetch command in the runbook |
 | QS-DATA-06 | NSE public archives: daily bhavcopy with **delivery %**, index constituent changes, F&O ban list, participant-wise OI, holiday calendar before 2024 | ✅ | M17: `data/nse_archives.py`, `data/constituents.py`; raw kept with SHA-256, `available_at` per row; holidays derived from the bhavcopy archive |
 | QS-DATA-07 | Official NIFTY closing index value for expiry settlement | ✅ | M17: NSE official close stored (`index_close`); `index-close-check` against real Dhan bars 2012-06→2026-12: NIFTY and BANKNIFTY 0 mismatches at 0.5 % (3,564 days). NSE has no index-close file for 12 trading days 2013–2016 (Dhan has them) |
@@ -107,11 +107,11 @@ this conversation and must be confirmed against the code when the milestone star
 | QS-STR-02 | Decision gates (max 3 per sleeve, pre-registered): cost hurdle (expected edge > k × round-trip cost), regime filter, liquidity | ❌ | Each gate counts as a tested parameter |
 | QS-STR-03 | Equity portfolio construction: top-N by combined forecast, equal risk (inverse volatility), per-name cap, sector cap, turnover limit, minimum position ₹25k (DP charge) | 🟡 | M8 sizing and M13 concentration cap exist; ranking-to-weights helper missing |
 | QS-STR-04 | Rebalance scheduling (e.g. weekly) with no-trade band to cut turnover | ❌ | |
-| QS-STR-05 | F&O structure selection from signals (no trade / future / defined-risk spread / condor), strikes by delta or offset | 🟡 | M12 leg resolver (ATM/offset/delta); delta not exposed in `ctx` *(re-verify)* |
-| QS-STR-06 | Atomic multi-leg entry: hedge leg first, all-or-none handling, unwind on partial fill | 🟡 | Multi-leg exists in backtest request; live basket semantics *(re-verify)* |
-| QS-STR-07 | Index expiry settled at intrinsic value against the official close, with exercise STT (0.15 % of intrinsic) | ❌ | Engine closes at the option's last bar *(re-verify)* |
-| QS-STR-08 | Option spread charged in ticks (bid-ask), not a % of premium | ❌ | 0.05 % slippage is unrealistic for cheap options |
-| QS-STR-09 | Margin for hedged spreads reflects the hedge benefit | 🟡 | Backtest uses % of notional; live uses Dhan margin calculator |
+| QS-STR-05 | F&O structure selection from signals (no trade / future / defined-risk spread / condor), strikes by delta or offset | 🟡 | M12 leg resolver (ATM/offset/delta); M19: `delta` on `ctx.contracts` quotes + `by_delta`. Structure selection itself is M22 |
+| QS-STR-06 | Atomic multi-leg entry: hedge leg first, all-or-none handling, unwind on partial fill | ✅ | M19: backtest all-or-none queue, BUY legs first, one-bar fill, unwind; paper/live pre-check every leg (live: Dhan multi-order margin), BUY first, cancel-and-unwind with alerts (fake Dhan + paper tested) |
+| QS-STR-07 | Index expiry settled at intrinsic value against the official close, with exercise STT (0.15 % of intrinsic) | ✅ | M19: intrinsic against NSE's official close (fallbacks counted), exercise STT on long ITM; golden test on the 27 Jun 2024 expiry |
+| QS-STR-08 | Option spread charged in ticks (bid-ask), not a % of premium | 🟡 | M19: `option_spread_ticks` (default 2, half paid per fill), UI + Settings. Default not yet measured: `algod option-spreads` on a trading day |
+| QS-STR-09 | Margin for hedged spreads reflects the hedge benefit | ✅ | M19 backtest: covered units tie up the strike gap (hedge entered first); selling the hedge re-margins the short. Live: Dhan margin calculator |
 | QS-STR-10 | Event calendar blocks (budget, RBI policy, elections, results season) usable as a gate | 🟡 | `data/events.py` exists; confirm content |
 
 ### 4.4 Risk (role: quant risk analyst)
@@ -260,7 +260,7 @@ M21 can run in parallel with M20 research but must be done before any strategy g
 ## 10. Open questions
 
 1. Does the Dhan NIFTY daily close match NSE's official closing value on expiry days? (QS-DATA-07)
-2. ~~Why are expiry-day option bars missing for 2026-11-24?~~ **Answered (M17):** 2026-11-24 was an NSE holiday (the archive logs it `no_session`), so that expiry moved to the previous trading day. Still to check in M19: other expiries for bars missing on real sessions. (QS-DATA-04)
+2. ~~Why are expiry-day option bars missing for 2026-11-24?~~ **Answered (M17):** 2026-11-24 was an NSE holiday (the archive logs it `no_session`), so that expiry moved to the previous trading day. Checked in M19: 262 NIFTY expiries since Dec 2021 have no missing series on real sessions (`fno-expiry-check --dhan`). (QS-DATA-04)
 3. Bias from missing delisted names: answered — 689 of 1,190 members since 2011 had no Dhan history; now built from NSE (QS-DATA-02)
 4. Dhan `algoId` and static-IP requirements for this account under the SEBI retail-algo framework. (QS-EXE-04)
 5. Tax treatment: delivery gains (capital gains) vs F&O (business income) — affects which sleeve is worth more after tax.

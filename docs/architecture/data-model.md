@@ -23,6 +23,8 @@ decimal TEXT where it crosses the API (capital, P&L snapshots, limits) and REAL 
 | 14–15 | `data_series` (created, then dropped) | removed alt-data store; kept in history (append-only) |
 | 16 | `nse_ingests` | one row per (NSE dataset, trade date): `status` ok / no_session / not_published / error, rows, raw-file SHA-256 (M17) |
 | 17 | `signal_versions` | signal registry: (signal id, version) → code hash, parameters, row count, date range (M17) |
+| 18 | `lot_sizes`, `expiry_rules` (data) | verified NIFTY/BANKNIFTY lot history keyed by **first contract expiry** and expiry rules (NSE circulars + F&O bhavcopies); never overwrites a verified row (M19) |
+| 19 | `lot_sizes` (data) | corrects 18's BANKNIFTY Jan 2025 step (the Jan monthly settled Thu 30 Jan at lot 15) (M19) |
 
 ## Key relations & rules
 

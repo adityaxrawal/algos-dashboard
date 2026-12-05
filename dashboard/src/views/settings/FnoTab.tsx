@@ -7,19 +7,21 @@ import { useTerminalStore } from "../../store/terminalStore";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** Rule weekday -1 = no expiries of this kind from that date (e.g. BANKNIFTY weeklies ended in Nov 2024). */
+const dayName = (w: number) => (w < 0 ? "none" : DAYS[w] ?? String(w));
 const Badge = ({ ok }: { ok: boolean }) => <span className={`badge ${ok ? "badge-pos" : "badge-neg"}`}>{ok ? "VERIFIED" : "UNVERIFIED"}</span>;
 
 function Margins() {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["v1", "settings"], queryFn: v1.settings });
-  const [f, setF] = useState({ short: "", fut: "", exit: "", idx: "" });
+  const [f, setF] = useState({ short: "", fut: "", exit: "", idx: "", spread: "" });
   useEffect(() => {
     const d = q.data?.defaults.fno;
-    if (d) setF({ short: String(d.short_option_margin_pct * 100), fut: String(d.futures_margin_pct * 100), exit: String(d.expiry_exit_days), idx: String(d.index_expiry_exit_days) });
+    if (d) setF({ short: String(d.short_option_margin_pct * 100), fut: String(d.futures_margin_pct * 100), exit: String(d.expiry_exit_days), idx: String(d.index_expiry_exit_days), spread: String(d.option_spread_ticks) });
   }, [q.data]);
   const save = useMutation({
-    mutationFn: () => v1.putSettings({ fno: { short_option_margin_pct: Number(f.short) / 100, futures_margin_pct: Number(f.fut) / 100, expiry_exit_days: Number(f.exit), index_expiry_exit_days: Number(f.idx) } }),
+    mutationFn: () => v1.putSettings({ fno: { short_option_margin_pct: Number(f.short) / 100, futures_margin_pct: Number(f.fut) / 100, expiry_exit_days: Number(f.exit), index_expiry_exit_days: Number(f.idx), option_spread_ticks: Number(f.spread) } }),
     onSuccess: (s) => { qc.setQueryData(["v1", "settings"], s); showToast("F&O defaults saved", "ok"); },
     onError: (e) => showToast(formatError(e), "err"),
   });
@@ -28,8 +30,8 @@ function Margins() {
       <div className="panel-head"><span>F&amp;O BACKTEST DEFAULTS</span></div>
       <div className="panel-body">
         <div className="mono muted u-fs-micro u-mb-6px">
-          Backtest margin is an APPROXIMATION, not Dhan's SPAN: short options tie up this % of the UNDERLYING's value, futures this % of notional; hedged spreads get no
-          benefit (margin is overstated for them). Live entries are checked against Dhan's real margin calculator instead.
+          Backtest margin is an APPROXIMATION, not Dhan's SPAN: short options tie up this % of the UNDERLYING's value, futures this % of notional. A short covered by a long option of
+          the same expiry and type bought FIRST ties up only the strike gap. Live entries are checked against Dhan's real margin calculator instead.
         </div>
         {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
         <fieldset disabled={!q.data} className="u-b-0 u-p-0 u-m-0">
@@ -38,6 +40,7 @@ function Margins() {
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("FUTURES MARGIN % OF NOTIONAL")}<input className="input" inputMode="decimal" value={f.fut} onChange={(e) => setF({ ...f, fut: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STOCK F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.exit} onChange={(e) => setF({ ...f, exit: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INDEX F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.idx} onChange={(e) => setF({ ...f, idx: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OPTION BID-ASK SPREAD, TICKS (half paid per fill)")}<input className="input" data-testid="m-spread" inputMode="numeric" value={f.spread} onChange={(e) => setF({ ...f, spread: e.target.value })} /></label>
         </div>
         </fieldset>
         <div className="u-mt-8px"><button className="btn btn-amber" data-testid="m-save" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE</button></div>
@@ -120,7 +123,7 @@ function Expiries() {
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("UNDERLYING (* = stocks)")}<input className="input" data-testid="exp-underlying" value={r.underlying} onChange={(e) => setR({ ...r, underlying: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("KIND")}<select className="select" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value })}><option>weekly</option><option>monthly</option></select></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("EFFECTIVE FROM")}<input className="input" type="date" value={r.effective_from} onChange={(e) => setR({ ...r, effective_from: e.target.value })} /></label>
-          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WEEKDAY")}<select className="select" value={r.weekday} onChange={(e) => setR({ ...r, weekday: e.target.value })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("WEEKDAY")}<select className="select" value={r.weekday} onChange={(e) => setR({ ...r, weekday: e.target.value })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}<option value={-1}>None (stops)</option></select></label>
           <label className="u-d-flex u-fd-row u-gap-6px u-ai-center"><input type="checkbox" checked={r.verified} onChange={(e) => setR({ ...r, verified: e.target.checked })} />{lbl("VERIFIED")}</label>
         </div>
         <div className="u-m-8px-0"><button className="btn btn-amber" data-testid="exp-save" disabled={!ok || put.isPending} onClick={() => put.mutate()}>SAVE RULE</button></div>
@@ -131,7 +134,7 @@ function Expiries() {
             <tbody>
               {q.data.items.map((x) => (
                 <tr key={x.underlying + x.kind + x.effective_from}><td className="mono">{x.underlying}</td><td className="mono">{x.kind}</td><td className="mono">{x.effective_from}</td>
-                  <td className="mono">{DAYS[x.weekday]}</td><td><Badge ok={x.verified} /></td>
+                  <td className="mono">{dayName(x.weekday)}</td><td><Badge ok={x.verified} /></td>
                   <td><button className="btn btn-xs btn-neg" onClick={() => { if (window.confirm("Delete this rule?")) del.mutate({ u: x.underlying, k: x.kind, d: x.effective_from }); }}>DEL</button></td></tr>
               ))}
             </tbody>
@@ -179,7 +182,7 @@ function DhanVerify() {
             {lots.changed.map((c) => <div key={c.symbol} className="neg">LOT CHANGED {c.symbol}: {c.was} → {c.now}</div>)}
             {lots.conflicts.length > 0 && <div className="neg">Mixed lot sizes (not changed): {lots.conflicts.join(", ")}</div>}
             <div>Expiry rules: {rules.confirmed.length} confirmed, {rules.unchanged.length} already verified</div>
-            {rules.changed.map((c) => <div key={c.underlying + c.kind} className="neg">WEEKDAY CHANGED {c.underlying} {c.kind}: {DAYS[c.was]} → {DAYS[c.now]}</div>)}
+            {rules.changed.map((c) => <div key={c.underlying + c.kind} className="neg">WEEKDAY CHANGED {c.underlying} {c.kind}: {dayName(c.was)} → {dayName(c.now)}</div>)}
             {rules.insufficient.map((c) => <div key={c.underlying + c.kind} className="muted">Not enough expiries to infer {c.underlying} {c.kind} ({c.distinct_dates})</div>)}
           </div>
         )}

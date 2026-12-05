@@ -156,20 +156,20 @@ def test_cagr_no_overflow_on_sub_day_curve():
     assert m.cagr_pct == 0.0  # sub-day span: CAGR not meaningful
 
 
-# ---- CR-09: options transaction charge is 0.03553% of premium -------------
+# ---- CR-09: options transaction charge is 0.0355299% of premium (NSE/FA/73061) --
 
 def test_options_txn_charge_matches_published_rate():
     costs = CostModel()
-    assert costs.txn_nse_options_pct == pytest.approx(0.0003553, rel=1e-9)
+    assert costs.txn_nse_options_pct == pytest.approx(0.000355299, rel=1e-9)
 
     breakdown = costs.fill_cost(
         price=100.0, quantity=75, side="SELL",
         product=ProductType.INTRADAY, segment=Segment.NSE_FNO, instrument_type="OPTIDX",
     )
     turnover = 100.0 * 75.0
-    # independent reference: NSE option transaction charge = 0.03553% of premium
+    # independent reference: NSE option transaction charge = ₹3,552.99/crore of premium (NSE/FA/73061)
     # (fill_cost rounds the breakdown to 4 decimals)
-    assert breakdown["transaction"] == pytest.approx(turnover * 0.0003553, rel=1e-4)
+    assert breakdown["transaction"] == pytest.approx(turnover * 0.000355299, rel=1e-4)
 
 
 def test_slippage_ticks_use_provided_tick_size():

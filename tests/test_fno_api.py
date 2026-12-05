@@ -9,7 +9,8 @@ from test_research_api import srv  # noqa: F401
 def test_lot_size_crud_and_seeds(srv):  # noqa: F811
     base = f"{srv.base}/api/v1/fno/lot-sizes"
     seeds = requests.get(base, params={"symbol": "nifty"}, timeout=10).json()["items"]
-    assert seeds and all(r["verified"] is False for r in seeds)
+    assert all(r["verified"] is False for r in seeds if r["effective_from"] == "2000-01-01")  # the seed stays flagged
+    assert any(r["verified"] and r["source"].startswith("NSE/FAOP") for r in seeds)       # M19 history from NSE circulars
     put = requests.put(base, json={"symbol": "nifty", "effective_from": "2024-11-20", "lot_size": 75, "verified": True, "note": "NSE circular"}, timeout=10)
     assert put.status_code == 200 and put.json()["lot_size"] == 75
     assert requests.put(base, json={"symbol": "x", "effective_from": "bad", "lot_size": 10}, timeout=10).status_code == 400

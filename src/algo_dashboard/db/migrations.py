@@ -553,6 +553,60 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        18,
+        "verified_index_fno_reference",
+        # M19: NIFTY / BANKNIFTY lot sizes (keyed by first expiry) from NSE circulars and F&O bhavcopies, and expiry rules
+        # checked against every settled expiry Dec 2021 - Dec 2026. Never overwrites a row someone already verified.
+        """
+        INSERT INTO lot_sizes (symbol, effective_from, lot_size, verified, source, note) VALUES
+            ('NIFTY', '2021-04-01', 75, 1, 'NSE/FAOP/47854', 'present lot 75 (circular 31 Mar 2021), contracts expiring before 29 Jul 2021'),
+            ('NIFTY', '2021-07-29', 50, 1, 'NSE/FAOP/47854', 'July 2021 monthly on, Aug 2021 weeklies on (July weeklies kept 75), bhavcopy-derived 50 Dec 2021-Apr 2024'),
+            ('NIFTY', '2024-04-26', 25, 1, 'NSE/FAOP/61415', 'every contract after the 25 Apr 2024 expiry, first weekly 2 May 2024'),
+            ('NIFTY', '2024-12-27', 75, 1, 'NSE/FAOP/64625 + nse-bhavcopy', 'last 25-lot weekly 19 Dec 2024, monthly 26 Dec 2024 kept 25, first 75-lot weekly 2 Jan 2025'),
+            ('NIFTY', '2025-01-30', 25, 1, 'NSE/FAOP/64625 + nse-bhavcopy', 'the 30 Jan 2025 monthly kept the old lot (25) to expiry'),
+            ('NIFTY', '2025-01-31', 75, 1, 'NSE/FAOP/64625 + nse-bhavcopy', 'first 75-lot monthly 27 Feb 2025'),
+            ('NIFTY', '2025-12-31', 65, 1, 'nse-bhavcopy', 'UDiFF NewBrdLotQty: 30 Dec 2025 last at 75, 6 Jan 2026 first at 65'),
+            ('BANKNIFTY', '2021-04-01', 25, 1, 'NSE/FAOP/47854', 'present lot 25, unchanged (circular 31 Mar 2021)'),
+            ('BANKNIFTY', '2023-07-27', 15, 1, 'NSE/FAOP/56233', 'July 2023 monthly on, Aug 2023 weeklies on (July weeklies kept 25)'),
+            ('BANKNIFTY', '2025-01-30', 30, 1, 'NSE/FAOP/64625 + nse-bhavcopy', '29 Jan 2025 monthly last at 15, 26 Feb 2025 first at 30'),
+            ('BANKNIFTY', '2025-06-27', 35, 1, 'nse-bhavcopy', 'UDiFF NewBrdLotQty: 26 Jun 2025 last at 30, 31 Jul 2025 first at 35'),
+            ('BANKNIFTY', '2025-12-31', 30, 1, 'nse-bhavcopy', 'UDiFF NewBrdLotQty: 30 Dec 2025 last at 35, 27 Jan 2026 first at 30')
+        ON CONFLICT(symbol, effective_from) DO UPDATE SET lot_size=excluded.lot_size, verified=1, source=excluded.source,
+            note=excluded.note WHERE lot_sizes.verified = 0;
+        INSERT INTO expiry_rules (underlying, kind, effective_from, weekday, verified, source) VALUES
+            ('NIFTY', 'weekly', '2021-12-01', 3, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('NIFTY', 'weekly', '2025-09-01', 1, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('NIFTY', 'monthly', '2000-01-01', 3, 0, 'unchecked before Dec 2021'),
+            ('NIFTY', 'monthly', '2021-12-01', 3, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('NIFTY', 'monthly', '2025-09-01', 1, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('BANKNIFTY', 'weekly', '2000-01-01', 3, 0, 'unchecked before Dec 2021'),
+            ('BANKNIFTY', 'weekly', '2021-12-01', 3, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('BANKNIFTY', 'weekly', '2023-09-01', 2, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('BANKNIFTY', 'weekly', '2024-11-14', -1, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12 (last weekly 13 Nov 2024)'),
+            ('BANKNIFTY', 'monthly', '2000-01-01', 3, 0, 'unchecked before Dec 2021'),
+            ('BANKNIFTY', 'monthly', '2021-12-01', 3, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('BANKNIFTY', 'monthly', '2024-03-01', 2, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('BANKNIFTY', 'monthly', '2025-01-01', 3, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12'),
+            ('BANKNIFTY', 'monthly', '2025-09-01', 1, 1, 'nse-bhavcopy settled expiries 2021-12..2026-12')
+        ON CONFLICT(underlying, kind, effective_from) DO UPDATE SET weekday=excluded.weekday, verified=excluded.verified,
+            source=excluded.source WHERE expiry_rules.verified = 0;
+        """,
+    ),
+    (
+        19,
+        "banknifty_jan2025_lot_step",
+        # The Jan 2025 BANKNIFTY monthly expired on Thu 30 Jan (monthlies moved to Thursday), not 29 Jan as NSE/FAOP/64625's
+        # annexure listed, and kept the 15 lot (bhavcopy of 30 Jan 2025): the 30-lot step starts 31 Jan, not 30 Jan.
+        """
+        DELETE FROM lot_sizes WHERE symbol = 'BANKNIFTY' AND effective_from = '2025-01-30' AND lot_size = 30
+            AND source = 'NSE/FAOP/64625 + nse-bhavcopy';
+        INSERT INTO lot_sizes (symbol, effective_from, lot_size, verified, source, note) VALUES
+            ('BANKNIFTY', '2025-01-31', 30, 1, 'NSE/FAOP/64625 + nse-bhavcopy', 'Jan 2025 monthly (expired Thu 30 Jan) last at 15, 26 Feb 2025 first at 30')
+        ON CONFLICT(symbol, effective_from) DO UPDATE SET lot_size=excluded.lot_size, verified=1, source=excluded.source,
+            note=excluded.note WHERE lot_sizes.verified = 0;
+        """,
+    ),
 ]
 
 

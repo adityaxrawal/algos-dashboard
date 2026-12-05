@@ -50,6 +50,11 @@ MARKET_OPEN = dtime(9, 15)
 MARKET_CLOSE = dtime(15, 30)
 
 
+def leg_group(intent: OrderIntent) -> str:
+    """Leg-group id from `meta["leg_group"]` (QS-STR-06); '' for an ordinary single order."""
+    return str((intent.meta or {}).get("leg_group") or "")
+
+
 @dataclass
 class LoopConfig:
     strategy_name: str = "strategy"
@@ -632,16 +637,7 @@ class TradingLoop:
             self._write_heartbeat("holiday")
             return
         ctx = self._context(bar_ts)
-        intents = self.strategy.on_bar(ctx) or []
-        for intent in intents:
-            if self._paused:
-                pos = self.portfolio.positions.get(intent.symbol)
-                is_closing = pos is not None and pos.is_open and (
-                    (pos.quantity > 0 and intent.side == Side.SELL) or (pos.quantity < 0 and intent.side == Side.BUY)
-                )
-                if not is_closing:
-                    continue
-            self._execute(intent, now_ts)
+        self._dispatch(self.strategy.on_bar(ctx) or [], now_ts)
         self._save_state()
         self._write_heartbeat("paused" if self._paused else "running")
 
@@ -1005,13 +1001,14 @@ class TradingLoop:
                 "status": "cancelled", "order_id": order_id, "reason": "cancelled by strategy",
             })
 
-    def _execute(self, intent: OrderIntent, now_ts: pd.Timestamp) -> None:
+    def _execute(self, intent: OrderIntent, now_ts: pd.Timestamp) -> str:
+        """Send one order. Returns filled | pending | rejected | skipped | cancelled (broker exceptions propagate)."""
         if (intent.meta or {}).get("action") == "cancel_pending":
             self._cancel_pending(intent.symbol, now_ts)
-            return
+            return "cancelled"
         if self._has_pending(intent.symbol):
             logger.warning("skipping %s %s: pending order already open", intent.side.value, intent.symbol)
-            return
+            return "skipped"
         inst = self.instruments[intent.symbol]
         equity = self.portfolio.equity(self.prices, self._margin_rates())
         ref_price = self.prices.get(intent.symbol, 0.0)
@@ -1022,7 +1019,7 @@ class TradingLoop:
                 "status": "rejected", "reason": short_rejection,
             })
             self.notifier.rejection(self.cfg.strategy_name, intent.symbol, short_rejection)
-            return
+            return "rejected"
         if isinstance(self.risk, RiskManager):
             rejection = self.risk.approve(
                 intent, self.portfolio.cash, equity, self.portfolio.positions, ref_price,
@@ -1038,7 +1035,7 @@ class TradingLoop:
                 "status": "rejected", "reason": rejection,
             })
             self.notifier.rejection(self.cfg.strategy_name, intent.symbol, rejection)
-            return
+            return "rejected"
 
         pos_before = self.portfolio.positions.get(intent.symbol)
         is_reducing = (
@@ -1076,7 +1073,7 @@ class TradingLoop:
                 "order_id": result.order_id, "reason": result.message or intent.reason,
             })
             self.notifier.rejection(self.cfg.strategy_name, intent.symbol, result.message)
-            return
+            return "rejected"
 
         if result.fill is None:
             # accepted by the venue but not yet filled: track for reconciliation & do NOT touch portfolio state
@@ -1091,11 +1088,138 @@ class TradingLoop:
                 f"[{self.cfg.strategy_name}] order {result.order_id} {intent.side.value} "
                 f"{intent.symbol} x{intent.quantity}: {result.message}"
             )
-            return
+            return "pending"
 
         if result.fill.ref_price is None:
             result.fill.ref_price = ref_price or None
         self._record_fill(intent, result.order_id, result.fill, margin_rate, now_ts)
+        return "filled"
+
+    def _dispatch(self, intents: list[OrderIntent], now_ts: pd.Timestamp) -> None:
+        """Send a bar's intents in strategy order; intents sharing `meta["leg_group"]` go out together as one group."""
+        groups: dict[str, list[OrderIntent]] = {}
+        steps: list[OrderIntent | str] = []  # a single order, or a leg group id placed where its first leg was
+        for intent in intents:
+            if (intent.meta or {}).get("margin_prechecked"):  # only _execute_group may set it, after the basket check
+                intent = replace(intent, meta={k: v for k, v in intent.meta.items() if k != "margin_prechecked"})
+            group = leg_group(intent)
+            if not group:
+                steps.append(intent)
+            elif group not in groups:
+                groups[group] = [intent]
+                steps.append(group)
+            else:
+                groups[group].append(intent)
+        for step in steps:
+            legs = groups[step] if isinstance(step, str) else [step]
+            if self._paused and not all(self._is_closing(leg) for leg in legs):
+                continue  # paused: only orders that reduce positions go out (a group only if every leg does)
+            if isinstance(step, str):
+                self._execute_group(step, legs, now_ts)
+            else:
+                self._execute(step, now_ts)
+
+    def _is_closing(self, intent: OrderIntent) -> bool:
+        pos = self.portfolio.positions.get(intent.symbol)
+        return pos is not None and pos.is_open and pos.quantity * intent.side.sign < 0
+
+    def _held(self, symbol: str) -> int:
+        pos = self.portfolio.positions.get(symbol)
+        return pos.quantity if pos is not None else 0
+
+    def _group_precheck(self, legs: list[OrderIntent], now_ts: pd.Timestamp) -> str | None:
+        """Every leg must pass before any is sent: no working order on its symbol, the short-option rules and the risk
+        checks; then the basket's capital (paper: cash; live: Dhan's multi-order margin, hedge benefit included)."""
+        equity = self.portfolio.equity(self.prices, self._margin_rates())
+        need = 0.0
+        for leg in legs:
+            if (leg.meta or {}).get("action") == "cancel_pending":
+                return "a leg group cannot contain a cancel"
+            inst = self.instruments.get(leg.symbol)
+            if inst is None:
+                return f"{leg.symbol} is not an instrument of this deployment"
+            if self._has_pending(leg.symbol):
+                return f"{leg.symbol} already has a working order"
+            ref = self.prices.get(leg.symbol, 0.0)
+            rate, short_rejection = self._option_margin(leg, inst, ref, record=False)
+            if short_rejection:
+                return short_rejection
+            if isinstance(self.risk, RiskManager):
+                rejection = self.risk.approve(leg, self.portfolio.cash, equity, self.portfolio.positions, ref,
+                                              lot_size=inst.lot_size, now=now_ts, instrument=inst, calendar=self.calendar)
+            else:
+                rejection = self.risk.approve(leg, self.portfolio.cash, equity, self.portfolio.positions, ref)
+            if rejection:
+                return f"{leg.symbol}: {rejection}"
+            if not self._is_closing(leg):
+                need += leg.quantity * ref * rate
+        if self.cfg.mode == "paper" and need > self.portfolio.cash:
+            return f"the legs need ₹{need:,.0f} of capital, ₹{self.portfolio.cash:,.0f} is free"
+        check = getattr(self.broker, "group_margin_check", None)
+        if self.cfg.mode == "live" and callable(check):
+            return check(legs, {leg.symbol: self.instruments[leg.symbol] for leg in legs}, dict(self.prices))
+        return None
+
+    def _execute_group(self, group: str, legs: list[OrderIntent], now_ts: pd.Timestamp) -> None:
+        """QS-STR-06 in paper/live: all legs or none. Pre-check every leg, send BUY legs (hedges) first, one at a time;
+        if a leg is refused or does not fill within the order wait, cancel it and close the legs already filled at market."""
+        legs = sorted(legs, key=lambda leg: 0 if leg.side == Side.BUY else 1)
+        reason = self._group_precheck(legs, now_ts)
+        if reason:
+            for leg in legs:
+                self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                    "symbol": leg.symbol, "side": leg.side.value, "quantity": leg.quantity,
+                    "status": "rejected", "reason": f"leg group {group}: {reason}",
+                })
+            self.notifier.rejection(self.cfg.strategy_name, ",".join(leg.symbol for leg in legs), f"leg group {group}: {reason}")
+            return
+        if self.cfg.mode == "live":  # the basket's margin was checked as a whole; per-order checks would ignore the hedge
+            legs = [replace(leg, meta={**(leg.meta or {}), "margin_prechecked": True}) for leg in legs]
+        filled: list[tuple[OrderIntent, int]] = []
+        for i, leg in enumerate(legs):
+            before = self._held(leg.symbol)
+            error: Exception | None = None
+            try:
+                status = self._execute(leg, now_ts)
+            except Exception as exc:  # noqa: BLE001 - unwind first, then let the loop's error handling see it
+                status, error = "error", exc
+            still_working = False
+            if status == "pending":
+                self._cancel_pending(leg.symbol, now_ts)
+                still_working = self._has_pending(leg.symbol)
+            moved = self._held(leg.symbol) - before
+            if moved:
+                filled.append((leg, moved))
+            if status == "filled":
+                continue
+            self._unwind_group(group, filled, legs[i + 1:], f"{leg.symbol} {status}", still_working, now_ts)
+            if error is not None:
+                raise error
+            return
+
+    def _unwind_group(self, group: str, filled: list[tuple[OrderIntent, int]], unsent: list[OrderIntent], why: str,
+                      still_working: bool, now_ts: pd.Timestamp) -> None:
+        for leg in unsent:
+            self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                "symbol": leg.symbol, "side": leg.side.value, "quantity": leg.quantity,
+                "status": "cancelled", "reason": f"leg group {group}: not sent ({why})",
+            })
+        outcomes = []
+        for leg, moved in reversed(filled):
+            back = OrderIntent(symbol=leg.symbol, side=Side.SELL if moved > 0 else Side.BUY, quantity=abs(moved),
+                               order_type=OrderType.MARKET, product=leg.product, tag=leg.tag,
+                               reason=f"leg group {group} unwound ({why})")
+            try:
+                outcomes.append(f"{leg.symbol} {self._execute(back, now_ts)}")
+            except Exception as exc:  # noqa: BLE001
+                outcomes.append(f"{leg.symbol} error: {exc}")
+        msg = (f"[{self.cfg.strategy_name}] leg group {group} failed ({why}); unwind: {', '.join(outcomes) or 'nothing had filled'}")
+        if still_working:
+            msg += " — an order is STILL WORKING at the broker and could not be cancelled: check it now"
+        if any(not o.endswith(" filled") for o in outcomes) or still_working:
+            msg += " — NOT FULLY UNWOUND, positions may be left open"
+        logger.warning(msg)
+        self.notifier.send(msg)
 
     def _record_fill(self, intent: OrderIntent, order_id: str, fill, margin_rate: float, now_ts: pd.Timestamp) -> None:
         self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
@@ -1269,8 +1393,8 @@ class TradingLoop:
                         rates[sym] = self.chain.cfg.short_option_margin_pct * spot / pos.avg_price
         return rates
 
-    def _option_margin(self, intent: OrderIntent, inst: Instrument, price: float) -> tuple[float, str | None]:
-        """(margin rate to account this order at, rejection reason or None)."""
+    def _option_margin(self, intent: OrderIntent, inst: Instrument, price: float, record: bool = True) -> tuple[float, str | None]:
+        """(margin rate to account this order at, rejection reason or None). `record=False` only checks."""
         if self.chain is None or not inst.instrument_type.upper().startswith("OPT"):
             return self._margin_override.get(intent.symbol, inst.margin_pct), None
         prev = self.portfolio.positions.get(intent.symbol)
@@ -1286,7 +1410,7 @@ class TradingLoop:
         if not spot or spot <= 0 or price <= 0:
             return inst.margin_pct, f"cannot size margin for a short {intent.symbol}: no live price for {inst.underlying or 'the underlying'}"
         rate = self.chain.cfg.short_option_margin_pct * float(spot) / price
-        if prev_qty == 0:
+        if prev_qty == 0 and record:
             self._margin_override[intent.symbol] = rate
         return rate, None
 

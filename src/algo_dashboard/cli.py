@@ -18,6 +18,9 @@ Commands:
   signal-test     Test a registered signal (IC, decay, spread net of costs, overlap); records the run in the ledger
   signal-accept   Add a signal to the accepted-signal register from its passing research report
   index-close-check      Compare Dhan's daily index close with NSE's official close
+  fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
+  fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
+  option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -527,6 +530,125 @@ def cmd_index_close_check(args, settings: Settings) -> None:
     print(json.dumps(rep, indent=2))
 
 
+def cmd_fo_reference_check(args, settings: Settings) -> None:
+    from .data import fo_reference_check as frc
+    from .data.fno_reference import FnoReference
+
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    fetched: dict[str, dict[str, int]] = {}
+    samples = frc.weekly_sample_dates(start, end)
+    if args.fetch:
+        fetched["weekly"] = _status_counts(frc.fetch(archive, samples))
+    frame = frc.load_index_fo(archive, start, end)
+    from .db import Database
+
+    ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    report: dict = {"from": start.isoformat(), "to": end.isoformat(), "weekly_files": len(samples), "underlyings": {}}
+    covered_from = samples[0] if samples else start
+    for u in args.underlying:
+        listed = frc.actual_expiries(frame, u, start, end)
+        generated = sorted(set(ref.expiries(u, "weekly", start, end)) | set(ref.expiries(u, "monthly", start, end)))
+        if args.fetch and args.expiry_days:  # every candidate day: what NSE listed and what our rules say
+            fetched[f"{u}_expiry_days"] = _status_counts(frc.fetch(archive, sorted(set(listed) | set(generated))))
+        entry = {"listed": frc.compare_expiries(listed, generated, covered_from, end),
+                 "lot_sizes": frc.lot_changes(frc.observed_lot_sizes(frame, u))}
+        if args.expiry_days:
+            frame = frc.load_index_fo(archive, start, end)
+            entry["settled"] = frc.compare_expiries(frc.settled_expiries(frame, u), generated, covered_from, end)
+            entry["settled_lots"] = frc.check_settled_lots(frame, u, lambda d, u=u: (ref.lot_size_on(u, d) or (None,))[0])
+        report["underlyings"][u] = entry
+    report["fetched"] = fetched
+    print(json.dumps(report, indent=2))
+
+
+def cmd_fno_expiry_check(args, settings: Settings) -> None:
+    """Every settled expiry in [from, to] (NSE F&O bhavcopy; run fo-reference-check --fetch --expiry-days first)."""
+    from .data import fo_reference_check as frc
+    from .data.expiry_check import check_settlement, nse_settlement_prices, run
+    from .data.fno_data import FnoDataService
+    from .data.fno_reference import FnoReference
+    from .data.index_settlement import official_closes
+    from .data.instruments import INDEX_SEEDS
+    from .db import Database
+
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    frame = frc.load_index_fo(archive, start, end)
+    u = args.underlying.upper()
+    expiries = frc.settled_expiries(frame, u)
+    if not expiries:
+        sys.exit(f"No settled {u} expiries stored for {start}..{end}: run fo-reference-check --fetch --expiry-days first")
+    closes = official_closes(archive, [u], start, end).get(u, {})
+    report: dict = {"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "settled_expiries": len(expiries),
+                    "settlement": check_settlement(nse_settlement_prices(frame, u), closes)}
+    if args.dhan:
+        ref = FnoReference(Database(settings.data_dir / "algo.db"))
+        svc = FnoDataService(_client(settings), settings.data_dir, ref)  # the cache backtests read (data/fno)
+        offsets = list(range(-args.strikes, args.strikes + 1))
+        report["dhan"] = run(svc, ref, closes, u, INDEX_SEEDS[u].security_id, expiries, offsets, interval=args.interval)
+        if not args.full:
+            report["dhan"]["per_expiry"] = [r for r in report["dhan"]["per_expiry"]
+                                            if r["missing"] or r["thin"] or r["ends_early"] or r["not_this_expiry"]]
+    print(json.dumps(report, indent=2, default=str))
+
+
+def cmd_option_spreads(args, settings: Settings) -> None:
+    """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
+    bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
+    import time as _time
+
+    from .clock import RealClock
+    from .data.calendar import NSECalendar
+    from .data.instruments import INDEX_SEEDS
+    from .data.option_spreads import chain_rows, summarise
+
+    clock, cal = RealClock(), NSECalendar()
+    now = clock.now_ist()
+    window = cal.session_window(now.date())
+    if window is None or not (window[0] <= now.time() <= window[1]):
+        msg = f"{now:%Y-%m-%d %H:%M} IST is outside market hours: the chain has no live bid/ask"
+        if not args.force:
+            sys.exit(msg + " (use --force to sample anyway)")
+        logger.warning(msg)
+    client = _client(settings)
+    out_dir = settings.data_dir / "reports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    raw_path = out_dir / f"option-spreads-{now:%Y%m%d}.jsonl"
+    rows: list[dict] = []
+    skipped = 0
+    expiries: dict[str, str] = {}
+    for i in range(args.samples):
+        for u in args.underlying:
+            seed = INDEX_SEEDS[u.upper()]
+            if u not in expiries:
+                listed = sorted(client.option_chain_expiries(seed.security_id, seed.segment.value))
+                if not listed:
+                    sys.exit(f"Dhan lists no option expiries for {u}")
+                expiries[u] = listed[0]
+            chain = client.option_chain(seed.security_id, seed.segment.value, expiries[u])  # 1 request / 3 s, enforced
+            got, bad = chain_rows(u.upper(), chain, steps_each_side=args.strikes, at=clock.now_ist())
+            for r in got:
+                r["expiry"] = expiries[u]
+            rows += got
+            skipped += bad
+        if i < args.samples - 1:
+            _time.sleep(args.interval)
+    with raw_path.open("a") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+    report = {"sampled_at": now.isoformat(), "samples": args.samples, "interval_s": args.interval, "expiries": expiries,
+              "quotes_skipped_one_sided_or_crossed": skipped, "raw": str(raw_path), "spread_ticks": summarise(rows)}
+    print(json.dumps(report, indent=2))
+
+
+def _status_counts(results) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r.status] = counts.get(r.status, 0) + 1
+    return counts
+
+
 def cmd_db_init(args, settings: Settings) -> None:
     from .db import Database, current_schema_version
 
@@ -741,6 +863,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("index", help="constituent slug, e.g. nifty500")
     p.add_argument("--names", nargs="+", required=True, help="the index's names over time, e.g. 'Nifty 500' 'CNX 500'")
     p.set_defaults(func=cmd_constituents_extract)
+
+    p = sub.add_parser("fo-reference-check", help="check expiry rules and lot sizes against NSE's F&O bhavcopies")
+    p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--fetch", action="store_true", help="download the weekly sample files first (1 request/s)")
+    p.add_argument("--expiry-days", action="store_true", help="with --fetch: also download each expiry day's file")
+    p.set_defaults(func=cmd_fo_reference_check)
+
+    p = sub.add_parser("fno-expiry-check", help="NSE settlement vs official close; Dhan expiry-day option bars")
+    p.add_argument("--underlying", default="NIFTY")
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--dhan", action="store_true", help="also fetch/check Dhan's expired-option bars (cached; read-only API)")
+    p.add_argument("--strikes", type=int, default=2, help="strike offsets each side of ATM")
+    p.add_argument("--interval", type=int, default=1, help="bar minutes")
+    p.add_argument("--full", action="store_true", help="list every expiry, not just those with findings")
+    p.set_defaults(func=cmd_fno_expiry_check)
+
+    p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
+    p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
+    p.add_argument("--samples", type=int, default=20, help="chain snapshots per underlying")
+    p.add_argument("--interval", type=float, default=60.0, help="seconds between snapshots")
+    p.add_argument("--strikes", type=int, default=5, help="strike steps each side of ATM")
+    p.add_argument("--force", action="store_true", help="sample even outside market hours")
+    p.set_defaults(func=cmd_option_spreads)
 
     p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
     p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")
