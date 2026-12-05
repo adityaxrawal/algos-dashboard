@@ -78,19 +78,22 @@ def test_golden_long_itm_call_settles_at_intrinsic_with_exercise_stt():
     assert t["exit_price"] == pytest.approx(44.50)
     assert pd.Timestamp(t["exit_ts"]).date() == EXP
     settle_fill = res.fills.iloc[-1]
-    # exercise STT 0.15 % of intrinsic: 44.50 x 25 x 0.0015 = 1.66875 -> 1.67; no brokerage/exchange/stamp on settlement
+    # exercise STT 0.15 % of intrinsic (NSE/FATAX/73524): 44.50 x 25 x 0.0015 = 1.66875 -> 1.67; Dhan's ₹20 brokerage on
+    # an exercised option + 18 % GST = 23.60; no exchange charge, SEBI fee or stamp duty (no exchange order)
     assert settle_fill["stt"] == pytest.approx(1.67)
-    assert settle_fill["costs"] == pytest.approx(1.67)
+    assert settle_fill["brokerage"] == pytest.approx(20.0) and settle_fill["gst"] == pytest.approx(3.60)
+    assert settle_fill["costs"] == pytest.approx(25.27)
+    assert settle_fill["transaction"] == 0.0 and settle_fill["stamp"] == 0.0
     assert res.skipped_trades.get("expiry_settled_official_close") == 1
 
 
-def test_otm_put_expires_worthless_at_no_cost():
+def test_otm_put_expires_worthless_paying_only_dhans_expiry_brokerage():
     pe = _opt(24_000, "PE")
     data = {pe.symbol: _bars(price=3.0, spot=24_030.0)}
     res = _engine([pe], {"NIFTY": {EXP: NIFTY_CLOSE}}).run(Script({1: [(pe.symbol, Side.BUY, 25)]}), data)
     t = _settle_row(res, pe.symbol)
     assert t["exit_price"] == 0.0
-    assert res.fills.iloc[-1]["costs"] == 0.0
+    assert res.fills.iloc[-1]["costs"] == pytest.approx(23.60)  # ₹20 on an expired option + GST, no STT
 
 
 def test_short_itm_put_is_assigned_at_intrinsic_without_stt():
@@ -100,7 +103,7 @@ def test_short_itm_put_is_assigned_at_intrinsic_without_stt():
     t = _settle_row(res, pe.symbol)
     assert t["exit_price"] == pytest.approx(55.50)  # 24,100 - 24,044.50
     assert t["gross_pnl"] == pytest.approx((80.0 - 55.50) * 25)
-    assert res.fills.iloc[-1]["stt"] == 0.0
+    assert res.fills.iloc[-1]["stt"] == 0.0 and res.fills.iloc[-1]["costs"] == pytest.approx(23.60)  # assigned: brokerage + GST
 
 
 def test_banknifty_uses_its_own_official_close():
@@ -143,8 +146,9 @@ def test_missing_expiry_day_bars_still_settle_on_the_expiry_close_and_are_counte
 def test_settlement_cost_breakdown_is_decimal_exact():
     cm = CostModel()
     long_itm = cm.settlement_cost_decimal(Decimal("44.50"), 25, is_long=True, instrument_type="OPTIDX")
-    assert long_itm["stt"] == Decimal("1.67") and sum(long_itm.values()) == Decimal("1.67")
-    assert sum(cm.settlement_cost_decimal(Decimal("44.50"), 25, is_long=False, instrument_type="OPTIDX").values()) == 0
+    assert long_itm["stt"] == Decimal("1.67") and sum(long_itm.values()) == Decimal("25.27")
+    assert sum(cm.settlement_cost_decimal(Decimal("44.50"), 25, is_long=False, instrument_type="OPTIDX").values()) == Decimal("23.60")
+    assert sum(cm.settlement_cost_decimal(Decimal(0), 25, is_long=True, instrument_type="OPTIDX").values()) == Decimal("23.60")
     assert sum(cm.settlement_cost_decimal(Decimal("24044.50"), 25, is_long=True, instrument_type="FUTIDX").values()) == 0
 
 

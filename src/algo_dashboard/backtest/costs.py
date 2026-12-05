@@ -1,33 +1,36 @@
 """Indian market transaction cost model (Dhan schedule, Decimal precision).
 
 Rates mirror the DhanHQ schedule and post-April 1, 2026 Union Budget STT
-schedules.
+schedules. TODAY'S rates are applied to every date a backtest covers (owner decision 2026-12-05): results on earlier
+years are what the same trades would cost now, not what was paid then (e.g. exercise STT was 0.125 % until 31 Mar 2026,
+option-sale STT 0.10 %, futures STT 0.02 %).
 
-VERIFICATION STATUS (2026-12-01): **PARTIALLY VERIFIED**.
+VERIFICATION STATUS (2026-12-05): **VERIFIED except F&O stamp duty**.
 
 VERIFIED against Dhan's published pricing page (https://dhan.co/pricing, read 2026-12-01; calculator
 https://dhan.co/calculators/brokerage-calculator.md last updated 2026-11-12):
   brokerage (delivery ₹0; intraday/MTF min(₹20, 0.03%); F&O ₹20 per executed order), STT equity
   (delivery 0.1% buy+sell, intraday 0.025% sell), NSE equity transaction charge 0.0030699%, SEBI 0.0001%,
   stamp duty (delivery 0.015% buy, intraday 0.003% buy), IPFT 0.0000001%, GST 18%, DP charge ₹12.50 + GST.
-  Dhan also charges 0.10% brokerage on derivative contracts that go to physical delivery and ₹20 on
-  expired/exercised/assigned options — NOT modelled. Index contracts held into expiry are cash-settled at intrinsic
-  value against NSE's official close (`settlement_cost_decimal`: exercise STT only, M19 QS-STR-07).
+  Dhan's pricing page (re-read 2026-12-05) also says: "A brokerage charge of ₹20 per executed order is also applicable
+  to Options Contracts that are expired, exercised, or assigned" — modelled at expiry settlement (`settlement_cost_decimal`,
+  any moneyness, + GST). The 0.10% brokerage on derivatives that go to physical delivery is NOT modelled (stock F&O is
+  closed before expiry).
 
-UNVERIFIED (primary source unreadable from the build environment on 2026-12-01 — NSE PDFs timed out):
-  - F&O exchange transaction charges: futures 0.00183 %, options 0.03553 % on premium (from 1 Mar 2026). ADOPTED on the
-    owner's decision (2026-12-01) from two secondary summaries of NSE circular FA73061 (27 Feb 2026); the circular
-    itself was unreadable. The pre-2026 values were 0.00173 % / 0.03503 %.
-  - STT futures 0.05% sell / options 0.15% sell (Finance Act 2026, NSE circular FATAX73524, effective
-    1 Apr 2026): consistent across news summaries, primary text not read.
-  - Stamp duty on F&O buys (0.002% futures, 0.003% options).
-Verify these against the NSE circulars and a real contract note (`POST /api/reports/reconcile` compares
-modelled vs actual charges), then update this paragraph with the source and date.
+VERIFIED against NSE circulars read 2026-12-05:
+  - NSE/FATAX/73524 (31 Mar 2026, Finance Act 2026, from 1 Apr 2026): STT option sale 0.15 % (seller), option sale where
+    the option is exercised 0.15 % of intrinsic value (PURCHASER), futures sale 0.05 % (seller).
+  - NSE/FA/73061 (27 Feb 2026, from 1 Mar 2026): transaction charges per crore, each side — cash 306.99, equity futures
+    182.99, equity options 3,552.99 on premium — plus NSE IPFT ₹0.01/crore (the `ipft_pct` field).
+
+UNVERIFIED (secondary sources only — consistent, primary text not read): stamp duty on F&O buys (0.002% futures,
+0.003% options; Indian Stamp Act Schedule I as amended from 1 Jul 2020). Reconcile against a real contract note
+(`POST /api/reports/reconcile` compares modelled vs actual charges).
 
 - Brokerage: Equity delivery ₹0; Equity intraday min(₹20, 0.03%); F&O flat ₹20/order.
 - STT: Delivery 0.1% buy & sell; Intraday eq 0.025% sell; Futures 0.05% sell;
        Options 0.15% sell (on premium).
-- NSE Txn: Equity 0.0030699%; Futures 0.00183% and Options 0.03553% (UNVERIFIED, see above).
+- NSE Txn: Equity 0.0030699%; Futures 0.0018299%; Options 0.0355299% on premium (+ IPFT 0.0000001% each).
 - SEBI: 0.0001% (₹10/Cr); Stamp (buy only): 0.015% CNC, 0.003% MIS/OPT, 0.002% FUT.
 - GST: 18% on brokerage + exchange txn + SEBI + IPFT + DP charge.
 """
@@ -67,14 +70,13 @@ class CostModel:
     stt_delivery_pct: float = 0.001          # 0.1% buy & sell (delivery)
     stt_futures_sell_pct: float = 0.0005     # 0.05% on sell (futures, Budget 2026)
     stt_options_sell_pct: float = 0.0015     # 0.15% on sell of premium (options, Budget 2026)
-    # STT on an exercised (in-the-money, held long into expiry) option: % of its intrinsic (settlement) value, paid by
-    # the buyer. 0.15 % per QS-STR-07 (owner spec 2026-12-03, Budget 2026 rate; primary circular UNVERIFIED like the
-    # other F&O STT rates). Assigned sellers and expired OTM options pay none.
+    # STT on an exercised option (in the money, held long into expiry): 0.15 % of its intrinsic value, paid by the
+    # purchaser (NSE/FATAX/73524, from 1 Apr 2026). Assigned sellers and expired OTM options pay none.
     stt_options_exercise_pct: float = 0.0015
 
     txn_nse_equity_pct: float = 0.000030699  # 0.0030699% (₹3.07/lakh) — Dhan pricing page, verified 2026-12-01
-    txn_nse_futures_pct: float = 0.0000183   # 0.00183% (₹1.83/lakh) — secondary sources, NSE FA73061 from 1 Mar 2026; UNVERIFIED
-    txn_nse_options_pct: float = 0.0003553   # 0.03553% on premium — secondary sources, NSE FA73061 from 1 Mar 2026; UNVERIFIED
+    txn_nse_futures_pct: float = 0.000018299  # ₹182.99/crore — NSE/FA/73061 from 1 Mar 2026 (IPFT ₹0.01/crore is ipft_pct)
+    txn_nse_options_pct: float = 0.000355299  # ₹3,552.99/crore of premium — NSE/FA/73061 from 1 Mar 2026
 
     sebi_turnover_pct: float = 0.000001      # 0.0001% (₹10/Cr)
     ipft_pct: float = 0.000000001            # 0.0000001%
@@ -175,12 +177,17 @@ class CostModel:
     def settlement_cost_decimal(
         self, settle_price: Decimal | float | str, quantity: int, *, is_long: bool, instrument_type: str
     ) -> dict[str, Decimal]:
-        """Charges when an index contract is cash-settled at expiry (no order is placed, so no brokerage, exchange
-        charge, SEBI fee or stamp duty). Only a long option settling in the money pays STT, on its intrinsic value.
-        Dhan's ₹20 per exercised/assigned option is not modelled (see the module docstring)."""
+        """Charges when an index contract is cash-settled at expiry. No order reaches the exchange, so there is no
+        exchange charge, SEBI fee or stamp duty. Options (expired worthless, exercised or assigned) pay Dhan's flat F&O
+        brokerage + GST; a long option settling in the money also pays exercise STT on its intrinsic value. Futures
+        settle free."""
         out = {k: Decimal(0) for k in ("brokerage", "stt", "transaction", "sebi", "ipft", "dp_charge", "gst", "stamp")}
+        if not instrument_type.upper().startswith("OPT"):
+            return out
         value = _d(settle_price) * _d(quantity)
-        if instrument_type.upper().startswith("OPT") and is_long and value > 0:
+        out["brokerage"] = _q(_d(self.brokerage_fno_flat), _Q2)
+        out["gst"] = _q(out["brokerage"] * _d(self.gst_pct), _Q2)
+        if is_long and value > 0:
             out["stt"] = _q(value * _d(self.stt_options_exercise_pct), _Q2)
         return out
 
