@@ -18,6 +18,7 @@ Commands:
   signal-test     Test a registered signal (IC, decay, spread net of costs, overlap); records the run in the ledger
   signal-accept   Add a signal to the accepted-signal register from its passing research report
   index-close-check      Compare Dhan's daily index close with NSE's official close
+  fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -527,6 +528,43 @@ def cmd_index_close_check(args, settings: Settings) -> None:
     print(json.dumps(rep, indent=2))
 
 
+def cmd_fo_reference_check(args, settings: Settings) -> None:
+    from .data import fo_reference_check as frc
+    from .data.fno_reference import FnoReference
+
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    fetched: dict[str, dict[str, int]] = {}
+    samples = frc.weekly_sample_dates(start, end)
+    if args.fetch:
+        fetched["weekly"] = _status_counts(frc.fetch(archive, samples))
+    frame = frc.load_index_fo(archive, start, end)
+    from .db import Database
+
+    ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    report: dict = {"from": start.isoformat(), "to": end.isoformat(), "weekly_files": len(samples), "underlyings": {}}
+    covered_from = samples[0] if samples else start
+    for u in args.underlying:
+        expiries = frc.actual_expiries(frame, u, start, end)
+        if args.fetch and args.expiry_days:
+            fetched[f"{u}_expiry_days"] = _status_counts(frc.fetch(archive, [d for d in expiries if d <= end]))
+        kinds = {r["kind"] for r in ref.expiry_rules(u)} or {"weekly", "monthly"}
+        kind = "weekly" if "weekly" in kinds else "monthly"
+        report["underlyings"][u] = {
+            "expiries": frc.compare_expiries(expiries, ref.expiries(u, kind, start, end), covered_from, end) | {"rule_kind": kind},
+            "lot_sizes": frc.lot_changes(frc.observed_lot_sizes(frame, u)),
+        }
+    report["fetched"] = fetched
+    print(json.dumps(report, indent=2))
+
+
+def _status_counts(results) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r.status] = counts.get(r.status, 0) + 1
+    return counts
+
+
 def cmd_db_init(args, settings: Settings) -> None:
     from .db import Database, current_schema_version
 
@@ -741,6 +779,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("index", help="constituent slug, e.g. nifty500")
     p.add_argument("--names", nargs="+", required=True, help="the index's names over time, e.g. 'Nifty 500' 'CNX 500'")
     p.set_defaults(func=cmd_constituents_extract)
+
+    p = sub.add_parser("fo-reference-check", help="check expiry rules and lot sizes against NSE's F&O bhavcopies")
+    p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
+    p.add_argument("--from", dest="from_", required=True)
+    p.add_argument("--to", default=None)
+    p.add_argument("--fetch", action="store_true", help="download the weekly sample files first (1 request/s)")
+    p.add_argument("--expiry-days", action="store_true", help="with --fetch: also download each expiry day's file")
+    p.set_defaults(func=cmd_fo_reference_check)
 
     p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
     p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")

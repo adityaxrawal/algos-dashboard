@@ -8,6 +8,11 @@ Datasets (one file per trade date, all verified live 2026-12-03):
 | fo_ban         | fo_secban_DDMMYYYY.csv                 | securities in the F&O ban period for that date  |
 | participant_oi | fao_participant_oi_DDMMYYYY.csv        | open interest by Client / DII / FII / Pro       |
 | index_close    | ind_close_all_DDMMYYYY.csv             | official OHLC of every NSE index                |
+| fo_bhavcopy_legacy | fo<DD><MON><YYYY>bhav.csv.zip (to 2024-07-05) | F&O contracts: expiry, strike, OHLC, settle, OI |
+| fo_bhavcopy    | BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip (2024-07-08 on) | as above + lot size (UDiFF) |
+
+The two F&O bhavcopies (added in M19, verified live 2026-12-05) keep the whole file raw but parse INDEX derivatives
+only (FUTIDX/OPTIDX): expiry dates, NSE settlement prices and (UDiFF) lot sizes for index F&O backtests.
 
 Pitfalls this module handles:
 - On a holiday or weekend NSE answers the bhavcopy URL with **200 and the previous session's file**. Every parser
@@ -342,16 +347,84 @@ def parse_delivery_mto(raw: bytes, trade_date: date) -> pd.DataFrame:
     return pd.DataFrame.from_records(records)
 
 
+_FO_INDEX_TYPES = {"IDO": "OPTIDX", "IDF": "FUTIDX", "OPTIDX": "OPTIDX", "FUTIDX": "FUTIDX"}
+
+
+def _fo_row(instrument: str, symbol: str, expiry: date, strike: float, option_type: str, vals: dict[str, float]) -> dict:
+    return {"instrument": instrument, "symbol": symbol.strip(), "expiry": pd.Timestamp(expiry),
+            "strike": strike if instrument == "OPTIDX" else float("nan"), "option_type": option_type if instrument == "OPTIDX" else "", **vals}
+
+
+def parse_fo_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
+    """Old F&O bhavcopy ``foDDMONYYYYbhav.csv.zip`` (to 2024-07-05). No lot size; CONTRACTS is the contract count and
+    VAL_INLAKH the traded value in lakh (for futures: contracts x lot x price)."""
+    text = _text(_unzip_single(raw, "legacy F&O bhavcopy"))
+    reader = csv.DictReader(io.StringIO(text))
+    fields = [f.strip() for f in reader.fieldnames or []]
+    if fields[:3] != ["INSTRUMENT", "SYMBOL", "EXPIRY_DT"] or "SETTLE_PR" not in fields:
+        raise ParseError("legacy F&O bhavcopy header not recognised")
+    records = []
+    for rec in reader:
+        rec = {(k or "").strip(): (v or "").strip() for k, v in rec.items()}
+        _require_date(_parse_day(rec["TIMESTAMP"], ("%d-%b-%Y",)), trade_date, "legacy F&O bhavcopy")
+        inst = _FO_INDEX_TYPES.get(rec["INSTRUMENT"])
+        if inst is None:
+            continue
+        vals = {"open": _num(rec["OPEN"]), "high": _num(rec["HIGH"]), "low": _num(rec["LOW"]), "close": _num(rec["CLOSE"]),
+                "settle": _num(rec["SETTLE_PR"]), "oi": _num(rec["OPEN_INT"]), "contracts": _num(rec["CONTRACTS"]),
+                "value_lakh": _num(rec["VAL_INLAKH"]), "lot_size": float("nan"), "underlying_price": float("nan")}
+        records.append(_fo_row(inst, rec["SYMBOL"], _parse_day(rec["EXPIRY_DT"], ("%d-%b-%Y",)), _num(rec["STRIKE_PR"]),
+                               rec["OPTION_TYP"], vals))
+    if not records:
+        raise ParseError("legacy F&O bhavcopy has no index derivative rows")
+    return pd.DataFrame.from_records(records)
+
+
+def parse_fo_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
+    """UDiFF F&O bhavcopy (2024-07-08 on). Expiry is FininstrmActlXpryDt (NSE's actual expiry); lot size is
+    NewBrdLotQty. TtlTradgVol / TtlTrfVal are kept as published (their units are not interpreted here)."""
+    text = _text(_unzip_single(raw, "F&O bhavcopy"))
+    reader = csv.DictReader(io.StringIO(text))
+    fields = [f.strip() for f in reader.fieldnames or []]
+    if "TradDt" not in fields or "FininstrmActlXpryDt" not in fields or "NewBrdLotQty" not in fields:
+        raise ParseError("UDiFF F&O bhavcopy header not recognised")
+    records = []
+    for rec in reader:
+        rec = {(k or "").strip(): (v or "").strip() for k, v in rec.items()}
+        _require_date(_parse_day(rec["TradDt"], ("%Y-%m-%d",)), trade_date, "F&O bhavcopy")
+        inst = _FO_INDEX_TYPES.get(rec["FinInstrmTp"])
+        if inst is None:
+            continue
+        expiry = _parse_day(rec["FininstrmActlXpryDt"] or rec["XpryDt"], ("%Y-%m-%d",))
+        vals = {"open": _num(rec["OpnPric"]), "high": _num(rec["HghPric"]), "low": _num(rec["LwPric"]), "close": _num(rec["ClsPric"]),
+                "settle": _num(rec["SttlmPric"]), "oi": _num(rec["OpnIntrst"]), "contracts": float("nan"),
+                "value_lakh": float("nan"), "lot_size": _num(rec["NewBrdLotQty"]), "underlying_price": _num(rec["UndrlygPric"]),
+                "ttl_trading_vol": _num(rec["TtlTradgVol"]), "ttl_traded_value": _num(rec["TtlTrfVal"])}
+        records.append(_fo_row(inst, rec["TckrSymb"], expiry, _num(rec["StrkPric"] or "0"), rec["OptnTp"], vals))
+    if not records:
+        raise ParseError("F&O bhavcopy has no index derivative rows")
+    return pd.DataFrame.from_records(records)
+
+
 # --- dataset registry --------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Dataset:
     name: str
-    path: str  # under BASE_URL; fields {ddmmyyyy}, {dd}, {mon} (JAN), {yyyy}
+    path: str  # under BASE_URL; fields {ddmmyyyy}, {dd}, {mon} (JAN), {yyyy}, {yyyymmdd}
     parse: Callable[[bytes, date], pd.DataFrame]
     available: time  # IST time on the trade date from which rows may be used
     key: tuple[str, ...]  # unique within one trade date
+
+
+_FO_KEY = ("instrument", "symbol", "expiry", "strike", "option_type")
+# UDiFF replaced the old F&O bhavcopy on this date (the last legacy file is 2024-07-05)
+FO_UDIFF_FROM = date(2024, 7, 8)
+
+
+def fo_bhavcopy_dataset(trade_date: date) -> str:
+    return "fo_bhavcopy" if trade_date >= FO_UDIFF_FROM else "fo_bhavcopy_legacy"
 
 
 DATASETS: dict[str, Dataset] = {
@@ -369,6 +442,9 @@ DATASETS: dict[str, Dataset] = {
             ("symbol", "series"),
         ),
         Dataset("delivery_mto", "/archives/equities/mto/MTO_{ddmmyyyy}.DAT", parse_delivery_mto, time(21, 0), ("symbol", "series")),
+        Dataset("fo_bhavcopy_legacy", "/content/historical/DERIVATIVES/{yyyy}/{mon}/fo{dd}{mon}{yyyy}bhav.csv.zip",
+                parse_fo_bhavcopy_legacy, time(21, 0), _FO_KEY),
+        Dataset("fo_bhavcopy", "/content/fo/BhavCopy_NSE_FO_0_0_0_{yyyymmdd}_F_0000.csv.zip", parse_fo_bhavcopy, time(21, 0), _FO_KEY),
     )
 }
 
@@ -394,6 +470,7 @@ def url_for(dataset: str, trade_date: date) -> str:
         dd=trade_date.strftime("%d"),
         mon=("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")[trade_date.month - 1],
         yyyy=trade_date.strftime("%Y"),
+        yyyymmdd=trade_date.strftime("%Y%m%d"),
     )
 
 
@@ -646,6 +723,14 @@ def _violations(dataset: str, frame: pd.DataFrame, limit: int = 50) -> list[str]
     if dataset == "bhavcopy":
         bad = (frame["deliv_per"] < 0) | (frame["deliv_per"] > 100) | (frame["deliv_qty"] > frame["volume"])
         out += [f"{d} {n}: delivery out of range" for d, n in zip(day[bad], frame["symbol"][bad], strict=True)]
+    if dataset in ("fo_bhavcopy", "fo_bhavcopy_legacy"):
+        traded = frame[frame["open"] > 0]  # untraded contracts carry 0 OHLC and only a settlement price
+        bad = (traded["high"] < traded[["open", "close", "low"]].max(axis=1)) | (traded["low"] > traded[["open", "close", "high"]].min(axis=1))
+        rows = traded[bad]
+        out += [f"{d.date()} {r.symbol} {r.instrument} {r.expiry.date()} {r.strike:g}{r.option_type}: OHLC inconsistent"
+                for d, r in zip(rows["trade_date"], rows.itertuples(), strict=True)]
+        late = frame[frame["expiry"] < frame["trade_date"]]
+        out += [f"{d.date()} {sym}: contract listed after its expiry {e.date()}" for d, sym, e in zip(late["trade_date"], late["symbol"], late["expiry"], strict=True)]
     if dataset == "participant_oi":
         tot = frame[frame["client_type"] == "TOTAL"]
         for col in [c for c in frame.columns if c.endswith("_long") and c.replace("_long", "_short") in frame.columns]:
