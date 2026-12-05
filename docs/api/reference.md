@@ -151,7 +151,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` is present) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` is present) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data), `HOLDOUT_LOCKED` (409: a pre-registered strategy's window reaches its locked hold-out before the prereg passed §6.2) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -166,14 +166,18 @@ metadata; `ACC-06` refreshes the local cache.
 
 ### Research runs (`RES-*`)
 
+**Research discipline (BT-01, BT-08, RES-01).** `docs/research/prereg/registry.json` maps a strategy to its prereg and hold-out start. For a registered strategy a run whose `to` reaches the hold-out is refused with `HOLDOUT_LOCKED` unless the prereg has a recorded §6.2 pass and no final run (the read is then logged as `ui-holdout-read`); a failed or spent prereg stays locked. Every accepted run appends one research-ledger row (`run=ui`) per distinct configuration (same hash as the CLI), so dashboard runs count as trials for the Deflated Sharpe; a repeat adds none. A strategy without a prereg is not blocked, but a run that reaches the default hold-out is flagged in its warnings; the 202 body carries `holdout_read`.
+
 Optimisation and walk-forward reuse the BT-01 request (`base`) so costs, sizing, fill model and risk match a normal backtest. Artifacts live in `<data_dir>/research/<run_id>.json` with config/code/data hashes; the same `seed` re-runs identically. Significance statistics use returns **in excess of the platform risk-free proxy**, the same basis as the Sharpe objective.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| RES-01 | POST `/api/v1/research` | queue a run: `kind` optimize\|walk_forward, `base`, `param_ranges` (`{min,max,step}` or `{values}`), `method` grid\|random, `max_iterations`, `objective` sharpe\|sortino\|total_return\|calmar\|profit_factor\|expectancy, `seed`, optimize: `holdout_pct` (< 50); walk-forward: `n_windows` 2–20, `train_ratio` 0.3–0.9, `wf_mode` rolling\|anchored, `purge_bars` | `ResearchRequest` → `202 {run_id, job_id}` | `INVALID_PARAMS` (unknown param, bad range/objective), `PRECONDITION_FAILED` (unknown strategy, no data) | Async |
+| RES-01 | POST `/api/v1/research` | queue a run: `kind` optimize\|walk_forward, `base`, `param_ranges` (`{min,max,step}` or `{values}`), `method` grid\|random, `max_iterations`, `objective` sharpe\|sortino\|total_return\|calmar\|profit_factor\|expectancy, `seed`, optimize: `holdout_pct` (< 50); walk-forward: `n_windows` 2–20, `train_ratio` 0.3–0.9, `wf_mode` rolling\|anchored, `purge_bars` | `ResearchRequest` → `202 {run_id, job_id}` | `INVALID_PARAMS` (unknown param, bad range/objective), `PRECONDITION_FAILED` (unknown strategy, no data), `HOLDOUT_LOCKED` (409, pre-registered strategy over its locked hold-out) | Async |
 | RES-02 | GET `/api/v1/research` | history, newest first | — → `{items:[{run_id, kind, strategy_id, symbols, objective, best_objective, oos_sharpe, created_at}]}` | — | Sync |
 | RES-03 | GET `/api/v1/research/{id}` | optimize: `trials`, `best`, `overfitting` (`deflated_sharpe`, `psr_vs_zero`, `expected_max_sharpe`, `pbo`, `plateau_score`), `sensitivity`, `holdout`; walk-forward: `folds`, `summary` (`degradation_ratio`, `oos_sharpe`, …), `param_stability`, `oos_equity` | — → artifact JSON | `NOT_FOUND` | Sync |
 | RES-04 | DELETE `/api/v1/research/{id}` | delete artifact | — → `204` | `NOT_FOUND` | Sync |
+| RES-05 | GET `/api/v1/research/binding` | the strategy's pre-registration binding: `?strategy_id` → `{prereg, holdout_start, status (open\|passed\|failed\|spent), trials_recorded}` (nulls when unregistered) | — → object | — | Sync |
+| RES-06 | POST `/api/v1/research/trial-preview` | what submitting a request would do, before submit: `{kind: backtest\|research, request}` → `{prereg, status, holdout_start, reads_holdout, locked, reason, trials_recorded, new_trials}` | `INVALID_PARAMS` | Sync |
 
 ### Deployments — paper & live (`DEP-*`)
 
@@ -466,10 +470,10 @@ for corporate actions), **price** = previous close. Eligibility is refreshed onc
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| UNI-01 | GET `/api/v1/universes` | stored universes | — → `{items:[{name, n_rows, n_symbols, from, to}]}` | — | Sync |
-| UNI-02 | PUT `/api/v1/universes/{name}` | create/replace from CSV text | `{csv}` → `{name, n_rows, n_symbols}` | `INVALID_PARAMS` (name, header, dates, empty) | Sync |
-| UNI-03 | GET `/api/v1/universes/{name}` | rows | — → `{name, rows}` | `NOT_FOUND` | Sync |
-| UNI-04 | DELETE `/api/v1/universes/{name}` | delete | — → `204` | `NOT_FOUND` | Sync |
+| UNI-01 | GET `/api/v1/universes` | stored universes | — → `{items:[{name, n_rows, n_symbols, from, to, read_only, generated_by, content_hash, built_at}]}` (`read_only` = generated by `algod constituents-build` or locked with `algod universe-lock`; `content_hash` identifies the version) | — | Sync |
+| UNI-02 | PUT `/api/v1/universes/{name}` | create/replace from CSV text | `{csv}` → `{name, n_rows, n_symbols, read_only, …}` | `INVALID_PARAMS` (name, header, dates, empty), `UNIVERSE_READ_ONLY` (409, generated universe) | Sync |
+| UNI-03 | GET `/api/v1/universes/{name}` | rows | — → `{name, rows, read_only, generated_by, content_hash, built_at}` | `NOT_FOUND` | Sync |
+| UNI-04 | DELETE `/api/v1/universes/{name}` | delete | — → `204` | `NOT_FOUND`, `UNIVERSE_READ_ONLY` (409) | Sync |
 | UNI-05 | GET `/api/v1/universes/scan` | which candidates pass on a date and why not: `?symbols=A,B&as_of&name&min_adv_inr&min_price&window` | — → `{as_of, items:[{symbol, eligible, reason, adv_inr, last_close}], n_eligible}` | `INVALID_PARAMS` | Sync |
 
 ## F&O backtests (`fno` block, FNO-*)

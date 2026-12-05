@@ -255,6 +255,14 @@ test("F6: record a corporate action, store a universe, scan liquidity, and use i
   await page.getByTestId("uni-csv").fill("symbol,valid_from,valid_to\nGOLD,2020-01-01,2030-01-01\n");
   await page.getByTestId("uni-save").click();
   await expect(page.getByTestId("universes").getByRole("cell", { name: "e2e-idx" })).toBeVisible();
+  // PRC-3: a generated universe is locked: marked, versioned, no DEL, and its name cannot be saved over
+  const generated = page.getByTestId("universes").getByRole("row", { name: /e2e-generated/ });
+  await expect(page.getByTestId("uni-lock-e2e-generated")).toBeVisible();
+  await expect(generated.getByRole("button", { name: "DEL" })).toHaveCount(0);
+  await expect(generated).toContainText(/[0-9a-f]{8}/);
+  await page.getByTestId("uni-name").fill("e2e-generated");
+  await expect(page.getByTestId("uni-save")).toBeDisabled();
+  await page.getByTestId("uni-name").fill("e2e-idx");
 
   // liquidity scan (floor of ₹1 so the seeded GOLD bars pass; an unknown symbol is explained)
   await page.getByTestId("scan-symbols").fill("GOLD, GHOST");
@@ -423,4 +431,38 @@ test("F4: cloning a run keeps its parameters even when the strategy schema loads
   const req = page.waitForRequest((r) => r.method() === "POST" && /\/api\/v1\/backtests$/.test(r.url()));
   await page.getByRole("button", { name: "RUN BACKTEST" }).click();
   expect((await req).postDataJSON().params.fast).toBe(9);
+});
+
+test("F4: a run over a locked hold-out is refused with the reason; a normal run shows what it will count (PRC-1/2)", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F4");
+  await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
+  await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
+  const dates = page.locator('input[type="date"]');
+  await dates.nth(0).fill("2025-01-01");
+  await dates.nth(1).fill("2025-03-24");
+  await page.getByText("ALLOW OVERNIGHT").locator("..").locator("input").check();
+
+  // inside the research window: the notice says how many trials the run adds to the prereg
+  const notice = page.getByTestId("research-notice");
+  await expect(notice).toContainText("Pre-registered as e2e-prereg", { timeout: 10_000 });
+  await expect(notice).toContainText("new trial");
+  await expect(page.getByRole("button", { name: "RUN BACKTEST" })).toBeEnabled();
+
+  // the TO picker is capped the day before the lock
+  await expect(dates.nth(1)).toHaveAttribute("max", "2025-11-30");
+
+  // reaching the locked window: the server's reason is shown and RUN is disabled
+  await dates.nth(1).fill("2026-01-15");
+  await expect(notice).toContainText("locked", { timeout: 10_000 });
+  await expect(notice).toContainText("2025-12-01");
+  await expect(page.getByRole("button", { name: "RUN BACKTEST" })).toBeDisabled();
+
+  // and the API itself refuses it (the UI is not the only guard)
+  const res = await page.request.post("/api/v1/backtests", {
+    data: { strategy_id: "reference-sma", symbols: [{ symbol: "GOLD", segment: "NSE_EQ", instrument: "EQUITY" }], timeframe: "daily",
+      from: "2025-01-01", to: "2026-01-15", initial_capital: "100000", slippage_bps: 0, params: {} },
+  });
+  expect(res.status()).toBe(409);
+  expect(await res.text()).toContain("HOLDOUT_LOCKED");
 });

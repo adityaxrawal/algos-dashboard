@@ -6020,6 +6020,91 @@
         "summary": "Create Research"
       }
     },
+    "/api/v1/research/binding": {
+      "get": {
+        "description": "RES-05 — the strategy's pre-registration, hold-out lock, gate status and recorded trial count (or nulls).",
+        "operationId": "research_binding_api_v1_research_binding_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Research Binding Api V1 Research Binding Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Binding"
+      }
+    },
+    "/api/v1/research/trial-preview": {
+      "post": {
+        "description": "RES-06 — what submitting this request would do: hold-out locked?, and how many new ledger trials it adds.",
+        "operationId": "trial_preview_api_v1_research_trial_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trial Preview Api V1 Research Trial Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trial Preview"
+      }
+    },
     "/api/v1/research/{run_id}": {
       "delete": {
         "description": "RES-04 — delete a research artifact.",

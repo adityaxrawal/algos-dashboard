@@ -10,6 +10,7 @@ Commands:
   nse-holidays    Weekdays the NSE archive proves were market holidays
   constituents-snapshot  Save today's NSE index constituent list
   constituents-build     Rebuild a point-in-time universe from snapshots + change log
+  universe-lock          Mark an existing universe read-only (API/UI cannot replace or delete it)
   dhan-ids               SYMBOL:SECURITY_ID pairs for an index's members (for fetch-history)
   constituents-scan      Download NSE Indices press releases (PDF + text)
   constituents-check     Replay a change log from the latest snapshot; write conflicts.csv
@@ -241,7 +242,7 @@ def cmd_constituents_build(args, settings: Settings) -> None:
     name = args.name or f"{args.index}-pit"
     out = io.StringIO()
     build.write_to(out)
-    save_universe(settings.data_dir, name, out.getvalue())
+    save_universe(settings.data_dir, name, out.getvalue(), generated_by="algod constituents-build")
     print(
         json.dumps(
             {
@@ -257,6 +258,12 @@ def cmd_constituents_build(args, settings: Settings) -> None:
             default=str,
         )
     )
+
+
+def cmd_universe_lock(args, settings: Settings) -> None:
+    from .services.universes import lock_universe
+
+    print(json.dumps(lock_universe(settings.data_dir, args.name, generated_by=args.generated_by), indent=2))
 
 
 def cmd_dhan_ids(args, settings: Settings) -> None:
@@ -898,6 +905,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None)
     p.add_argument("--name", default=None, help="universe name (default <index>-pit)")
     p.set_defaults(func=cmd_constituents_build)
+
+    p = sub.add_parser("universe-lock", help="mark a stored universe read-only: the dashboard API can no longer replace or delete it")
+    p.add_argument("name")
+    p.add_argument("--generated-by", default="algod universe-lock (marked read-only by the owner)", help="provenance note shown in the UI")
+    p.set_defaults(func=cmd_universe_lock)
 
     p = sub.add_parser("dhan-ids", help="print SYMBOL:SECURITY_ID pairs for an index's latest constituent list")
     p.add_argument("index", help="constituent slug, e.g. nifty500")

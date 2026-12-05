@@ -26,3 +26,18 @@ Common to every M20 prereg unless the file says otherwise:
 | [eq-rev-5d](eq-rev-5d.md) | multi-day | 5-day reversal in liquid names | approved 2026-12-05 · fail (net spread, half-life) · code removed 2026-12-05 (last in `351639a`) |
 | [eq-intraday-mom](eq-intraday-mom.md) | intraday | persistence of the intraday (open→close) return | approved 2026-12-05 · fail (net spread after a full MIS round trip) · code removed 2026-12-05 (last in `351639a`) |
 | [eq-sleeve](eq-sleeve.md) | per accepted signals | the sleeve strategy built on accepted signals | approved 2026-12-05 · **FAIL** §6.2 (OOS Sharpe 0.27, PBO 0.39, max DD 21.8 %) — closed |
+
+## Binding a strategy to its prereg (`registry.json`)
+
+When a **strategy** prereg is approved, add it to `registry.json` in this folder, in the same commit as the prereg:
+
+```json
+{"default_holdout_start": "2025-12-01",
+ "strategies": {"<strategy_id>": {"prereg": "<prereg id>", "holdout_start": "2025-12-01"}}}
+```
+
+The dashboard/API read it: a run of that strategy that reaches `holdout_start` is refused (`HOLDOUT_LOCKED`) until the ledger holds a
+`§6.2 gate` row with decision `pass` (written by `algod strategy-test`), and every dashboard run is appended to the ledger as a trial
+(`run=ui`). A failed gate or a `final` row closes the hold-out for good. Signal preregs are not bound (they are not strategies).
+`equity-sleeve` → `eq-sleeve` is registered; add `fno-credit-spread` when its prereg is approved (M22).
+

@@ -117,6 +117,12 @@ breakdowns, trades. Position sizing (mode + value + cap) is chosen here and in F
 below). Walk-forward and the optimiser are not on this screen: they live in **F12 Research**, over the same setup.
 Cloning a run restores its parameters as soon as that strategy's schema is available (no timer): they are never replaced by defaults.
 
+## Research discipline in F4 and F12
+`docs/research/prereg/registry.json` binds a strategy to its pre-registration and hold-out start (see `docs/research/prereg/README.md`). For such a strategy:
+- The **TO** date picker stops the day before the hold-out, and a run that reaches it is refused (`HOLDOUT_LOCKED`, 409; the reason names the lock date and the prereg) until the prereg has a recorded §6.2 pass. A prereg that failed §6.2, or whose one final run is taken, stays locked for good. After a pass the UI may read the hold-out; each read is logged in the ledger as `ui-holdout-read`.
+- A line above RUN shows what the run will do: `Pre-registered as <prereg>: N new trials will be counted (M already recorded)`. Every accepted run (backtest, optimise, walk-forward) appends one `docs/research/ledger.md` row per **distinct** configuration (`run=ui`, same hash as the CLI), so dashboard runs count toward the Deflated Sharpe; a repeat adds none. The ledger is a tracked file: commit the rows like the CLI's.
+- A strategy with no prereg is never blocked; a run that reaches the default hold-out start is flagged in its warnings.
+
 ## F5 Blotter & risk
 - **Kill switch**: reason (required), engage (typed `KILL`; optional layer 2 broker cancel/close-all and layer 3 Dhan
   account switch), release (typed `RELEASE`; with live exposure also needs a clean reconciliation).
@@ -185,6 +191,7 @@ Below the market-data panels, F6 has a **Data integrity** grid (corporate action
   "re-base daily volume" box in F4/F12). *Check a symbol* looks for persistent steps in raw daily volume and offers **USE** to
   prefill the form — a step can also be genuine news, so confirm before recording.
 - **Universes** — paste/replace a point-in-time index CSV (`symbol,valid_from,valid_to`). Pick it in F4/F12 and the backtest can
+  A universe **generated** by `algod constituents-build` (or locked with `algod universe-lock <name>`) shows a LOCKED badge and its version (first 8 hex of the content hash): the dashboard cannot replace or delete it (`UNIVERSE_READ_ONLY`, 409) and its name cannot be saved over; rebuild it with the CLI. Pasted universes stay editable.
   only trade a symbol inside its membership window (survivorship control).
 - **Liquidity scan** — which candidates pass a minimum turnover/price on a date, and why the others do not. F4/F12 apply the
   same floors per run; eligibility refreshes weekly from data before that week, so there is no lookahead and no flicker.

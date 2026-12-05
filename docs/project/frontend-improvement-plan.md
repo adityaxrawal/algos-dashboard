@@ -55,9 +55,9 @@ code changes.
 | BUG-7 | Backtest "clone" restores parameters after a 400 ms timer and can lose them | bug | P1 | S | ✅ F0 done |
 | BUG-8 | Stream client never detects a sequence gap while connected; P&L delta can write "undefined" | bug | P2 | S | now |
 | BUG-9 | Market-hours panel ignores holidays and special sessions | bug | P2 | S | now |
-| PRC-1 | Backtest lab and Research can read the locked hold-out window | research rule | P0 | M | before M22 prereg |
-| PRC-2 | Runs started from the UI are not counted as trials in the research ledger | research rule | P0 | M | before M22 prereg |
-| PRC-3 | The research universe `nifty500-pit` can be deleted or overwritten from F6 | research rule | P1 | S | now |
+| PRC-1 | Backtest lab and Research can read the locked hold-out window | research rule | P0 | M | ✅ F1 done |
+| PRC-2 | Runs started from the UI are not counted as trials in the research ledger | research rule | P0 | M | ✅ F1 done |
+| PRC-3 | The research universe `nifty500-pit` can be deleted or overwritten from F6 | research rule | P1 | S | ✅ F1 done |
 | PRC-4 | Deployments are configured by hand; nothing ties them to the tested configuration | research rule | P1 | M | before M22 paper |
 | PAR-1 | Universe strategies can't be run from the UI (typed symbols; 8-result instrument picker) | partial | P2 | M | next equity strategy |
 | PAR-2 | Backtest symbols are hard-coded to NSE equity | partial | P2 | S | next equity strategy |
@@ -288,6 +288,8 @@ enforces none.
 
 ### PRC-1 — Backtest lab and Research can read the locked hold-out window (P0, M)
 
+> **Status: ✅ done (F1).** `ResearchGuard` (`services/research_guard.py`) is called by `POST /backtests`, the clone endpoint and `POST /research` before anything queues. *Owner decisions:* the binding is `docs/research/prereg/registry.json` (strategy → prereg + hold-out start; `equity-sleeve` → `eq-sleeve` registered); the gate state is read from the ledger (`§6.2 gate` row with decision `pass`; `fail` or a `final` row closes it for good); after a recorded pass the UI may read the hold-out and every read is logged (`run=ui-holdout-read`). The UI caps the TO picker, shows the server's reason and disables RUN. *Deviations:* the "result flag" for unregistered strategies is a run **warning** plus `holdout_read` in the 202 body (no manifest schema change); the unrelated in-run `holdout_pct` is untouched; the guard covers the API/UI only (the CLI keeps its own `--holdout-start` rules).
+
 **Context.** Research rule: data from 2025-12-01 on is locked until a strategy passes §6.2, then read once
 (`research/holdout.py`, enforced in `run_signal_test` and `strategy-test`).
 
@@ -316,6 +318,8 @@ read is logged.
 
 ### PRC-2 — Runs started from the UI are not counted as trials (P0, M)
 
+> **Status: ✅ done (F1) for pre-registered strategies.** Every accepted F4/F12 run appends one ledger row per distinct configuration (`run=ui`, same `config_hash`; a grid of 9 → 9 rows, a repeat → 0), and the form shows "N new trials will be counted" before submit (`POST /research/trial-preview`). Rows are written at submit time (a run that later fails still counts: conservative). *Not built — needs a decision:* the plan's separate **exploration log** for strategies without a prereg (the owner's answer covered pre-registered strategies only); today those runs are not recorded anywhere.
+
 **Context.** The Deflated Sharpe in `strategy-test` uses "grid size + earlier trials of the prereg (the ledger's
 count)" (`research/strategy_gate.py` docstring). Trials only reach the ledger through the CLI.
 
@@ -334,6 +338,8 @@ Sharpe then overstates significance. That is the overfitting the process exists 
 **Tests.** pytest: F12 grid of 9 → 9 ledger rows; same grid again → 0 new rows. Vitest: counter text.
 
 ### PRC-3 — `nifty500-pit` can be deleted or overwritten from F6 (P1, S)
+
+> **Status: ✅ done (F1).** Generated universes get a `<name>.meta.json` sidecar (`generated_by`, `content_hash`, `built_at`); the API refuses PUT/DELETE with `UNIVERSE_READ_ONLY` (409); F6 shows LOCKED, the version (first 8 hex of the hash) and disables DEL/SAVE-over. *Deviations:* the version is a **content hash of the CSV** (not an inputs hash); new `algod universe-lock <name>` marks an existing universe — it was run once locally for `nifty500-pit` (built before locking existed; `data/` is git-ignored, so repeat it on any other machine).
 
 **Root cause.** F6 lists every CSV in `data/universes/` and offers replace (`PUT /universes/{name}`) and delete
 (`DELETE /universes/{name}`). `nifty500-pit` is a generated artefact
@@ -628,7 +634,7 @@ needs them (CLAUDE.md rule 1).
 | Phase | Items | Why now | Effort |
 |---|---|---|---|
 | **F0 — wrong numbers and tooling** | BUG-1, BUG-2, BUG-3, BUG-6, BUG-5, BUG-4, BUG-7, ARC-2, DOC-1 | Risk screens must be right before any paper trading | ~2 sessions — **✅ done** (branch `feat/frontend-improvements`) |
-| **F1 — research guarantees** | PRC-1, PRC-2, PRC-3 | Must be in place before the M22 prereg is approved, or the hold-out and trial count can be spoiled from the UI | ~1.5 sessions |
+| **F1 — research guarantees** | PRC-1, PRC-2, PRC-3 | Must be in place before the M22 prereg is approved, or the hold-out and trial count can be spoiled from the UI | ~1.5 sessions — **✅ done** (branch `feat/frontend-f1-research-guarantees`) |
 | **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions |
 | **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions |
 | **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions |

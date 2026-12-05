@@ -4,6 +4,7 @@ Creates a throwaway data dir with one equity (GOLD), 60 daily bars with several 
 runs the real app with SIMULATED_FEED on. usage: python scripts/e2e_server.py [port]
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -20,6 +21,15 @@ os.environ.update(
     LIVE_TRADING_ENABLED="true",
 )
 os.environ.pop("ALGO_API_TOKEN", None)
+# Research discipline (frontend plan F1): a throwaway research dir binds the reference strategy to a prereg whose
+# hold-out starts 2025-12-01, so the UI's lock, trial counter and read-only universe can be driven for real.
+research = data / "research"
+(research / "prereg").mkdir(parents=True, exist_ok=True)
+(research / "prereg" / "registry.json").write_text(json.dumps({
+    "default_holdout_start": "2025-12-01",
+    "strategies": {"reference-sma": {"prereg": "e2e-prereg", "holdout_start": "2025-12-01"}},
+}))
+os.environ["ALGO_RESEARCH_DIR"] = str(research)
 # Run from the throwaway dir so the repo's real `.env` (Dhan credentials) can never be loaded.
 os.chdir(data)
 
@@ -37,6 +47,10 @@ df.index.name = "timestamp"
 df.to_parquet(data / "daily" / "GOLD.parquet")
 
 from algo_dashboard.db import Database  # noqa: E402
+from algo_dashboard.services.universes import save_universe  # noqa: E402
+
+# a generated (read-only) universe, as `algod constituents-build` leaves it
+save_universe(data, "e2e-generated", "symbol,valid_from,valid_to\nGOLD,2020-01-01,2030-01-01\n", generated_by="algod constituents-build")
 
 # a tiny cached Dhan NSE_FNO master so the F8 "verify against Dhan" flow has something to read
 (data / "instruments").mkdir(exist_ok=True)

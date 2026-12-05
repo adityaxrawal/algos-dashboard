@@ -12,8 +12,18 @@ from fastapi import APIRouter, Response
 from ..errors import AppError
 from ..services import analytics as analytics_svc
 from ..services import backtest as bt_svc
+from ..services.research_guard import ResearchGuard
 from ..strategies import registry as strategy_registry
-from .common import data_dir, db, decode_cursor, encode_cursor, now_iso, page, runner
+from .common import (
+    data_dir,
+    db,
+    decode_cursor,
+    encode_cursor,
+    now_iso,
+    page,
+    research_dir,
+    runner,
+)
 from .schemas import BacktestRequest
 
 router = APIRouter(prefix="/api/v1")
@@ -29,6 +39,9 @@ def create_backtest(body: BacktestRequest) -> dict[str, Any]:
     params = body.model_dump(by_alias=True)
     config = bt_svc.validate_request(params)
     strategy_registry.require(config["strategy_id"])  # 412 before anything queues
+    guard = ResearchGuard(research_dir())
+    plan = guard.plan_backtest(config)
+    flags = guard.check(plan)  # 409 HOLDOUT_LOCKED before anything queues (PRC-1)
 
     with db().connection() as conn:
         active = conn.execute(
@@ -37,13 +50,16 @@ def create_backtest(body: BacktestRequest) -> dict[str, Any]:
 
     run_id = f"bt-{uuid.uuid4().hex[:12]}"
     params["run_id"] = run_id
+    params["holdout_read"] = flags["holdout_read"]
     new = runner().submit("backtest", bt_svc.run_backtest, params, params=params)
+    guard.commit(plan, "backtest", run_id)  # PRC-2: counted as a trial of its prereg, hold-out reads logged
     return {
         "run_id": run_id,
         "job_id": new["job_id"],
         "status": "queued",
         "queue_position": int(active),
         "submitted_at": now_iso(),
+        "holdout_read": flags["holdout_read"],
     }
 
 
@@ -213,10 +229,15 @@ def clone_backtest(run_id: str, body: dict[str, Any] | None = None) -> dict[str,
     merged.pop("run_id", None)
     config = bt_svc.validate_request(merged)
     strategy_registry.require(config["strategy_id"])
+    guard = ResearchGuard(research_dir())
+    plan = guard.plan_backtest(config)
+    flags = guard.check(plan)
 
     new_run_id = f"bt-{uuid.uuid4().hex[:12]}"
     merged["run_id"] = new_run_id
+    merged["holdout_read"] = flags["holdout_read"]
     new = runner().submit("backtest", bt_svc.run_backtest, merged, params=merged)
+    guard.commit(plan, "backtest", new_run_id)
     return {
         "run_id": new_run_id,
         "job_id": new["job_id"],
