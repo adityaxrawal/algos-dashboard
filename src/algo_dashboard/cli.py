@@ -19,6 +19,7 @@ Commands:
   signal-accept   Add a signal to the accepted-signal register from its passing research report
   index-close-check      Compare Dhan's daily index close with NSE's official close
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
+  option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
   backup          Run online SQLite + config/journal backup and restore drill
@@ -558,6 +559,55 @@ def cmd_fo_reference_check(args, settings: Settings) -> None:
     print(json.dumps(report, indent=2))
 
 
+def cmd_option_spreads(args, settings: Settings) -> None:
+    """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
+    bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
+    import time as _time
+
+    from .clock import RealClock
+    from .data.calendar import NSECalendar
+    from .data.instruments import INDEX_SEEDS
+    from .data.option_spreads import chain_rows, summarise
+
+    clock, cal = RealClock(), NSECalendar()
+    now = clock.now_ist()
+    window = cal.session_window(now.date())
+    if window is None or not (window[0] <= now.time() <= window[1]):
+        msg = f"{now:%Y-%m-%d %H:%M} IST is outside market hours: the chain has no live bid/ask"
+        if not args.force:
+            sys.exit(msg + " (use --force to sample anyway)")
+        logger.warning(msg)
+    client = _client(settings)
+    out_dir = settings.data_dir / "reports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    raw_path = out_dir / f"option-spreads-{now:%Y%m%d}.jsonl"
+    rows: list[dict] = []
+    skipped = 0
+    expiries: dict[str, str] = {}
+    for i in range(args.samples):
+        for u in args.underlying:
+            seed = INDEX_SEEDS[u.upper()]
+            if u not in expiries:
+                listed = sorted(client.option_chain_expiries(seed.security_id, seed.segment.value))
+                if not listed:
+                    sys.exit(f"Dhan lists no option expiries for {u}")
+                expiries[u] = listed[0]
+            chain = client.option_chain(seed.security_id, seed.segment.value, expiries[u])  # 1 request / 3 s, enforced
+            got, bad = chain_rows(u.upper(), chain, steps_each_side=args.strikes, at=clock.now_ist())
+            for r in got:
+                r["expiry"] = expiries[u]
+            rows += got
+            skipped += bad
+        if i < args.samples - 1:
+            _time.sleep(args.interval)
+    with raw_path.open("a") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+    report = {"sampled_at": now.isoformat(), "samples": args.samples, "interval_s": args.interval, "expiries": expiries,
+              "quotes_skipped_one_sided_or_crossed": skipped, "raw": str(raw_path), "spread_ticks": summarise(rows)}
+    print(json.dumps(report, indent=2))
+
+
 def _status_counts(results) -> dict[str, int]:
     counts: dict[str, int] = {}
     for r in results:
@@ -787,6 +837,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fetch", action="store_true", help="download the weekly sample files first (1 request/s)")
     p.add_argument("--expiry-days", action="store_true", help="with --fetch: also download each expiry day's file")
     p.set_defaults(func=cmd_fo_reference_check)
+
+    p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
+    p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
+    p.add_argument("--samples", type=int, default=20, help="chain snapshots per underlying")
+    p.add_argument("--interval", type=float, default=60.0, help="seconds between snapshots")
+    p.add_argument("--strikes", type=int, default=5, help="strike steps each side of ATM")
+    p.add_argument("--force", action="store_true", help="sample even outside market hours")
+    p.set_defaults(func=cmd_option_spreads)
 
     p = sub.add_parser("index-close-check", help="compare Dhan's daily index close with NSE's official close")
     p.add_argument("--symbol", default="NIFTY", help="stored daily bar series (Dhan)")
