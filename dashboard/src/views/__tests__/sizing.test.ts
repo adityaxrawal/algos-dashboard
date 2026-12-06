@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SIZING, SIZING_MODES, fromServer, sizingError, toPayload } from "../sizing";
+import { fromServer, sizingError, toPayload } from "../sizing";
+import { DEFAULT_SIZING, SIZING_MODES } from "../sizingTypes";
 
 describe("sizing form helpers", () => {
   it("lists the five server modes in order", () => {

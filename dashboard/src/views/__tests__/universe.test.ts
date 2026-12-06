@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_UNIVERSE, fromServerUniverse, parseSymbols, toUniversePayload, universeError } from "../universe";
+import { parseSymbols } from "../../utils/symbols";
+import { fromServerUniverse, toUniversePayload, universeError } from "../universe";
+import { DEFAULT_UNIVERSE } from "../universeTypes";
 
 describe("universe form helpers", () => {
   it("defaults mean no restriction", () => {

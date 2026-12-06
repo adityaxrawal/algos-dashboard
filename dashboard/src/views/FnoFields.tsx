@@ -1,4 +1,4 @@
-import { defaultKind, type FnoForm } from "./fno";
+import { defaultKind, type FnoForm } from "./fnoTypes";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 

@@ -1,4 +1,4 @@
-import { SIZING_MODES, type SizingForm, type SizingMode } from "./sizing";
+import { SIZING_MODES, type SizingForm, type SizingMode } from "./sizingTypes";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 

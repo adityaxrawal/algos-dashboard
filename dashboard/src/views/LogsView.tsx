@@ -12,6 +12,26 @@ const SEVERITY_BADGE: Record<string, string> = {
   info: "badge-muted",
 };
 
+const JOB_BADGE: Record<string, string> = { completed: "badge-pos", failed: "badge-neg" };
+
+function jobDetailText(j: { error?: string | null; error_code?: string | null; logs: string[] }): string {
+  if (j.error) return j.error_code ? `[${j.error_code}] ${j.error}` : j.error;
+  return j.logs[j.logs.length - 1] || "—";
+}
+
+function JobLogRow({ j }: { j: ReturnType<typeof useTerminalStore.getState>["jobs"][number] }) {
+  return (
+    <tr>
+      <td className="cyan">{j.job_id}</td>
+      <td className="amber">{j.kind}</td>
+      <td><span className={`badge ${JOB_BADGE[j.status] ?? "badge-cyan"}`}>{j.status}</span></td>
+      <td className="r">{j.progress}%</td>
+      <td className="muted">{j.created_at}</td>
+      <td className="muted">{jobDetailText(j)}</td>
+    </tr>
+  );
+}
+
 export function LogsView() {
   const logs = useTerminalStore((s) => s.logs);
   const jobs = useTerminalStore((s) => s.jobs);
@@ -38,22 +58,7 @@ export function LogsView() {
           {jobs.length === 0 ? (
             <tr><td colSpan={6} className="c muted">NO BACKGROUND JOBS</td></tr>
           ) : (
-            jobs.map((j) => (
-              <tr key={j.job_id}>
-                <td className="cyan">{j.job_id}</td>
-                <td className="amber">{j.kind}</td>
-                <td>
-                  <span className={`badge ${j.status === "completed" ? "badge-pos" : j.status === "failed" ? "badge-neg" : "badge-cyan"}`}>
-                    {j.status}
-                  </span>
-                </td>
-                <td className="r">{j.progress}%</td>
-                <td className="muted">{j.created_at}</td>
-                <td className="muted">
-                  {j.error ? (j.error_code ? `[${j.error_code}] ${j.error}` : j.error) : j.logs[j.logs.length - 1] || "—"}
-                </td>
-              </tr>
-            ))
+            jobs.map((j) => <JobLogRow key={j.job_id} j={j} />)
           )}
         </tbody>
       </TablePanel>
@@ -94,27 +99,18 @@ export function LogsView() {
       <HCell span={4}><ReportPanel /></HCell>
 
       <HCell span={7}>
-      <div className="panel">
-        <div className="panel-head">
-          <span>LIVE WORKER TELEMETRY &amp; ALERT STREAM</span>
+      <TablePanel
+        title="LIVE WORKER TELEMETRY & ALERT STREAM"
+        headerRight={
           <select className="select" value={workerFilter} onChange={(e) => setWorkerFilter(e.target.value)}>
             <option value="all">ALL WORKERS</option>
             {workers.map((w) => (
               <option key={w} value={w}>{w}</option>
             ))}
           </select>
-        </div>
-        <div className="table-wrap">
-          <table className="term-table">
-            <thead>
-              <tr>
-                <th>TS</th>
-                <th>WORKER</th>
-                <th>TYPE</th>
-                <th>LEVEL</th>
-                <th>PAYLOAD</th>
-              </tr>
-            </thead>
+        }
+        columns={["TS", "WORKER", "TYPE", "LEVEL", "PAYLOAD"]}
+      >
             <tbody>
               {filtered.length === 0 ? (
                 <tr><td colSpan={5} className="c muted">AWAITING EVENTS</td></tr>
@@ -134,9 +130,7 @@ export function LogsView() {
                 ))
               )}
             </tbody>
-          </table>
-        </div>
-      </div>
+      </TablePanel>
       </HCell>
       <HCell span={5}><AlertHistory /></HCell>
     </HGrid>

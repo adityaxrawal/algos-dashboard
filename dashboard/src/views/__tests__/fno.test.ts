@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FNO, defaultKind, fnoError, fromServerFno, toFnoPayload, type FnoForm } from "../fno";
+import { fromServerFno, toFnoPayload } from "../fno";
+import { DEFAULT_FNO, defaultKind, type FnoForm } from "../fnoTypes";
+import { fnoError } from "../fnoValidation";
 
 const on = (over: Partial<FnoForm> = {}): FnoForm => ({ ...DEFAULT_FNO, enabled: true, underlyings: [{ symbol: "NIFTY", security_id: "13", kind: "index" }], ...over });
 

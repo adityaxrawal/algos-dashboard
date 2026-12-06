@@ -1,7 +1,24 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { v1 } from "../../api/v1";
-import { ErrorCard } from "../../components/terminal/QueryStates";
+import { DataTable } from "../../components/ui/DataTable";
 import { useUrlState } from "../../hooks/useUrlState";
+
+const ALERT_STATUS_BADGE: Record<string, string> = { SENT: "badge-pos", FAILED: "badge-neg" };
+
+type AlertItem = Awaited<ReturnType<typeof v1.alerts>>["items"][number];
+
+function AlertRow({ a }: { a: AlertItem }) {
+  return (
+    <tr>
+      <td className="mono muted">{a.created_at.slice(0, 19).replace("T", " ")}</td>
+      <td className={`mono ${a.severity === "error" ? "neg" : ""}`}>{a.severity}</td>
+      <td className="mono">{a.subject}</td>
+      <td><span className={`badge ${ALERT_STATUS_BADGE[a.status] ?? "badge-amber"}`}>{a.status}</span></td>
+      <td className="mono r">{a.attempts}</td>
+      <td className="mono muted">{a.last_error ?? ""}</td>
+    </tr>
+  );
+}
 
 /** ALR-01: durable alert history (sent / failed / pending) with attempts and the last SMTP error. */
 export function AlertHistory() {
@@ -28,25 +45,13 @@ export function AlertHistory() {
         </div>
       </div>
       <div className="panel-body u-ov-auto u-maxh-280px">
-        {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
-        {q.isSuccess && rows.length === 0 && <div className="mono muted">NO ALERTS YET.</div>}
-        {rows.length > 0 && (
-          <table className="term-table">
-            <thead><tr><th>TIME</th><th>SEVERITY</th><th>SUBJECT</th><th>STATUS</th><th>ATTEMPTS</th><th>ERROR</th></tr></thead>
-            <tbody>
-              {rows.map((a) => (
-                <tr key={a.alert_id}>
-                  <td className="mono muted">{a.created_at.slice(0, 19).replace("T", " ")}</td>
-                  <td className={`mono ${a.severity === "error" ? "neg" : ""}`}>{a.severity}</td>
-                  <td className="mono">{a.subject}</td>
-                  <td><span className={`badge ${a.status === "SENT" ? "badge-pos" : a.status === "FAILED" ? "badge-neg" : "badge-amber"}`}>{a.status}</span></td>
-                  <td className="mono r">{a.attempts}</td>
-                  <td className="mono muted">{a.last_error ?? ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <DataTable
+          query={q}
+          items={q.isSuccess ? rows : undefined}
+          emptyText="NO ALERTS YET."
+          headers={["TIME", "SEVERITY", "SUBJECT", "STATUS", "ATTEMPTS", "ERROR"]}
+          renderRow={(a) => <AlertRow key={a.alert_id} a={a} />}
+        />
       </div>
     </div>
   );

@@ -3,15 +3,19 @@ import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { Badge, Gauge, HCell, HGrid, Kpi, KpiStrip, Panel, Stat } from "../../components/ui";
 import { Empty } from "../../components/ui/States";
-import { depKeys } from "../../hooks/useDeploymentStream";
+import { depKeys } from "../../hooks/depKeys";
 import { useNow } from "../../hooks/useNow";
-import { useOrdersToday, useOrdersTodayCounts, usePortfolio, useRiskHeadroom } from "../../hooks/usePortfolio";
+import { useOrdersToday, useOrdersTodayCounts } from "../../hooks/useOrdersToday";
+import { usePortfolio } from "../../hooks/usePortfolio";
+import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
 import { useTerminalStore } from "../../store/terminalStore";
-import { fmtDec, sumDec } from "../../utils/decimal";
+import { sumDec } from "../../utils/decimal";
+import { fmtDec } from "../../utils/decimalFormat";
 import { fmtIstTime } from "../../utils/istTime";
 import { attentionItems, buildDeploymentRows, flattenPositions, splitOrders } from "../../utils/monitor";
 import { isActiveState } from "../../utils/portfolio";
-import { istDate, marketSessions } from "../../utils/session";
+import { istDate } from "../../utils/istTime";
+import { marketSessions } from "../../utils/session";
 
 /** Props that make a clickable table row reachable and activatable from the keyboard. */
 const rowActivate = (fn: () => void) => ({
@@ -28,6 +32,29 @@ const rowActivate = (fn: () => void) => ({
 const STATE_TONE: Record<string, "pos" | "amber" | "neg" | "muted"> = {
   running: "pos", paused: "amber", pausing: "amber", stopping: "amber", preflight: "amber", errored: "neg", failed: "neg",
 };
+
+function formatHeartbeat(ageS: number | null, stale: boolean): { text: string; tone: string } {
+  if (ageS === null) return { text: "—", tone: "muted" };
+  const suffix = stale ? " STALE" : "";
+  return { text: `${Math.round(ageS)}s${suffix}`, tone: stale ? "amber" : "muted" };
+}
+
+function DeploymentMonitorRow({ r, onOpen }: { r: ReturnType<typeof buildDeploymentRows>[number]; onOpen: () => void }) {
+  const hb = formatHeartbeat(r.heartbeatAgeS, r.stale);
+  const modeTone = r.mode === "live" ? "neg" : "paper";
+  const stateTone = STATE_TONE[r.state] ?? "muted";
+  return (
+    <tr className="clickable" {...rowActivate(onOpen)} title={`${r.id} — open on Fleet`}>
+      <td className="mono">{r.strategy}</td>
+      <td><Badge tone={modeTone}>{r.mode.toUpperCase()}</Badge></td>
+      <td><Badge tone={stateTone}>{r.state.toUpperCase()}</Badge></td>
+      <td className="r">{r.pnl === null ? <span className="muted">—</span> : <Stat value={r.pnl} signed dp={0} />}</td>
+      <td className="r mono">{r.positions}</td>
+      <td className="r"><Stat value={r.capital} dp={0} /></td>
+      <td className={`r mono ${hb.tone}`}>{hb.text}</td>
+    </tr>
+  );
+}
 
 function DeploymentsPanel({ rows }: { rows: ReturnType<typeof buildDeploymentRows> }) {
   const focusDeployment = useTerminalStore((s) => s.focusDeployment);
@@ -49,19 +76,7 @@ function DeploymentsPanel({ rows }: { rows: ReturnType<typeof buildDeploymentRow
               <tr><th>STRATEGY</th><th>MODE</th><th>STATE</th><th className="r">P&amp;L ₹</th><th className="r">POS</th><th className="r">CAPITAL ₹</th><th className="r">HEARTBEAT</th></tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className="clickable" {...rowActivate(() => focusDeployment(r.id))} title={`${r.id} — open on Fleet`}>
-                  <td className="mono">{r.strategy}</td>
-                  <td><Badge tone={r.mode === "live" ? "neg" : "paper"}>{r.mode.toUpperCase()}</Badge></td>
-                  <td><Badge tone={STATE_TONE[r.state] ?? "muted"}>{r.state.toUpperCase()}</Badge></td>
-                  <td className="r">{r.pnl === null ? <span className="muted">—</span> : <Stat value={r.pnl} signed dp={0} />}</td>
-                  <td className="r mono">{r.positions}</td>
-                  <td className="r"><Stat value={r.capital} dp={0} /></td>
-                  <td className={`r mono ${r.stale ? "amber" : "muted"}`}>
-                    {r.heartbeatAgeS === null ? "—" : `${Math.round(r.heartbeatAgeS)}s${r.stale ? " STALE" : ""}`}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((r) => <DeploymentMonitorRow key={r.id} r={r} onOpen={() => focusDeployment(r.id)} />)}
             </tbody>
           </table>
         </div>
@@ -157,33 +172,75 @@ function AttentionPanel({ items }: { items: ReturnType<typeof attentionItems> })
   );
 }
 
+const SESSION_TONE: Record<string, "pos" | "cyan"> = { OPEN: "pos", "PRE-OPEN": "cyan" };
+
+function fmtMinutesToChange(s: { next: string | null; minutesToChange: number | null }): string {
+  if (s.minutesToChange === null || !s.next) return "";
+  const h = Math.floor(s.minutesToChange / 60);
+  return `${s.next} in ${h ? `${h}h ` : ""}${s.minutesToChange % 60}m`;
+}
+
+function SessionRow({ s }: { s: ReturnType<typeof marketSessions>[number] }) {
+  return (
+    <div className="row session-row">
+      <span className="mono fs-chrome grow">{s.label}</span>
+      <Badge tone={SESSION_TONE[s.state] ?? "muted"}>{s.state}</Badge>
+      <span className="mono muted fs-micro session-next">{fmtMinutesToChange(s)}</span>
+    </div>
+  );
+}
+
+function formatCalendarReason(cal: NonNullable<Awaited<ReturnType<typeof v1.marketSession>>>): string {
+  if (!cal.is_trading_day) return `Market closed — ${cal.reason}`;
+  const prefix = cal.special ? `${cal.reason} ·` : "Regular session";
+  return `${prefix} ${cal.open}–${cal.close}`;
+}
+
+function SessionCalendarNote({ cal, isError }: { cal: Awaited<ReturnType<typeof v1.marketSession>> | null; isError: boolean }) {
+  if (!cal) {
+    const fallback = isError ? "Calendar unavailable — weekday hours shown; holidays are not reflected." : "Loading calendar…";
+    return <div className="mono amber fs-micro" data-testid="session-reason">{fallback}</div>;
+  }
+  return <div className="mono muted fs-micro" data-testid="session-reason">{formatCalendarReason(cal)}</div>;
+}
+
 function SessionsPanel() {
   const now = useNow(15_000);
   const today = istDate(now);
   const calQ = useQuery({ queryKey: ["v1", "market", "session", today], queryFn: () => v1.marketSession(today), staleTime: 60 * 60_000, retry: 1 });
-  const cal = calQ.data ?? null;
-  const sessions = marketSessions(now, cal);
+  const sessions = marketSessions(now, calQ.data ?? null);
   return (
     <Panel title="MARKET HOURS (IST)">
       <div className="stack-sm">
-        {sessions.map((s) => (
-          <div key={s.id} className="row session-row">
-            <span className="mono fs-chrome grow">{s.label}</span>
-            <Badge tone={s.state === "OPEN" ? "pos" : s.state === "PRE-OPEN" ? "cyan" : "muted"}>{s.state}</Badge>
-            <span className="mono muted fs-micro session-next">
-              {s.minutesToChange === null ? "" : `${s.next} in ${Math.floor(s.minutesToChange / 60) ? `${Math.floor(s.minutesToChange / 60)}h ` : ""}${s.minutesToChange % 60}m`}
-            </span>
-          </div>
-        ))}
-        {cal ? (
-          <div className="mono muted fs-micro" data-testid="session-reason">
-            {cal.is_trading_day ? (cal.special ? `${cal.reason} · ${cal.open}–${cal.close}` : `Regular session ${cal.open}–${cal.close}`) : `Market closed — ${cal.reason}`}
-          </div>
-        ) : (
-          <div className="mono amber fs-micro" data-testid="session-reason">{calQ.isError ? "Calendar unavailable — weekday hours shown; holidays are not reflected." : "Loading calendar…"}</div>
-        )}
+        {sessions.map((s) => <SessionRow key={s.id} s={s} />)}
+        <SessionCalendarNote cal={calQ.data ?? null} isError={calQ.isError} />
       </div>
     </Panel>
+  );
+}
+
+function RiskEventsBody({
+  isError,
+  error,
+  refetch,
+  items,
+}: {
+  isError: boolean;
+  error: unknown;
+  refetch: () => void;
+  items: { event_id: string; ts: string; type: string; reason: string }[];
+}) {
+  if (isError) return <ErrorCard err={error} onRetry={refetch} />;
+  if (items.length === 0) return <div className="mono muted fs-chrome">None.</div>;
+  return (
+    <ul className="attention-list">
+      {items.map((e) => (
+        <li key={e.event_id}>
+          <span className="mono fs-micro muted">{fmtIstTime(e.ts)}</span>
+          <span className={`mono fs-chrome grow ${e.type === "risk_reject" ? "muted" : "neg"}`}>{e.type.replace("_", " ")} · {e.reason}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -193,19 +250,53 @@ function RiskEventsPanel() {
   const items = q.data?.items ?? [];
   return (
     <Panel title="RECENT RISK EVENTS" right={<button className="btn btn-xs" onClick={() => setWorkspace("F5_BLOTTER")}>ALL</button>}>
-      {q.isError ? <ErrorCard err={q.error} onRetry={() => void q.refetch()} />
-        : items.length === 0 ? <div className="mono muted fs-chrome">None.</div>
-        : (
-          <ul className="attention-list">
-            {items.map((e) => (
-              <li key={e.event_id}>
-                <span className="mono fs-micro muted">{fmtIstTime(e.ts)}</span>
-                <span className={`mono fs-chrome grow ${e.type === "risk_reject" ? "muted" : "neg"}`}>{e.type.replace("_", " ")} · {e.reason}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+      <RiskEventsBody isError={q.isError} error={q.error} refetch={() => void q.refetch()} items={items} />
     </Panel>
+  );
+}
+
+type PortfolioTotals = ReturnType<typeof usePortfolio>["portfolio"]["paper"];
+
+function modePnlValue(totals: PortfolioTotals) {
+  if (totals.deployments === 0) return "—";
+  return totals.loaded ? <Stat value={totals.todayTotal} signed inr dp={0} /> : "…";
+}
+
+function modePnlSub(totals: PortfolioTotals, emptyLabel: string) {
+  if (!totals.deployments) return emptyLabel;
+  return `today R ${fmtDec(totals.todayRealized, { dp: 0, sign: true })} · U ${fmtDec(totals.unrealized, { dp: 0, sign: true })} · since start ${fmtDec(totals.total, { dp: 0, sign: true })}`;
+}
+
+function ModePnlKpi({ label, totals, emptyLabel }: { label: string; totals: PortfolioTotals; emptyLabel: string }) {
+  const signOf = totals.deployments ? totals.todayTotal : undefined;
+  return <Kpi label={label} value={modePnlValue(totals)} signOf={signOf} edge sub={modePnlSub(totals, emptyLabel)} />;
+}
+
+function MonitorKpiStrip({
+  portfolio,
+  depsCount,
+  running,
+  counts,
+}: {
+  portfolio: ReturnType<typeof usePortfolio>["portfolio"];
+  depsCount: number;
+  running: number;
+  counts: ReturnType<typeof useOrdersTodayCounts>;
+}) {
+  const todayTotal = sumDec([portfolio.paper.todayTotal, portfolio.live.todayTotal]);
+  const sinceStart = sumDec([portfolio.paper.total, portfolio.live.total]);
+  const posUnit = portfolio.openPositions === 1 ? "" : "s";
+  const ordersValue = counts.total === undefined ? "…" : String(counts.total);
+  const rejectedSub = `${counts.rejected ?? "…"} rejected`;
+  return (
+    <KpiStrip>
+      <ModePnlKpi label="PAPER P&L TODAY" totals={portfolio.paper} emptyLabel="no active paper" />
+      <ModePnlKpi label="LIVE P&L TODAY" totals={portfolio.live} emptyLabel="no active live" />
+      <Kpi label="COMBINED P&L TODAY" value={<Stat value={todayTotal} signed inr dp={0} />} signOf={todayTotal} sub={`since start ${fmtDec(sinceStart, { dp: 0, sign: true })}`} />
+      <Kpi label="EXPOSURE (AT COST)" value={<Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />} sub={`${portfolio.openPositions} open position${posUnit}`} />
+      <Kpi label="RUNNING" value={`${running}/${depsCount}`} sub="deployments" />
+      <Kpi label="ORDERS TODAY" value={ordersValue} sub={rejectedSub} />
+    </KpiStrip>
   );
 }
 
@@ -221,31 +312,18 @@ export function MonitorView() {
 
   const rows = buildDeploymentRows(deps, pnlById, posById, now);
   const positions = flattenPositions(deps, posById);
+  const rc = reconQ.data;
   const attention = attentionItems({
     rows,
     killEngaged: risk.killEngaged,
-    reconciliation: reconQ.data ? { status: reconQ.data.status, stale: reconQ.data.stale, diffs: reconQ.data.diffs.length } : null,
+    reconciliation: rc ? { status: rc.status, stale: rc.stale, diffs: rc.diffs.length } : null,
     hasCredentials: dhanStatus ? dhanStatus.has_credentials : true,
   });
   const running = deps.filter((d) => d.state === "running").length;
-  const todayTotal = sumDec([portfolio.paper.todayTotal, portfolio.live.todayTotal]);
-  const sinceStart = sumDec([portfolio.paper.total, portfolio.live.total]);
-  const pnlKpi = (t: typeof portfolio.paper) => (t.deployments === 0 ? "—" : t.loaded ? <Stat value={t.todayTotal} signed inr dp={0} /> : "…");
-  const pnlSub = (t: typeof portfolio.paper, none: string) =>
-    t.deployments ? `today R ${fmtDec(t.todayRealized, { dp: 0, sign: true })} · U ${fmtDec(t.unrealized, { dp: 0, sign: true })} · since start ${fmtDec(t.total, { dp: 0, sign: true })}` : none;
 
   return (
     <div className="monitor">
-      <KpiStrip>
-        <Kpi label="PAPER P&L TODAY" value={pnlKpi(portfolio.paper)} signOf={portfolio.paper.deployments ? portfolio.paper.todayTotal : undefined} edge
-          sub={pnlSub(portfolio.paper, "no active paper")} />
-        <Kpi label="LIVE P&L TODAY" value={pnlKpi(portfolio.live)} signOf={portfolio.live.deployments ? portfolio.live.todayTotal : undefined} edge
-          sub={pnlSub(portfolio.live, "no active live")} />
-        <Kpi label="COMBINED P&L TODAY" value={<Stat value={todayTotal} signed inr dp={0} />} signOf={todayTotal} sub={`since start ${fmtDec(sinceStart, { dp: 0, sign: true })}`} />
-        <Kpi label="EXPOSURE (AT COST)" value={<Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />} sub={`${portfolio.openPositions} open position${portfolio.openPositions === 1 ? "" : "s"}`} />
-        <Kpi label="RUNNING" value={`${running}/${deps.length}`} sub="deployments" />
-        <Kpi label="ORDERS TODAY" value={counts.total === undefined ? "…" : String(counts.total)} sub={`${counts.rejected ?? "…"} rejected`} />
-      </KpiStrip>
+      <MonitorKpiStrip portfolio={portfolio} depsCount={deps.length} running={running} counts={counts} />
 
       {deployments.isError && <ErrorCard err={deployments.error} onRetry={() => void deployments.refetch()} />}
 

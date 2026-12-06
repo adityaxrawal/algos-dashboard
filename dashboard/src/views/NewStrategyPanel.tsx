@@ -1,11 +1,35 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { formatError } from "../api/client";
+import { formatError } from "../api/errors";
 import { v1 } from "../api/v1";
 import { useTerminalStore } from "../store/terminalStore";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+function isValidStrategyId(raw: string): boolean {
+  const s = raw.trim();
+  return s.length >= 3 && s.length <= 40 && ID.test(s);
+}
+
+function ScaffoldPreview({ command, files }: { command: string; files: { path: string; content: string }[] }) {
+  return (
+    <div data-testid="ns-result">
+      <div className="mono u-m-6px-0">Run: <b data-testid="ns-command">{command}</b></div>
+      {files.map((f) => (
+        <details key={f.path} className="u-mb-4px">
+          <summary className="mono">{f.path}</summary>
+          <pre className="mono u-fs-micro u-ov-auto u-maxh-280px">{f.content}</pre>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function StrategyIdHint({ name, valid }: { name: string; valid: boolean }) {
+  if (valid || name.trim() === "") return null;
+  return <span className="mono muted u-ml-8px u-fs-micro">3–40 chars, lowercase letters/digits/single hyphens</span>;
+}
 
 /** Preview the files `algod new-strategy` would write. Code is only ever written by the CLI, never by the web app. */
 export function NewStrategyPanel() {
@@ -13,7 +37,8 @@ export function NewStrategyPanel() {
   const [name, setName] = useState("");
   const [kind, setKind] = useState("mean-reversion");
   const m = useMutation({ mutationFn: () => v1.scaffoldPreview(name.trim(), kind), onError: (e) => showToast(formatError(e), "err") });
-  const valid = name.trim().length >= 3 && name.trim().length <= 40 && ID.test(name.trim());
+  const valid = isValidStrategyId(name);
+  const disabled = !valid || m.isPending;
   return (
     <div className="panel" data-testid="new-strategy">
       <div className="panel-head"><span>NEW STRATEGY</span></div>
@@ -33,19 +58,11 @@ export function NewStrategyPanel() {
             </select>
           </label>
         </div>
-        <div><button className="btn btn-amber" data-testid="ns-preview" disabled={!valid || m.isPending} onClick={() => m.mutate()}>PREVIEW</button>
-          {!valid && name.trim() !== "" && <span className="mono muted u-ml-8px u-fs-micro">3–40 chars, lowercase letters/digits/single hyphens</span>}</div>
-        {m.data && (
-          <div data-testid="ns-result">
-            <div className="mono u-m-6px-0">Run: <b data-testid="ns-command">{m.data.command}</b></div>
-            {m.data.files.map((f) => (
-              <details key={f.path} className="u-mb-4px">
-                <summary className="mono">{f.path}</summary>
-                <pre className="mono u-fs-micro u-ov-auto u-maxh-280px">{f.content}</pre>
-              </details>
-            ))}
-          </div>
-        )}
+        <div>
+          <button className="btn btn-amber" data-testid="ns-preview" disabled={disabled} onClick={() => m.mutate()}>PREVIEW</button>
+          <StrategyIdHint name={name} valid={valid} />
+        </div>
+        {m.data && <ScaffoldPreview command={m.data.command} files={m.data.files} />}
       </div>
     </div>
   );

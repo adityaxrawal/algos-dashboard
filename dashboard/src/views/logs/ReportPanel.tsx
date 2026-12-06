@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { formatError } from "../../api/client";
+import { formatError } from "../../api/errors";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
+import { DataTable } from "../../components/ui/DataTable";
 import { useTerminalStore } from "../../store/terminalStore";
-import { decSign, fmtDec } from "../../utils/decimal";
+import { decSign } from "../../utils/decimal";
+import { fmtDec } from "../../utils/decimalFormat";
 
 const money = (x: string | number) => fmtDec(x, { dp: 2, sign: true });
 const pnlTone = (x: string | number) => ((decSign(x) ?? 0) >= 0 ? "pos" : "neg");
@@ -41,22 +43,20 @@ export function ReportPanel() {
               {r.window.from === r.window.to ? r.window.to : `${r.window.from} to ${r.window.to}`} · net <b className={pnlTone(r.totals.net_pnl)}>{money(r.totals.net_pnl)}</b> · {r.totals.n_trades} trades · costs {fmtDec(r.totals.costs, { dp: 2 })}
               {" · "}kill-switch events {r.kill_switch_events.length} · error lines {r.error_logs}
             </div>
-            {r.deployments.length === 0 ? <div className="mono muted">No deployments.</div> : (
-              <table className="term-table">
-                <thead><tr><th>STRATEGY</th><th>MODE</th><th>STATE</th><th>TRADES</th><th>NET</th><th>COSTS</th><th>WIN</th><th>SLIP BPS</th></tr></thead>
-                <tbody>
-                  {r.deployments.map((d) => (
-                    <tr key={d.deployment_id}>
-                      <td className="mono">{d.strategy_id}</td><td className="mono">{d.mode}</td><td className="mono muted">{d.state}</td>
-                      <td className="mono r">{d.n_trades}</td><td className={`mono r ${pnlTone(d.net_pnl)}`}>{money(d.net_pnl)}</td>
-                      <td className="mono r">{fmtDec(d.costs, { dp: 2 })}</td>
-                      <td className="mono r">{d.win_rate_pct == null ? "—" : `${d.win_rate_pct.toFixed(0)}%`}</td>
-                      <td className="mono r">{d.avg_slippage_bps == null ? "—" : d.avg_slippage_bps.toFixed(1)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+            <DataTable
+              items={r.deployments}
+              emptyText="No deployments."
+              headers={["STRATEGY", "MODE", "STATE", "TRADES", "NET", "COSTS", "WIN", "SLIP BPS"]}
+              renderRow={(d) => (
+                <tr key={d.deployment_id}>
+                  <td className="mono">{d.strategy_id}</td><td className="mono">{d.mode}</td><td className="mono muted">{d.state}</td>
+                  <td className="mono r">{d.n_trades}</td><td className={`mono r ${pnlTone(d.net_pnl)}`}>{money(d.net_pnl)}</td>
+                  <td className="mono r">{fmtDec(d.costs, { dp: 2 })}</td>
+                  <td className="mono r">{d.win_rate_pct == null ? "—" : `${d.win_rate_pct.toFixed(0)}%`}</td>
+                  <td className="mono r">{d.avg_slippage_bps == null ? "—" : d.avg_slippage_bps.toFixed(1)}</td>
+                </tr>
+              )}
+            />
           </>
         )}
       </div>

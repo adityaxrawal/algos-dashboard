@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { v1 } from "../api/v1";
-import type { UniverseForm } from "./universe";
+import type { UniverseForm } from "./universeTypes";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
