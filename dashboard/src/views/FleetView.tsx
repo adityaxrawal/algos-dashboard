@@ -104,8 +104,14 @@ export function FleetView() {
   }, [focusId, clearFocus]);
   const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ limit: 100 }), refetchInterval: 10_000 });
   const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
+  const [extraDeps, setExtraDeps] = useState<DeploymentV1[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  useEffect(() => {
+    setExtraDeps([]);
+    setNextCursor(listQ.data?.has_more ? listQ.data.next_cursor : null);
+  }, [listQ.data]);
 
-  const items = listQ.data?.items ?? [];
+  const items = [...(listQ.data?.items ?? []), ...extraDeps];
   const selected = items.find((d) => d.deployment_id === selectedId) ?? null;
   const running = items.filter((d) => d.state === "running").length;
   const capital = sumDec(items.filter((d) => ["running", "paused", "pausing"].includes(d.state)).map((d) => d.capital));
@@ -149,6 +155,19 @@ export function FleetView() {
               <Card key={d.deployment_id} d={d} selected={d.deployment_id === selectedId} onSelect={() => setSelectedId(d.deployment_id)} />
             ))}
           </div>
+          {nextCursor && (
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={async () => {
+                const p = await v1.deployments({ limit: 100, cursor: nextCursor });
+                setExtraDeps((prev) => [...prev, ...p.items]);
+                setNextCursor(p.has_more ? p.next_cursor : null);
+              }}
+            >
+              LOAD MORE DEPLOYMENTS
+            </button>
+          )}
         </div>
       </div>
       </HCell>

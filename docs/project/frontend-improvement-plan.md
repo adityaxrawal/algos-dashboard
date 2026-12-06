@@ -59,9 +59,9 @@ code changes.
 | PRC-2 | Runs started from the UI are not counted as trials in the research ledger | research rule | P0 | M | ✅ F1 done |
 | PRC-3 | The research universe `nifty500-pit` can be deleted or overwritten from F6 | research rule | P1 | S | ✅ F1 done |
 | PRC-4 | Deployments are configured by hand; nothing ties them to the tested configuration | research rule | P1 | M | ✅ F4 done |
-| PAR-1 | Universe strategies can't be run from the UI (typed symbols; 8-result instrument picker) | partial | P2 | M | next equity strategy |
-| PAR-2 | Backtest symbols are hard-coded to NSE equity | partial | P2 | S | next equity strategy |
-| PAR-3 | Backtest trades table shows one page and the first 9 columns; history shows 20 runs | partial | P2 | S | any |
+| PAR-1 | Universe strategies can't be run from the UI (typed symbols; 8-result instrument picker) | partial | P2 | M | ✅ F5 done |
+| PAR-2 | Backtest symbols are hard-coded to NSE equity | partial | P2 | S | ✅ F5 done |
+| PAR-3 | Backtest trades table shows one page and the first 9 columns; history shows 20 runs | partial | P2 | S | ✅ F5 done |
 | PAR-4 | Money sent and shown as float in reports, analytics and segment stats | partial | P1 | M | ✅ F4 done |
 | PAR-5 | Exposure is "at cost": no live price, no mark-to-market, wrong for options | partial | P1 | M | ✅ F4 done |
 | PAR-6 | F&O positions shown as loose legs: no grouping, payoff, Greeks or max loss | partial | P1 | L | ✅ F4 done |
@@ -652,7 +652,7 @@ needs them (CLAUDE.md rule 1).
 | **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions — **✅ done** (branch `feat/frontend-f2-data-health`) |
 | **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions — **✅ done** (branch `feat/frontend-f3-research-view`) |
 | **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions — **PAR-4, PAR-5, PAR-6, PAR-9, PRC-4 done** (branch `feat/frontend-f4-fno-oversight`); MIS-4 deferred to M21 |
-| **F5 — equity universes** | PAR-1, PAR-2, PAR-3 | When the next equity strategy is attempted | ~1.5 sessions |
+| **F5 — equity universes** | PAR-1, PAR-2, PAR-3 | When the next equity strategy is attempted | ~1.5 sessions — **✅ done** (branch `feat/frontend-f5-equity-universes`) |
 | **F6 — architecture** | ARC-1, ARC-3, ARC-4, ARC-5, ARC-6, BUG-8, MIS-6 | When the above is stable | ~3 sessions |
 
 Total ≈ 15 sessions. F0 and F1 are the only phases I'd start before the M22 decisions; the rest follow the

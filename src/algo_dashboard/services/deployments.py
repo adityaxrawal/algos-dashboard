@@ -270,6 +270,24 @@ class DeploymentService:
                 raise AppError(f"Invalid strategy params: {exc}", error_code="INVALID_PARAMS", http_status=400) from exc
 
         ids = body.get("instrument_ids")
+        universe_name = str(body.get("universe") or "").strip() or None
+        if (not ids) and universe_name:
+            from ..config import Settings
+            from .universes import load_point_in_time
+
+            ddir = getattr(self._factory, "data_dir", None) or Settings().data_dir
+            pit = load_point_in_time(ddir, universe_name)
+            members = sorted(pit.members_at(self._clock.today_ist()))
+            if members:
+                marks = ",".join("?" for _ in members)
+                with self.db.connection() as conn:
+                    ids = [
+                        r["instrument_id"]
+                        for r in conn.execute(
+                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) ORDER BY instrument_id",
+                            members,
+                        ).fetchall()
+                    ]
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
             raise AppError("instrument_ids must be a non-empty list of ids", error_code="INVALID_PARAMS", http_status=400)
 
