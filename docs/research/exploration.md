@@ -1,0 +1,44 @@
+# Exploration Log (unregistered strategies)
+
+| date | strategy | run | config_hash | window | run_id |
+|---|---|---|---|---|---|
+| 2026-12-06 | rs-mom | ui-backtest | d469be2a38 | 2024-01-01..2025-08-01 | bt-ecd7e5c3dbb4 |
+| 2026-12-06 | api-flip | ui-backtest | e88daba513 | 2025-02-03..2025-02-14 | bt-a87cbea5eab2 |
+| 2026-12-06 | api-flip | ui-backtest | e88daba513 | 2025-02-03..2025-02-14 | bt-ee1392044960 |
+| 2026-12-06 | api-flip | ui-backtest | ff6ed1f05d | 2025-02-03..2025-02-14 | bt-6c41dd5958bb |
+| 2026-12-06 | api-flip | ui-backtest | 674c98eb94 | 2020-01-01..2020-02-01 | bt-cf123414cfab |
+| 2026-12-06 | api-flip | ui-backtest | e88daba513 | 2025-02-03..2025-02-14 | bt-218b0f47303a |
+| 2026-12-06 | api-flip | ui-backtest | 5887811b10 | 2025-02-03..2025-02-14 | bt-3be171643f61 |
+| 2026-12-06 | api-flip | ui-backtest | 8cda182ba9 | 2025-02-03..2025-02-14 | bt-088726d04576 |
+| 2026-12-06 | api-flip | ui-backtest | 64e021de05 | 2025-02-03..2025-02-14 | bt-9e64a438e2f2 |
+| 2026-12-06 | rs-mom | ui-optimize | 50b7511696 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | dc005f62ea | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 73454894e0 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | ee4a68a624 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 21cfbe3e05 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 778f14c4b4 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 8a6d7b2d37 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 3a6a18fd41 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | b35e1a49bb | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 9ba64ef20f | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 6a96c3b087 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 9eb5cb1cff | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 64d2884029 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | f369891e24 | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-optimize | 56c5c1ecbe | 2024-01-01..2025-08-01 | rs-4958770c408d |
+| 2026-12-06 | rs-mom | ui-walk_forward | 50b7511696 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | dc005f62ea | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 73454894e0 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | ee4a68a624 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 21cfbe3e05 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 778f14c4b4 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 8a6d7b2d37 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 3a6a18fd41 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | b35e1a49bb | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 9ba64ef20f | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 6a96c3b087 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 9eb5cb1cff | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 64d2884029 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | f369891e24 | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-walk_forward | 56c5c1ecbe | 2024-01-01..2025-08-01 | rs-566057f9153f |
+| 2026-12-06 | rs-mom | ui-backtest | d469be2a38 | 2024-01-01..2025-08-01 | bt-8583e1862b55 |

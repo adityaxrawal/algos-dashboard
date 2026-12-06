@@ -8,7 +8,7 @@ test("F4: run a backtest end to end (schema form → queue → results incl. IS/
   await expect(page.locator(".panel-head", { hasText: "BACKTEST LAB" })).toBeVisible();
   // the first listed strategy is whichever sorts first (equity-sleeve since M20); this flow needs the SMA reference
   await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
-  await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
+  await page.getByPlaceholder("RELIANCE, NIFTY, TCS").fill("GOLD");
   const dates = page.locator('input[type="date"]');
   await dates.nth(0).fill("2025-01-01");
   await dates.nth(1).fill("2025-03-24");
@@ -396,7 +396,7 @@ test("F1: an F&O deployment needs its underlying among the instruments, and stor
 test("F4: cloning a run keeps its parameters even when the strategy schema loads late (BUG-7)", async ({ page }) => {
   const fillSetup = async () => {
     await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
-    await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
+    await page.getByPlaceholder("RELIANCE, NIFTY, TCS").fill("GOLD");
     const dates = page.locator('input[type="date"]');
     await dates.nth(0).fill("2025-01-01");
     await dates.nth(1).fill("2025-03-24");
@@ -437,7 +437,7 @@ test("F4: a run over a locked hold-out is refused with the reason; a normal run 
   await page.goto("/");
   await page.keyboard.press("F4");
   await page.getByRole("combobox", { name: "STRATEGY" }).selectOption({ label: "reference-sma v1.0.0" });
-  await page.getByPlaceholder("RELIANCE, TCS").fill("GOLD");
+  await page.getByPlaceholder("RELIANCE, NIFTY, TCS").fill("GOLD");
   const dates = page.locator('input[type="date"]');
   await dates.nth(0).fill("2025-01-01");
   await dates.nth(1).fill("2025-03-24");

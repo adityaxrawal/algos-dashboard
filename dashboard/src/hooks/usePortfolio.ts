@@ -56,8 +56,8 @@ export function useRiskHeadroom(): RiskHeadroom {
   const gauges = buildGauges({
     limits: limitsQ.data?.limits,
     dailyLoss: dailyQ.data?.worst_loss,
-    openPositions: portfolio.openPositions,
-    ordersToday: counts.accepted, // rejected orders never count toward the per-day cap
+    openPositions: dailyQ.data?.worst_positions ?? portfolio.openPositions,
+    ordersToday: dailyQ.data?.worst_orders_today ?? counts.accepted, // rejected orders never count toward the per-day cap
   });
   return {
     gauges,
