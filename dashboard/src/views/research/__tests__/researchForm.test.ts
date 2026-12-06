@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonSchemaProp } from "../../../api/v1";
-import { defaultRanges, gridSize, rangesError, toRangesPayload, verdict } from "../researchForm";
+import { defaultRanges, gridSize, rangesError, toRangesPayload } from "../researchForm";
+import { verdict } from "../researchVerdict";
 
 const props: Record<string, JsonSchemaProp> = {
   fast: { type: "integer", default: 10, minimum: 2, maximum: 200 },
