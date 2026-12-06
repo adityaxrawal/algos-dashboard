@@ -358,6 +358,8 @@ class DeploymentService:
     # ---- DEP-04 start (also resumes a paused deployment) -------------------
 
     def start(self, deployment_id: str, confirm_token: str | None = None, actor: str = "api") -> dict[str, Any]:
+        from . import drawdown_breaker
+
         dep = self.get(deployment_id)
         ks = self.kill_switch_state()
         if ks["engaged"]:
@@ -366,6 +368,8 @@ class DeploymentService:
                 error_code="PRECONDITION_FAILED",
                 http_status=412,
             )
+        sleeve = drawdown_breaker.sleeve_for_config(dep)
+        drawdown_breaker.check_allowed(self.db, sleeve)
         if dep["mode"] == "live":
             self._live_start_gates(dep, confirm_token, resume=dep["state"] == "paused", actor=actor)
         if dep["state"] == "paused":

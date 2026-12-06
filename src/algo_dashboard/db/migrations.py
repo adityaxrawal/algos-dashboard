@@ -626,6 +626,34 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE deployments ADD COLUMN config_hash TEXT;
         """,
     ),
+    (
+        22,
+        "drawdown_breakers",
+        """
+        CREATE TABLE IF NOT EXISTS drawdown_breakers (
+            scope TEXT PRIMARY KEY,
+            peak_equity REAL NOT NULL DEFAULT 0.0,
+            peak_date TEXT,
+            current_equity REAL NOT NULL DEFAULT 0.0,
+            drawdown_pct REAL NOT NULL DEFAULT 0.0,
+            limit_pct REAL NOT NULL,
+            tripped INTEGER NOT NULL DEFAULT 0,
+            tripped_at TEXT,
+            released_at TEXT,
+            release_reason TEXT,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS drawdown_breaker_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope TEXT NOT NULL,
+            action TEXT NOT NULL,
+            drawdown_pct REAL NOT NULL,
+            reason TEXT,
+            actor TEXT NOT NULL,
+            ts_utc TEXT NOT NULL
+        );
+        """,
+    ),
 ]
 
 

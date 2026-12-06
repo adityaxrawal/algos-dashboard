@@ -69,6 +69,7 @@ def run_analytics(data_dir: Path, run_id: str, window: int = 63) -> dict[str, An
 
     return {
         "run_id": run_id, "window": window,
+        "es_95_pct": A.expected_shortfall_95(daily) if len(daily) else None,
         "rolling": A.rolling_metrics(daily, window) if len(daily) else [],
         "benchmark": benchmark, "regime_source": regime_source, "regimes": regimes,
         "excursions": {"summary": A.excursion_summary(ex), "trades": ex_rows},

@@ -179,6 +179,18 @@ def excursion_summary(ex: pd.DataFrame) -> dict[str, Any]:
 # ---- cost attribution -----------------------------------------------------------------------------------
 
 
+def expected_shortfall_95(daily_returns: pd.Series) -> float | None:
+    """Historical 95% Expected Shortfall (CVaR) of daily returns, returned as positive % loss."""
+    clean = daily_returns.dropna()
+    if len(clean) == 0:
+        return None
+    q05 = float(np.percentile(clean, 5))
+    tail = clean[clean <= q05]
+    if len(tail) == 0:
+        return None
+    return round(max(0.0, -float(tail.mean()) * 100.0), 4)
+
+
 def _dec_money(v: float) -> str:
     from decimal import Decimal
 

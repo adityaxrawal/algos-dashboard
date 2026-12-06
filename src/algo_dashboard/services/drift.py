@@ -35,12 +35,16 @@ def side_metrics(trades: pd.DataFrame, fills: pd.DataFrame) -> dict[str, Any]:
     n = len(trades)
     out: dict[str, Any] = {
         "n_trades": n, "win_rate_pct": None, "avg_net_pnl": None, "avg_gross_pnl": None, "avg_cost": None,
-        "trading_days": 0, "trades_per_day": None, "avg_slippage_bps": None, "n_fills": len(fills),
+        "trading_days": 0, "trades_per_day": None, "avg_slippage_bps": None, "es_95_pct": None, "n_fills": len(fills),
     }
     if n:
         from decimal import Decimal
 
+        from ..backtest.analytics import expected_shortfall_95
+
         days = int(_days(trades["exit_ts"]).nunique())
+        daily_pnl = trades.groupby(_days(trades["exit_ts"]))["net_pnl"].sum()
+        es = expected_shortfall_95(daily_pnl / 100_000.0) if len(daily_pnl) else None
         out.update(
             win_rate_pct=float((trades["net_pnl"] > 0).mean() * 100),
             avg_net_pnl=f"{Decimal(str(float(trades['net_pnl'].mean()))):.2f}",
@@ -48,6 +52,7 @@ def side_metrics(trades: pd.DataFrame, fills: pd.DataFrame) -> dict[str, Any]:
             avg_cost=f"{Decimal(str(float(trades['costs'].mean()))):.2f}",
             trading_days=days,
             trades_per_day=float(n / days) if days else None,
+            es_95_pct=es,
         )
     if len(fills) and {"ref_price", "price", "side"} <= set(fills.columns):
         f = fills[fills["ref_price"].notna() & (fills["ref_price"] > 0)]

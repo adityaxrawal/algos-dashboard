@@ -270,6 +270,7 @@ export interface MonteCarloResult {
 export interface BacktestAnalytics {
   run_id: string;
   window: number;
+  es_95_pct?: number | null;
   rolling: { ts: string; sharpe: number; vol_pct: number }[];
   benchmark: {
     n_days: number; beta: number | null; alpha_annual_pct: number | null; correlation: number | null;
@@ -289,7 +290,7 @@ export interface BacktestAnalytics {
 
 export interface DriftSide {
   n_trades: number; win_rate_pct: number | null; avg_net_pnl: string | null; avg_gross_pnl: string | null; avg_cost: string | null;
-  trading_days: number; trades_per_day: number | null; avg_slippage_bps: number | null; n_fills: number;
+  trading_days: number; trades_per_day: number | null; avg_slippage_bps: number | null; es_95_pct?: number | null; n_fills: number;
 }
 
 export interface DriftReport {
@@ -501,6 +502,20 @@ export interface DailyRiskResp {
 export interface LogRow { id: number; ts: string; level: string; message: string }
 
 export interface KillSwitchState { engaged: boolean; since: string | null; reason: string | null; actor: string | null }
+export interface DrawdownBreaker {
+  scope: "account" | "equity" | "fno";
+  label: string;
+  limit_pct: number;
+  peak_equity: string;
+  peak_date: string | null;
+  current_equity: string;
+  drawdown_pct: number;
+  inr_to_stop: string;
+  tripped: boolean;
+  tripped_at: string | null;
+  release_phrase: string;
+}
+
 export interface RiskLimitsResp {
   limits: {
     max_daily_loss: string | null; max_open_positions: string | null; max_orders_per_day: string | null; max_position_value: string | null;
@@ -899,6 +914,12 @@ export const v1 = {
   // RSK
   riskLimits: () => req<RiskLimitsResp>("/api/v1/risk/limits"),
   riskDaily: () => req<DailyRiskResp>("/api/v1/risk/daily"),
+  riskBreakers: () => req<{ items: DrawdownBreaker[] }>("/api/v1/risk/breakers"),
+  releaseBreaker: (scope: string, body: { typed: string; reason: string }) =>
+    req<DrawdownBreaker>(`/api/v1/risk/breakers/${encodeURIComponent(scope)}/release`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   putRiskLimits: (body: Record<string, string | number | null>) =>
     req<RiskLimitsResp>("/api/v1/risk/limits", { method: "PUT", body: JSON.stringify(body) }),
   engageKillSwitch: (reason: string, opts: { layers?: number[]; confirm?: string } = {}) =>

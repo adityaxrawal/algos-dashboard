@@ -71,7 +71,7 @@ code changes.
 | MIS-1 | Data health: dataset freshness, data-check results, nightly job, token expiry | missing | P1 | L | ✅ F2 done |
 | MIS-2 | Research view: preregs, ledger, register, reports, verdicts, hold-out state | missing | P1 | L | ✅ F3 done |
 | MIS-3 | F&O verification results (expiry check, reference check, option spreads) | missing | P2 | M | ✅ F3 done |
-| MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | M21 |
+| MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | ✅ M21/MIS-4 done |
 | MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | ✅ F2 done |
 | MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | ✅ F6 done |
 | ARC-1 | Two API generations, two WebSockets and 5 s polling feed two state stores | debt | P2 | L | ✅ F6 done (WS + 30s fallback) |
@@ -651,7 +651,7 @@ needs them (CLAUDE.md rule 1).
 | **F1 — research guarantees** | PRC-1, PRC-2, PRC-3 | Must be in place before the M22 prereg is approved, or the hold-out and trial count can be spoiled from the UI | ~1.5 sessions — **✅ done** (branch `feat/frontend-f1-research-guarantees`) |
 | **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions — **✅ done** (branch `feat/frontend-f2-data-health`) |
 | **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions — **✅ done** (branch `feat/frontend-f3-research-view`) |
-| **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions — **PAR-4, PAR-5, PAR-6, PAR-9, PRC-4 done** (branch `feat/frontend-f4-fno-oversight`); MIS-4 deferred to M21 |
+| **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions — **✅ done** (F4 + M21/MIS-4) |
 | **F5 — equity universes** | PAR-1, PAR-2, PAR-3 | When the next equity strategy is attempted | ~1.5 sessions — **✅ done** (branch `feat/frontend-f5-equity-universes`) |
 | **F6 — architecture** | ARC-1, ARC-3, ARC-4, ARC-5, ARC-6, BUG-8, MIS-6 | When the above is stable | ~3 sessions — **✅ done** (branch `feat/frontend-f6-architecture`) |
 
