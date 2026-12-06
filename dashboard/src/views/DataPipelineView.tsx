@@ -11,6 +11,7 @@ import type { BarPoint } from "../types/terminal";
 import { fmtNum } from "../utils/format";
 import { DataIntegrityPanel } from "./DataIntegrityPanel";
 import { HealthPanel } from "./data/HealthPanel";
+import { Nifty500HistoryPanel } from "./data/Nifty500HistoryPanel";
 import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
 
@@ -470,6 +471,7 @@ export function DataPipelineView() {
         </div>
       </HCell>
       <HCell span={12}><DataIntegrityPanel /></HCell>
+      <HCell span={12}><Nifty500HistoryPanel /></HCell>
     </HGrid>
   );
 }

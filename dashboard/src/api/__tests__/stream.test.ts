@@ -25,6 +25,26 @@ describe("StreamState watermark rule (RT-01 client)", () => {
     expect(s.accept(f(15, "heartbeat"))).toBe(false);
     expect(s.lastSeq).toBe(14); // heartbeats never move the resume position
   });
+
+  it("detects an in-session sequence gap and requests resume once", () => {
+    const gaps: number[] = [];
+    const s = new StreamState((fromSeq) => gaps.push(fromSeq));
+    expect(s.accept(f(1, "delta"))).toBe(true);
+    expect(s.accept(f(2, "delta"))).toBe(true);
+    expect(s.accept(f(4, "delta"))).toBe(true);
+    expect(gaps).toEqual([2]);
+  });
+
+  it("ignores malformed pnl deltas without writing undefined into cache", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(depKeys.pnl("d1"), {
+      deployment_id: "d1", realized: "10.00", unrealized: "5.00", equity: "100015.00",
+      today_realized: "10.00", trading_day: "2026-12-01", series: [],
+    });
+    applyFrame(qc, f(1, "delta", "pnl", { type: "pnl", data: { deployment_id: "d1", unrealized: "6.00" } }));
+    const cached = qc.getQueryData<{ realized: string }>(depKeys.pnl("d1"));
+    expect(cached?.realized).toBe("10.00");
+  });
 });
 
 describe("applyFrame patches the query cache", () => {

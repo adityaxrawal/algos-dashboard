@@ -324,6 +324,14 @@ export interface NightlyCard {
   installed: boolean; state: "never" | "running" | "ok" | "failed" | "unreadable"; started_at: string | null; ended_at: string | null;
   exit_code: number | null; steps: NightlyStep[]; log: string | null; log_tail: string[]; next_run: string;
 }
+export interface Nifty500HistoryResp {
+  as_of: string;
+  members: string[];
+  changes: Record<string, string>[];
+  corrections: Record<string, string>[];
+  conflicts: { symbol: string; note: string }[];
+}
+
 export interface DataHealth {
   as_of: string; datasets: DatasetHealth[]; nightly: NightlyCard;
   token: { configured?: boolean; valid?: boolean | null; expires_at?: string | null; hours_left?: number | null };
@@ -791,14 +799,11 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
 };
 
 export const v1 = {
-  // SYS
-  health: () => req<{ status: string; utc_time: string; db_ok: boolean; version: string }>("/api/v1/health"),
   // MKT
   marketIndices: () => req<IndicesResp>("/api/v1/market/indices"),
   status: () => req<SystemStatus>("/api/v1/system/status"),
   jobs: (params: { status?: string; kind?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<JobV1>>(`/api/v1/system/jobs${qs(params)}`),
-  job: (id: string) => req<JobV1>(`/api/v1/system/jobs/${encodeURIComponent(id)}`),
   cancelJob: (id: string) => req<JobV1>(`/api/v1/system/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   resumeJob: (id: string) =>
     req<{ job_id: string; status: string; resumed_from: string }>(
@@ -855,7 +860,6 @@ export const v1 = {
   // DEP (paper) — mutations carry an Idempotency-Key (API_SPEC §1)
   deployments: (params: { mode?: string; state?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<DeploymentV1>>(`/api/v1/deployments${qs(params)}`),
-  deployment: (id: string) => req<DeploymentV1>(`/api/v1/deployments/${encodeURIComponent(id)}`),
   createDeployment: (body: DeploymentCreateBody) =>
     req<DeploymentV1>("/api/v1/deployments", { method: "POST", body: JSON.stringify(body) }),
   liveConfirmation: (id: string, typed: string) =>
@@ -926,6 +930,8 @@ export const v1 = {
   parseEvents: (csv: string) => req<{ items: EventRow[] }>("/api/v1/data/events/parse", { method: "POST", body: JSON.stringify({ csv }) }),
   dataHealth: () => req<DataHealth>("/api/v1/data/health"),
   dataHealthDetail: (dataset: string, days = 60) => req<DatasetDetail>(`/api/v1/data/health/${encodeURIComponent(dataset)}${qs({ days })}`),
+  nifty500History: (date?: string) =>
+    req<Nifty500HistoryResp>(`/api/v1/data/nifty500/history${qs({ date })}`),
   dataReport: async (name: string): Promise<string> => {
     const res = await fetch(`/api/v1/data/reports/${encodeURIComponent(name)}`);
     if (!res.ok) throw new Error(`report ${name}: HTTP ${res.status}`);
