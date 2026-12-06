@@ -494,3 +494,81 @@ test("BUG-9: the market-hours panel is driven by the server calendar, not the we
   await expect(reason).not.toContainText("Calendar unavailable");
   await expect(reason).not.toContainText("Loading calendar");
 });
+
+test("F8: the event calendar can be edited, imported, saved, and survives a reload (PAR-7)", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F8");
+  const panel = page.getByTestId("events-panel");
+  await expect(panel).toContainText(/\d+ saved/); // loaded
+  const before = await panel.getByTestId("event-row").count();
+
+  // an incomplete row blocks SAVE and says why
+  await panel.getByTestId("event-add").click();
+  await expect(panel.getByTestId("event-save")).toBeDisabled();
+  const row = panel.getByTestId("event-row").last();
+  await expect(row).toContainText("date must be YYYY-MM-DD");
+  await row.getByLabel("Event date").fill("2031-02-01");
+  await row.getByLabel("Event type").selectOption("budget");
+  await row.getByLabel("Event description").fill("Union Budget (e2e)");
+  await expect(panel.getByTestId("event-save")).toBeEnabled();
+
+  // pasted CSV is added to the table, not written
+  await panel.getByTestId("event-csv").fill("date,label\n2031-03-19,FOMC\n");
+  await panel.getByTestId("event-import").click();
+  await expect(panel.getByTestId("event-row")).toHaveCount(before + 2);
+
+  await panel.getByTestId("event-save").click();
+  await expect(page.getByText(/Saved \d+ events/)).toBeVisible();
+  await page.reload();
+  await page.keyboard.press("F8");
+  await expect(panel.getByTestId("event-row")).toHaveCount(before + 2);
+  await expect(panel.locator('input[value="Union Budget (e2e)"]')).toHaveCount(1);
+  // the legacy two-column import got its type from the label
+  await expect(panel.locator('select[aria-label="Event type"]').last()).toHaveValue(/fomc|budget/);
+});
+
+test("F8: the F&O verification results show pass/fail with what differs, and the measured option spreads with their date (MIS-3)", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("F8");
+  const panel = page.getByTestId("fno-checks");
+  await expect(panel).toBeVisible();
+  const ref = panel.getByTestId("check-fo_reference");
+  await expect(ref).toHaveAttribute("data-status", "fail");
+  await expect(ref).toContainText("BANKNIFTY: 2 settled expiries NSE lists but our rules do not generate");
+  await expect(ref).toContainText("2022-01-06");
+  await expect(panel.getByTestId("check-fno_expiry:NIFTY")).toHaveAttribute("data-status", "pass");
+  const sp = panel.getByTestId("check-spreads");
+  await expect(sp).toContainText("2026-12-04");
+  await expect(sp.getByRole("row", { name: /ATM/ })).toContainText("2");
+});
+
+test("F12: the research pipeline shows prereg outcomes, the hold-out lock and the register, and opens a report safely (MIS-2)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => { errors.push(`dialog: ${d.message()}`); void d.dismiss(); });
+  await page.goto("/");
+  await page.keyboard.press("F12");
+  const pipe = page.getByTestId("pipeline");
+  await expect(pipe).toBeVisible();
+
+  // hold-out banner: the bound strategy, its lock date and state
+  const hold = pipe.getByTestId("holdout-reference-sma");
+  await expect(hold).toContainText("e2e-prereg");
+  await expect(hold).toContainText("2025-12-01");
+  await expect(hold).toContainText("LOCKED");
+
+  // cards: a passed+accepted signal and an open strategy prereg
+  await expect(pipe.getByTestId("prereg-e2e-signal")).toHaveAttribute("data-outcome", "accepted");
+  await expect(pipe.getByTestId("prereg-e2e-prereg")).toHaveAttribute("data-outcome", "open");
+  await expect(pipe.getByTestId("register")).toContainText("seed-signal");
+
+  // the ledger of a prereg and a rendered report; the <script> in the prereg text is shown as text, never run
+  await pipe.getByTestId("prereg-e2e-signal").getByRole("button", { name: /LEDGER/ }).click();
+  await expect(pipe.getByTestId("ledger-e2e-signal")).toContainText("first run");
+  await pipe.getByTestId("prereg-e2e-signal").getByRole("button", { name: "PREREG" }).click();
+  const viewer = pipe.getByTestId("doc-viewer");
+  await expect(viewer).toContainText("<script>alert(1)</script>");
+  await expect(viewer.locator("script")).toHaveCount(0);
+  await expect(viewer.locator("strong")).toContainText("for the e2e run");
+  expect(errors).toEqual([]);
+});

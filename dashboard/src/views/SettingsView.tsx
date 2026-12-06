@@ -4,6 +4,7 @@ import { AlertsTab } from "./settings/AlertsTab";
 import { CalendarTab } from "./settings/CalendarTab";
 import { CostModelTab } from "./settings/CostModelTab";
 import { DefaultsTab } from "./settings/DefaultsTab";
+import { EventsPanel } from "./settings/EventsPanel";
 import { FnoTab } from "./settings/FnoTab";
 
 /**
@@ -17,6 +18,7 @@ export function SettingsView() {
       <HCell span={7}>
         <DefaultsTab />
         <CalendarTab />
+        <EventsPanel />
       </HCell>
       <HCell span={5}><AlertsTab /></HCell>
       <HCell span={5}><CostModelTab /></HCell>

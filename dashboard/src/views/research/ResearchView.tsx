@@ -1,3 +1,4 @@
+import { PipelinePanel } from "./PipelinePanel";
 import { holdoutMax } from "../../utils/researchNotice";
 import { usePreregBinding, useTrialPreview } from "../../hooks/useResearchPreview";
 import { ResearchNotice } from "../backtest/ResearchNotice";
@@ -300,9 +301,10 @@ export function ResearchView() {
 
   return (
     <HGrid>
+      <HCell span={12}><PipelinePanel /></HCell>
       <HCell span={12}>
       <div className="panel">
-        <div className="panel-head"><span>RESEARCH — OPTIMISER & WALK-FORWARD</span><span className="muted">F12</span></div>
+        <div className="panel-head"><span>EXPLORE — OPTIMISER & WALK-FORWARD</span><span className="muted">F12</span></div>
         <div className="panel-body stack">
           {strategiesQ.isPending && <Loading />}
           {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}

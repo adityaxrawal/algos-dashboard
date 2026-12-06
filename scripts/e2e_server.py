@@ -29,7 +29,30 @@ research = data / "research"
     "default_holdout_start": "2025-12-01",
     "strategies": {"reference-sma": {"prereg": "e2e-prereg", "holdout_start": "2025-12-01"}},
 }))
+# a signal prereg that passed and is in the register, a report with a verdict table, and the open strategy prereg bound above
+(research / "reports").mkdir(exist_ok=True)
+(research / "prereg" / "e2e-signal.md").write_text(
+    "# e2e-signal: a seeded signal beats its universe\n\nDate: 2026-12-05 · Sleeve: equity · Author: e2e · Approved by the owner 2026-12-05\n\n## Hypothesis\nSeeded **for the e2e run** <script>alert(1)</script>.\n")
+(research / "prereg" / "e2e-prereg.md").write_text(
+    "# e2e-prereg: the reference strategy is profitable\n\nDate: 2026-12-05 · Sleeve: equity · Author: e2e · Approved by the owner 2026-12-05\n\n## Hypothesis\nx\n")
+(research / "reports" / "e2e-signal-001-seed-v1-research.md").write_text(
+    "# e2e-signal run 1\n\n| # | check | value | threshold | result | note |\n|---|---|---|---|---|---|\n| 1 | Rank IC | 0.05 | > 0 | pass | |\n\n## Verdict (requirements §6.1): PASS\n")
+(research / "signals.md").write_text(
+    "# Accepted signals\n\n| id | version | horizon | kind | accepted | evidence | rationale |\n|---|---|---|---|---|---|---|\n"
+    "| seed-signal | 1 | 21 | score | 2026-12-05 | reports/e2e-signal-001-seed-v1-research.md | seeded for the e2e run |\n")
+(research / "ledger.md").write_text(
+    "# Research ledger\n\n| date | prereg | run | config | what changed | window | result | decision |\n|---|---|---|---|---|---|---|---|\n"
+    "| 2026-12-05 | e2e-signal | research | abc1234567 {} | first run (prereg e2e-signal) | 2020..2025 | IC 0.05 t 3.4; report e2e-signal-001-seed-v1-research.md | pass |\n")
 os.environ["ALGO_RESEARCH_DIR"] = str(research)
+# F&O verification results the CLI would have saved (MIS-3): a failing reference check, a clean expiry check, spread samples
+reports = data / "reports"
+reports.mkdir(exist_ok=True)
+_cmp = {"covered_from": "2021-12-01", "end": "2026-12-04", "nse": 12, "rules": 10, "matched": 10, "nse_only": ["2022-01-06", "2022-01-13"], "rules_only": []}
+(reports / "fo-reference-check-2026-12-05.json").write_text(json.dumps(
+    {"from": "2021-12-01", "to": "2026-12-04", "weekly_files": 3, "underlyings": {"BANKNIFTY": {"listed": _cmp, "lot_sizes": [], "settled": _cmp}}, "fetched": {}}))
+(reports / "fno-expiry-check-NIFTY-2026-12-05.json").write_text(json.dumps(
+    {"underlying": "NIFTY", "from": "2021-12-01", "to": "2026-12-04", "settled_expiries": 5, "settlement": {"checked": 5, "missing_official_close": [], "mismatches": []}}))
+(reports / "option-spreads-20261204.jsonl").write_text("\n".join(json.dumps({"underlying": "NIFTY", "moneyness": m, "spread_ticks": t}) for m, t in ((0, 1), (0, 3), (2, 6))))
 # Run from the throwaway dir so the repo's real `.env` (Dhan credentials) can never be loaded.
 os.chdir(data)
 

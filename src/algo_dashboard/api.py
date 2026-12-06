@@ -36,7 +36,6 @@ from .data.ws_feed import TELEMETRY_BUS
 from .db import Database, StateRepository
 from .errors import (
     AppError,
-    atomic_write_text,
     classify_exception,
     report_critical_error,
     sanitize_details,
@@ -1013,27 +1012,18 @@ def get_events() -> dict:
 
 @app.put("/api/data/events")
 def put_events(body: dict = _BODY_REQ) -> dict:
-    import csv
-    import io
+    """Legacy raw-CSV writer, kept for old clients; goes through the same validation and audit as /api/v1/data/events."""
+    from .services import events as events_svc
 
     cfg_dir = _data_dir().parent / "config"
     if not cfg_dir.exists():
         cfg_dir = Path("config")
-    path = cfg_dir / "events.csv"
     raw = str(body.get("raw", ""))
-    reader = csv.DictReader(io.StringIO(raw))
-    if not reader.fieldnames or "date" not in [f.strip() for f in reader.fieldnames]:
-        raise HTTPException(400, "events.csv must include a 'date' header column")
-    for idx, row in enumerate(reader, start=2):
-        d_str = (row.get("date") or "").strip()
-        if not d_str:
-            raise HTTPException(400, f"missing date on row {idx}")
-        try:
-            pd.Timestamp(d_str)
-        except Exception as exc:
-            raise HTTPException(400, f"invalid date {d_str!r} on row {idx}") from exc
-    atomic_write_text(path, raw)
-    return {"status": "saved", "bytes": len(raw)}
+    try:
+        rows = events_svc.save(cfg_dir / "events.csv", events_svc.parse_csv(raw), _db())
+    except AppError as exc:
+        raise HTTPException(400, exc.message) from exc
+    return {"status": "saved", "bytes": len(raw), "rows": len(rows)}
 
 
 # ---- Logs & WebSockets --------------------------------------------------

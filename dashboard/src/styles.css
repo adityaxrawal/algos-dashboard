@@ -1285,3 +1285,16 @@ tr.clickable:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1p
   .hgrid > .hg-first-sm { order: -1; } /* e.g. cockpit "needs attention" leads the single column */
 }
 .recon-mismatch { background: rgba(255, 61, 87, 0.12); }
+
+/* Server-rendered research documents (research/mdhtml.py): headings, tables, code */
+.md-doc { font-size: 12px; line-height: 1.5; max-height: 520px; overflow: auto; }
+.md-doc h1, .md-doc h2, .md-doc h3, .md-doc h4 { color: var(--amber); margin: 12px 0 4px; font-size: 13px; }
+.md-doc h1 { font-size: 15px; }
+.md-doc p, .md-doc ul, .md-doc ol, .md-doc blockquote { margin: 4px 0; }
+.md-doc ul, .md-doc ol { padding-left: 20px; }
+.md-doc table { border-collapse: collapse; margin: 6px 0; font-family: var(--font-mono, monospace); font-size: 11px; }
+.md-doc th, .md-doc td { border: 1px solid var(--border-bright); padding: 2px 6px; text-align: left; }
+.md-doc code { font-family: var(--font-mono, monospace); background: var(--bg-elevated, rgba(255,255,255,0.05)); padding: 0 3px; }
+.md-doc pre { overflow: auto; padding: 6px; background: var(--bg-elevated, rgba(255,255,255,0.05)); }
+.md-doc blockquote { border-left: 3px solid var(--border-bright); padding-left: 8px; color: var(--text-muted); }
+.md-doc a { color: var(--cyan); }

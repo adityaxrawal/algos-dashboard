@@ -1,3 +1,4 @@
+import { FnoChecksPanel } from "./FnoChecksPanel";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
@@ -195,6 +196,7 @@ export function FnoTab() {
   return (
     <div className="stack">
       <Margins />
+      <FnoChecksPanel />
       <DhanVerify />
       <LotSizes />
       <Expiries />

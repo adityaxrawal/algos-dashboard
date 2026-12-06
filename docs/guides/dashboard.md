@@ -152,6 +152,10 @@ reset, indicative cost of a ₹10L round trip; verification status is in `backte
 Alerts (event toggles, recipients ≤ 10, daily summary time, SMTP status, test send; disabling kill-switch alerts needs a
 typed `DISABLE`) · Advanced (audit log, contract-note reconciliation). Secrets are never shown or returned.
 
+**Event calendar** (Settings, under the NSE holidays): the dates event-aware strategies skip (Union Budget, RBI policy, FOMC, election results, other), with a source link. Edit rows in the table, ADD EVENT, or paste CSV (`date,label` or `date,type,label,source`) and IMPORT (rows are added to the table, nothing is written until SAVE CALENDAR). A bad row blocks saving and says which field. Saving writes `config/events.csv` directly and leaves an audit entry. No strategy reads it yet; the planned F&O credit-spread gate (M22) will.
+
+**F&O verification checks** (Settings → F&O, top): the latest saved result of `fo-reference-check` and `fno-expiry-check` (PASS / PASS WITH NOTES / FAIL / PARTIAL / NOT RUN, what differs and example dates) and the last measured option bid-ask spread by strike distance with its date (amber after 30 days). Read-only: they are CLI runs (`make data-fno`; `algod option-spreads` only works in market hours).
+
 ## F9 Broker
 Token status/expiry, renewal, write-only credentials, static-IP whitelist check, ops pre-flight, and the **live
 reconciliation** panel (state, diff table, "reconcile now", acknowledge with name + reason; unknown working broker
@@ -214,6 +218,9 @@ would have cut 90 % of them). Runs made before M10 lack reference prices, so the
 The F1 deployment detail has a **DRIFT** panel: pick a finished backtest of the same strategy and it compares the deployment's
 own trading days with the backtest's trades in that window — slippage bps, charges per trade, trade count (missed signals),
 win rate, expectancy. Fewer than 5 trades is reported as "not enough to judge", never as a verdict.
+
+## F12 Research pipeline (MIS-2)
+The top of F12 is the owner's read-only view of the research files: a **hold-out banner** (lock date, each bound strategy and whether its hold-out is locked, unlocked after a §6.2 pass, closed for good, or used), one **card per prereg** (stages approved → signal test → register, or approved → §6.2 gate → hold-out; the §6.2 checks as value vs bar with pass/fail; ledger trial count; buttons for the prereg, each linked report and the ledger), and the **accepted-signal register**. Documents open in a viewer rendered server-side (escaped; no raw HTML). Approvals stay commits you make: there is no approve button. The optimiser and walk-forward below it are the EXPLORE half; their runs count as trials (see "Research discipline").
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

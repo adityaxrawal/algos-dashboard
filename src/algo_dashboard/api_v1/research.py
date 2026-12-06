@@ -55,6 +55,39 @@ def trial_preview(body: dict[str, Any]) -> dict[str, Any]:
     return guard.preview(plan)
 
 
+@router.get("/research/preregs")
+def research_preregs() -> dict[str, Any]:
+    """RES-07 — the research pipeline from the files that hold it: one card per prereg (approval, §6.1 / §6.2 outcome, trial count,
+    §6.2 checks vs their bars, linked reports), the accepted-signal register and the hold-out status. Read-only."""
+    from ..services import research_pipeline
+
+    return research_pipeline.collect(research_dir())
+
+
+@router.get("/research/preregs/{prereg}/document")
+def research_prereg_document(prereg: str) -> dict[str, str]:
+    """RES-08 — a prereg rendered to sanitised HTML."""
+    from ..services import research_pipeline
+
+    return research_pipeline.prereg_html(research_dir(), prereg)
+
+
+@router.get("/research/ledger")
+def research_ledger(prereg: str | None = None) -> dict[str, Any]:
+    """RES-09 — ledger rows (config hash, not the config), counts by decision and the trial count (`?prereg=`)."""
+    from ..services import research_pipeline
+
+    return research_pipeline.ledger_view(research_dir(), prereg)
+
+
+@router.get("/research/reports/{name}")
+def research_report(name: str) -> dict[str, str]:
+    """RES-10 — one `docs/research/reports/<name>.md` rendered to sanitised HTML (plain file names only)."""
+    from ..services import research_pipeline
+
+    return research_pipeline.report_html(research_dir(), name)
+
+
 @router.get("/research")
 def list_research() -> dict[str, Any]:
     """RES-02 — research history, newest first."""
