@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { isTypingTarget, nextTabIndex, subTabIndexForKey } from "./subTabKeys";
 
-export interface SubTab<Id extends string = string> {
+interface SubTab<Id extends string = string> {
   id: Id;
   label: string;
   /** Small muted tag after the label, e.g. the F-key. */
@@ -16,6 +16,50 @@ interface SubTabsProps<Id extends string> {
   hotkeys?: boolean;
 }
 
+function hasModifierKey(e: KeyboardEvent): boolean {
+  return e.metaKey || e.ctrlKey || e.altKey;
+}
+
+function SubTabHint({ hint }: { hint?: string }) {
+  return hint ? <span className="subtab-hint">{hint}</span> : null;
+}
+
+function SubTabIndex({ hotkeys, index }: { hotkeys: boolean; index: number }) {
+  return hotkeys ? <span className="subtab-n">{index + 1}</span> : null;
+}
+
+function SubTabButton<Id extends string>({
+  tab,
+  index,
+  selected,
+  hotkeys,
+  onSelect,
+  onKeyDown,
+}: {
+  tab: SubTab<Id>;
+  index: number;
+  selected: boolean;
+  hotkeys: boolean;
+  onSelect: () => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+}) {
+  const [cls, tabIndex] = selected ? ["tab-btn active", 0] : ["tab-btn", -1];
+  return (
+    <button
+      role="tab"
+      aria-selected={selected}
+      tabIndex={tabIndex}
+      className={cls}
+      onClick={onSelect}
+      onKeyDown={onKeyDown}
+    >
+      <SubTabIndex hotkeys={hotkeys} index={index} />
+      {tab.label}
+      <SubTabHint hint={tab.hint} />
+    </button>
+  );
+}
+
 export function SubTabs<Id extends string>({ tabs, active, onChange, hotkeys = true }: SubTabsProps<Id>) {
   const ref = useRef<HTMLDivElement>(null);
   const tabsRef = useRef(tabs);
@@ -26,12 +70,11 @@ export function SubTabs<Id extends string>({ tabs, active, onChange, hotkeys = t
   useEffect(() => {
     if (!hotkeys) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(document.activeElement as HTMLElement | null)) return;
+      if (hasModifierKey(e) || isTypingTarget(document.activeElement as HTMLElement | null)) return;
       const i = subTabIndexForKey(e.key, tabsRef.current.length);
-      if (i !== null) {
-        e.preventDefault();
-        cbRef.current(tabsRef.current[i].id);
-      }
+      if (i === null) return;
+      e.preventDefault();
+      cbRef.current(tabsRef.current[i].id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -48,19 +91,15 @@ export function SubTabs<Id extends string>({ tabs, active, onChange, hotkeys = t
   return (
     <div className="tab-bar subtabs" role="tablist" ref={ref}>
       {tabs.map((t, i) => (
-        <button
+        <SubTabButton
           key={t.id}
-          role="tab"
-          aria-selected={t.id === active}
-          tabIndex={t.id === active ? 0 : -1}
-          className={`tab-btn${t.id === active ? " active" : ""}`}
-          onClick={() => onChange(t.id)}
+          tab={t}
+          index={i}
+          selected={t.id === active}
+          hotkeys={hotkeys}
+          onSelect={() => onChange(t.id)}
           onKeyDown={(e) => onTabKey(e, i)}
-        >
-          {hotkeys && <span className="subtab-n">{i + 1}</span>}
-          {t.label}
-          {t.hint && <span className="subtab-hint">{t.hint}</span>}
-        </button>
+        />
       ))}
     </div>
   );

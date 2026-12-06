@@ -1,4 +1,5 @@
-import { usePortfolio, useRiskHeadroom } from "../../hooks/usePortfolio";
+import { usePortfolio } from "../../hooks/usePortfolio";
+import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
 import { useTerminalStore } from "../../store/terminalStore";
 import { Stat } from "../ui";
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type PanelTone = "default" | "live" | "warn" | "neg";
+type PanelTone = "default" | "live" | "warn" | "neg";
 
 interface PanelProps {
   title: ReactNode;

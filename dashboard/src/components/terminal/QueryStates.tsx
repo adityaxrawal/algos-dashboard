@@ -1,4 +1,4 @@
-import { formatError } from "../../api/client";
+import { formatError } from "../../api/errors";
 
 /** Inline error card with retry — used by every /api/v1 query surface. */
 export function ErrorCard({ err, onRetry }: { err: unknown; onRetry: () => void }) {

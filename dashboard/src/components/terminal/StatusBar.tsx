@@ -2,8 +2,37 @@ import { useSyncExternalStore } from "react";
 import { getLatency, subscribeLatency } from "../../api/latency";
 import { useNow } from "../../hooks/useNow";
 import { useTerminalStore } from "../../store/terminalStore";
-import { getISTClock } from "../../utils/format";
+import { getISTClock } from "../../utils/timeFormat";
 import { streamAgeLevel } from "../../utils/streamAge";
+
+const LEVEL_CLS = { bad: "neg", warn: "amber", ok: "pos", off: "muted" } as const;
+const TOAST_CLS = { err: "neg", ok: "pos", info: "amber" } as const;
+
+function idleStatus(wsConnected: boolean) {
+  return wsConnected
+    ? { text: "READY", cls: "pos" }
+    : { text: "READY · TELEMETRY WS DOWN", cls: "muted" };
+}
+
+function resolveStatus(
+  toast: { text: string; level: "ok" | "err" | "info" } | null,
+  apiError: string | null,
+  activeJob: { job_id: string; kind: string; status: string; progress: number } | undefined,
+  wsConnected: boolean,
+) {
+  if (toast) return { text: toast.text, cls: TOAST_CLS[toast.level] };
+  if (apiError) return { text: `API ERROR: ${apiError}`, cls: "neg" };
+  if (activeJob) {
+    return { text: `JOB ${activeJob.job_id} [${activeJob.kind}] ${activeJob.status.toUpperCase()} ${activeJob.progress}%`, cls: "amber" };
+  }
+  return idleStatus(wsConnected);
+}
+
+function latencyClass(ms: number | null): string {
+  if (ms === null) return "muted";
+  if (ms > 1500) return "neg";
+  return ms > 500 ? "amber" : "";
+}
 
 export function StatusBar() {
   const toast = useTerminalStore((s) => s.toast);
@@ -20,19 +49,12 @@ export function StatusBar() {
   const activeJob = jobs.find((j) => j.status === "running" || j.status === "queued");
   const phase = getISTClock(now).phase;
 
-  const status = toast
-    ? { text: toast.text, cls: toast.level === "err" ? "neg" : toast.level === "ok" ? "pos" : "amber" }
-    : apiError
-    ? { text: `API ERROR: ${apiError}`, cls: "neg" }
-    : activeJob
-    ? { text: `JOB ${activeJob.job_id} [${activeJob.kind}] ${activeJob.status.toUpperCase()} ${activeJob.progress}%`, cls: "amber" }
-    : { text: wsConnected ? "READY" : "READY · TELEMETRY WS DOWN", cls: wsConnected ? "pos" : "muted" };
-
-  const latCls = lat.medianMs === null ? "muted" : lat.medianMs > 1500 ? "neg" : lat.medianMs > 500 ? "amber" : "";
+  const status = resolveStatus(toast, apiError, activeJob, wsConnected);
+  const latCls = latencyClass(lat.medianMs);
   return (
     <footer className="term-footer">
       <div className="foot-left">
-        <span className={`foot-item ${level === "bad" ? "neg" : level === "warn" ? "amber" : level === "ok" ? "pos" : "muted"}`} title="Age of the last real-time frame">
+        <span className={`foot-item ${LEVEL_CLS[level]}`} title="Age of the last real-time frame">
           RT {level === "off" ? "OFF" : `${age}s`}
         </span>
         <span className={`foot-item ${latCls}`} title="Median of the last 20 API calls (last: time to response headers)">

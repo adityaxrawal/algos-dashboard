@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { MODES, SCREEN_LABEL, fkeyOf, modeOf } from "../../nav";
+import { fkeyOf, modeOf } from "../../nav";
+import { MODES, SCREEN_LABEL } from "../../navConfig";
 import { useTerminalStore } from "../../store/terminalStore";
 import { SubTabs } from "../ui";
 import { WORKSPACES } from "../../workspaces";

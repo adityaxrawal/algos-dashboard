@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+function useFocusAndEscape(inputRef: React.RefObject<HTMLInputElement>, onCancel: () => void) {
+  useEffect(() => {
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inputRef, onCancel]);
+}
+
 /**
  * Modal that only enables its action once the operator types an exact phrase
  * (live start "<strategy> LIVE", kill switch "KILL", release "RELEASE", flatten = the symbol).
@@ -25,17 +34,12 @@ export function TypedConfirm({
 }) {
   const [typed, setTyped] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-  const ok = typed === phrase;
+  useFocusAndEscape(inputRef, onCancel);
+  const dangerColor = danger ? "var(--neg)" : undefined;
   return (
-    <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="modal-box" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: 520, borderColor: danger ? "var(--neg)" : undefined }}>
-        <div className="panel-head" style={{ color: danger ? "var(--neg)" : undefined }}><span>{title}</span></div>
+    <div className="modal-backdrop" role="presentation" onClick={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="modal-box" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: 520, borderColor: dangerColor }}>
+        <div className="panel-head" style={{ color: dangerColor }}><span>{title}</span></div>
         <div className="panel-body stack">
           {children}
           <label className="u-d-flex u-fd-column u-gap-3px">
@@ -44,7 +48,7 @@ export function TypedConfirm({
           </label>
           <div className="u-d-flex u-jc-flex-end u-gap-8px">
             <button className="btn" onClick={onCancel}>CANCEL</button>
-            <button className={`btn ${danger ? "btn-neg" : "btn-amber"}`} disabled={!ok || busy} onClick={onConfirm}>{actionLabel}</button>
+            <button className={`btn ${danger ? "btn-neg" : "btn-amber"}`} disabled={typed !== phrase || busy} onClick={onConfirm}>{actionLabel}</button>
           </div>
         </div>
       </div>

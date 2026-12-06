@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-export type TableColumn = string | { label: string; align?: "r" | "c" };
+type TableColumn = string | { label: string; align?: "r" | "c" };
 
-export function TableHead({ columns }: { columns: TableColumn[] }) {
+function TableHead({ columns }: { columns: TableColumn[] }) {
   return (
     <thead>
       <tr>

@@ -13,9 +13,20 @@ interface KpiProps {
   title?: string;
 }
 
-export function Kpi({ label, value, sub, tone, signOf, edge = false, title }: KpiProps) {
+const KPI_TONE_CLASS: Record<string, string> = {
+  pos: "pos",
+  neg: "neg",
+  amber: "amber",
+  cyan: "cyan",
+};
+
+function kpiToneClass(tone: KpiProps["tone"], signOf: string | null | undefined): string {
   const t = tone ?? (signOf !== undefined ? toneOf(signOf) : "muted");
-  const cls = t === "pos" || t === "neg" || t === "amber" || t === "cyan" ? t : "";
+  return KPI_TONE_CLASS[t] ?? "";
+}
+
+export function Kpi({ label, value, sub, tone, signOf, edge = false, title }: KpiProps) {
+  const cls = kpiToneClass(tone, signOf);
   return (
     <div className={`kpi-box${edge && cls ? ` kpi-edge-${cls}` : ""}`} title={title}>
       <div className="kpi-label">{label}</div>

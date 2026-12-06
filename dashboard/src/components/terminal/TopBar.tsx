@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Search, ShieldAlert, Terminal, Wifi, WifiOff } from "lucide-react";
+import { Search, ShieldAlert, Terminal, Wifi, WifiOff } from "lucide-react";
 import { v1 } from "../../api/v1";
 import { useTerminalStore } from "../../store/terminalStore";
-import { getISTClock } from "../../utils/format";
-import { useRiskHeadroom, usePortfolio } from "../../hooks/usePortfolio";
+import { getISTClock } from "../../utils/timeFormat";
+import { usePortfolio } from "../../hooks/usePortfolio";
+import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
 import { useDataHealth } from "../../hooks/useDataHealth";
 import { topBarHealth } from "../../utils/dataHealth";
 import { Badge, Stat } from "../ui";
-import { fmtDec, sumDec } from "../../utils/decimal";
+import { sumDec } from "../../utils/decimal";
+import { fmtDec } from "../../utils/decimalFormat";
 import type { ModeTotals } from "../../utils/portfolio";
+import { SystemPopover } from "./SystemPopover";
 
 function PnlCell({ label, t, tone }: { label: string; t: ModeTotals; tone: "paper" | "live" }) {
   const idle = t.deployments === 0;
@@ -21,59 +24,28 @@ function PnlCell({ label, t, tone }: { label: string; t: ModeTotals; tone: "pape
   );
 }
 
-function SystemPopover() {
-  const health = useTerminalStore((s) => s.health);
-  const streamConnected = useTerminalStore((s) => s.streamConnected);
-  const apiError = useTerminalStore((s) => s.apiError);
-  const density = useTerminalStore((s) => s.density);
-  const toggleDensity = useTerminalStore((s) => s.toggleDensity);
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
-  const bad = !!apiError || (health ? !health.db_ok : false);
-  return (
-    <div className="sys-pop" ref={ref}>
-      <button className={`btn btn-xs ${bad ? "btn-neg" : ""}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="true">
-        SYS <ChevronDown size={10} />
-      </button>
-      {open && (
-        <div className="sys-pop-menu" role="menu">
-          <div className="sys-row"><span>DB</span><Badge tone={health?.db_ok ? "pos" : "neg"}>{health ? (health.db_ok ? "OK" : "ERR") : "—"}</Badge></div>
-          <div className="sys-row"><span>LIVE TRADING</span><Badge tone={health?.live_trading_enabled ? "live" : "muted"}>{health?.live_trading_enabled ? "ENABLED" : "OFF"}</Badge></div>
-          <div className="sys-row"><span>OUTBOX</span><Badge tone={health?.outbox_pending ? "cyan" : "muted"}>{health?.outbox_pending ?? "—"}</Badge></div>
-          <div className="sys-row"><span>WORKERS</span><Badge tone="muted">{health?.workers_running ?? "—"}</Badge></div>
-          <div className="sys-row"><span>REALTIME</span><Badge tone={streamConnected ? "pos" : "muted"}>{streamConnected ? "LIVE" : "OFF"}</Badge></div>
-          {apiError && <div className="sys-row neg" title={apiError}>API ERROR</div>}
-          <div className="sys-row"><span>DENSITY</span><button className="btn btn-xs" onClick={toggleDensity} aria-pressed={density === "compact"}>{density.toUpperCase()}</button></div>
-        </div>
-      )}
-    </div>
-  );
-}
+const PHASE_TONE = {
+  LIVE: "pos",
+  "SQUARE-OFF": "live",
+  "PRE-OPEN": "cyan",
+  CLOSED: "muted",
+} as const;
 
-export function TopBar() {
-  const health = useTerminalStore((s) => s.health);
-  const dhanStatus = useTerminalStore((s) => s.dhanStatus);
-  const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
-  const setKillModalOpen = useTerminalStore((s) => s.setKillModalOpen);
-  const setWorkspace = useTerminalStore((s) => s.setWorkspace);
-  const { portfolio } = usePortfolio();
-  const risk = useRiskHeadroom();
-  const dataBadge = topBarHealth(useDataHealth().data);
+const RISK_TONE = {
+  crit: "neg",
+  warn: "amber",
+  ok: "pos",
+  off: "muted",
+  unknown: "muted",
+  none: "muted",
+} as const;
 
-  // Keep the displayed clock synchronised to the server's IST clock.
+function useSyncedClock(serverTimeIst?: string | null) {
   const serverSkewMs = useMemo(() => {
-    if (!health?.server_time_ist) return 0;
-    const t = new Date(health.server_time_ist).getTime();
+    if (!serverTimeIst) return 0;
+    const t = new Date(serverTimeIst).getTime();
     return Number.isFinite(t) ? t - Date.now() : 0;
-  }, [health?.server_time_ist]);
+  }, [serverTimeIst]);
   const [clock, setClock] = useState(() => getISTClock(Date.now() + serverSkewMs));
   useEffect(() => {
     const tick = () => setClock(getISTClock(Date.now() + serverSkewMs));
@@ -81,12 +53,91 @@ export function TopBar() {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [serverSkewMs]);
+  return clock;
+}
 
+function riskStripDisplay(
+  tripped: { label: string }[],
+  risk: ReturnType<typeof useRiskHeadroom>,
+) {
+  if (tripped.length > 0) {
+    return { tone: "neg", title: `Breaker tripped: ${tripped.map((b) => b.label).join(", ")}`, text: "BREAKER TRIPPED" };
+  }
+  if (risk.worst.level === "none") {
+    return { tone: RISK_TONE.none, title: "No global limits set", text: "no limits" };
+  }
+  const pct = Math.round(risk.worst.pct);
+  return { tone: RISK_TONE[risk.worst.level], title: `Closest to limit: ${risk.worst.label} at ${pct}%`, text: `${pct}% ${risk.worst.label}` };
+}
+
+function RiskStripButton({ onClick }: { onClick: () => void }) {
+  const risk = useRiskHeadroom();
   const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000, staleTime: 10_000 });
-  const trippedBreakers = (breakersQ.data?.items ?? []).filter((b) => b.tripped);
-  const phaseBadge =
-    clock.phase === "LIVE" ? "pos" : clock.phase === "SQUARE-OFF" ? "live" : clock.phase === "PRE-OPEN" ? "cyan" : "muted";
-  const riskTone = trippedBreakers.length > 0 || risk.worst.level === "crit" ? "neg" : risk.worst.level === "warn" ? "amber" : risk.worst.level === "ok" ? "pos" : "muted";
+  const tripped = (breakersQ.data?.items ?? []).filter((b) => b.tripped);
+  const { tone, title, text } = riskStripDisplay(tripped, risk);
+
+  return (
+    <button className="telem-item strip-cell strip-btn" onClick={onClick} title={title}>
+      <span className="strip-label">RISK</span>
+      <span className={`mono ${tone}`}>{text}</span>
+    </button>
+  );
+}
+
+function DhanStripBadge({ status }: { status: ReturnType<typeof useTerminalStore.getState>["dhanStatus"] }) {
+  if (!status) return <Badge tone="neg"><WifiOff size={10} /> NO CREDS</Badge>;
+  if (status.connected) {
+    return <Badge tone="pos"><Wifi size={10} /> DHAN {status.client_id_masked}</Badge>;
+  }
+  return <Badge tone="neg"><WifiOff size={10} /> {status.has_credentials ? "DHAN ERR" : "NO CREDS"}</Badge>;
+}
+
+function KillStripButton({ killEngaged, killReason, onClick }: { killEngaged: boolean; killReason: string | null; onClick: () => void }) {
+  return (
+    <button className="telem-item strip-cell strip-btn" onClick={onClick} title={killReason ?? "Global kill switch"}>
+      <span className="strip-label">KILL</span>
+      <Badge tone={killEngaged ? "neg" : "muted"}>{killEngaged ? "ENGAGED" : "OFF"}</Badge>
+    </button>
+  );
+}
+
+function TelemetryStrip() {
+  const health = useTerminalStore((s) => s.health);
+  const dhanStatus = useTerminalStore((s) => s.dhanStatus);
+  const setWorkspace = useTerminalStore((s) => s.setWorkspace);
+  const { portfolio } = usePortfolio();
+  const risk = useRiskHeadroom();
+  const dataBadge = topBarHealth(useDataHealth().data);
+  const clock = useSyncedClock(health?.server_time_ist);
+
+  return (
+    <div className="telemetry-strip">
+      <PnlCell label="PAPER P&L TODAY" t={portfolio.paper} tone="paper" />
+      <PnlCell label="LIVE P&L TODAY" t={portfolio.live} tone="live" />
+      <div className="telem-item strip-cell telem-secondary" title="Live MTM / option notional exposure, paper + live">
+        <span className="strip-label">EXPOSURE</span>
+        <Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />
+      </div>
+      <RiskStripButton onClick={() => setWorkspace("F5_BLOTTER")} />
+      <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F6_DATA")} title={dataBadge.title} data-testid="data-health-dot">
+        <span className="strip-label">DATA</span>
+        <Badge tone={dataBadge.tone}>{dataBadge.label.replace(/^DATA /, "")}</Badge>
+      </button>
+      <KillStripButton killEngaged={risk.killEngaged} killReason={risk.killReason} onClick={() => setWorkspace("F5_BLOTTER")} />
+      <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F9_BROKER")}>
+        <DhanStripBadge status={dhanStatus} />
+      </button>
+      <div className="telem-item strip-cell">
+        <span className="muted">{clock.timeStr}</span>
+        <Badge tone={PHASE_TONE[clock.phase]}>{clock.phase}</Badge>
+      </div>
+    </div>
+  );
+}
+
+export function TopBar() {
+  const setCommandOpen = useTerminalStore((s) => s.setCommandOpen);
+  const setKillModalOpen = useTerminalStore((s) => s.setKillModalOpen);
 
   return (
     <header className="term-topbar">
@@ -99,43 +150,7 @@ export function TopBar() {
       </div>
 
       <div className="topbar-right">
-        <div className="telemetry-strip">
-          <PnlCell label="PAPER P&L TODAY" t={portfolio.paper} tone="paper" />
-          <PnlCell label="LIVE P&L TODAY" t={portfolio.live} tone="live" />
-          <div className="telem-item strip-cell telem-secondary" title="Live MTM / option notional exposure, paper + live">
-            <span className="strip-label">EXPOSURE</span>
-            <Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />
-          </div>
-          <button
-            className="telem-item strip-cell strip-btn"
-            onClick={() => setWorkspace("F5_BLOTTER")}
-            title={trippedBreakers.length > 0 ? `Breaker tripped: ${trippedBreakers.map((b) => b.label).join(", ")}` : risk.worst.level === "none" ? "No global limits set" : `Closest to limit: ${risk.worst.label} at ${Math.round(risk.worst.pct)}%`}
-          >
-            <span className="strip-label">RISK</span>
-            <span className={`mono ${riskTone}`}>
-              {trippedBreakers.length > 0 ? "BREAKER TRIPPED" : risk.worst.level === "none" ? "no limits" : `${Math.round(risk.worst.pct)}% ${risk.worst.label}`}
-            </span>
-          </button>
-          <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F6_DATA")} title={dataBadge.title} data-testid="data-health-dot">
-            <span className="strip-label">DATA</span>
-            <Badge tone={dataBadge.tone}>{dataBadge.label.replace(/^DATA /, "")}</Badge>
-          </button>
-          <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F5_BLOTTER")} title={risk.killReason ?? "Global kill switch"}>
-            <span className="strip-label">KILL</span>
-            <Badge tone={risk.killEngaged ? "neg" : "muted"}>{risk.killEngaged ? "ENGAGED" : "OFF"}</Badge>
-          </button>
-          <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F9_BROKER")}>
-            {dhanStatus?.connected ? (
-              <Badge tone="pos"><Wifi size={10} /> DHAN {dhanStatus.client_id_masked}</Badge>
-            ) : (
-              <Badge tone="neg"><WifiOff size={10} /> {dhanStatus?.has_credentials ? "DHAN ERR" : "NO CREDS"}</Badge>
-            )}
-          </button>
-          <div className="telem-item strip-cell">
-            <span className="muted">{clock.timeStr}</span>
-            <Badge tone={phaseBadge}>{clock.phase}</Badge>
-          </div>
-        </div>
+        <TelemetryStrip />
         <SystemPopover />
         <button className="btn btn-neg btn-xs topbar-kill" onClick={() => setKillModalOpen(true)}>
           <ShieldAlert size={12} />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MODES, keyToWorkspace, modeOf, screensOf, workspaceFromSearch, searchWithWorkspace } from "../nav";
+import { keyToWorkspace, modeOf, screensOf, workspaceFromSearch, searchWithWorkspace } from "../nav";
+import { MODES } from "../navConfig";
 import { WORKSPACES } from "../workspaces";
 
 describe("navigation model", () => {

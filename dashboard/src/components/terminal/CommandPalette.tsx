@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { WorkspaceId } from "../../types/terminal";
 import { useTerminalStore } from "../../store/terminalStore";
 
 const WORKSPACE_MNEMONICS = [
@@ -17,6 +18,47 @@ const WORKSPACE_MNEMONICS = [
   { cmd: "RESEARCH", desc: "F12: Optimiser, walk-forward & overfitting statistics" },
   { cmd: "KILL ALL", desc: "EMERGENCY: engage the global kill switch (pause all deployments)" },
 ];
+
+const COMMAND_MAP: Record<string, WorkspaceId> = {
+  MONITOR: "MONITOR", HOME: "MONITOR",
+  FLEET: "F1_FLEET", F1: "F1_FLEET",
+  STRATEGY: "F2_STRATEGY", F2: "F2_STRATEGY",
+  INSTRUMENTS: "F3_INSTRUMENTS", F3: "F3_INSTRUMENTS",
+  F4: "F4_BACKTEST",
+  BLOTTER: "F5_BLOTTER", F5: "F5_BLOTTER",
+  DATA: "F6_DATA", F6: "F6_DATA",
+  LOGS: "F7_LOGS", F7: "F7_LOGS",
+  SETTINGS: "F8_SETTINGS", F8: "F8_SETTINGS",
+  BROKER: "F9_BROKER", F9: "F9_BROKER",
+  SYSTEM: "F10_SYSTEM", F10: "F10_SYSTEM",
+  ACCOUNT: "F11_ACCOUNT", F11: "F11_ACCOUNT",
+  RESEARCH: "F12_RESEARCH", RS: "F12_RESEARCH", F12: "F12_RESEARCH",
+};
+
+const resolveWorkspace = (clean: string): WorkspaceId | undefined =>
+  clean.startsWith("BT") ? "F4_BACKTEST" : COMMAND_MAP[clean];
+
+const executeCommand = (raw: string, setWorkspace: (ws: WorkspaceId) => void, setKillModalOpen: (v: boolean) => void) => {
+  const clean = raw.replace(/<GO>/gi, "").trim().toUpperCase();
+  if (!clean) return;
+  if (clean === "KILL ALL") {
+    setKillModalOpen(true);
+    return;
+  }
+  const target = resolveWorkspace(clean);
+  if (target) setWorkspace(target);
+};
+
+function handleInputKey(
+  e: React.KeyboardEvent<HTMLInputElement>,
+  fallbackCmd: string,
+  query: string,
+  execute: (raw: string) => void,
+  close: () => void,
+) {
+  if (e.key === "Enter") execute(query || fallbackCmd);
+  else if (e.key === "Escape") close();
+}
 
 export function CommandPalette() {
   const { commandOpen, setCommandOpen, setWorkspace, setKillModalOpen } = useTerminalStore();
@@ -41,26 +83,8 @@ export function CommandPalette() {
   );
 
   const execute = (raw: string) => {
-    const clean = raw.replace(/<GO>/gi, "").trim().toUpperCase();
     setCommandOpen(false);
-    if (!clean) return;
-    if (clean === "KILL ALL") {
-      setKillModalOpen(true);
-      return;
-    }
-    if (clean === "MONITOR" || clean === "HOME") return setWorkspace("MONITOR");
-    if (clean === "FLEET" || clean === "F1") return setWorkspace("F1_FLEET");
-    if (clean === "STRATEGY" || clean === "F2") return setWorkspace("F2_STRATEGY");
-    if (clean === "INSTRUMENTS" || clean === "F3") return setWorkspace("F3_INSTRUMENTS");
-    if (clean.startsWith("BT") || clean === "F4") return setWorkspace("F4_BACKTEST");
-    if (clean === "BLOTTER" || clean === "F5") return setWorkspace("F5_BLOTTER");
-    if (clean === "DATA" || clean === "F6") return setWorkspace("F6_DATA");
-    if (clean === "LOGS" || clean === "F7") return setWorkspace("F7_LOGS");
-    if (clean === "SETTINGS" || clean === "F8") return setWorkspace("F8_SETTINGS");
-    if (clean === "BROKER" || clean === "F9") return setWorkspace("F9_BROKER");
-    if (clean === "SYSTEM" || clean === "F10") return setWorkspace("F10_SYSTEM");
-    if (clean === "ACCOUNT" || clean === "F11") return setWorkspace("F11_ACCOUNT");
-    if (clean === "RESEARCH" || clean === "RS" || clean === "F12") return setWorkspace("F12_RESEARCH");
+    executeCommand(raw, setWorkspace, setKillModalOpen);
   };
 
   return (
@@ -78,10 +102,7 @@ export function CommandPalette() {
             placeholder="Type mnemonic e.g. FLEET, BT, BLOTTER, KILL ALL..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") execute(query || filtered[0]?.cmd || "");
-              if (e.key === "Escape") setCommandOpen(false);
-            }}
+            onKeyDown={(e) => handleInputKey(e, filtered[0]?.cmd ?? "", query, execute, () => setCommandOpen(false))}
           />
         </div>
         <div className="u-ovy-auto u-maxh-40vh">
