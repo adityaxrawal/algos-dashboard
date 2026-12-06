@@ -107,15 +107,16 @@ class DbJournal(TradeJournal):
         with self.db.transaction() as conn:
             prev = conn.execute("SELECT state FROM orders WHERE order_uid = ?", (uid,)).fetchone()
             if prev is None:
+                lg = str(row.get("leg_group") or (row.get("meta") or {}).get("leg_group") or "") or None
                 conn.execute(
                     "INSERT INTO orders (order_uid, run_id, correlation_id, broker_order_id, symbol, security_id, segment, "
-                    "side, order_type, product, qty, filled_qty, remaining_qty, state, reject_reason, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '-', ?, ?, ?, ?, ?, ?, ?)",
+                    "side, order_type, product, qty, filled_qty, remaining_qty, state, reject_reason, leg_group_id, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '-', ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         uid, self.deployment_id, uid, oid or None, symbol,
                         inst.security_id if inst else "", inst.segment.value if inst else "",
                         str(row.get("side") or ""), str(row.get("order_type") or "MARKET"),
-                        qty, filled, qty - filled, state, reason, now, now,
+                        qty, filled, qty - filled, state, reason, lg, now, now,
                     ),
                 )
                 conn.execute(

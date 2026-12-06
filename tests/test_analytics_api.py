@@ -34,9 +34,11 @@ def test_analytics_has_every_section(env):  # noqa: F811
     trades = json.loads(json.dumps(ex["trades"]))
     assert ex["summary"]["n_trades"] == len(trades) > 0
     assert all(t["mae_pct"] >= 0 and t["mfe_pct"] >= 0 for t in trades)
+    from decimal import Decimal
+
     c = out["costs"]
-    assert c["slippage_cost"] is not None and c["ideal_pnl"] == pytest.approx(c["gross_pnl"] + c["slippage_cost"])
-    assert c["charges_total"] > 0 and "brokerage" in c["charges_by_type"] or "stt" in c["charges_by_type"]
+    assert c["slippage_cost"] is not None and Decimal(c["ideal_pnl"]) == Decimal(c["gross_pnl"]) + Decimal(c["slippage_cost"])
+    assert Decimal(c["charges_total"]) > 0 and "brokerage" in c["charges_by_type"] or "stt" in c["charges_by_type"]
 
 
 def test_analytics_without_a_benchmark_falls_back_to_the_traded_symbol(env):  # noqa: F811

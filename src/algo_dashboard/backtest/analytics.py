@@ -179,10 +179,16 @@ def excursion_summary(ex: pd.DataFrame) -> dict[str, Any]:
 # ---- cost attribution -----------------------------------------------------------------------------------
 
 
+def _dec_money(v: float) -> str:
+    from decimal import Decimal
+
+    return f"{Decimal(str(v)):.2f}"
+
+
 def cost_attribution(fills: pd.DataFrame, trades: pd.DataFrame) -> dict[str, Any]:
     """Frictionless P&L -> slippage -> charges -> net. `ideal_pnl` needs fills that recorded their reference price."""
-    by_type = {k: float(fills[k].sum()) for k in CHARGE_KEYS if k in fills.columns}
-    charges = float(fills["costs"].sum()) if "costs" in fills.columns else float(sum(by_type.values()))
+    by_type = {k: _dec_money(float(fills[k].sum())) for k in CHARGE_KEYS if k in fills.columns}
+    charges = float(fills["costs"].sum()) if "costs" in fills.columns else float(sum(float(v) for v in by_type.values()))
     gross = float(trades["gross_pnl"].sum()) if "gross_pnl" in trades.columns and len(trades) else 0.0
     net = float(trades["net_pnl"].sum()) if "net_pnl" in trades.columns and len(trades) else 0.0
     slippage = None
@@ -193,7 +199,9 @@ def cost_attribution(fills: pd.DataFrame, trades: pd.DataFrame) -> dict[str, Any
     ideal = (gross + slippage) if slippage is not None else None
     friction = ((slippage + charges) / abs(ideal) * 100) if (ideal is not None and abs(ideal) > 1e-9) else None
     return {
-        "gross_pnl": gross, "net_pnl": net, "charges_total": charges, "charges_by_type": by_type,
-        "slippage_cost": slippage, "ideal_pnl": ideal, "friction_pct_of_ideal": friction,
+        "gross_pnl": _dec_money(gross), "net_pnl": _dec_money(net), "charges_total": _dec_money(charges), "charges_by_type": by_type,
+        "slippage_cost": _dec_money(slippage) if slippage is not None else None,
+        "ideal_pnl": _dec_money(ideal) if ideal is not None else None,
+        "friction_pct_of_ideal": friction,
         "n_fills": len(fills),
     }

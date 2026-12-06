@@ -105,7 +105,14 @@ class DeploymentService:
 
     @staticmethod
     def _row(row: sqlite3.Row) -> dict[str, Any]:
+        from .promotion import passed_config_hash
+
         cfg = json.loads(row["config_json"] or "{}")
+        row_keys = set(row.keys())
+        src_run = row["source_run_id"] if "source_run_id" in row_keys else None
+        cfg_hash = row["config_hash"] if "config_hash" in row_keys else None
+        has_prereg, expected_hash = passed_config_hash(row["strategy_id"])
+        tested = bool(cfg_hash and cfg_hash == expected_hash) if has_prereg else bool(src_run or cfg_hash)
         return {
             "deployment_id": row["deployment_id"],
             "strategy_id": row["strategy_id"],
@@ -119,6 +126,9 @@ class DeploymentService:
             "fno": cfg.get("fno") or {},
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
             "capital": row["capital"],
+            "source_run_id": src_run,
+            "config_hash": cfg_hash,
+            "tested": tested,
             "created_at": row["created_at"],
             "started_at": row["started_at"],
             "stopped_at": row["stopped_at"],
@@ -299,12 +309,18 @@ class DeploymentService:
         if not isinstance(allow_overnight, bool):
             raise AppError("allow_overnight must be true or false", error_code="INVALID_PARAMS", http_status=400)
 
+        source_run_id = str(body.get("source_run_id") or "").strip() or None
+        config_hash = str(body.get("config_hash") or "").strip() or None
         deployment_id = f"dep-{uuid.uuid4().hex[:12]}"
         now = _now()
         with self.db.transaction() as conn:
+            if source_run_id and not config_hash:
+                bt = conn.execute("SELECT config_hash FROM backtest_runs WHERE run_id = ?", (source_run_id,)).fetchone()
+                if bt:
+                    config_hash = bt["config_hash"]
             conn.execute(
                 "INSERT INTO deployments (deployment_id, strategy_id, mode, state, config_json, params_json, capital, "
-                "created_at, updated_at) VALUES (?, ?, ?, 'created', ?, ?, ?, ?, ?)",
+                "source_run_id, config_hash, created_at, updated_at) VALUES (?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)",
                 (
                     deployment_id,
                     strategy_id,
@@ -312,11 +328,13 @@ class DeploymentService:
                     json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno, "allow_overnight": allow_overnight}),
                     json.dumps(params),
                     str(capital),
+                    source_run_id,
+                    config_hash,
                     now,
                     now,
                 ),
             )
-            self._audit(conn, "deployment.create", deployment_id, {"strategy_id": strategy_id, "mode": mode})
+            self._audit(conn, "deployment.create", deployment_id, {"strategy_id": strategy_id, "mode": mode, "source_run_id": source_run_id, "config_hash": config_hash})
         return self.get(deployment_id)
 
     # ---- DEP-04 start (also resumes a paused deployment) -------------------
@@ -581,11 +599,18 @@ class DeploymentService:
             if pos_changed:
                 conn.execute("DELETE FROM positions WHERE run_id = ?", (deployment_id,))
                 for p in positions:
+                    lg = p.get("leg_group_id")
+                    if not lg:
+                        row_lg = conn.execute(
+                            "SELECT leg_group_id FROM orders WHERE run_id = ? AND symbol = ? AND leg_group_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+                            (deployment_id, p["symbol"]),
+                        ).fetchone()
+                        lg = row_lg["leg_group_id"] if row_lg else None
                     conn.execute(
-                        "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, 0.0, ?, ?)",
+                        "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at, ltp, ltp_ts, spot, leg_group_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, ?, ?)",
                         (deployment_id, p["symbol"], p.get("security_id", ""), p.get("product", ""), int(p["qty"]),
-                         float(p["avg_price"]), p.get("opened_at"), now),
+                         float(p["avg_price"]), p.get("opened_at"), now, p.get("ltp"), p.get("ltp_ts"), p.get("spot"), lg),
                     )
             pnl = (_money(realized), _money(snap.get("unrealized", 0)), _money(snap.get("equity", 0)))
             if time.monotonic() - self._last_pnl_row.get(deployment_id, -1e9) >= self._snapshot_every_s:
@@ -907,7 +932,7 @@ class DeploymentService:
                     {
                         "order_id": r["order_uid"], "broker_order_id": r["broker_order_id"], "symbol": r["symbol"],
                         "side": r["side"], "order_type": r["order_type"], "qty": r["qty"], "filled_qty": r["filled_qty"],
-                        "state": r["state"], "reject_reason": r["reject_reason"],
+                        "state": r["state"], "reject_reason": r["reject_reason"], "leg_group_id": r["leg_group_id"],
                         "created_at": r["created_at"], "updated_at": r["updated_at"],
                         "fills": fill_rows,
                     }
@@ -918,26 +943,67 @@ class DeploymentService:
         self.get(deployment_id)
         with self.db.connection() as conn:
             rows = conn.execute("SELECT * FROM positions WHERE run_id = ? ORDER BY symbol", (deployment_id,)).fetchall()
-        return [
-            {"symbol": r["symbol"], "security_id": r["security_id"], "product": r["product"], "qty": r["qty"],
-             "avg_price": _money(r["avg_price"], 4), "opened_at": r["opened_at"], "updated_at": r["updated_at"]}
-            for r in rows
-        ]
+        out = []
+        for r in rows:
+            qty = int(r["qty"])
+            avg = float(r["avg_price"])
+            ltp = float(r["ltp"]) if r["ltp"] is not None else None
+            spot = float(r["spot"]) if r["spot"] is not None else None
+            unreal = (ltp - avg) * qty if ltp is not None else None
+            notional = abs(qty) * spot if spot is not None else abs(qty) * (ltp if ltp is not None else avg)
+            out.append({
+                "symbol": r["symbol"], "security_id": r["security_id"], "product": r["product"], "qty": qty,
+                "avg_price": _money(avg, 4), "opened_at": r["opened_at"], "updated_at": r["updated_at"],
+                "ltp": _money(ltp, 4) if ltp is not None else None,
+                "ltp_ts": r["ltp_ts"],
+                "unrealized": _money(unreal) if unreal is not None else None,
+                "notional": _money(notional),
+                "leg_group_id": r["leg_group_id"],
+            })
+        return out
 
-    def pnl(self, deployment_id: str, since: str | None = None) -> dict[str, Any]:
+    def structures(self, deployment_id: str) -> list[dict[str, Any]]:
+        from .structures import build_structures
+
         self.get(deployment_id)
         with self.db.connection() as conn:
-            rows = conn.execute(
-                "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "
-                + ("AND ts > ? " if since else "") + "ORDER BY ts",
-                [deployment_id, since] if since else [deployment_id],
-            ).fetchall()
+            rows = [dict(r) for r in conn.execute("SELECT * FROM positions WHERE run_id = ? ORDER BY symbol", (deployment_id,)).fetchall()]
+        return build_structures(rows, self._clock.today_ist())
+
+    def flatten_structure(self, deployment_id: str, group_id: str) -> dict[str, Any]:
+        self.get(deployment_id)
+        with self.db.connection() as conn:
+            syms = [
+                r["symbol"]
+                for r in conn.execute("SELECT symbol FROM positions WHERE run_id = ? AND leg_group_id = ?", (deployment_id, group_id)).fetchall()
+            ]
+        if not syms:
+            raise AppError(f"structure {group_id} has no open legs", error_code="NOT_FOUND", http_status=404)
+        results = [self.flatten(deployment_id, s) for s in syms]
+        return {"group_id": group_id, "symbols": syms, "results": results}
+
+    def pnl(self, deployment_id: str, since: str | None = None, series: bool = True) -> dict[str, Any]:
+        self.get(deployment_id)
+        with self.db.connection() as conn:
+            if series:
+                rows = conn.execute(
+                    "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "
+                    + ("AND ts > ? " if since else "") + "ORDER BY ts",
+                    [deployment_id, since] if since else [deployment_id],
+                ).fetchall()
+                series_out = [dict(r) for r in rows]
+                last = series_out[-1] if series_out else None
+            else:
+                last_row = conn.execute(
+                    "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? ORDER BY ts DESC LIMIT 1",
+                    (deployment_id,),
+                ).fetchone()
+                series_out = []
+                last = dict(last_row) if last_row else None
             realized = conn.execute(
                 "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
             ).fetchone()["r"]
             today_realized = self._today_realized(conn, deployment_id)
-        series = [dict(r) for r in rows]
-        last = series[-1] if series else None
         return {
             "deployment_id": deployment_id,
             "realized": _money(realized),
@@ -945,7 +1011,7 @@ class DeploymentService:
             "equity": last["equity"] if last else None,
             "today_realized": _money(today_realized),
             "trading_day": self._clock.today_ist().isoformat(),
-            "series": series,
+            "series": series_out,
         }
 
     def _today_realized(self, conn: sqlite3.Connection, deployment_id: str) -> Decimal:

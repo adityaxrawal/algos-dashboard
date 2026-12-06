@@ -160,11 +160,11 @@ def test_cost_attribution_walks_ideal_to_net():
     ])
     trades = pd.DataFrame([{"gross_pnl": 95.0, "costs": 12.0, "net_pnl": 83.0}])
     out = cost_attribution(fills, trades)
-    assert out["slippage_cost"] == pytest.approx(10 * 0.2 + 10 * 0.3)
-    assert out["gross_pnl"] == 95.0 and out["net_pnl"] == 83.0
-    assert out["ideal_pnl"] == pytest.approx(95.0 + 5.0)
-    assert out["charges_total"] == pytest.approx(12.0)
-    assert out["charges_by_type"]["brokerage"] == pytest.approx(6.0) and out["charges_by_type"]["stt"] == pytest.approx(2.0)
+    assert out["slippage_cost"] == "5.00"
+    assert out["gross_pnl"] == "95.00" and out["net_pnl"] == "83.00"
+    assert out["ideal_pnl"] == "100.00"
+    assert out["charges_total"] == "12.00"
+    assert out["charges_by_type"]["brokerage"] == "6.00" and out["charges_by_type"]["stt"] == "2.00"
     assert out["friction_pct_of_ideal"] == pytest.approx((5.0 + 12.0) / 100.0 * 100)
 
 
@@ -172,4 +172,4 @@ def test_cost_attribution_without_ref_price_reports_unknown_slippage():
     fills = pd.DataFrame([{"quantity": 1, "price": 100.0, "side": "BUY", "costs": 1.0, "brokerage": 1.0}])
     out = cost_attribution(fills, pd.DataFrame([{"gross_pnl": 5.0, "costs": 1.0, "net_pnl": 4.0}]))
     assert out["slippage_cost"] is None and out["ideal_pnl"] is None and out["friction_pct_of_ideal"] is None
-    assert out["charges_total"] == pytest.approx(1.0)
+    assert out["charges_total"] == "1.00"

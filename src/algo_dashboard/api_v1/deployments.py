@@ -212,6 +212,18 @@ def deployment_positions(deployment_id: str) -> dict[str, Any]:
     return page(get_service().positions(deployment_id), None, False)
 
 
+@router.get("/deployments/{deployment_id}/structures")
+def deployment_structures(deployment_id: str) -> dict[str, Any]:
+    """PAR-6 — grouped F&O leg structures with payoff, max loss, breakevens, and Greeks."""
+    return {"items": get_service().structures(deployment_id)}
+
+
+@router.post("/deployments/{deployment_id}/structures/{group_id}/flatten")
+def flatten_structure(deployment_id: str, group_id: str) -> dict[str, Any]:
+    """PAR-6 — flatten all legs of an F&O structure."""
+    return get_service().flatten_structure(deployment_id, group_id)
+
+
 @router.get("/deployments/{deployment_id}/drift")
 def deployment_drift(deployment_id: str, run_id: str = Query(..., description="finished backtest to compare against")) -> dict[str, Any]:
     """DEP-13 — does this deployment's execution match what the backtest assumed (slippage, costs, trade count, expectancy)?"""
@@ -221,9 +233,9 @@ def deployment_drift(deployment_id: str, run_id: str = Query(..., description="f
 
 
 @router.get("/deployments/{deployment_id}/pnl")
-def deployment_pnl(deployment_id: str, since: str | None = None) -> dict[str, Any]:
+def deployment_pnl(deployment_id: str, since: str | None = None, series: bool = True) -> dict[str, Any]:
     """DEP-10"""
-    return get_service().pnl(deployment_id, since)
+    return get_service().pnl(deployment_id, since, series=series)
 
 
 @router.get("/deployments/{deployment_id}/logs")

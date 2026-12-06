@@ -15,11 +15,15 @@ import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizi
 /** DEP-01 form: strategy (STR-01) + params (STR-03 schema) + instruments (INS-01) + capital + risk. */
 export function CreateDeployment({ onCreated }: { onCreated: (id: string) => void }) {
   const showToast = useTerminalStore((s) => s.showToast);
+  const deployDraft = useTerminalStore((s) => s.deployDraft);
+  const setDeployDraft = useTerminalStore((s) => s.setDeployDraft);
   const qc = useQueryClient();
   const strategiesQ = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
   const strategies = strategiesQ.data?.items ?? [];
-  const [strategyId, setStrategyId] = useState("");
-  const [params, setParams] = useState<Record<string, unknown>>({});
+  const [strategyId, setStrategyId] = useState(deployDraft?.strategy_id ?? "");
+  const [params, setParams] = useState<Record<string, unknown>>(deployDraft?.params ?? {});
+  const [sourceRunId, setSourceRunId] = useState<string | undefined>(deployDraft?.source_run_id);
+  const [configHash, setConfigHash] = useState<string | undefined>(deployDraft?.config_hash);
   const [mode, setMode] = useState<"paper" | "live">("paper");
   const [capital, setCapital] = useState("1000000");
   const [session, setSession] = useState<Record<string, string>>({});
@@ -35,6 +39,15 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   const [q, setQ] = useState("");
 
   useEffect(() => {
+    if (deployDraft) {
+      setStrategyId(deployDraft.strategy_id);
+      setParams({ ...deployDraft.params });
+      setSourceRunId(deployDraft.source_run_id);
+      setConfigHash(deployDraft.config_hash);
+    }
+  }, [deployDraft]);
+
+  useEffect(() => {
     if (!strategyId && strategies.length) setStrategyId(strategies[0].strategy_id);
   }, [strategies, strategyId]);
 
@@ -44,8 +57,14 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
     enabled: Boolean(strategyId),
   });
   useEffect(() => {
-    if (schemaQ.data) setParams({ ...schemaQ.data.defaults });
-  }, [schemaQ.data]);
+    if (schemaQ.data) {
+      if (deployDraft && deployDraft.strategy_id === strategyId) {
+        setParams({ ...schemaQ.data.defaults, ...deployDraft.params });
+      } else {
+        setParams({ ...schemaQ.data.defaults });
+      }
+    }
+  }, [schemaQ.data, deployDraft, strategyId]);
 
   const presetsQ = useQuery({
     queryKey: ["v1", "presets", strategyId],
@@ -82,10 +101,13 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
         ...(fno.enabled ? { fno: toFnoPayload(fno) } : {}),
         allow_overnight: allowOvernight,
         ...(Object.keys(sess).length ? { session: sess } : {}),
+        ...(sourceRunId ? { source_run_id: sourceRunId } : {}),
+        ...(configHash ? { config_hash: configHash } : {}),
       } as Parameters<typeof v1.createDeployment>[0]);
     },
     onSuccess: (d) => {
       showToast(`Created ${d.deployment_id}`, "ok");
+      setDeployDraft(null);
       void qc.invalidateQueries({ queryKey: depKeys.list });
       onCreated(d.deployment_id);
     },
@@ -99,6 +121,11 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
     <div className="panel">
       <div className="panel-head"><span>NEW DEPLOYMENT</span></div>
       <div className="panel-body stack">
+        {sourceRunId && (
+          <div className="mono fs-chrome pos">
+            Pre-filled from backtest {sourceRunId}{configHash ? ` (cfg ${configHash.slice(0, 10)})` : ""}.
+          </div>
+        )}
         {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
         {noStrategies && (
           <div className="mono muted fs-chrome">

@@ -47,18 +47,18 @@ def test_daily_numbers_per_deployment_and_in_total(db):
     r = reports.build_report(db, date(2026, 12, 1), "daily")
     assert r["period"] == "daily" and r["window"] == {"from": "2026-12-01", "to": "2026-12-01"}
     by = {d["deployment_id"]: d for d in r["deployments"]}
-    assert by["dep-a"]["n_trades"] == 2 and by["dep-a"]["net_pnl"] == pytest.approx(50.0) and by["dep-a"]["gross_pnl"] == pytest.approx(90.0)
-    assert by["dep-a"]["costs"] == pytest.approx(40.0) and by["dep-a"]["win_rate_pct"] == pytest.approx(50.0)
+    assert by["dep-a"]["n_trades"] == 2 and by["dep-a"]["net_pnl"] == "50.00" and by["dep-a"]["gross_pnl"] == "90.00"
+    assert by["dep-a"]["costs"] == "40.00" and by["dep-a"]["win_rate_pct"] == pytest.approx(50.0)
     assert by["dep-a"]["avg_slippage_bps"] == pytest.approx(3.0)
     assert by["dep-b"]["n_trades"] == 1 and by["dep-b"]["avg_slippage_bps"] is None
-    assert r["totals"]["n_trades"] == 3 and r["totals"]["net_pnl"] == pytest.approx(60.0)
+    assert r["totals"]["n_trades"] == 3 and r["totals"]["net_pnl"] == "60.00"
 
 
 def test_weekly_window_adds_the_earlier_days_but_not_old_history(db):
     r = reports.build_report(db, date(2026, 12, 1), "weekly")
     assert r["window"] == {"from": "2026-11-25", "to": "2026-12-01"}
     by = {d["deployment_id"]: d for d in r["deployments"]}
-    assert by["dep-a"]["n_trades"] == 3 and by["dep-a"]["net_pnl"] == pytest.approx(100.0)  # the 999 trade from October is excluded
+    assert by["dep-a"]["n_trades"] == 3 and by["dep-a"]["net_pnl"] == "100.00"  # the 999 trade from October is excluded
 
 
 def test_risk_events_and_errors_are_listed_and_idle_days_are_quiet(db):

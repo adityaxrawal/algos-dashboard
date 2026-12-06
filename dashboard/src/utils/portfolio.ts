@@ -18,7 +18,7 @@ export interface ModeTotals {
   /** Today's (IST) realized + the current unrealized — what a daily-loss limit is about. */
   todayRealized: string;
   todayTotal: string;
-  /** Σ |qty| × avg price — exposure at cost (the positions payload carries no live price). */
+  /** Live exposure (notional for options when spot is known, else |qty| × LTP or avg price). */
   exposure: string;
   openPositions: number;
   deployments: number;
@@ -34,7 +34,7 @@ export interface Portfolio {
 
 type DepLite = Pick<DeploymentV1, "deployment_id" | "mode" | "state">;
 type PnlLite = Pick<PnlResp, "realized" | "unrealized" | "today_realized">;
-type PosLite = Pick<DeploymentPosition, "qty" | "avg_price">;
+type PosLite = Pick<DeploymentPosition, "qty" | "avg_price" | "ltp" | "notional">;
 
 function emptyTotals(): ModeTotals {
   return { realized: "0", unrealized: "0", total: "0", todayRealized: "0", todayTotal: "0", exposure: "0", openPositions: 0, deployments: 0, loaded: true };
@@ -64,7 +64,7 @@ export function aggregatePortfolio(
     if (ps) {
       t.openPositions += ps.length;
       out.openPositions += ps.length;
-      for (const x of ps) acc[m].e.push(absDec(mulInt(x.avg_price, Math.abs(x.qty))));
+      for (const x of ps) acc[m].e.push(absDec(x.notional ?? mulInt(x.ltp ?? x.avg_price, Math.abs(x.qty))));
     }
   }
   for (const m of ["paper", "live"] as const) {

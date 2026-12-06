@@ -77,8 +77,8 @@ def test_is_oos_breakdown_by_exit_date(env):
     ]
     out = trade_breakdowns(trades, oos_split_date="2025-02-10")["in_vs_out_of_sample"]
     assert out["split_date"] == "2025-02-10"
-    assert out["in_sample"]["trades"] == 1 and out["in_sample"]["net_pnl"] == 10.0
-    assert out["out_of_sample"]["trades"] == 2 and out["out_of_sample"]["net_pnl"] == 2.0
+    assert out["in_sample"]["trades"] == 1 and out["in_sample"]["net_pnl"] == "10.00"
+    assert out["out_of_sample"]["trades"] == 2 and out["out_of_sample"]["net_pnl"] == "2.00"
     assert trade_breakdowns(trades)["in_vs_out_of_sample"] is None
 
 

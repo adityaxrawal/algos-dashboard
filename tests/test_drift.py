@@ -31,7 +31,7 @@ def _fills(slip_bps, n=10):
 def test_side_metrics_basic():
     m = side_metrics(_trades([10, -5, 20, -5]), _fills(4.0))
     assert m["n_trades"] == 4 and m["win_rate_pct"] == pytest.approx(50.0)
-    assert m["avg_net_pnl"] == pytest.approx(5.0) and m["avg_cost"] == pytest.approx(2.0)
+    assert m["avg_net_pnl"] == "5.00" and m["avg_cost"] == "2.00"
     assert m["avg_slippage_bps"] == pytest.approx(4.0)
     assert m["trading_days"] == 4 and m["trades_per_day"] == pytest.approx(1.0)
 

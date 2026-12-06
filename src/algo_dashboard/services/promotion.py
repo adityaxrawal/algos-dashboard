@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -40,20 +41,62 @@ def record_heartbeat(db, *, strategy_id: str, deployment_id: str, errored: bool 
         )
 
 
-def qualifying_sessions(db, strategy_id: str) -> int:
+def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, str | None]:
+    """Return (has_prereg, passed_config_hash) from docs/research/prereg/registry.json + ledger.md."""
+    import json
+
+    root = repo_root or Path(__file__).resolve().parents[3]
+    reg_path = root / "docs" / "research" / "prereg" / "registry.json"
+    if not reg_path.exists():
+        return False, None
+    try:
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, None
+    entry = (reg.get("strategies") or {}).get(strategy_id)
+    if not entry:
+        return False, None
+    prereg_id = entry.get("prereg")
+    ledger_path = root / "docs" / "research" / "ledger.md"
+    if not prereg_id or not ledger_path.exists():
+        return True, None
+    for line in ledger_path.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|") or line.startswith(("| date ", "|---")):
+            continue
+        cols = [c.strip() for c in line.strip("|").split("|")]
+        if len(cols) >= 8 and cols[1] == prereg_id and "6.2" in cols[2] and cols[7].lower() == "pass":
+            return True, cols[3]
+    return True, None
+
+
+def session_counts(db, strategy_id: str, repo_root: Any = None) -> tuple[int, int]:
+    """Return (qualifying_tested_sessions, untested_sessions)."""
+    has_prereg, expected_hash = passed_config_hash(strategy_id, repo_root)
     with db.connection() as conn:
         rows = conn.execute(
-            "SELECT session_date, first_seen, last_seen, errored FROM paper_sessions WHERE strategy_id = ?", (strategy_id,)
+            "SELECT ps.session_date, ps.first_seen, ps.last_seen, ps.errored, d.config_hash "
+            "FROM paper_sessions ps LEFT JOIN deployments d ON d.deployment_id = ps.deployment_id "
+            "WHERE ps.strategy_id = ?",
+            (strategy_id,),
         ).fetchall()
     good: set[str] = set()
+    untested: set[str] = set()
     for r in rows:
         if r["errored"]:
             continue
         a = datetime.strptime(r["first_seen"], "%Y-%m-%dT%H:%M:%SZ")
         b = datetime.strptime(r["last_seen"], "%Y-%m-%dT%H:%M:%SZ")
-        if (b - a).total_seconds() / 60.0 >= min_minutes():
+        if (b - a).total_seconds() / 60.0 < min_minutes():
+            continue
+        if has_prereg and (not expected_hash or r["config_hash"] != expected_hash):
+            untested.add(r["session_date"])
+        else:
             good.add(r["session_date"])
-    return len(good)
+    return len(good), len(untested - good)
+
+
+def qualifying_sessions(db, strategy_id: str, repo_root: Any = None) -> int:
+    return session_counts(db, strategy_id, repo_root=repo_root)[0]
 
 
 def latest_review(db, strategy_id: str) -> dict[str, Any] | None:
@@ -64,13 +107,14 @@ def latest_review(db, strategy_id: str) -> dict[str, Any] | None:
     return dict(r) if r else None
 
 
-def gate_status(db, strategy_id: str) -> dict[str, Any]:
-    sessions = qualifying_sessions(db, strategy_id)
+def gate_status(db, strategy_id: str, repo_root: Any = None) -> dict[str, Any]:
+    sessions, untested = session_counts(db, strategy_id, repo_root=repo_root)
     review = latest_review(db, strategy_id)
     approved = bool(review and review["decision"] == "approve")
     return {
         "strategy_id": strategy_id,
         "sessions": sessions,
+        "untested_sessions": untested,
         "required_sessions": min_sessions(),
         "min_session_minutes": min_minutes(),
         "review": review,

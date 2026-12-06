@@ -4,9 +4,10 @@ import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { sparkPoints, zeroLineY } from "./spark";
 import { Loading } from "../../components/ui/States";
+import { decCmp, fmtDec } from "../../utils/decimal";
 
 const n = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
-const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
+const money = (v: string | number | null | undefined) => fmtDec(v, { dp: 0 });
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -100,7 +101,7 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
               <tbody>
                 <tr><td className="mono">IDEAL P&amp;L (before slippage &amp; charges)</td><td className="mono r">{money(a.costs.ideal_pnl)}</td></tr>
                 <tr><td className="mono">− slippage</td><td className="mono r">{money(a.costs.slippage_cost)}</td></tr>
-                {Object.entries(a.costs.charges_by_type).filter(([, v]) => v > 0).map(([k, v]) => (
+                {Object.entries(a.costs.charges_by_type).filter(([, v]) => decCmp(v, "0") > 0).map(([k, v]) => (
                   <tr key={k}><td className="mono">− {k}</td><td className="mono r">{money(v)}</td></tr>
                 ))}
                 <tr><td className="mono"><b>NET P&amp;L</b></td><td className="mono r"><b>{money(a.costs.net_pnl)}</b></td></tr>
