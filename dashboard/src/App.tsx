@@ -68,6 +68,11 @@ function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && useTerminalStore.getState().killModalOpen) {
+        setKillModalOpen(false);
+        setLayer3ConfirmText("");
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandOpen(true);
@@ -91,7 +96,7 @@ function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [setCommandOpen, setKillModalOpen, setWorkspace]);
 
   return (
     <div className="term-shell">
@@ -124,13 +129,10 @@ function App() {
       {killModalOpen && (
         <div
           className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Emergency 3-Layer Kill Switch"
-          onKeyDown={(e) => { if (e.key === "Escape") { setKillModalOpen(false); setLayer3ConfirmText(""); } }}
-          onClick={() => { setKillModalOpen(false); setLayer3ConfirmText(""); }}
+          role="presentation"
+          onClick={(e) => { if (e.target === e.currentTarget) { setKillModalOpen(false); setLayer3ConfirmText(""); } }}
         >
-          <div className="modal-box u-mw-480px u-bc-neg" role="presentation" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-box u-mw-480px u-bc-neg" role="dialog" aria-modal="true" aria-label="Emergency 3-Layer Kill Switch">
             <div className="panel-head u-c-neg">
               <span>EMERGENCY 3-LAYER KILL SWITCH</span>
             </div>

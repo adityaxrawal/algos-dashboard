@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
 import { v1, type InstrumentV1 } from "../../api/v1";
@@ -19,7 +19,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   const setDeployDraft = useTerminalStore((s) => s.setDeployDraft);
   const qc = useQueryClient();
   const strategiesQ = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
-  const strategies = strategiesQ.data?.items ?? [];
+  const strategies = useMemo(() => strategiesQ.data?.items ?? [], [strategiesQ.data?.items]);
   const [strategyId, setStrategyId] = useState(deployDraft?.strategy_id ?? "");
   const [params, setParams] = useState<Record<string, unknown>>(deployDraft?.params ?? {});
   const [sourceRunId, setSourceRunId] = useState<string | undefined>(deployDraft?.source_run_id);

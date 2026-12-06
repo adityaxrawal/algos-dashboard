@@ -56,7 +56,14 @@ function Card({
   const busy = act.isPending || ["preflight", "pausing", "stopping"].includes(d.state);
   const live = d.mode === "live";
   return (
-    <div className="kpi-box" style={{ cursor: "pointer", outline: selected ? "1px solid var(--amber)" : undefined, borderColor: live ? "var(--neg)" : undefined }} onClick={onSelect}>
+    <div
+      className="kpi-box"
+      role="button"
+      tabIndex={0}
+      style={{ cursor: "pointer", outline: selected ? "1px solid var(--amber)" : undefined, borderColor: live ? "var(--neg)" : undefined }}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) onSelect(); }}
+      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onSelect(); } }}
+    >
       {liveOpen && <LiveStartDialog dep={d} onClose={() => setLiveOpen(false)} />}
       {stopOpen && <StopDialog dep={d} onClose={() => setStopOpen(false)} />}
       <div className="u-d-flex u-gap-8px u-ai-center u-fw-wrap">
@@ -76,7 +83,7 @@ function Card({
         {d.deployment_id} · ₹{d.capital} · {d.instrument_ids.length} instr.
       </div>
       {d.error && <div className="mono neg fs-micro">{d.error}</div>}
-      <div className="u-d-flex u-gap-6px u-mt-6px" onClick={(e) => e.stopPropagation()}>
+      <div className="u-d-flex u-gap-6px u-mt-6px">
         {STARTABLE.includes(d.state) && (
           <button className={`btn btn-xs ${live ? "btn-neg" : "btn-amber"}`} disabled={busy} onClick={() => (live ? setLiveOpen(true) : act.mutate("start"))}>
             <Play size={11} /> {live ? "GO LIVE" : d.state === "failed" ? "RETRY" : "START"}
@@ -115,7 +122,7 @@ export function FleetView() {
   }, [focusId, clearFocus]);
   const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ limit: 100 }), refetchInterval: 10_000 });
   const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
-  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000 });
+  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000, staleTime: 10_000 });
   const trippedScopes = new Set((breakersQ.data?.items ?? []).filter((b) => b.tripped).map((b) => b.scope));
   const [extraDeps, setExtraDeps] = useState<DeploymentV1[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);

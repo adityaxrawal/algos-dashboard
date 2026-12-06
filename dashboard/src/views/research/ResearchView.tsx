@@ -193,7 +193,7 @@ export function ResearchView() {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
   const strategiesQ = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
-  const strategies = strategiesQ.data?.items ?? [];
+  const strategies = useMemo(() => strategiesQ.data?.items ?? [], [strategiesQ.data?.items]);
   const [strategyId, setStrategyId] = useState("");
   const [kind, setKind] = useState<"optimize" | "walk_forward">("optimize");
   const [symbols, setSymbols] = useState("");
@@ -228,7 +228,7 @@ export function ResearchView() {
     queryFn: () => v1.strategySchema(strategyId),
     enabled: Boolean(strategyId),
   });
-  const props = schemaQ.data?.schema.properties ?? {};
+  const props = useMemo(() => schemaQ.data?.schema.properties ?? {}, [schemaQ.data?.schema.properties]);
   useEffect(() => {
     if (schemaQ.data) {
       setParams({ ...schemaQ.data.defaults });

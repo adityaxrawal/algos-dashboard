@@ -82,7 +82,7 @@ export function TopBar() {
     return () => window.clearInterval(id);
   }, [serverSkewMs]);
 
-  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000 });
+  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000, staleTime: 10_000 });
   const trippedBreakers = (breakersQ.data?.items ?? []).filter((b) => b.tripped);
   const phaseBadge =
     clock.phase === "LIVE" ? "pos" : clock.phase === "SQUARE-OFF" ? "live" : clock.phase === "PRE-OPEN" ? "cyan" : "muted";

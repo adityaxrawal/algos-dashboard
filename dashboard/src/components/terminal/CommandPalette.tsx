@@ -64,8 +64,8 @@ export function CommandPalette() {
   };
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={() => setCommandOpen(false)}>
-      <div className="modal-box" role="dialog" aria-modal="true" aria-label="Command palette" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") setCommandOpen(false); }}>
+    <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setCommandOpen(false); }}>
+      <div className="modal-box" role="dialog" aria-modal="true" aria-label="Command palette">
         <div className="panel-head">
           <span>BLOOMBERG COMMAND &lt;GO&gt;</span>
           <span className="muted">ESC TO CLOSE</span>

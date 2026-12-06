@@ -12,8 +12,8 @@ export function HelpOverlay() {
   }, [helpOpen, setHelpOpen]);
   if (!helpOpen) return null;
   return (
-    <div className="modal-backdrop" role="presentation" onClick={() => setHelpOpen(false)}>
-      <div className="modal-box u-mw-560px" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") setHelpOpen(false); }}>
+    <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setHelpOpen(false); }}>
+      <div className="modal-box u-mw-560px" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
         <div className="panel-head"><span>KEYBOARD SHORTCUTS</span><button className="btn btn-xs" onClick={() => setHelpOpen(false)}>ESC</button></div>
         <div className="panel-body stack-sm">
           <div className="help-grid">

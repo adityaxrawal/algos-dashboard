@@ -666,12 +666,12 @@ strategy's milestones.
    pre-registered strategies entirely?
 4. **ARC-4:** confirm the dashboard stays localhost-only (then auth hardening is P3), or plan for remote access.
 
-## 11. Found while executing F0 (not in the audit; none implemented, owner decides)
+## 11. Found while executing F0 — ✅ all done
 
-1. **The e2e suite was red before F0.** Since M20 added `equity-sleeve`, it sorts before `reference-sma` and the forms select it by default, so four flows (F4, F12, F1, F5) failed on `dev`. F0 fixed the tests (select the strategy explicitly) — product code unchanged.
-2. **P5 phone test was racy** (scrolled the index strip before its quotes loaded); fixed by waiting for the items.
-3. **CI frontend job is broken:** `.github/workflows/ci.yml` uses `npm ci` and caches `dashboard/package-lock.json`, but the repo uses pnpm (`pnpm-lock.yaml`) and has no package-lock. It also does not run lint or Playwright.
-4. **"Active" has a third meaning:** the unique index `uq_deployments_active` (one active deployment per strategy+mode) ignores `errored`, so a new deployment of the same strategy can start while an errored one may still hold a position.
-5. **All three global gauges are per-deployment in the engine** (`max_daily_loss`, `max_open_positions`, `max_orders_per_day` live in each worker's `RiskManager`). Only daily loss was changed to match; OPEN POSITIONS and ORDERS TODAY still sum across deployments (a stricter reading than the engine enforces).
-6. **`execution/risk.py` keeps money as `float`** and defaults `daily_pnl_date` to `date.today` — both against CLAUDE.md rule 7 (Decimal; `clock.py`).
-7. **The orders day filter uses the UTC date** (`substr(created_at,1,10)`) while the UI sends the IST date.
+1. **✅ done (F0) — The e2e suite was red before F0.** Since M20 added `equity-sleeve`, it sorts before `reference-sma` and the forms select it by default, so four flows (F4, F12, F1, F5) failed on `dev`. F0 fixed the tests (select the strategy explicitly) — product code unchanged.
+2. **✅ done (F0) — P5 phone test was racy** (scrolled the index strip before its quotes loaded); fixed by waiting for the items.
+3. **✅ done (`82148e0`) — CI frontend job:** `.github/workflows/ci.yml` now uses `pnpm` (`dashboard/pnpm-lock.yaml`), runs `pnpm run lint`, `pnpm run build`, `pnpm test`, and Playwright E2E.
+4. **✅ done (`046c2e2`) — "Active" has a third meaning:** `uq_deployments_active` (migration `0011`) now includes `errored`, blocking a new deployment of the same strategy+mode while an errored one may still hold a position (`tests/test_section11_and_exploration.py`).
+5. **✅ done (`046c2e2`) — All three global gauges are per-deployment in the engine:** `daily_risk()` now returns `worst_positions` and `worst_orders_today` per deployment, and the OPEN POSITIONS and ORDERS TODAY gauges use those per-deployment figures (`tests/test_section11_and_exploration.py`).
+6. **✅ done (`046c2e2`) — `execution/risk.py` money & clock:** uses `Decimal` (`daily_pnl_dec`) and `clock.py` (`tests/test_section11_and_exploration.py`).
+7. **✅ done (`82148e0` + `alert_worker.py` IST bounds) — Orders day filter uses IST:** `services/orders.py` (`_ist_bounds`) and `services/alert_worker.py` (`compose_daily_summary`) convert the IST calendar day to UTC `[lo, hi)` bounds (`tests/test_section11_and_exploration.py`).

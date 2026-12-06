@@ -82,3 +82,24 @@ def test_prc2_exploration_log_records_unregistered_strategy(tmp_path):
     text = exp.read_text()
     assert "unregistered-strat" in text
     assert "bt-exp1" in text
+
+
+def test_alert_worker_daily_summary_uses_ist_day_bounds(tmp_path):
+    from algo_dashboard.services.alert_worker import compose_daily_summary
+
+    db = Database(tmp_path / "test.db")
+    # 2026-11-30T19:00:00Z == 2026-12-01 00:30 IST (belongs to 2026-12-01 IST)
+    # 2026-12-01T19:00:00Z == 2026-12-02 00:30 IST (belongs to 2026-12-02 IST, NOT Dec 1)
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO deployments (deployment_id, strategy_id, mode, state, config_json, params_json, capital, created_at, updated_at) "
+            "VALUES ('d1', 'strat-a', 'paper', 'running', '{}', '{}', '100000', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO orders (order_uid, run_id, correlation_id, symbol, security_id, segment, side, order_type, product, qty, remaining_qty, price, state, created_at, updated_at) "
+            "VALUES ('o-in', 'd1', 'c-in', 'INFY', '1594', 'NSE_EQ', 'BUY', 'MARKET', 'CNC', 1, 0, 100.0, 'filled', '2026-11-30T19:00:00Z', '2026-11-30T19:00:00Z'),"
+            "('o-out', 'd1', 'c-out', 'TCS', '11536', 'NSE_EQ', 'BUY', 'MARKET', 'CNC', 1, 1, 100.0, 'rejected', '2026-12-01T19:00:00Z', '2026-12-01T19:00:00Z')"
+        )
+    _subj, body = compose_daily_summary(db, date(2026, 12, 1))
+    assert "filled=1" in body
+    assert "rejected=1" not in body

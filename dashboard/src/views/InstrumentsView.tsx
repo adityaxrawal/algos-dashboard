@@ -184,12 +184,15 @@ export function InstrumentsView() {
             {wlQ.data?.items.map((w) => (
               <div
                 key={w.watchlist_id}
+                role="button"
+                tabIndex={0}
                 style={{
                   display: "flex", gap: 8, alignItems: "center", padding: "5px 8px",
                   border: activeWl === w.watchlist_id ? "1px solid var(--amber)" : "1px solid var(--border)",
                   cursor: "pointer",
                 }}
                 onClick={() => setActiveWl(w.watchlist_id)}
+                onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setActiveWl(w.watchlist_id); } }}
               >
                 <span className="amber mono">{w.name}</span>
                 <span className="mono muted fs-micro">{w.item_count} items</span>

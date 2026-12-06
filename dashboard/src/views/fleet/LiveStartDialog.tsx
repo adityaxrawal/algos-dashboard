@@ -60,10 +60,16 @@ export function LiveStartDialog({ dep, onClose }: { dep: DeploymentV1; onClose: 
   const ready = Boolean(pf.data?.ready);
   const maxLoss = limits.data?.limits.max_daily_loss;
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   if (!ready) {
     return (
-      <div className="modal-backdrop" role="presentation" onClick={onClose}>
-        <div className="modal-box u-mw-560px u-bc-neg" role="dialog" aria-modal="true" aria-label="Live pre-flight" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="modal-box u-mw-560px u-bc-neg" role="dialog" aria-modal="true" aria-label="Live pre-flight">
           <div className="panel-head u-c-neg"><span>LIVE PRE-FLIGHT — {dep.strategy_id}</span></div>
           <div className="panel-body u-d-flex u-fd-column u-gap-6px">
             {pf.isPending && <div className="mono muted">CHECKING BROKER…</div>}

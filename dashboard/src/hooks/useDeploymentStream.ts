@@ -137,5 +137,5 @@ export function useDeploymentStream(): void {
     });
     client.start();
     return () => client.stop();
-  }, [qc, setStreamConnected, pushSystemEvent, setStreamSeq]);
+  }, [qc, setStreamConnected, setWsConnected, pushSystemEvent, setStreamSeq]);
 }

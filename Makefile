@@ -31,14 +31,14 @@ setup:
 	cd dashboard && pnpm install
 
 api:
-	.venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
+	.venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir src
 
 ui:
 	cd dashboard && pnpm run dev
 
 app:
 	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"
-	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 & (cd dashboard && pnpm run dev); wait'
+	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir src & (cd dashboard && pnpm run dev); wait'
 
 ui-test:
 	cd dashboard && pnpm test

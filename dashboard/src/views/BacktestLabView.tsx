@@ -292,7 +292,7 @@ export function BacktestLabView() {
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
 
-  const strategies = strategiesQ.data?.items ?? [];
+  const strategies = useMemo(() => strategiesQ.data?.items ?? [], [strategiesQ.data?.items]);
   useEffect(() => {
     if (!strategyId && strategies.length) setStrategyId(strategies[0].strategy_id);
   }, [strategies, strategyId]);

@@ -27,7 +27,7 @@ CACHE_TTL_S = 5.0
 FAILURE_TTL_S = 30.0  # after an upstream failure, answer from the failure for this long instead of re-running 3 retries per poll
 
 _lock = threading.Lock()
-_cache: dict[str, Any] = {"at": 0.0, "value": None, "error": None, "error_at": 0.0}
+_cache: dict[str, Any] = {"at": 0.0, "value": None, "error": None, "error_at": 0.0, "cred_key": None}
 
 
 def invalidate_cache() -> None:
@@ -36,6 +36,7 @@ def invalidate_cache() -> None:
         _cache["value"] = None
         _cache["error"] = None
         _cache["error_at"] = 0.0
+        _cache["cred_key"] = None
 
 
 def _dec(v: Any) -> Decimal | None:
@@ -82,7 +83,14 @@ def get_indices() -> dict[str, Any]:
             error_code="PRECONDITION_FAILED",
             http_status=412,
         )
+    cred_key = (settings.dhan_client_id, settings.dhan_access_token)
     with _lock:
+        if _cache["cred_key"] != cred_key:
+            _cache["at"] = 0.0
+            _cache["value"] = None
+            _cache["error"] = None
+            _cache["error_at"] = 0.0
+            _cache["cred_key"] = cred_key
         if _cache["value"] is not None and time.monotonic() - _cache["at"] < CACHE_TTL_S:
             return _cache["value"]
         if _cache["error"] is not None and time.monotonic() - _cache["error_at"] < FAILURE_TTL_S:

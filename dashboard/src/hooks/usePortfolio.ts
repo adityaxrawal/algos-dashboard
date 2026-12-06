@@ -11,7 +11,7 @@ import { depKeys } from "./useDeploymentStream";
  */
 export function usePortfolio() {
   const depsQ = useDeploymentList();
-  const deps = depsQ.data?.items ?? [];
+  const deps = useMemo(() => depsQ.data?.items ?? [], [depsQ.data?.items]);
   const active = useMemo(() => deps.filter((d) => isActiveState(d.state)), [deps]);
   const pnlQs = useQueries({
     queries: active.map((d) => ({ queryKey: depKeys.pnl(d.deployment_id), queryFn: () => v1.deploymentPnl(d.deployment_id, { series: false }), refetchInterval: 20_000 })),

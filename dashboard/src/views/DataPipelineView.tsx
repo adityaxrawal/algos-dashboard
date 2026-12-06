@@ -301,11 +301,12 @@ export function DataPipelineView() {
             {ingestSymbols.length > 0 && (
               <div className="u-d-flex u-gap-4px u-fw-wrap">
                 {ingestSymbols.map((s) => (
-                  <span key={s.instrument_id} className="badge badge-amber u-cur-pointer"
+                  <button key={s.instrument_id} type="button" className="badge badge-amber u-cur-pointer"
+                    style={{ border: "none" }}
                     onClick={() => setIngestSymbols((prev) => prev.filter((p) => p.instrument_id !== s.instrument_id))}
                     title="remove">
                     {s.symbol} ✕
-                  </span>
+                  </button>
                 ))}
               </div>
             )}

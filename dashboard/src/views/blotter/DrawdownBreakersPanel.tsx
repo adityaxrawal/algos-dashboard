@@ -16,6 +16,7 @@ export function DrawdownBreakersPanel() {
     queryKey: ["v1", "risk", "breakers"],
     queryFn: v1.riskBreakers,
     refetchInterval: 15_000,
+    staleTime: 10_000,
   });
   const [target, setTarget] = useState<DrawdownBreaker | null>(null);
   const [reason, setReason] = useState("");

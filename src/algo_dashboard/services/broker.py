@@ -185,6 +185,9 @@ def store_credentials(
     os.environ["DHAN_CLIENT_ID"] = cid
     os.environ["DHAN_ACCESS_TOKEN"] = tok
     invalidate_cache()
+    from . import market_indices
+
+    market_indices.invalidate_cache()
     return {
         "stored": True,
         "client_id_masked": _mask(cid),

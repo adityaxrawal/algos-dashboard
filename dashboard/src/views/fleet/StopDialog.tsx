@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
 import { v1, type DeploymentV1 } from "../../api/v1";
@@ -17,9 +18,14 @@ export function StopDialog({ dep, onClose }: { dep: DeploymentV1; onClose: () =>
     },
     onError: (e) => showToast(formatError(e), "err"),
   });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <div className="modal-box u-mw-480px" role="dialog" aria-modal="true" aria-label="Stop deployment" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+    <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-box u-mw-480px" role="dialog" aria-modal="true" aria-label="Stop deployment">
         <div className="panel-head"><span>STOP {dep.deployment_id}{dep.mode === "live" ? " (LIVE)" : ""}</span></div>
         <div className="panel-body stack">
           <div className="mono fs-chrome">

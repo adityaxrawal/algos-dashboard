@@ -110,3 +110,25 @@ def test_marketfeed_sends_numeric_security_ids(monkeypatch):
     monkeypatch.setattr(c, "_request", lambda m, path, payload, **kw: sent.update(p=payload) or {"status": "success", "data": {}})
     c.ohlc({"IDX_I": ["13", "25"]})
     assert sent["p"] == {"IDX_I": [13, 25]}
+
+
+def test_credential_change_clears_cached_auth_error(monkeypatch, indices_svc):
+    """Updating DHAN_ACCESS_TOKEN immediately clears a cached 401 failure instead of waiting 30s."""
+    from algo_dashboard.errors import AppError
+
+    monkeypatch.setenv("DHAN_CLIENT_ID", "cid")
+    monkeypatch.setenv("DHAN_ACCESS_TOKEN", "expired-tok")
+
+    def fake_ohlc(self, _secs):
+        if self.access_token == "expired-tok":
+            raise AppError("Auth error HTTP 401", error_code="DHAN_AUTH", http_status=401)
+        return {"data": {"IDX_I": {"13": {"last_price": 24000, "ohlc": {"close": 23900}}}}}
+
+    monkeypatch.setattr("algo_dashboard.data.dhan_client.DhanClient.ohlc", fake_ohlc)
+    with pytest.raises(AppError) as ei:
+        indices_svc.get_indices()
+    assert ei.value.http_status == 401
+
+    monkeypatch.setenv("DHAN_ACCESS_TOKEN", "fresh-tok")
+    res = indices_svc.get_indices()
+    assert res["items"][0]["ltp"] == "24000"
