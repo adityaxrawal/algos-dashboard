@@ -1,6 +1,6 @@
 import { Gauge, KpiStrip } from "../../components/ui";
-import { useRiskHeadroom } from "../../hooks/usePortfolio";
-import { fmtDec } from "../../utils/decimal";
+import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
+import { fmtDec } from "../../utils/decimalFormat";
 
 /** Used-vs-limit gauges (daily loss, open positions, orders today); amber from 80 %, red at the limit. Shared with the top strip. */
 export function Headroom() {

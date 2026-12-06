@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { formatError } from "../../api/client";
+import { formatError } from "../../api/errors";
 import { TypedConfirm } from "../../components/terminal/TypedConfirm";
 import { useTerminalStore } from "../../store/terminalStore";
 import { v1, type DeploymentV1, type PnlResp } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
-import { depKeys } from "../../hooks/useDeploymentStream";
+import { depKeys } from "../../hooks/depKeys";
 import { EquityChart } from "../backtest/EquityChart";
 import { DriftTab } from "./DriftTab";
 import { StructuresPanel } from "./StructuresPanel";
 import { HCell, HGrid, Panel } from "../../components/ui";
+import { DataTable } from "../../components/ui/DataTable";
 import { Loading } from "../../components/ui/States";
-import { decSign, fmtDec } from "../../utils/decimal";
-import { isStaleLtp } from "../../utils/structures";
+import { OrderCoreCells } from "../shared/OrderCells";
+import { decSign } from "../../utils/decimal";
+import { fmtDec } from "../../utils/decimalFormat";
+import { isStaleLtp } from "../../utils/timeFormat";
 
 const pnlClass = (s: string | null | undefined) => (Number(s) > 0 ? "pos" : Number(s) < 0 ? "neg" : "");
 
@@ -37,29 +40,85 @@ export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
   );
 }
 
+function PreflightCheckRow({ c }: { c: { id: string; passed: boolean; blocking?: boolean; detail: string } }) {
+  const status = c.passed ? { cls: "pos", label: "PASS" } : c.blocking ? { cls: "neg", label: "FAIL" } : { cls: "amber", label: "WARN" };
+  return (
+    <div className="mono fs-chrome">
+      <span className={status.cls}>{status.label}</span> {c.id} — <span className="muted">{c.detail}</span>
+    </div>
+  );
+}
+
+function overviewMeta(dep: DeploymentV1) {
+  return {
+    riskStr: Object.keys(dep.risk).length ? JSON.stringify(dep.risk) : "defaults",
+    started: dep.started_at ?? "—",
+    stopped: dep.stopped_at ?? "—",
+  };
+}
+
 function Overview({ dep }: { dep: DeploymentV1 }) {
   const pfQ = useQuery({
     queryKey: ["v1", "dep", dep.deployment_id, "preflight", dep.state],
     queryFn: () => v1.deploymentPreflight(dep.deployment_id),
   });
+  const { riskStr, started, stopped } = overviewMeta(dep);
   return (
     <div className="u-d-flex u-fd-column u-gap-8px">
       <div className="mono u-fs-chrome u-lh-1-6">
         mode {dep.mode} · capital ₹{dep.capital} · instruments {dep.instrument_ids.length}<br />
         params {JSON.stringify(dep.params)}<br />
-        risk {Object.keys(dep.risk).length ? JSON.stringify(dep.risk) : "defaults"}<br />
-        created {dep.created_at} · started {dep.started_at ?? "—"} · stopped {dep.stopped_at ?? "—"}
+        risk {riskStr}<br />
+        created {dep.created_at} · started {started} · stopped {stopped}
         {dep.error && <><br /><span className="neg">error: {dep.error}</span></>}
       </div>
       <div className="muted mono fs-micro">PRE-FLIGHT</div>
       {pfQ.isError && <ErrorCard err={pfQ.error} onRetry={() => void pfQ.refetch()} />}
-      {pfQ.data?.checks.map((c) => (
-        <div key={c.id} className="mono fs-chrome">
-          <span className={c.passed ? "pos" : c.blocking ? "neg" : "amber"}>{c.passed ? "PASS" : c.blocking ? "FAIL" : "WARN"}</span>{" "}
-          {c.id} — <span className="muted">{c.detail}</span>
-        </div>
-      ))}
+      {pfQ.data?.checks.map((c) => <PreflightCheckRow key={c.id} c={c} />)}
     </div>
+  );
+}
+
+type PositionItem = Awaited<ReturnType<typeof v1.deploymentPositions>>["items"][number];
+
+const UNREALIZED_CLS: Record<number, string> = { 1: "pos", [-1]: "neg" };
+
+function ltpTitleText(ltpTs: string | null | undefined, stale: boolean) {
+  if (!ltpTs) return "no live quote";
+  return stale ? `LTP @ ${ltpTs} (stale > 60s)` : `LTP @ ${ltpTs}`;
+}
+
+function positionLtpMeta(ltp: string | null | undefined, ltpTs: string | null | undefined) {
+  const stale = isStaleLtp(ltpTs);
+  return {
+    ltpCls: stale ? "amber" : "",
+    ltpTitle: ltpTitleText(ltpTs, stale),
+    ltpText: ltp ?? "—",
+  };
+}
+
+function positionDisplayMeta(p: PositionItem) {
+  const unSign = decSign(p.unrealized) ?? 0;
+  return {
+    ...positionLtpMeta(p.ltp, p.ltp_ts),
+    unCls: UNREALIZED_CLS[unSign] ?? "",
+    exposure: fmtDec(p.notional ?? p.avg_price),
+  };
+}
+
+function PositionRow({ p, flattenable, onFlatten }: { p: PositionItem; flattenable: boolean; onFlatten: () => void }) {
+  const m = positionDisplayMeta(p);
+  return (
+    <tr>
+      <td className="mono">{p.symbol}{p.leg_group_id && <span className="muted"> [{p.leg_group_id}]</span>}</td>
+      <td className="mono">{p.product}</td>
+      <td className="mono r">{p.qty}</td>
+      <td className="mono r">{p.avg_price}</td>
+      <td className={`mono r ${m.ltpCls}`} title={m.ltpTitle}>{m.ltpText}</td>
+      <td className={`mono r ${m.unCls}`}>{fmtDec(p.unrealized, { sign: true })}</td>
+      <td className="mono r">{m.exposure}</td>
+      <td>{flattenable && <button className="btn btn-xs btn-neg" onClick={onFlatten}>FLATTEN</button>}</td>
+    </tr>
   );
 }
 
@@ -73,9 +132,6 @@ function Positions({ id, flattenable }: { id: string; flattenable: boolean }) {
     onError: (e) => showToast(formatError(e), "err"),
   });
   const q = useQuery({ queryKey: depKeys.positions(id), queryFn: () => v1.deploymentPositions(id), refetchInterval: 15_000 });
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
-  if (q.data.items.length === 0) return <div className="mono muted">NO OPEN POSITIONS.</div>;
   return (
     <>
       {target && (
@@ -84,30 +140,60 @@ function Positions({ id, flattenable }: { id: string; flattenable: boolean }) {
           <div className="mono fs-chrome">A market order closes the whole position through the risk gate.</div>
         </TypedConfirm>
       )}
-      <table className="term-table">
-        <thead><tr><th>SYMBOL</th><th>PRODUCT</th><th>QTY</th><th>AVG</th><th>LTP</th><th>MTM</th><th>EXPOSURE</th><th /></tr></thead>
-        <tbody>
-          {q.data.items.map((p) => {
-            const stale = isStaleLtp(p.ltp_ts);
-            const unSign = decSign(p.unrealized) ?? 0;
-            return (
-              <tr key={p.symbol}>
-                <td className="mono">{p.symbol}{p.leg_group_id && <span className="muted"> [{p.leg_group_id}]</span>}</td>
-                <td className="mono">{p.product}</td>
-                <td className="mono r">{p.qty}</td>
-                <td className="mono r">{p.avg_price}</td>
-                <td className={`mono r ${stale ? "amber" : ""}`} title={p.ltp_ts ? `LTP @ ${p.ltp_ts}${stale ? " (stale > 60s)" : ""}` : "no live quote"}>
-                  {p.ltp ?? "—"}
-                </td>
-                <td className={`mono r ${unSign > 0 ? "pos" : unSign < 0 ? "neg" : ""}`}>{fmtDec(p.unrealized, { sign: true })}</td>
-                <td className="mono r">{fmtDec(p.notional ?? p.avg_price)}</td>
-                <td>{flattenable && <button className="btn btn-xs btn-neg" onClick={() => setTarget(p.symbol)}>FLATTEN</button>}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <DataTable
+        query={q}
+        showLoading
+        items={q.data?.items}
+        emptyText="NO OPEN POSITIONS."
+        headers={["SYMBOL", "PRODUCT", "QTY", "AVG", "LTP", "MTM", "EXPOSURE", ""]}
+        renderRow={(p) => <PositionRow key={p.symbol} p={p} flattenable={flattenable} onFlatten={() => setTarget(p.symbol)} />}
+      />
     </>
+  );
+}
+
+type OrderItem = Awaited<ReturnType<typeof v1.deploymentOrders>>["items"][number];
+
+type OrderFill = OrderItem["fills"][number];
+
+function formatFillCosts(f: OrderFill) {
+  const costs = Object.entries(f.costs).filter(([, v]) => Number(v) !== 0);
+  return {
+    costTitle: costs.map(([k, v]) => `${k}: ${v}`).join("\n"),
+    costText: costs.length ? costs.map(([k, v]) => `${k} ${v}`).join(" · ") : "—",
+  };
+}
+
+function formatFillMeta(f: OrderFill) {
+  return {
+    price: f.price,
+    refTitle: f.ref_price ? `reference ${f.ref_price}` : "reference price not recorded",
+    slippageText: f.slippage ? `${f.slippage} (${f.slippage_bps} bps)` : "—",
+    ...formatFillCosts(f),
+  };
+}
+
+function orderFillMeta(o: OrderItem) {
+  const f = o.fills[0];
+  const reason = o.reject_reason ?? "";
+  if (!f) {
+    return { price: "—", refTitle: "reference price not recorded", slippageText: "—", costTitle: "", costText: "—", reason };
+  }
+  return { ...formatFillMeta(f), reason };
+}
+
+function OrderRow({ o, cancelPending, onCancel }: { o: OrderItem; cancelPending: boolean; onCancel: () => void }) {
+  const m = orderFillMeta(o);
+  return (
+    <tr>
+      <td className="mono muted">{o.created_at.slice(11, 19)}</td>
+      <OrderCoreCells symbol={o.symbol} side={o.side} filledQty={o.filled_qty} qty={o.qty} state={o.state} />
+      <td className="mono r">{m.price}</td>
+      <td className="mono r" title={m.refTitle}>{m.slippageText}</td>
+      <td className="mono" title={m.costTitle}>{m.costText}</td>
+      <td className="mono muted">{m.reason}</td>
+      <td>{o.state === "submitted" && <button className="btn btn-xs" disabled={cancelPending} onClick={onCancel}>CANCEL</button>}</td>
+    </tr>
   );
 }
 
@@ -120,37 +206,38 @@ function Orders({ id }: { id: string }) {
     onError: (e) => showToast(formatError(e), "err"),
   });
   const q = useQuery({ queryKey: depKeys.orders(id), queryFn: () => v1.deploymentOrders(id, { limit: 100 }), refetchInterval: 15_000 });
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
-  if (q.data.items.length === 0) return <div className="mono muted">NO ORDERS YET.</div>;
   return (
-    <table className="term-table">
-      <thead><tr><th>TIME</th><th>SYMBOL</th><th>SIDE</th><th>QTY</th><th>STATE</th><th>FILL PRICE</th><th>SLIPPAGE</th><th>COSTS</th><th>REASON</th><th /></tr></thead>
-      <tbody>
-        {q.data.items.map((o) => {
-          const f = o.fills[0];
-          const costs = f ? Object.entries(f.costs).filter(([, v]) => Number(v) !== 0) : [];
-          return (
-            <tr key={o.order_id}>
-              <td className="mono muted">{o.created_at.slice(11, 19)}</td>
-              <td className="mono">{o.symbol}</td>
-              <td className={`mono ${o.side === "BUY" ? "pos" : "neg"}`}>{o.side}</td>
-              <td className="mono r">{o.filled_qty}/{o.qty}</td>
-              <td className="mono">{o.state}</td>
-              <td className="mono r">{f?.price ?? "—"}</td>
-              <td className="mono r" title={f?.ref_price ? `reference ${f.ref_price}` : "reference price not recorded"}>
-                {f?.slippage ? `${f.slippage} (${f.slippage_bps} bps)` : "—"}
-              </td>
-              <td className="mono" title={costs.map(([k, v]) => `${k}: ${v}`).join("\n")}>
-                {costs.length ? costs.map(([k, v]) => `${k} ${v}`).join(" · ") : "—"}
-              </td>
-              <td className="mono muted">{o.reject_reason ?? ""}</td>
-              <td>{o.state === "submitted" && <button className="btn btn-xs" disabled={cancel.isPending} onClick={() => cancel.mutate(o.order_id)}>CANCEL</button>}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <DataTable
+      query={q}
+      showLoading
+      items={q.data?.items}
+      emptyText="NO ORDERS YET."
+      headers={["TIME", "SYMBOL", "SIDE", "QTY", "STATE", "FILL PRICE", "SLIPPAGE", "COSTS", "REASON", ""]}
+      renderRow={(o) => <OrderRow key={o.order_id} o={o} cancelPending={cancel.isPending} onCancel={() => cancel.mutate(o.order_id)} />}
+    />
+  );
+}
+
+function mergePnlSeries(prev: PnlResp | undefined, res: PnlResp, lastTs: string | undefined): PnlResp {
+  if (!prev || !lastTs) return res;
+  const series = res.series.length ? [...prev.series, ...res.series] : prev.series;
+  return { ...res, series };
+}
+
+async function fetchPnlDelta(qc: ReturnType<typeof useQueryClient>, id: string): Promise<PnlResp> {
+  const prev = qc.getQueryData<PnlResp>([...depKeys.pnl(id), "full"]);
+  const lastTs = prev?.series[prev.series.length - 1]?.ts;
+  const res = await v1.deploymentPnl(id, lastTs ? { since: lastTs } : {});
+  return mergePnlSeries(prev, res, lastTs);
+}
+
+function PnlKpiStrip({ d }: { d: PnlResp }) {
+  return (
+    <div className="kpi-strip">
+      <div className="kpi-box"><div className="kpi-label">REALIZED</div><div className={`kpi-val ${pnlClass(d.realized)}`}>{d.realized}</div></div>
+      <div className="kpi-box"><div className="kpi-label">UNREALIZED</div><div className={`kpi-val ${pnlClass(d.unrealized)}`}>{d.unrealized}</div></div>
+      <div className="kpi-box"><div className="kpi-label">EQUITY</div><div className="kpi-val">{d.equity ?? "—"}</div></div>
+    </div>
   );
 }
 
@@ -158,13 +245,7 @@ function Pnl({ id, live }: { id: string; live: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: [...depKeys.pnl(id), "full"],
-    queryFn: async () => {
-      const prev = qc.getQueryData<PnlResp>([...depKeys.pnl(id), "full"]);
-      const lastTs = prev?.series.length ? prev.series[prev.series.length - 1].ts : undefined;
-      const res = await v1.deploymentPnl(id, lastTs ? { since: lastTs } : {});
-      if (!prev || !lastTs) return res;
-      return { ...res, series: res.series.length ? [...prev.series, ...res.series] : prev.series };
-    },
+    queryFn: () => fetchPnlDelta(qc, id),
     refetchInterval: live ? 20_000 : false,
   });
   if (q.isPending) return <Loading />;
@@ -172,11 +253,7 @@ function Pnl({ id, live }: { id: string; live: boolean }) {
   const d = q.data;
   return (
     <div className="u-d-flex u-fd-column u-gap-8px">
-      <div className="kpi-strip">
-        <div className="kpi-box"><div className="kpi-label">REALIZED</div><div className={`kpi-val ${pnlClass(d.realized)}`}>{d.realized}</div></div>
-        <div className="kpi-box"><div className="kpi-label">UNREALIZED</div><div className={`kpi-val ${pnlClass(d.unrealized)}`}>{d.unrealized}</div></div>
-        <div className="kpi-box"><div className="kpi-label">EQUITY</div><div className="kpi-val">{d.equity ?? "—"}</div></div>
-      </div>
+      <PnlKpiStrip d={d} />
       <EquityChart points={d.series.map((p) => ({ ts: p.ts, equity: Number(p.equity) }))} />
     </div>
   );

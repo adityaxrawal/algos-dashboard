@@ -1,36 +1,79 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { formatError } from "../../api/client";
+import { formatError } from "../../api/errors";
 import { v1, type InstrumentV1 } from "../../api/v1";
-import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
-import { depKeys } from "../../hooks/useDeploymentStream";
-import { SchemaForm } from "../backtest/SchemaForm";
-import { RISK_FIELDS } from "../riskFields";
+import { depKeys } from "../../hooks/depKeys";
+import {
+  FormSubmitBar,
+  PresetSelect,
+  RiskLimitsFields,
+  StrategyFieldset,
+  StrategySchemaSection,
+  StrategySelect,
+  useStrategyCatalog,
+} from "../shared/StrategyFormParts";
 import { FnoFields } from "../FnoFields";
-import { DEFAULT_FNO, fnoDeployError, toFnoPayload, type FnoForm } from "../fno";
+import { DEFAULT_FNO, type FnoForm } from "../fnoTypes";
 import { SizingFields } from "../SizingFields";
-import { DEFAULT_SIZING, sizingError, toPayload, type SizingForm } from "../sizing";
+import { DEFAULT_SIZING, type SizingForm } from "../sizingTypes";
+import { DeploymentInstrumentChips } from "./DeploymentInstrumentChips";
+import { buildDeploymentBody, deploymentFormError } from "./createDeploymentForm";
 
-/** DEP-01 form: strategy (STR-01) + params (STR-03 schema) + instruments (INS-01) + capital + risk. */
-export function CreateDeployment({ onCreated }: { onCreated: (id: string) => void }) {
-  const showToast = useTerminalStore((s) => s.showToast);
+function applySchemaDefaults(
+  defaults: Record<string, unknown>,
+  deployDraft: ReturnType<typeof useTerminalStore.getState>["deployDraft"],
+  strategyId: string,
+) {
+  const isDraftMatch = Boolean(deployDraft && deployDraft.strategy_id === strategyId);
+  return isDraftMatch && deployDraft ? { ...defaults, ...deployDraft.params } : { ...defaults };
+}
+
+function useDeploymentDraftSync(
+  defaults: { default_capital: string } | undefined,
+  schemaDefaults: Record<string, unknown> | undefined,
+  strategyId: string,
+  setStrategyId: (v: string) => void,
+  setCapital: (v: string) => void,
+  setParams: (v: Record<string, unknown>) => void,
+  setSourceRunId: (v: string | undefined) => void,
+  setConfigHash: (v: string | undefined) => void,
+) {
   const deployDraft = useTerminalStore((s) => s.deployDraft);
-  const setDeployDraft = useTerminalStore((s) => s.setDeployDraft);
-  const qc = useQueryClient();
-  const strategiesQ = useQuery({ queryKey: ["v1", "strategies"], queryFn: v1.strategies });
-  const strategies = useMemo(() => strategiesQ.data?.items ?? [], [strategiesQ.data?.items]);
-  const [strategyId, setStrategyId] = useState(deployDraft?.strategy_id ?? "");
-  const [params, setParams] = useState<Record<string, unknown>>(deployDraft?.params ?? {});
-  const [sourceRunId, setSourceRunId] = useState<string | undefined>(deployDraft?.source_run_id);
-  const [configHash, setConfigHash] = useState<string | undefined>(deployDraft?.config_hash);
+  useEffect(() => {
+    if (defaults) setCapital(defaults.default_capital);
+  }, [defaults, setCapital]);
+
+  useEffect(() => {
+    if (!deployDraft) return;
+    setStrategyId(deployDraft.strategy_id);
+    setParams({ ...deployDraft.params });
+    setSourceRunId(deployDraft.source_run_id);
+    setConfigHash(deployDraft.config_hash);
+  }, [deployDraft, setStrategyId, setParams, setSourceRunId, setConfigHash]);
+
+  useEffect(() => {
+    if (!schemaDefaults) return;
+    setParams(applySchemaDefaults(schemaDefaults, deployDraft, strategyId));
+  }, [schemaDefaults, deployDraft, strategyId, setParams]);
+}
+
+function initialDraftValues(deployDraft: ReturnType<typeof useTerminalStore.getState>["deployDraft"]) {
+  if (!deployDraft) {
+    return { strategyId: "", params: {}, sourceRunId: undefined, configHash: undefined };
+  }
+  return {
+    strategyId: deployDraft.strategy_id,
+    params: deployDraft.params,
+    sourceRunId: deployDraft.source_run_id,
+    configHash: deployDraft.config_hash,
+  };
+}
+
+function useDeploymentExecutionState() {
   const [mode, setMode] = useState<"paper" | "live">("paper");
   const [capital, setCapital] = useState("1000000");
   const [session, setSession] = useState<Record<string, string>>({});
-  const settingsQ = useQuery({ queryKey: ["v1", "settings"], queryFn: v1.settings });
-  useEffect(() => {
-    if (settingsQ.data) setCapital(settingsQ.data.defaults.default_capital); // SET-02 default pre-fills new deployments
-  }, [settingsQ.data]);
   const [risk, setRisk] = useState<Record<string, string>>({});
   const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
   const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
@@ -38,75 +81,140 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
   const [universeName, setUniverseName] = useState("");
   const [q, setQ] = useState("");
-  const universesQ = useQuery({ queryKey: ["v1", "universes"], queryFn: v1.universes });
+  return {
+    mode, setMode, capital, setCapital, session, setSession, risk, setRisk,
+    sizing, setSizing, fno, setFno, allowOvernight, setAllowOvernight,
+    picked, setPicked, universeName, setUniverseName, q, setQ,
+  };
+}
 
-  useEffect(() => {
-    if (deployDraft) {
-      setStrategyId(deployDraft.strategy_id);
-      setParams({ ...deployDraft.params });
-      setSourceRunId(deployDraft.source_run_id);
-      setConfigHash(deployDraft.config_hash);
-    }
-  }, [deployDraft]);
+function useCreateDeploymentForm() {
+  const init = initialDraftValues(useTerminalStore((s) => s.deployDraft));
+  const [strategyId, setStrategyId] = useState(init.strategyId);
+  const catalog = useStrategyCatalog(strategyId, setStrategyId);
+  const [params, setParams] = useState<Record<string, unknown>>(init.params);
+  const [sourceRunId, setSourceRunId] = useState<string | undefined>(init.sourceRunId);
+  const [configHash, setConfigHash] = useState<string | undefined>(init.configHash);
+  const exec = useDeploymentExecutionState();
 
-  useEffect(() => {
-    if (!strategyId && strategies.length) setStrategyId(strategies[0].strategy_id);
-  }, [strategies, strategyId]);
+  useDeploymentDraftSync(
+    catalog.settingsQ.data?.defaults,
+    catalog.schemaQ.data?.defaults,
+    strategyId, setStrategyId, exec.setCapital, setParams, setSourceRunId, setConfigHash,
+  );
 
-  const schemaQ = useQuery({
-    queryKey: ["v1", "strategy-schema", strategyId],
-    queryFn: () => v1.strategySchema(strategyId),
-    enabled: Boolean(strategyId),
-  });
-  useEffect(() => {
-    if (schemaQ.data) {
-      if (deployDraft && deployDraft.strategy_id === strategyId) {
-        setParams({ ...schemaQ.data.defaults, ...deployDraft.params });
-      } else {
-        setParams({ ...schemaQ.data.defaults });
-      }
-    }
-  }, [schemaQ.data, deployDraft, strategyId]);
+  return { catalog, strategyId, setStrategyId, params, setParams, sourceRunId, configHash, ...exec };
+}
 
-  const presetsQ = useQuery({
-    queryKey: ["v1", "presets", strategyId],
-    queryFn: () => v1.presets(strategyId),
-    enabled: Boolean(strategyId),
-  });
-  const searchQ = useQuery({
-    queryKey: ["v1", "instrument-search", q],
-    queryFn: () => v1.instruments({ q, limit: 8 }),
-    enabled: q.trim().length >= 2,
-  });
+function SessionOverridesFields({
+  session,
+  setSession,
+  defaults,
+}: {
+  session: Record<string, string>;
+  setSession: (v: Record<string, string>) => void;
+  defaults: { entry_start?: string; entry_end?: string; square_off?: string } | undefined;
+}) {
+  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
+  return (
+    <div className="mt-3">
+      {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}
+      <div className="config-form-grid">
+        {(["entry_start", "entry_end", "square_off"] as const).map((k) => (
+          <label key={k} className="u-d-flex u-fd-column u-gap-3px">{lbl(k.toUpperCase().replace("_", " "))}
+            <input
+              className="input"
+              placeholder={defaults?.[k] ?? "HH:MM"}
+              value={session[k] ?? ""}
+              onChange={(e) => setSession({ ...session, [k]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
 
-  const formError = !strategyId
-    ? "Select a strategy"
-    : picked.length === 0 && !universeName
-      ? "Pick at least one instrument (or select a universe)"
-      : !(Number(capital) > 0)
-        ? "Capital must be > 0"
-        : (sizingError(sizing) ?? fnoDeployError(fno, picked.map((p) => p.symbol)));
+const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 
-  const createM = useMutation({
-    mutationFn: () => {
-      const riskNum: Record<string, number> = {};
-      for (const [k, v] of Object.entries(risk)) if (v !== "") riskNum[k] = Number(v);
-      const sess = Object.fromEntries(Object.entries(session).filter(([, v]) => v));
-      return v1.createDeployment({
-        strategy_id: strategyId,
-        mode,
-        params,
-        ...(picked.length ? { instrument_ids: picked.map((p) => p.instrument_id) } : { universe: universeName }),
-        capital,
-        risk: riskNum,
-        sizing: toPayload(sizing),
-        ...(fno.enabled ? { fno: toFnoPayload(fno) } : {}),
-        allow_overnight: allowOvernight,
-        ...(Object.keys(sess).length ? { session: sess } : {}),
-        ...(sourceRunId ? { source_run_id: sourceRunId } : {}),
-        ...(configHash ? { config_hash: configHash } : {}),
-      } as Parameters<typeof v1.createDeployment>[0]);
-    },
+function DraftSourceBanner({ sourceRunId, configHash }: { sourceRunId?: string; configHash?: string }) {
+  if (!sourceRunId) return null;
+  const cfgTag = configHash ? ` (cfg ${configHash.slice(0, 10)})` : "";
+  return (
+    <div className="mono fs-chrome pos">
+      Pre-filled from backtest {sourceRunId}{cfgTag}.
+    </div>
+  );
+}
+
+function FnoLiveNote({ enabled }: { enabled: boolean }) {
+  if (!enabled) return null;
+  return (
+    <div className="mono muted u-fs-micro u-mt-4px">
+      Live/paper F&amp;O: contracts come from the cached Dhan NSE_FNO master (sync instruments in F3) — the nearest <b>expiry code</b> expiries and
+      <b> offsets</b> strikes either side of at-the-money are loaded and follow spot. Add each underlying to the instruments above for its price.
+      Short options need <b>allow shorts</b>; paper reserves margin as the % of the underlying you set, live asks Dhan&apos;s margin calculator.
+    </div>
+  );
+}
+
+function LiveModeNotice({ mode }: { mode: "paper" | "live" }) {
+  if (mode !== "live") return null;
+  return (
+    <div className="mono neg u-mt-8px u-fs-chrome">
+      LIVE: the deployment is only created here. Starting it requires an all-green pre-flight, a typed confirmation and the promotion gate (F2).
+    </div>
+  );
+}
+
+function DeploymentBaseGrid({
+  s,
+  universes,
+}: {
+  s: ReturnType<typeof useCreateDeploymentForm>;
+  universes: { name: string; n_symbols: number }[] | undefined;
+}) {
+  const { strategies, schemaQ, presetsQ } = s.catalog;
+  return (
+    <div className="config-form-grid">
+      <StrategySelect strategies={strategies} value={s.strategyId} onChange={s.setStrategyId} />
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MODE")}
+        <select className="select" value={s.mode} onChange={(e) => s.setMode(e.target.value as "paper" | "live")}>
+          <option value="paper">PAPER (simulated fills)</option>
+          <option value="live">LIVE (real money)</option>
+        </select>
+      </label>
+      <PresetSelect presets={presetsQ.data?.items} defaults={schemaQ.data?.defaults} onApply={s.setParams} />
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CAPITAL ₹")}
+        <input className="input" inputMode="decimal" value={s.capital} onChange={(e) => s.setCapital(e.target.value)} />
+      </label>
+      <label className="u-d-flex u-fd-column u-gap-3px u-gc-span-2">{lbl("INSTRUMENTS (search ≥ 2 chars)")}
+        <input className="input" value={s.q} placeholder="RELIANCE" onChange={(e) => s.setQ(e.target.value)} />
+      </label>
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OR UNIVERSE (today's members)")}
+        <select className="select" value={s.universeName} onChange={(e) => s.setUniverseName(e.target.value)}>
+          <option value="">— pick instruments above —</option>
+          {(universes ?? []).map((u) => <option key={u.name} value={u.name}>{u.name} ({u.n_symbols})</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function useCreateDeploymentMutation(s: ReturnType<typeof useCreateDeploymentForm>, onCreated: (id: string) => void) {
+  const showToast = useTerminalStore((st) => st.showToast);
+  const setDeployDraft = useTerminalStore((st) => st.setDeployDraft);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      v1.createDeployment(
+        buildDeploymentBody({
+          strategyId: s.strategyId, mode: s.mode, params: s.params, picked: s.picked,
+          universeName: s.universeName, capital: s.capital, risk: s.risk, sizing: s.sizing,
+          fno: s.fno, allowOvernight: s.allowOvernight, session: s.session,
+          sourceRunId: s.sourceRunId, configHash: s.configHash,
+        }),
+      ),
     onSuccess: (d) => {
       showToast(`Created ${d.deployment_id}`, "ok");
       setDeployDraft(null);
@@ -115,146 +223,70 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
     },
     onError: (e) => showToast(formatError(e), "err"),
   });
+}
 
-  const noStrategies = strategiesQ.isSuccess && strategies.length === 0;
-  const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
+/** DEP-01 form: strategy (STR-01) + params (STR-03 schema) + instruments (INS-01) + capital + risk. */
+export function CreateDeployment({ onCreated }: { onCreated: (id: string) => void }) {
+  const s = useCreateDeploymentForm();
+  const { strategiesQ, noStrategies, schemaQ, settingsQ } = s.catalog;
+  const universesQ = useQuery({ queryKey: ["v1", "universes"], queryFn: v1.universes });
+  const searchQ = useQuery({
+    queryKey: ["v1", "instrument-search", s.q],
+    queryFn: () => v1.instruments({ q: s.q, limit: 8 }),
+    enabled: s.q.trim().length >= 2,
+  });
+  const formError = deploymentFormError({
+    strategyId: s.strategyId, picked: s.picked, universeName: s.universeName,
+    capital: s.capital, sizing: s.sizing, fno: s.fno,
+  });
+  const createM = useCreateDeploymentMutation(s, onCreated);
 
   return (
     <div className="panel">
       <div className="panel-head"><span>NEW DEPLOYMENT</span></div>
       <div className="panel-body stack">
-        {sourceRunId && (
-          <div className="mono fs-chrome pos">
-            Pre-filled from backtest {sourceRunId}{configHash ? ` (cfg ${configHash.slice(0, 10)})` : ""}.
-          </div>
-        )}
-        {strategiesQ.isError && <ErrorCard err={strategiesQ.error} onRetry={() => void strategiesQ.refetch()} />}
-        {noStrategies && (
-          <div className="mono muted fs-chrome">
-            NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/guides/strategy-plugins.md).
-          </div>
-        )}
-        <fieldset disabled={noStrategies || strategiesQ.isPending} className="u-b-0 u-p-0 u-m-0">
-          <div className="config-form-grid">
-            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STRATEGY")}
-              <select className="select" value={strategyId} onChange={(e) => setStrategyId(e.target.value)}>
-                {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.name} v{s.version}</option>)}
-              </select>
-            </label>
-            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MODE")}
-              <select className="select" value={mode} onChange={(e) => setMode(e.target.value as "paper" | "live")}>
-                <option value="paper">PAPER (simulated fills)</option>
-                <option value="live">LIVE (real money)</option>
-              </select>
-            </label>
-            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("PRESET")}
-              <select
-                className="select"
-                value=""
-                onChange={(e) => {
-                  const pr = presetsQ.data?.items.find((x) => x.preset_id === e.target.value);
-                  if (pr) setParams({ ...(schemaQ.data?.defaults ?? {}), ...pr.params });
-                }}
-              >
-                <option value="">— load a saved preset —</option>
-                {presetsQ.data?.items.map((x) => <option key={x.preset_id} value={x.preset_id}>{x.name}</option>)}
-              </select>
-            </label>
-            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("CAPITAL ₹")}
-              <input className="input" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} />
-            </label>
-            <label className="u-d-flex u-fd-column u-gap-3px u-gc-span-2">{lbl("INSTRUMENTS (search ≥ 2 chars)")}
-              <input className="input" value={q} placeholder="RELIANCE" onChange={(e) => setQ(e.target.value)} />
-            </label>
-            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OR UNIVERSE (today's members)")}
-              <select className="select" value={universeName} onChange={(e) => setUniverseName(e.target.value)}>
-                <option value="">— pick instruments above —</option>
-                {(universesQ.data?.items ?? []).map((u) => <option key={u.name} value={u.name}>{u.name} ({u.n_symbols})</option>)}
-              </select>
-            </label>
-          </div>
-          {searchQ.data && searchQ.data.items.length > 0 && (
-            <div className="u-d-flex u-gap-6px u-fw-wrap u-mt-6px">
-              {searchQ.data.items.map((it) => (
-                <button
-                  key={it.instrument_id}
-                  className="btn btn-xs"
-                  disabled={picked.some((p) => p.instrument_id === it.instrument_id)}
-                  onClick={() => setPicked((p) => [...p, it])}
-                >
-                  + {it.symbol} <span className="muted">{it.segment}/{it.instrument_type}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {picked.length > 0 && (
-            <div className="u-d-flex u-gap-6px u-fw-wrap u-mt-6px">
-              {picked.map((p) => (
-                <button key={p.instrument_id} className="btn btn-xs btn-amber" title="remove"
-                  onClick={() => setPicked((x) => x.filter((i) => i.instrument_id !== p.instrument_id))}>
-                  {p.symbol} ✕
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="mt-3">
-            {lbl("RISK LIMITS FOR THIS DEPLOYMENT (blank = default; the tighter of these and the global limits applies)")}
-            <div className="config-form-grid">
-              {RISK_FIELDS.map((f) => (
-                <label key={f.key} className="u-d-flex u-fd-column u-gap-3px">{lbl(f.label)}
-                  <input className="input" type="number" min={0} value={risk[f.key] ?? ""}
-                    onChange={(e) => setRisk({ ...risk, [f.key]: e.target.value })} />
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="mt-3">
-            <SizingFields value={sizing} onChange={setSizing} />
-          </div>
+        <DraftSourceBanner sourceRunId={s.sourceRunId} configHash={s.configHash} />
+        <StrategyFieldset
+          strategiesQ={strategiesQ}
+          noStrategies={noStrategies}
+          showLoading={false}
+          emptyMessage="NO STRATEGIES REGISTERED — deployments need a strategy plugin (docs/guides/strategy-plugins.md)."
+        >
+          <DeploymentBaseGrid s={s} universes={universesQ.data?.items} />
+          <DeploymentInstrumentChips
+            searchHits={searchQ.data?.items}
+            picked={s.picked}
+            onAdd={(it) => s.setPicked((p) => [...p, it])}
+            onRemove={(id) => s.setPicked((x) => x.filter((i) => i.instrument_id !== id))}
+          />
+          <RiskLimitsFields
+            title="RISK LIMITS FOR THIS DEPLOYMENT (blank = default; the tighter of these and the global limits applies)"
+            risk={s.risk}
+            onChange={s.setRisk}
+          />
+          <div className="mt-3"><SizingFields value={s.sizing} onChange={s.setSizing} /></div>
           <div className="mt-3">
             <label className="mono row">
-              <input type="checkbox" data-testid="allow-overnight" checked={allowOvernight} onChange={(e) => setAllowOvernight(e.target.checked)} />
+              <input type="checkbox" data-testid="allow-overnight" checked={s.allowOvernight} onChange={(e) => s.setAllowOvernight(e.target.checked)} />
               ALLOW OVERNIGHT POSITIONS (CNC / MARGIN product held past square-off; off = everything flattens intraday)
             </label>
           </div>
           <div className="mt-3" data-testid="deploy-fno">
-            <FnoFields value={fno} onChange={setFno} live />
-            {fno.enabled && (
-              <div className="mono muted u-fs-micro u-mt-4px">
-                Live/paper F&amp;O: contracts come from the cached Dhan NSE_FNO master (sync instruments in F3) — the nearest <b>expiry code</b> expiries and
-                <b> offsets</b> strikes either side of at-the-money are loaded and follow spot. Add each underlying to the instruments above for its price.
-                Short options need <b>allow shorts</b>; paper reserves margin as the % of the underlying you set, live asks Dhan's margin calculator.
-              </div>
-            )}
+            <FnoFields value={s.fno} onChange={s.setFno} live />
+            <FnoLiveNote enabled={s.fno.enabled} />
           </div>
-          <div className="mt-3">
-            {lbl("SESSION OVERRIDES HH:MM (blank = platform defaults from F8)")}
-            <div className="config-form-grid">
-              {(["entry_start", "entry_end", "square_off"] as const).map((k) => (
-                <label key={k} className="u-d-flex u-fd-column u-gap-3px">{lbl(k.toUpperCase().replace("_", " "))}
-                  <input className="input" placeholder={settingsQ.data?.defaults.session[k] ?? "HH:MM"} value={session[k] ?? ""}
-                    onChange={(e) => setSession({ ...session, [k]: e.target.value })} />
-                </label>
-              ))}
-            </div>
-          </div>
-          {mode === "live" && (
-            <div className="mono neg u-mt-8px u-fs-chrome">
-              LIVE: the deployment is only created here. Starting it requires an all-green pre-flight, a typed confirmation and the promotion gate (F2).
-            </div>
-          )}
-          <div className="mt-3">
-            {lbl("STRATEGY PARAMETERS (from schema)")}
-            {schemaQ.isError && <ErrorCard err={schemaQ.error} onRetry={() => void schemaQ.refetch()} />}
-            {schemaQ.data && <SchemaForm properties={schemaQ.data.schema.properties ?? {}} value={params} onChange={setParams} />}
-          </div>
-          <div className="u-mt-10px u-d-flex u-gap-10px u-ai-center">
-            <button className="btn btn-amber" disabled={Boolean(formError) || createM.isPending} onClick={() => createM.mutate()}>
-              {createM.isPending ? "CREATING…" : mode === "live" ? "CREATE (LIVE)" : "CREATE (PAPER)"}
-            </button>
-            {formError && <span className="mono muted fs-chrome">{formError}</span>}
-          </div>
-        </fieldset>
+          <SessionOverridesFields session={s.session} setSession={s.setSession} defaults={settingsQ.data?.defaults.session} />
+          <LiveModeNotice mode={s.mode} />
+          <StrategySchemaSection title="STRATEGY PARAMETERS (from schema)" schemaQ={schemaQ} params={s.params} onChange={s.setParams} />
+          <FormSubmitBar
+            label={s.mode === "live" ? "CREATE (LIVE)" : "CREATE (PAPER)"}
+            pendingLabel="CREATING…"
+            pending={createM.isPending}
+            disabled={Boolean(formError)}
+            formError={formError}
+            onSubmit={() => createM.mutate()}
+          />
+        </StrategyFieldset>
       </div>
     </div>
   );
