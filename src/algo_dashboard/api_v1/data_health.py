@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Query
 from fastapi.responses import PlainTextResponse
 
 from ..clock import RealClock
 from ..data import nse_archives
 from ..data.calendar import NSECalendar
 from ..errors import AppError
-from ..services import data_health
+from ..services import data_health, events
 from .common import data_dir, db
 
 router = APIRouter(prefix="/api/v1")
@@ -54,3 +55,32 @@ def data_report(name: str) -> str:
     if not _REPORT_NAME.match(name) or not path.is_file():
         raise AppError("report not found", error_code="NOT_FOUND", http_status=404)
     return path.read_text(errors="replace")
+
+
+_BODY_REQ = Body(...)
+
+
+def _events_path() -> Path:
+    cfg = data_dir().parent / "config"
+    return (cfg if cfg.exists() else Path("config")) / "events.csv"
+
+
+@router.get("/data/events")
+def events_get() -> dict[str, Any]:
+    """EVT-01 — the event calendar (`config/events.csv`): dates event-aware strategies skip."""
+    return {"items": events.load(_events_path()), "types": list(events.TYPES), "used_by": events.USED_BY}
+
+
+@router.put("/data/events")
+def events_put(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """EVT-02 — replace the whole calendar (validated, sorted, written atomically, audited as `events.update`)."""
+    items = body.get("items")
+    if not isinstance(items, list):
+        raise AppError("body must be {items: [{date, type, label, source}]}", error_code="INVALID_PARAMS", http_status=400)
+    return {"items": events.save(_events_path(), items, db()), "types": list(events.TYPES), "used_by": events.USED_BY}
+
+
+@router.post("/data/events/parse")
+def events_parse(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """EVT-03 — validate pasted CSV and return the rows; writes nothing (the UI merges them, then saves)."""
+    return {"items": events.parse_csv(str(body.get("csv", "")))}

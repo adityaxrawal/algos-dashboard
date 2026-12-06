@@ -892,6 +892,7 @@
         "summary": "Get Events"
       },
       "put": {
+        "description": "Legacy raw-CSV writer, kept for old clients; goes through the same validation and audit as /api/v1/data/events.",
         "operationId": "put_events_api_data_events_put",
         "requestBody": {
           "content": {
@@ -3418,6 +3419,111 @@
         "summary": "Token Renew"
       }
     },
+    "/api/v1/data/events": {
+      "get": {
+        "description": "EVT-01 — the event calendar (`config/events.csv`): dates event-aware strategies skip.",
+        "operationId": "events_get_api_v1_data_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Events Get Api V1 Data Events Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Events Get"
+      },
+      "put": {
+        "description": "EVT-02 — replace the whole calendar (validated, sorted, written atomically, audited as `events.update`).",
+        "operationId": "events_put_api_v1_data_events_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Events Put Api V1 Data Events Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events Put"
+      }
+    },
+    "/api/v1/data/events/parse": {
+      "post": {
+        "description": "EVT-03 — validate pasted CSV and return the rows; writes nothing (the UI merges them, then saves).",
+        "operationId": "events_parse_api_v1_data_events_parse_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Events Parse Api V1 Data Events Parse Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events Parse"
+      }
+    },
     "/api/v1/data/health": {
       "get": {
         "description": "DHL-01 — per-dataset freshness (last date, expected date, lag in trading days), nightly job card, token, latest report.",
@@ -4332,6 +4438,27 @@
           }
         },
         "summary": "Stop Deployment"
+      }
+    },
+    "/api/v1/fno/checks": {
+      "get": {
+        "description": "FNO-08 — latest result of each F&O verification the CLI saved in `data/reports/` (expiry rules and lot sizes vs NSE,\nNSE settlement and Dhan expiry-day bars per underlying) plus the latest option bid-ask spread measurement and its date.",
+        "operationId": "fno_checks_api_v1_fno_checks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Fno Checks Api V1 Fno Checks Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fno Checks"
       }
     },
     "/api/v1/fno/expiries": {
@@ -6224,6 +6351,164 @@
           }
         },
         "summary": "Research Binding"
+      }
+    },
+    "/api/v1/research/ledger": {
+      "get": {
+        "description": "RES-09 — ledger rows (config hash, not the config), counts by decision and the trial count (`?prereg=`).",
+        "operationId": "research_ledger_api_v1_research_ledger_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "prereg",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prereg"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Research Ledger Api V1 Research Ledger Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Ledger"
+      }
+    },
+    "/api/v1/research/preregs": {
+      "get": {
+        "description": "RES-07 — the research pipeline from the files that hold it: one card per prereg (approval, §6.1 / §6.2 outcome, trial count,\n§6.2 checks vs their bars, linked reports), the accepted-signal register and the hold-out status. Read-only.",
+        "operationId": "research_preregs_api_v1_research_preregs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Research Preregs Api V1 Research Preregs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Research Preregs"
+      }
+    },
+    "/api/v1/research/preregs/{prereg}/document": {
+      "get": {
+        "description": "RES-08 — a prereg rendered to sanitised HTML.",
+        "operationId": "research_prereg_document_api_v1_research_preregs__prereg__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "prereg",
+            "required": true,
+            "schema": {
+              "title": "Prereg",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Research Prereg Document Api V1 Research Preregs  Prereg  Document Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Prereg Document"
+      }
+    },
+    "/api/v1/research/reports/{name}": {
+      "get": {
+        "description": "RES-10 — one `docs/research/reports/<name>.md` rendered to sanitised HTML (plain file names only).",
+        "operationId": "research_report_api_v1_research_reports__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Research Report Api V1 Research Reports  Name  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Report"
       }
     },
     "/api/v1/research/trial-preview": {

@@ -618,6 +618,17 @@ def cmd_index_close_check(args, settings: Settings) -> None:
     print(json.dumps(rep, indent=2))
 
 
+def _save_report(settings: Settings, name: str, report: dict):
+    """Write `data/reports/<name>-<IST date>.json` so the dashboard's F&O CHECKS panel can show the latest result."""
+    from .clock import RealClock
+
+    out = settings.data_dir / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{name}-{RealClock().today_ist().isoformat()}.json"
+    path.write_text(json.dumps(report, indent=2, default=str))
+    return path
+
+
 def cmd_fo_reference_check(args, settings: Settings) -> None:
     from .data import fo_reference_check as frc
     from .data.fno_reference import FnoReference
@@ -647,6 +658,7 @@ def cmd_fo_reference_check(args, settings: Settings) -> None:
             entry["settled_lots"] = frc.check_settled_lots(frame, u, lambda d, u=u: (ref.lot_size_on(u, d) or (None,))[0])
         report["underlyings"][u] = entry
     report["fetched"] = fetched
+    _save_report(settings, "fo-reference-check", report)
     print(json.dumps(report, indent=2))
 
 
@@ -678,6 +690,7 @@ def cmd_fno_expiry_check(args, settings: Settings) -> None:
         if not args.full:
             report["dhan"]["per_expiry"] = [r for r in report["dhan"]["per_expiry"]
                                             if r["missing"] or r["thin"] or r["ends_early"] or r["not_this_expiry"]]
+    _save_report(settings, f"fno-expiry-check-{u}", report)
     print(json.dumps(report, indent=2, default=str))
 
 

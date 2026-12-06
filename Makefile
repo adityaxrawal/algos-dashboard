@@ -181,7 +181,7 @@ data-check:
 
 data-fno:
 	@mkdir -p data/reports data/logs
-	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days 	    > data/reports/fo-reference-check-$(TODAY).json; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY)' 2>&1 | tee -a $(LOG)
+	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY)' 2>&1 | tee -a $(LOG)
 	@echo "reports: data/reports/fo-reference-check-$(TODAY).json (settled.nse_only / rules_only / settled_lots.mismatches must be empty)"
 
 data-everything: data-nse data-dhan data-releases data-check

@@ -64,7 +64,10 @@ export interface paths {
         };
         /** Get Events */
         get: operations["get_events_api_data_events_get"];
-        /** Put Events */
+        /**
+         * Put Events
+         * @description Legacy raw-CSV writer, kept for old clients; goes through the same validation and audit as /api/v1/data/events.
+         */
         put: operations["put_events_api_data_events_put"];
         post?: never;
         delete?: never;
@@ -1039,6 +1042,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Events Get
+         * @description EVT-01 — the event calendar (`config/events.csv`): dates event-aware strategies skip.
+         */
+        get: operations["events_get_api_v1_data_events_get"];
+        /**
+         * Events Put
+         * @description EVT-02 — replace the whole calendar (validated, sorted, written atomically, audited as `events.update`).
+         */
+        put: operations["events_put_api_v1_data_events_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data/events/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Events Parse
+         * @description EVT-03 — validate pasted CSV and return the rows; writes nothing (the UI merges them, then saves).
+         */
+        post: operations["events_parse_api_v1_data_events_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data/health": {
         parameters: {
             query?: never;
@@ -1337,6 +1384,27 @@ export interface paths {
          * @description DEP-06
          */
         post: operations["stop_deployment_api_v1_deployments__deployment_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fno/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fno Checks
+         * @description FNO-08 — latest result of each F&O verification the CLI saved in `data/reports/` (expiry rules and lot sizes vs NSE,
+         *     NSE settlement and Dhan expiry-day bars per underlying) plus the latest option bid-ask spread measurement and its date.
+         */
+        get: operations["fno_checks_api_v1_fno_checks_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1892,6 +1960,87 @@ export interface paths {
          * @description RES-05 — the strategy's pre-registration, hold-out lock, gate status and recorded trial count (or nulls).
          */
         get: operations["research_binding_api_v1_research_binding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Research Ledger
+         * @description RES-09 — ledger rows (config hash, not the config), counts by decision and the trial count (`?prereg=`).
+         */
+        get: operations["research_ledger_api_v1_research_ledger_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/preregs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Research Preregs
+         * @description RES-07 — the research pipeline from the files that hold it: one card per prereg (approval, §6.1 / §6.2 outcome, trial count,
+         *     §6.2 checks vs their bars, linked reports), the accepted-signal register and the hold-out status. Read-only.
+         */
+        get: operations["research_preregs_api_v1_research_preregs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/preregs/{prereg}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Research Prereg Document
+         * @description RES-08 — a prereg rendered to sanitised HTML.
+         */
+        get: operations["research_prereg_document_api_v1_research_preregs__prereg__document_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/reports/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Research Report
+         * @description RES-10 — one `docs/research/reports/<name>.md` rendered to sanitised HTML (plain file names only).
+         */
+        get: operations["research_report_api_v1_research_reports__name__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4891,6 +5040,102 @@ export interface operations {
             };
         };
     };
+    events_get_api_v1_data_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    events_put_api_v1_data_events_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    events_parse_api_v1_data_events_parse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     data_health_get_api_v1_data_health_get: {
         parameters: {
             query?: never;
@@ -5445,6 +5690,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fno_checks_api_v1_fno_checks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -6560,6 +6827,127 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    research_ledger_api_v1_research_ledger_get: {
+        parameters: {
+            query?: {
+                prereg?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    research_preregs_api_v1_research_preregs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    research_prereg_document_api_v1_research_preregs__prereg__document_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prereg: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    research_report_api_v1_research_reports__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
                     };
                 };
             };

@@ -4,6 +4,7 @@ import type { FnoPayload } from "../views/fno";
 import type { UniversePayload } from "../views/universe";
 import type { SizingPayload } from "../views/sizing";
 import type { CalendarDay } from "../utils/session";
+import type { EventRow } from "../utils/events";
 /**
  * Typed client for the versioned API surface (`/api/v1`, docs/api/reference.md).
  * Hand-written for M1; OpenAPI-generated types land with the M4 client codegen.
@@ -325,6 +326,36 @@ export interface DatasetDetail {
   dataset: string; start: string; end: string; coverage: { date: string; status: CoverageStatus; rows: number | null }[];
   counts: Record<string, number>; errors: { trade_date: string; error: string }[]; duplicates: number; violations: string[];
   rows: number; last_fetch: string | null;
+}
+export interface PipelineStep { key: string; label: string; state: "done" | "fail" | "pending" | "skipped"; detail: string }
+export interface PipelineCheck { n: string; check: string; value: string; threshold: string; note: string; result: "pass" | "fail" | "untestable" }
+export interface PreregCard {
+  id: string; title: string; kind: "signal" | "strategy"; approved: string | null;
+  outcome: "draft" | "open" | "passed" | "accepted" | "failed" | "spent";
+  steps: PipelineStep[]; gate: GateStatus | null; trials: number;
+  signal: { decision: "pass" | "fail" | null; result: string; accepted: boolean; horizon: number | null; signal_id: string | null };
+  strategy_ids: string[]; reports: string[]; verdict: string | null; checks: PipelineCheck[];
+  overview: { horizon?: string; what?: string; status?: string };
+}
+export interface RegisterRow { id: string; version: number; horizon: number; kind: string; accepted: string; evidence: string; rationale: string }
+export interface PipelineData {
+  preregs: PreregCard[]; register: RegisterRow[];
+  holdout: { default_start: string | null; strategies: { strategy_id: string; prereg: string; holdout_start: string; status: GateStatus; ui_reads: number }[] };
+}
+export interface LedgerView {
+  rows: { date: string; prereg: string; run: string; config_hash: string; what_changed: string; window: string; result: string; decision: string }[];
+  total: number; by_decision: Record<string, number>; trials?: number; trials_by_prereg?: Record<string, number>;
+}
+export interface DocHtml { name?: string; id?: string; title: string; html: string }
+export type CheckStatus = "pass" | "warn" | "fail" | "partial" | "none" | "unreadable";
+export interface FnoCheck {
+  id: string; label: string; status: CheckStatus; date: string | null; file: string | null;
+  problems: { scope: string; what: string; count: number; sample: string[] }[]; facts: string[]; note: string;
+}
+export interface SpreadBucket { n: number; median_ticks: number; p75_ticks: number; max_ticks: number }
+export interface FnoChecks {
+  checks: FnoCheck[];
+  option_spreads: { found: false; note: string } | { found: true; date: string; age_days: number; file: string; quotes: number; underlyings: Record<string, Record<string, SpreadBucket>> };
 }
 export type GateStatus = "open" | "passed" | "failed" | "spent";
 export interface PreregBinding { strategy_id: string; prereg: string | null; holdout_start: string | null; status: GateStatus | null; trials_recorded: number }
@@ -825,6 +856,15 @@ export const v1 = {
   // STR / BT
   strategies: () => req<Page<StrategySummary>>("/api/v1/strategies"),
   strategySchema: (id: string) => req<StrategySchemaResp>(`/api/v1/strategies/${encodeURIComponent(id)}/schema`),
+  researchPreregs: () => req<PipelineData>("/api/v1/research/preregs"),
+  researchLedger: (prereg?: string) => req<LedgerView>(`/api/v1/research/ledger${qs({ prereg })}`),
+  researchReport: (name: string) => req<DocHtml>(`/api/v1/research/reports/${encodeURIComponent(name)}`),
+  researchPreregDoc: (id: string) => req<DocHtml>(`/api/v1/research/preregs/${encodeURIComponent(id)}/document`),
+  fnoChecks: () => req<FnoChecks>("/api/v1/fno/checks"),
+  events: () => req<{ items: EventRow[]; types: string[]; used_by: string[] }>("/api/v1/data/events"),
+  putEvents: (items: EventRow[]) =>
+    req<{ items: EventRow[]; types: string[]; used_by: string[] }>("/api/v1/data/events", { method: "PUT", body: JSON.stringify({ items }) }),
+  parseEvents: (csv: string) => req<{ items: EventRow[] }>("/api/v1/data/events/parse", { method: "POST", body: JSON.stringify({ csv }) }),
   dataHealth: () => req<DataHealth>("/api/v1/data/health"),
   dataHealthDetail: (dataset: string, days = 60) => req<DatasetDetail>(`/api/v1/data/health/${encodeURIComponent(dataset)}${qs({ days })}`),
   dataReport: async (name: string): Promise<string> => {

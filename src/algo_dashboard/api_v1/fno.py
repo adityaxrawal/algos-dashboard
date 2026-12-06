@@ -76,3 +76,12 @@ def sync_reference_from_dhan() -> dict[str, Any]:
         raise AppError("No cached NSE_FNO instrument master — sync instruments (F3) first",
                        error_code="PRECONDITION_FAILED", http_status=412) from exc
     return FnoReference(db()).sync_from_master(master, RealClock().today_ist())
+
+
+@router.get("/fno/checks")
+def fno_checks() -> dict[str, Any]:
+    """FNO-08 — latest result of each F&O verification the CLI saved in `data/reports/` (expiry rules and lot sizes vs NSE,
+    NSE settlement and Dhan expiry-day bars per underlying) plus the latest option bid-ask spread measurement and its date."""
+    from ..services import fno_checks
+
+    return fno_checks.collect(data_dir() / "reports", RealClock().today_ist())

@@ -47,7 +47,7 @@ command runs.
 | `make data-universe` | Refreshes the Dhan instrument list and today's NIFTY 500 list, then redrafts the NIFTY 500 change log and replays it against today's list (`conflicts.csv`). | ~1 min |
 | `algod nse-prices` | Daily bars from NSE bhavcopy for past NIFTY 500 members Dhan has no history for (split/bonus/demerger-adjusted), and repair of breaks in Dhan's daily history. Run at the end of `data-update` and `data-dhan`; idempotent. | ~1 min |
 | `make data-check` | Quality report for every NSE dataset, holidays found in the archive, Dhan vs NSE official closes for NIFTY and BANKNIFTY. Writes `data/reports/data-check-<date>.txt`. | ~2 min |
-| `make data-fno` | NSE F&O bhavcopies 2021-12 → today (weekly + every expiry day), then checks NIFTY/BANKNIFTY expiry rules, lot sizes and NSE's settlement price against what the backtest uses. Writes `data/reports/fo-reference-check-<date>.json`. Add `algod fno-expiry-check --from 2021-12-01 --dhan` to cache and check Dhan's expiry-day option bars (~5,000 requests, ~30 min). | ~10 min |
+| `make data-fno` | NSE F&O bhavcopies 2021-12 → today (weekly + every expiry day), then checks NIFTY/BANKNIFTY expiry rules, lot sizes and NSE's settlement price against what the backtest uses. Writes `data/reports/fo-reference-check-<date>.json` and `fno-expiry-check-<UNDERLYING>-<date>.json` (the CLI saves them itself; the dashboard's F&O checks panel reads them). Add `algod fno-expiry-check --from 2021-12-01 --dhan` to cache and check Dhan's expiry-day option bars (~5,000 requests, ~30 min). | ~10 min |
 | `make data-everything` | `data-nse`, `data-dhan`, `data-releases` one after another, then `data-check`. | ~18 h |
 
 ## Typical use

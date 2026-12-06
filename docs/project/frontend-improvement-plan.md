@@ -65,12 +65,12 @@ code changes.
 | PAR-4 | Money sent and shown as float in reports, analytics and segment stats | partial | P1 | M | now |
 | PAR-5 | Exposure is "at cost": no live price, no mark-to-market, wrong for options | partial | P1 | M | M22 paper |
 | PAR-6 | F&O positions shown as loose legs: no grouping, payoff, Greeks or max loss | partial | P1 | L | M22 paper |
-| PAR-7 | Event calendar API exists (`/api/data/events`) but has no screen | partial | P1 | S | M22 (event gate) |
+| PAR-7 | Event calendar API exists (`/api/data/events`) but has no screen | partial | P1 | S | ✅ F3 done |
 | PAR-8 | Bar-store inventory API (`/api/data/store`) unused; F6 shows only the database table | partial | P2 | S | ✅ F2 done |
 | PAR-9 | Deployment P&L re-downloads the whole series every 20 s | partial | P2 | S | any |
 | MIS-1 | Data health: dataset freshness, data-check results, nightly job, token expiry | missing | P1 | L | ✅ F2 done |
-| MIS-2 | Research view: preregs, ledger, register, reports, verdicts, hold-out state | missing | P1 | L | M22 |
-| MIS-3 | F&O verification results (expiry check, reference check, option spreads) | missing | P2 | M | M22 |
+| MIS-2 | Research view: preregs, ledger, register, reports, verdicts, hold-out state | missing | P1 | L | ✅ F3 done |
+| MIS-3 | F&O verification results (expiry check, reference check, option spreads) | missing | P2 | M | ✅ F3 done |
 | MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | M21 |
 | MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | ✅ F2 done |
 | MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | later |
@@ -454,6 +454,8 @@ maths. Playwright with the fake Dhan.
 
 ### PAR-7 — Event calendar API without a screen (P1, S)
 
+> **Status: ✅ done (F3).** *Owner decision (2026-12-05):* UI edits write `config/events.csv` directly, with an audit entry (`events.update`: added / removed / changed, sha256). Settings has an EVENT CALENDAR table (date, type from a fixed list, description, source link), add / edit / delete, CSV import (merged into the table, written only on SAVE) and a "used by" note that says plainly nothing reads it yet. The legacy raw `PUT /api/data/events` now goes through the same validation and audit. *Deviations:* the file gains `type` and `source` columns (a legacy `date,label` file is still read, types inferred from the label, and `data/events.load_events` is unchanged); `config/events.csv` is git-ignored, so the audit log is the history.
+
 **Root cause.** `GET/PUT /api/data/events` exists (`api.py`), no frontend call. QS-STR-10 says the event calendar
 "exists; confirm content". The M22 plan uses it as gate 2 (skip Budget/RBI/election-result days).
 
@@ -512,6 +514,8 @@ renders with seeded reports.
 
 ### MIS-2 — Research view (P1, L)
 
+> **Status: ✅ done (F3), read-only (owner decision 2026-12-05; no approve button).** `GET /research/preregs | /preregs/{id}/document | /ledger | /reports/{name}` (RES-07..10) parse the existing files (prereg markdown, `ledger.md`, `signals.md`, reports, `registry.json`); a golden test runs over the real M20 records (momentum-12-1 / low-vol / high-52w accepted, rev-5d and intraday-mom failed, eq-sleeve closed on §6.2 with its three failed checks and 27 ledger trials). The PIPELINE section is the top of F12 (above EXPLORE; the dashboard rule is no tabs). *Deviations:* markdown is rendered by a small in-repo renderer that escapes everything first (no new dependency, no separate sanitiser); the plan's `/research/register` and `/research/holdout` are folded into RES-07; the "paper" stage is not shown (nothing links a deployment to a prereg yet); signal horizons come from the register, so a failed signal shows none.
+
 **Context.** The owner approves preregs and results. Today that's markdown files and chat questions.
 
 **What exists.** `docs/research/prereg/*.md`, `docs/research/ledger.md`, `docs/research/signals.md` (register),
@@ -532,6 +536,8 @@ renders with seeded reports.
 **Tests.** pytest parsers against the real files in the repo (golden test over the M20 records). Vitest cards.
 
 ### MIS-3 — F&O verification results (P2, M)
+
+> **Status: ✅ done (F3).** Settings → F&O has a VERIFICATION CHECKS panel: the latest `fo-reference-check` and `fno-expiry-check` results (pass / notes / fail / partial / not run, what differs and example dates) and the latest measured option bid-ask spread by strike distance with its date. *Change to the CLI:* `fo-reference-check` and `fno-expiry-check` now save their JSON to `data/reports/` themselves (before, only a shell redirect in `make data-fno` did, and only for the first). *Real finding on first run:* the saved reference check **fails** for BANKNIFTY — 130 settled expiries NSE lists that our rules do not generate (weekly expiries before the 2024 change) and 10 our rules generate that NSE never settled; the Makefile says that set must be empty. Not fixed here; it is a rules/data question for the owner.
 
 **What exists.** `algod fno-expiry-check`, `fo-reference-check`, `option-spreads` write JSON to `data/reports/`.
 
@@ -644,7 +650,7 @@ needs them (CLAUDE.md rule 1).
 | **F0 — wrong numbers and tooling** | BUG-1, BUG-2, BUG-3, BUG-6, BUG-5, BUG-4, BUG-7, ARC-2, DOC-1 | Risk screens must be right before any paper trading | ~2 sessions — **✅ done** (branch `feat/frontend-improvements`) |
 | **F1 — research guarantees** | PRC-1, PRC-2, PRC-3 | Must be in place before the M22 prereg is approved, or the hold-out and trial count can be spoiled from the UI | ~1.5 sessions — **✅ done** (branch `feat/frontend-f1-research-guarantees`) |
 | **F2 — data health** | MIS-1, PAR-8, MIS-5 (basic), BUG-9 | Ships with the nightly NSE + Dhan pipeline | ~2 sessions — **✅ done** (branch `feat/frontend-f2-data-health`) |
-| **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions |
+| **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions — **✅ done** (branch `feat/frontend-f3-research-view`) |
 | **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions |
 | **F5 — equity universes** | PAR-1, PAR-2, PAR-3 | When the next equity strategy is attempted | ~1.5 sessions |
 | **F6 — architecture** | ARC-1, ARC-3, ARC-4, ARC-5, ARC-6, BUG-8, MIS-6 | When the above is stable | ~3 sessions |
