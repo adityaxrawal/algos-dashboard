@@ -58,6 +58,11 @@ export function AnalyticsPanel({ runId }: { runId: string }) {
       {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
       {a && (
         <>
+          {a.es_95_pct !== undefined && a.es_95_pct !== null && (
+            <div className="grid-4">
+              <Tile label="EXPECTED SHORTFALL (95%)" value={`${n(a.es_95_pct)}%`} sub="mean loss in worst 5% of days" />
+            </div>
+          )}
           <div>
             {lbl(`ROLLING ${w}-DAY SHARPE (excess of risk-free)`)}
             <Spark values={a.rolling.map((p) => p.sharpe)} label="Rolling Sharpe" />

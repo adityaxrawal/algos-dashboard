@@ -25,7 +25,17 @@ const STATE_BADGE: Record<DeploymentState, string> = {
 };
 const STARTABLE: DeploymentState[] = ["created", "stopped", "failed"];
 
-function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; onSelect: () => void }) {
+function Card({
+  d,
+  selected,
+  breakerBlocked,
+  onSelect,
+}: {
+  d: DeploymentV1;
+  selected: boolean;
+  breakerBlocked: boolean;
+  onSelect: () => void;
+}) {
   const showToast = useTerminalStore((s) => s.showToast);
   const [liveOpen, setLiveOpen] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
@@ -56,6 +66,7 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
         <span className={`badge ${d.tested ? "badge-pos" : "badge-amber"}`} title={d.config_hash ? `cfg ${d.config_hash}` : "no tested config hash"}>
           {d.tested ? "TESTED ✓" : "UNTESTED"}
         </span>
+        {breakerBlocked && <span className="badge badge-neg">BLOCKED BY SLEEVE BREAKER</span>}
         <span className="u-flex-1" />
         <span className={`mono ${stale ? "amber" : "muted"}`} style={{ fontSize: "var(--fs-micro)" }}>
           {d.last_heartbeat_at ? `hb ${fmtAge(d.last_heartbeat_at)}${stale ? " STALE" : ""}` : "no heartbeat"}
@@ -104,6 +115,8 @@ export function FleetView() {
   }, [focusId, clearFocus]);
   const listQ = useQuery({ queryKey: depKeys.list, queryFn: () => v1.deployments({ limit: 100 }), refetchInterval: 10_000 });
   const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
+  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000 });
+  const trippedScopes = new Set((breakersQ.data?.items ?? []).filter((b) => b.tripped).map((b) => b.scope));
   const [extraDeps, setExtraDeps] = useState<DeploymentV1[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   useEffect(() => {
@@ -151,9 +164,12 @@ export function FleetView() {
             <div className="mono muted fs-chrome">No deployments yet — create one with “+ NEW”.</div>
           )}
           <div className="u-d-grid u-gtc-repeat-auto-fill-minmax-280px-1fr u-gap-8px">
-            {items.map((d) => (
-              <Card key={d.deployment_id} d={d} selected={d.deployment_id === selectedId} onSelect={() => setSelectedId(d.deployment_id)} />
-            ))}
+            {items.map((d) => {
+              const isFno = Boolean((d as unknown as { fno?: { enabled?: boolean } }).fno?.enabled) ||
+                d.instrument_ids.some((i) => i.startsWith("NSE_FNO:") || i.startsWith("MCX_FO:"));
+              const blocked = trippedScopes.has("account") || trippedScopes.has(isFno ? "fno" : "equity");
+              return <Card key={d.deployment_id} d={d} selected={d.deployment_id === selectedId} breakerBlocked={blocked} onSelect={() => setSelectedId(d.deployment_id)} />;
+            })}
           </div>
           {nextCursor && (
             <button

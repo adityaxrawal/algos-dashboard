@@ -27,6 +27,27 @@ def daily_risk() -> dict[str, Any]:
     return get_service().daily_risk()
 
 
+@router.get("/risk/breakers")
+def list_breakers() -> dict[str, Any]:
+    """M21/MIS-4 — account (15%), equity sleeve (15%), and F&O sleeve (20%) drawdown breakers."""
+    from ..services import drawdown_breaker
+
+    return {"items": drawdown_breaker.evaluate(get_service().db)}
+
+
+@router.post("/risk/breakers/{scope}/release")
+def release_breaker(scope: str, body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
+    """M21/MIS-4 — release a tripped drawdown breaker with typed `RELEASE-<SCOPE>` + reason."""
+    from ..services import drawdown_breaker
+
+    return drawdown_breaker.release(
+        get_service().db,
+        scope,
+        typed=str(body.get("typed") or ""),
+        reason=str(body.get("reason") or ""),
+    )
+
+
 @router.put("/risk/limits")
 def put_limits(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
     """RSK-02 — update global limits (applied to deployments at their next start)."""

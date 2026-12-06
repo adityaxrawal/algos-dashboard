@@ -8,6 +8,7 @@ import { depKeys } from "../hooks/useDeploymentStream";
 import { useUrlState } from "../hooks/useUrlState";
 import { useTerminalStore } from "../store/terminalStore";
 import { Headroom } from "./blotter/Headroom";
+import { DrawdownBreakersPanel } from "./blotter/DrawdownBreakersPanel";
 import { OrderDrawer } from "./blotter/OrderDrawer";
 import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
@@ -247,6 +248,7 @@ function RiskPanel({ blotter }: { blotter: ReactNode }) {
 export function BlotterRiskView() {
   return (
     <HGrid>
+      <HCell span={12}><DrawdownBreakersPanel /></HCell>
       <RiskPanel blotter={<HCell span={8}><Blotter /></HCell>} />
     </HGrid>
   );

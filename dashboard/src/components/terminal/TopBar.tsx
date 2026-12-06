@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Search, ShieldAlert, Terminal, Wifi, WifiOff } from "lucide-react";
+import { v1 } from "../../api/v1";
 import { useTerminalStore } from "../../store/terminalStore";
 import { getISTClock } from "../../utils/format";
 import { useRiskHeadroom, usePortfolio } from "../../hooks/usePortfolio";
@@ -80,9 +82,11 @@ export function TopBar() {
     return () => window.clearInterval(id);
   }, [serverSkewMs]);
 
+  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000 });
+  const trippedBreakers = (breakersQ.data?.items ?? []).filter((b) => b.tripped);
   const phaseBadge =
     clock.phase === "LIVE" ? "pos" : clock.phase === "SQUARE-OFF" ? "live" : clock.phase === "PRE-OPEN" ? "cyan" : "muted";
-  const riskTone = risk.worst.level === "crit" ? "neg" : risk.worst.level === "warn" ? "amber" : risk.worst.level === "ok" ? "pos" : "muted";
+  const riskTone = trippedBreakers.length > 0 || risk.worst.level === "crit" ? "neg" : risk.worst.level === "warn" ? "amber" : risk.worst.level === "ok" ? "pos" : "muted";
 
   return (
     <header className="term-topbar">
@@ -98,17 +102,19 @@ export function TopBar() {
         <div className="telemetry-strip">
           <PnlCell label="PAPER P&L TODAY" t={portfolio.paper} tone="paper" />
           <PnlCell label="LIVE P&L TODAY" t={portfolio.live} tone="live" />
-          <div className="telem-item strip-cell telem-secondary" title="Exposure at cost (Σ |qty| × avg price), paper + live">
+          <div className="telem-item strip-cell telem-secondary" title="Live MTM / option notional exposure, paper + live">
             <span className="strip-label">EXPOSURE</span>
             <Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />
           </div>
           <button
             className="telem-item strip-cell strip-btn"
             onClick={() => setWorkspace("F5_BLOTTER")}
-            title={risk.worst.level === "none" ? "No global limits set" : `Closest to limit: ${risk.worst.label} at ${Math.round(risk.worst.pct)}%`}
+            title={trippedBreakers.length > 0 ? `Breaker tripped: ${trippedBreakers.map((b) => b.label).join(", ")}` : risk.worst.level === "none" ? "No global limits set" : `Closest to limit: ${risk.worst.label} at ${Math.round(risk.worst.pct)}%`}
           >
             <span className="strip-label">RISK</span>
-            <span className={`mono ${riskTone}`}>{risk.worst.level === "none" ? "no limits" : `${Math.round(risk.worst.pct)}% ${risk.worst.label}`}</span>
+            <span className={`mono ${riskTone}`}>
+              {trippedBreakers.length > 0 ? "BREAKER TRIPPED" : risk.worst.level === "none" ? "no limits" : `${Math.round(risk.worst.pct)}% ${risk.worst.label}`}
+            </span>
           </button>
           <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F6_DATA")} title={dataBadge.title} data-testid="data-health-dot">
             <span className="strip-label">DATA</span>

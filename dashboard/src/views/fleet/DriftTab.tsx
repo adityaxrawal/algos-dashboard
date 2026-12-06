@@ -14,6 +14,7 @@ const ROWS: { label: string; fmt: (s: DriftSide) => string }[] = [
   { label: "AVG NET P&L ₹", fmt: (s) => fmtDec(s.avg_net_pnl, { dp: 2 }) },
   { label: "AVG CHARGES ₹", fmt: (s) => fmtDec(s.avg_cost, { dp: 2 }) },
   { label: "AVG SLIPPAGE bps", fmt: (s) => n(s.avg_slippage_bps) },
+  { label: "ES 95% %", fmt: (s) => n(s.es_95_pct) },
 ];
 
 /** Does this deployment execute like the backtest assumed? Picks a finished run of the same strategy to compare. */

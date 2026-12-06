@@ -6827,6 +6827,81 @@
         "summary": "Get Research"
       }
     },
+    "/api/v1/risk/breakers": {
+      "get": {
+        "description": "M21/MIS-4 — account (15%), equity sleeve (15%), and F&O sleeve (20%) drawdown breakers.",
+        "operationId": "list_breakers_api_v1_risk_breakers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Breakers Api V1 Risk Breakers Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Breakers"
+      }
+    },
+    "/api/v1/risk/breakers/{scope}/release": {
+      "post": {
+        "description": "M21/MIS-4 — release a tripped drawdown breaker with typed `RELEASE-<SCOPE>` + reason.",
+        "operationId": "release_breaker_api_v1_risk_breakers__scope__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Release Breaker Api V1 Risk Breakers  Scope  Release Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Breaker"
+      }
+    },
     "/api/v1/risk/daily": {
       "get": {
         "description": "RSK-07 — today's (IST) P&L per streamed-state deployment and the worst single loss: the figure the\nDAILY LOSS gauge compares with `max_daily_loss` (the engine enforces that limit per deployment).",
