@@ -31,8 +31,8 @@ export function TypedConfirm({
   }, [onCancel]);
   const ok = typed === phrase;
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
-      <div className="modal-box" role="dialog" aria-label={title} style={{ maxWidth: 520, borderColor: danger ? "var(--neg)" : undefined }} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" role="presentation" onClick={onCancel}>
+      <div className="modal-box" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: 520, borderColor: danger ? "var(--neg)" : undefined }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
         <div className="panel-head" style={{ color: danger ? "var(--neg)" : undefined }}><span>{title}</span></div>
         <div className="panel-body stack">
           {children}

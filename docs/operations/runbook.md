@@ -19,6 +19,8 @@ For whoever operates the platform. Commands run from the repo root with the venv
 
 ## Start / stop
 
+> **Localhost-only assumption (ARC-4):** The API and UI assume local loopback binding (`127.0.0.1`, as configured in `Makefile`). Read endpoints (`GET`) and `/ws/telemetry` do not enforce `ALGO_API_TOKEN`, and `VITE_ALGO_API_TOKEN` is inlined into the frontend bundle. Before any LAN/VPS exposure, move to cookie/session or token auth on all HTTP methods and WS first-message auth.
+
 Short form: `make app` (backend + frontend), `make api`, `make ui`, `make db-status` — see [commands](commands.md).
 
 ```bash

@@ -22,9 +22,14 @@ export class StreamState {
   watermark = 0;
   lastSeq = 0;
 
+  constructor(private readonly onGap?: (fromSeq: number) => void) {}
+
   /** Returns true when the frame should be applied to application state. */
   accept(frame: Frame): boolean {
     if (frame.type === "heartbeat") return false;
+    if (frame.type === "delta" && this.lastSeq > 0 && frame.seq > this.lastSeq + 1) {
+      this.onGap?.(this.lastSeq);
+    }
     this.lastSeq = Math.max(this.lastSeq, frame.seq);
     if (frame.type === "snapshot") {
       this.watermark = Math.max(this.watermark, frame.seq);
@@ -44,7 +49,7 @@ export interface StreamOptions {
 }
 
 export class StreamClient {
-  readonly state = new StreamState();
+  readonly state: StreamState;
   private ws: WebSocket | null = null;
   private closed = false;
   private attempt = 0;
@@ -52,7 +57,13 @@ export class StreamClient {
   private retry: number | undefined;
   private watchdog: number | undefined;
 
-  constructor(private readonly opts: StreamOptions) {}
+  constructor(private readonly opts: StreamOptions) {
+    this.state = new StreamState((fromSeq) => {
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ op: "resume", from_seq: fromSeq }));
+      }
+    });
+  }
 
   start(): void {
     this.connect();

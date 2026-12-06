@@ -62,8 +62,8 @@ export function LiveStartDialog({ dep, onClose }: { dep: DeploymentV1; onClose: 
 
   if (!ready) {
     return (
-      <div className="modal-backdrop" onClick={onClose}>
-        <div className="modal-box u-mw-560px u-bc-neg" role="dialog" aria-label="Live pre-flight" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-backdrop" role="presentation" onClick={onClose}>
+        <div className="modal-box u-mw-560px u-bc-neg" role="dialog" aria-modal="true" aria-label="Live pre-flight" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
           <div className="panel-head u-c-neg"><span>LIVE PRE-FLIGHT — {dep.strategy_id}</span></div>
           <div className="panel-body u-d-flex u-fd-column u-gap-6px">
             {pf.isPending && <div className="mono muted">CHECKING BROKER…</div>}

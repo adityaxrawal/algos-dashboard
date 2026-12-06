@@ -1,27 +1,27 @@
-import { useEffect, useState } from "react";
-import { connectTerminalWS } from "./api/ws";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { CommandPalette } from "./components/terminal/CommandPalette";
 import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
 import { Chrome } from "./components/terminal/Chrome";
 import { HelpOverlay } from "./components/terminal/HelpOverlay";
 import { StatusBar } from "./components/terminal/StatusBar";
+import { Loading } from "./components/ui/States";
 import { useDeploymentStream } from "./hooks/useDeploymentStream";
 import { useTerminalStore } from "./store/terminalStore";
 import { keyToWorkspace } from "./nav";
-import type { TelemetryEvent } from "./types/terminal";
-import { BacktestLabView } from "./views/BacktestLabView";
-import { BlotterRiskView } from "./views/BlotterRiskView";
-import { BrokerView } from "./views/BrokerView";
-import { DataPipelineView } from "./views/DataPipelineView";
-import { AccountView } from "./views/AccountView";
-import { ResearchView } from "./views/research/ResearchView";
-import { FleetView } from "./views/FleetView";
 import { MonitorView } from "./views/monitor/MonitorView";
-import { InstrumentsView } from "./views/InstrumentsView";
-import { LogsView } from "./views/LogsView";
-import { SettingsView } from "./views/SettingsView";
-import { SystemView } from "./views/SystemView";
-import { StrategyTerminalView } from "./views/StrategyTerminalView";
+
+const BacktestLabView = lazy(() => import("./views/BacktestLabView").then((m) => ({ default: m.BacktestLabView })));
+const BlotterRiskView = lazy(() => import("./views/BlotterRiskView").then((m) => ({ default: m.BlotterRiskView })));
+const BrokerView = lazy(() => import("./views/BrokerView").then((m) => ({ default: m.BrokerView })));
+const DataPipelineView = lazy(() => import("./views/DataPipelineView").then((m) => ({ default: m.DataPipelineView })));
+const AccountView = lazy(() => import("./views/AccountView").then((m) => ({ default: m.AccountView })));
+const ResearchView = lazy(() => import("./views/research/ResearchView").then((m) => ({ default: m.ResearchView })));
+const FleetView = lazy(() => import("./views/FleetView").then((m) => ({ default: m.FleetView })));
+const InstrumentsView = lazy(() => import("./views/InstrumentsView").then((m) => ({ default: m.InstrumentsView })));
+const LogsView = lazy(() => import("./views/LogsView").then((m) => ({ default: m.LogsView })));
+const SettingsView = lazy(() => import("./views/SettingsView").then((m) => ({ default: m.SettingsView })));
+const SystemView = lazy(() => import("./views/SystemView").then((m) => ({ default: m.SystemView })));
+const StrategyTerminalView = lazy(() => import("./views/StrategyTerminalView").then((m) => ({ default: m.StrategyTerminalView })));
 
 function App() {
   useDeploymentStream(); // RT-01: deployment/positions/pnl/orders → query caches
@@ -39,8 +39,6 @@ function App() {
   const killLayer3 = useTerminalStore((s) => s.killLayer3);
   const refreshCore = useTerminalStore((s) => s.refreshCore);
   const syncEventsSince = useTerminalStore((s) => s.syncEventsSince);
-  const pushTelemetryEvent = useTerminalStore((s) => s.pushTelemetryEvent);
-  const setWsConnected = useTerminalStore((s) => s.setWsConnected);
   const reportClientError = useTerminalStore((s) => s.reportClientError);
   const [layer3ConfirmText, setLayer3ConfirmText] = useState("");
 
@@ -50,23 +48,7 @@ function App() {
     const id = window.setInterval(() => {
       void refreshCore();
       void syncEventsSince();
-    }, 5000);
-
-    const closeTelem = connectTerminalWS(
-      "/ws/telemetry",
-      (msg) => {
-        if (msg && typeof msg === "object" && "type" in msg) {
-          pushTelemetryEvent(msg as TelemetryEvent);
-        }
-      },
-      setWsConnected,
-      (isReconnect) => {
-        if (isReconnect) {
-          syncEventsSince();
-          refreshCore();
-        }
-      },
-    );
+    }, 30_000);
 
     const onWindowError = (ev: ErrorEvent) => {
       reportClientError(ev.error || ev.message, "UI error");
@@ -79,11 +61,10 @@ function App() {
 
     return () => {
       window.clearInterval(id);
-      closeTelem();
       window.removeEventListener("error", onWindowError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };
-  }, []);
+  }, [refreshCore, syncEventsSince, reportClientError]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -117,19 +98,21 @@ function App() {
       <Chrome />
       <main className="term-main">
         <ErrorBoundary key={workspace} label={workspace}>
-          {workspace === "MONITOR" && <MonitorView />}
-          {workspace === "F1_FLEET" && <FleetView />}
-          {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
-          {workspace === "F3_INSTRUMENTS" && <InstrumentsView />}
-          {workspace === "F4_BACKTEST" && <BacktestLabView />}
-          {workspace === "F5_BLOTTER" && <BlotterRiskView />}
-          {workspace === "F6_DATA" && <DataPipelineView />}
-          {workspace === "F7_LOGS" && <LogsView />}
-          {workspace === "F8_SETTINGS" && <SettingsView />}
-          {workspace === "F9_BROKER" && <BrokerView />}
-          {workspace === "F10_SYSTEM" && <SystemView />}
-          {workspace === "F11_ACCOUNT" && <AccountView />}
-          {workspace === "F12_RESEARCH" && <ResearchView />}
+          <Suspense fallback={<Loading />}>
+            {workspace === "MONITOR" && <MonitorView />}
+            {workspace === "F1_FLEET" && <FleetView />}
+            {workspace === "F2_STRATEGY" && <StrategyTerminalView />}
+            {workspace === "F3_INSTRUMENTS" && <InstrumentsView />}
+            {workspace === "F4_BACKTEST" && <BacktestLabView />}
+            {workspace === "F5_BLOTTER" && <BlotterRiskView />}
+            {workspace === "F6_DATA" && <DataPipelineView />}
+            {workspace === "F7_LOGS" && <LogsView />}
+            {workspace === "F8_SETTINGS" && <SettingsView />}
+            {workspace === "F9_BROKER" && <BrokerView />}
+            {workspace === "F10_SYSTEM" && <SystemView />}
+            {workspace === "F11_ACCOUNT" && <AccountView />}
+            {workspace === "F12_RESEARCH" && <ResearchView />}
+          </Suspense>
         </ErrorBoundary>
       </main>
 
@@ -139,8 +122,15 @@ function App() {
       <HelpOverlay />
 
       {killModalOpen && (
-        <div className="modal-backdrop" onClick={() => { setKillModalOpen(false); setLayer3ConfirmText(""); }}>
-          <div className="modal-box u-mw-480px u-bc-neg" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Emergency 3-Layer Kill Switch"
+          onKeyDown={(e) => { if (e.key === "Escape") { setKillModalOpen(false); setLayer3ConfirmText(""); } }}
+          onClick={() => { setKillModalOpen(false); setLayer3ConfirmText(""); }}
+        >
+          <div className="modal-box u-mw-480px u-bc-neg" role="presentation" onClick={(e) => e.stopPropagation()}>
             <div className="panel-head u-c-neg">
               <span>EMERGENCY 3-LAYER KILL SWITCH</span>
             </div>

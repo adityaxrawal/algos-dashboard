@@ -18,8 +18,8 @@ export function StopDialog({ dep, onClose }: { dep: DeploymentV1; onClose: () =>
     onError: (e) => showToast(formatError(e), "err"),
   });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box u-mw-480px" role="dialog" aria-label="Stop deployment" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div className="modal-box u-mw-480px" role="dialog" aria-modal="true" aria-label="Stop deployment" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="panel-head"><span>STOP {dep.deployment_id}{dep.mode === "live" ? " (LIVE)" : ""}</span></div>
         <div className="panel-body stack">
           <div className="mono fs-chrome">

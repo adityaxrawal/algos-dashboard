@@ -53,7 +53,7 @@ code changes.
 | BUG-5 | "Orders today" counts at most 200 orders | bug | P1 | S | ✅ F0 done |
 | BUG-6 | Needs-attention list misses `failed` and auth-paused deployments | bug | P0 | S | ✅ F0 done |
 | BUG-7 | Backtest "clone" restores parameters after a 400 ms timer and can lose them | bug | P1 | S | ✅ F0 done |
-| BUG-8 | Stream client never detects a sequence gap while connected; P&L delta can write "undefined" | bug | P2 | S | now |
+| BUG-8 | Stream client never detects a sequence gap while connected; P&L delta can write "undefined" | bug | P2 | S | ✅ F6 done |
 | BUG-9 | Market-hours panel ignores holidays and special sessions | bug | P2 | S | ✅ F2 done |
 | PRC-1 | Backtest lab and Research can read the locked hold-out window | research rule | P0 | M | ✅ F1 done |
 | PRC-2 | Runs started from the UI are not counted as trials in the research ledger | research rule | P0 | M | ✅ F1 done |
@@ -73,13 +73,13 @@ code changes.
 | MIS-3 | F&O verification results (expiry check, reference check, option spreads) | missing | P2 | M | ✅ F3 done |
 | MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | M21 |
 | MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | ✅ F2 done |
-| MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | later |
-| ARC-1 | Two API generations, two WebSockets and 5 s polling feed two state stores | debt | P2 | L | later |
+| MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | ✅ F6 done |
+| ARC-1 | Two API generations, two WebSockets and 5 s polling feed two state stores | debt | P2 | L | ✅ F6 done (WS + 30s fallback) |
 | ARC-2 | No frontend linter | debt | P1 | S | ✅ F0 done |
-| ARC-3 | Single 656 kB bundle, no code splitting | debt | P3 | S | later |
-| ARC-4 | Reads and the telemetry socket are unauthenticated; token baked into the bundle and sent in a URL | debt | P2 | M | before any non-localhost use |
-| ARC-5 | Accessibility not audited (38 `aria-` attributes in the whole UI) | debt | P2 | M | later |
-| ARC-6 | Dead client methods | debt | P3 | S | with ARC-1 |
+| ARC-3 | Single 656 kB bundle, no code splitting | debt | P3 | S | ✅ F6 done |
+| ARC-4 | Reads and the telemetry socket are unauthenticated; token baked into the bundle and sent in a URL | debt | P2 | M | ✅ localhost-only documented (runbook) |
+| ARC-5 | Accessibility not audited (38 `aria-` attributes in the whole UI) | debt | P2 | M | ✅ F6 done (modal dialogs + keyboard) |
+| ARC-6 | Dead client methods | debt | P3 | S | ✅ F6 done |
 | DOC-1 | Dashboard guide says F4 has no walk-forward or F&O; later sections say it does | doc | P2 | S | ✅ F0 done |
 
 Counts: 9 bugs, 4 research-rule gaps, 9 partial, 6 missing, 6 debt, 1 doc = **35 items**.
@@ -653,7 +653,7 @@ needs them (CLAUDE.md rule 1).
 | **F3 — research view** | MIS-2, MIS-3, PAR-7 | Owner reviews the M22 prereg and results here; event gate needs the calendar | ~2 sessions — **✅ done** (branch `feat/frontend-f3-research-view`) |
 | **F4 — F&O oversight and sleeve risk** | PAR-6, PAR-5, MIS-4, PRC-4, PAR-4, PAR-9 | Before the credit-spread strategy starts paper (M21 + M22) | ~3 sessions — **PAR-4, PAR-5, PAR-6, PAR-9, PRC-4 done** (branch `feat/frontend-f4-fno-oversight`); MIS-4 deferred to M21 |
 | **F5 — equity universes** | PAR-1, PAR-2, PAR-3 | When the next equity strategy is attempted | ~1.5 sessions — **✅ done** (branch `feat/frontend-f5-equity-universes`) |
-| **F6 — architecture** | ARC-1, ARC-3, ARC-4, ARC-5, ARC-6, BUG-8, MIS-6 | When the above is stable | ~3 sessions |
+| **F6 — architecture** | ARC-1, ARC-3, ARC-4, ARC-5, ARC-6, BUG-8, MIS-6 | When the above is stable | ~3 sessions — **✅ done** (branch `feat/frontend-f6-architecture`) |
 
 Total ≈ 15 sessions. F0 and F1 are the only phases I'd start before the M22 decisions; the rest follow the
 strategy's milestones.

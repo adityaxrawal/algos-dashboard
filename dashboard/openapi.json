@@ -3647,6 +3647,55 @@
         "summary": "Data Health Dataset"
       }
     },
+    "/api/v1/data/nifty500/history": {
+      "get": {
+        "description": "MIS-6 — NIFTY 500 members on a chosen date, change log, corrections, and open conflicts.",
+        "operationId": "nifty500_history_api_v1_data_nifty500_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Nifty500 History Api V1 Data Nifty500 History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Nifty500 History"
+      }
+    },
     "/api/v1/data/reports/{name}": {
       "get": {
         "description": "DHL-03 — text of one `data-check-YYYY-MM-DD.txt` report.",

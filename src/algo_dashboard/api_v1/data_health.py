@@ -84,3 +84,14 @@ def events_put(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
 def events_parse(body: dict[str, Any] = _BODY_REQ) -> dict[str, Any]:
     """EVT-03 — validate pasted CSV and return the rows; writes nothing (the UI merges them, then saves)."""
     return {"items": events.parse_csv(str(body.get("csv", "")))}
+
+
+@router.get("/data/nifty500/history")
+def nifty500_history(date_str: str | None = Query(default=None, alias="date")) -> dict[str, Any]:
+    """MIS-6 — NIFTY 500 members on a chosen date, change log, corrections, and open conflicts."""
+    from datetime import date as _date
+
+    from ..services import nifty500_history as svc
+
+    d = _date.fromisoformat(date_str) if date_str else RealClock().today_ist()
+    return svc.build_history(data_dir(), d)

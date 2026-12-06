@@ -71,6 +71,11 @@ export function applyFrame(qc: QueryClient, frame: Frame): void {
       has_more: false,
     });
   } else if (frame.channel === "pnl" && id) {
+    const isScalar = (v: unknown): v is string | number => typeof v === "string" || typeof v === "number";
+    if (!isScalar(d.realized) || !isScalar(d.unrealized) || !isScalar(d.equity) || !isScalar(d.ts)) {
+      console.warn("Dropping malformed pnl delta", d);
+      return;
+    }
     qc.setQueryData<PnlResp>(depKeys.pnl(id), (old) =>
       old
         ? {
@@ -113,6 +118,7 @@ export function onStreamStatus(qc: QueryClient, up: boolean): void {
 export function useDeploymentStream(): void {
   const qc = useQueryClient();
   const setStreamConnected = useTerminalStore((s) => s.setStreamConnected);
+  const setWsConnected = useTerminalStore((s) => s.setWsConnected);
   const pushSystemEvent = useTerminalStore((s) => s.pushSystemEvent);
   const setStreamSeq = useTerminalStore((s) => s.setStreamSeq);
   useEffect(() => {
@@ -125,6 +131,7 @@ export function useDeploymentStream(): void {
       },
       onStatus: (up) => {
         setStreamConnected(up);
+        setWsConnected(up);
         onStreamStatus(qc, up); // reconnect: reconcile with REST
       },
     });
