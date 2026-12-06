@@ -115,9 +115,9 @@ export interface BacktestDetail {
 
 export interface SegmentStats {
   trades: number;
-  net_pnl: number;
+  net_pnl: string;
   win_rate: number | null;
-  avg_pnl: number | null;
+  avg_pnl: string | null;
   profit_factor: number | null;
 }
 
@@ -154,6 +154,9 @@ export interface DeploymentV1 {
   session: Record<string, unknown>;
   risk: Record<string, number>;
   capital: string;
+  source_run_id?: string | null;
+  config_hash?: string | null;
+  tested?: boolean;
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
@@ -169,6 +172,8 @@ export interface DeploymentCreateBody {
   capital: string;
   risk: Record<string, number>;
   sizing?: SizingPayload;
+  source_run_id?: string;
+  config_hash?: string;
 }
 
 export interface ResearchBody {
@@ -273,13 +278,13 @@ export interface BacktestAnalytics {
     trades: { symbol: string; side: string; entry_ts: string; exit_ts: string; net_pnl: number; mae_pct: number | null; mfe_pct: number | null; capture_pct: number | null }[];
   };
   costs: {
-    gross_pnl: number; net_pnl: number; charges_total: number; charges_by_type: Record<string, number>;
-    slippage_cost: number | null; ideal_pnl: number | null; friction_pct_of_ideal: number | null; n_fills: number;
+    gross_pnl: string; net_pnl: string; charges_total: string; charges_by_type: Record<string, string>;
+    slippage_cost: string | null; ideal_pnl: string | null; friction_pct_of_ideal: number | null; n_fills: number;
   };
 }
 
 export interface DriftSide {
-  n_trades: number; win_rate_pct: number | null; avg_net_pnl: number | null; avg_gross_pnl: number | null; avg_cost: number | null;
+  n_trades: number; win_rate_pct: number | null; avg_net_pnl: string | null; avg_gross_pnl: string | null; avg_cost: string | null;
   trading_days: number; trades_per_day: number | null; avg_slippage_bps: number | null; n_fills: number;
 }
 
@@ -370,10 +375,10 @@ export interface ExpiryRuleRow { underlying: string; kind: "weekly" | "monthly";
 
 export interface ScaffoldPreview { name: string; kind: string; command: string; files: { path: string; content: string }[] }
 
-export interface ReportDeployment { deployment_id: string; strategy_id: string; mode: string; state: string; n_trades: number; gross_pnl: number; costs: number; net_pnl: number; win_rate_pct: number | null; avg_slippage_bps: number | null }
+export interface ReportDeployment { deployment_id: string; strategy_id: string; mode: string; state: string; n_trades: number; gross_pnl: string; costs: string; net_pnl: string; win_rate_pct: number | null; avg_slippage_bps: number | null }
 export interface ReportData {
   period: string; window: { from: string; to: string }; deployments: ReportDeployment[];
-  totals: { n_trades: number; gross_pnl: number; costs: number; net_pnl: number };
+  totals: { n_trades: number; gross_pnl: string; costs: string; net_pnl: string };
   kill_switch_events: { layer: number; action: string; reason: string; ts_utc: string }[]; error_logs: number;
 }
 
@@ -408,6 +413,7 @@ export interface DeploymentOrder {
   filled_qty: number;
   state: string;
   reject_reason: string | null;
+  leg_group_id?: string | null;
   created_at: string;
   updated_at: string;
   fills: OrderFill[];
@@ -421,6 +427,42 @@ export interface DeploymentPosition {
   avg_price: string;
   opened_at: string | null;
   updated_at: string;
+  ltp?: string | null;
+  ltp_ts?: string | null;
+  unrealized?: string | null;
+  notional?: string | null;
+  leg_group_id?: string | null;
+}
+
+export interface StructureLeg {
+  symbol: string;
+  side: "BUY" | "SELL";
+  qty: number;
+  avg_price: string;
+  ltp: string | null;
+  ltp_ts: string | null;
+  unrealized: string | null;
+  strike: number | null;
+  option_type: "CE" | "PE" | null;
+  expiry: string | null;
+  underlying: string | null;
+}
+
+export interface DeploymentStructure {
+  group_id: string;
+  underlying: string | null;
+  expiry: string | null;
+  dte: number | null;
+  spot: string | null;
+  net_credit: string;
+  entry_value: string;
+  current_value: string | null;
+  unrealized: string | null;
+  max_profit: string | null;
+  max_loss: string | null;
+  breakevens: number[];
+  greeks: { delta: number; gamma: number; theta: number; vega: number };
+  legs: StructureLeg[];
 }
 
 export interface PnlPoint { ts: string; realized: string; unrealized: string; equity: string }
@@ -829,7 +871,20 @@ export const v1 = {
     req<Page<DeploymentOrder>>(`/api/v1/deployments/${encodeURIComponent(id)}/orders${qs(params)}`),
   deploymentPositions: (id: string) =>
     req<Page<DeploymentPosition>>(`/api/v1/deployments/${encodeURIComponent(id)}/positions`),
-  deploymentPnl: (id: string) => req<PnlResp>(`/api/v1/deployments/${encodeURIComponent(id)}/pnl`),
+  deploymentStructures: (id: string) =>
+    req<{ items: DeploymentStructure[] }>(`/api/v1/deployments/${encodeURIComponent(id)}/structures`),
+  flattenStructure: (id: string, groupId: string) =>
+    req<{ group_id: string; symbols: string[] }>(
+      `/api/v1/deployments/${encodeURIComponent(id)}/structures/${encodeURIComponent(groupId)}/flatten`,
+      { method: "POST" },
+    ),
+  deploymentPnl: (id: string, params: { since?: string; series?: boolean } = {}) =>
+    req<PnlResp>(
+      `/api/v1/deployments/${encodeURIComponent(id)}/pnl${qs({
+        since: params.since,
+        series: params.series === undefined ? undefined : String(params.series),
+      })}`,
+    ),
   deploymentLogs: (id: string, params: { level?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<LogRow>>(`/api/v1/deployments/${encodeURIComponent(id)}/logs${qs(params)}`),
 

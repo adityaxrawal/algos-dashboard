@@ -607,6 +607,25 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             note=excluded.note WHERE lot_sizes.verified = 0;
         """,
     ),
+    (
+        20,
+        "positions_ltp_and_leg_group",
+        """
+        ALTER TABLE orders ADD COLUMN leg_group_id TEXT;
+        ALTER TABLE positions ADD COLUMN leg_group_id TEXT;
+        ALTER TABLE positions ADD COLUMN ltp REAL;
+        ALTER TABLE positions ADD COLUMN ltp_ts TEXT;
+        ALTER TABLE positions ADD COLUMN spot REAL;
+        """,
+    ),
+    (
+        21,
+        "deployments_source_run_and_config_hash",
+        """
+        ALTER TABLE deployments ADD COLUMN source_run_id TEXT;
+        ALTER TABLE deployments ADD COLUMN config_hash TEXT;
+        """,
+    ),
 ]
 
 

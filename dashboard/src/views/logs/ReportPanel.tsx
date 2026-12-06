@@ -4,8 +4,10 @@ import { formatError } from "../../api/client";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
+import { decSign, fmtDec } from "../../utils/decimal";
 
-const money = (x: number) => `${x >= 0 ? "+" : ""}${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (x: string | number) => fmtDec(x, { dp: 2, sign: true });
+const pnlTone = (x: string | number) => ((decSign(x) ?? 0) >= 0 ? "pos" : "neg");
 
 /** Daily / weekly report from stored trades and fills; the same numbers can be emailed as HTML (RPT-02). */
 export function ReportPanel() {
@@ -36,7 +38,7 @@ export function ReportPanel() {
         {r && (
           <>
             <div className="mono u-mb-6px" data-testid="report-total">
-              {r.window.from === r.window.to ? r.window.to : `${r.window.from} to ${r.window.to}`} · net <b className={r.totals.net_pnl >= 0 ? "pos" : "neg"}>{money(r.totals.net_pnl)}</b> · {r.totals.n_trades} trades · costs {r.totals.costs.toFixed(2)}
+              {r.window.from === r.window.to ? r.window.to : `${r.window.from} to ${r.window.to}`} · net <b className={pnlTone(r.totals.net_pnl)}>{money(r.totals.net_pnl)}</b> · {r.totals.n_trades} trades · costs {fmtDec(r.totals.costs, { dp: 2 })}
               {" · "}kill-switch events {r.kill_switch_events.length} · error lines {r.error_logs}
             </div>
             {r.deployments.length === 0 ? <div className="mono muted">No deployments.</div> : (
@@ -46,8 +48,8 @@ export function ReportPanel() {
                   {r.deployments.map((d) => (
                     <tr key={d.deployment_id}>
                       <td className="mono">{d.strategy_id}</td><td className="mono">{d.mode}</td><td className="mono muted">{d.state}</td>
-                      <td className="mono r">{d.n_trades}</td><td className={`mono r ${d.net_pnl >= 0 ? "pos" : "neg"}`}>{money(d.net_pnl)}</td>
-                      <td className="mono r">{d.costs.toFixed(2)}</td>
+                      <td className="mono r">{d.n_trades}</td><td className={`mono r ${pnlTone(d.net_pnl)}`}>{money(d.net_pnl)}</td>
+                      <td className="mono r">{fmtDec(d.costs, { dp: 2 })}</td>
                       <td className="mono r">{d.win_rate_pct == null ? "—" : `${d.win_rate_pct.toFixed(0)}%`}</td>
                       <td className="mono r">{d.avg_slippage_bps == null ? "—" : d.avg_slippage_bps.toFixed(1)}</td>
                     </tr>

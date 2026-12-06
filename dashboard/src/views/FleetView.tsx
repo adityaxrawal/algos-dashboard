@@ -53,6 +53,9 @@ function Card({ d, selected, onSelect }: { d: DeploymentV1; selected: boolean; o
         <span className="mono cyan">{d.strategy_id}</span>
         <span className={`badge ${STATE_BADGE[d.state]}`}>{d.state.toUpperCase()}</span>
         <span className={`badge ${live ? "badge-neg" : "badge-muted"}`}>{live ? "LIVE" : "PAPER"}</span>
+        <span className={`badge ${d.tested ? "badge-pos" : "badge-amber"}`} title={d.config_hash ? `cfg ${d.config_hash}` : "no tested config hash"}>
+          {d.tested ? "TESTED ✓" : "UNTESTED"}
+        </span>
         <span className="u-flex-1" />
         <span className={`mono ${stale ? "amber" : "muted"}`} style={{ fontSize: "var(--fs-micro)" }}>
           {d.last_heartbeat_at ? `hb ${fmtAge(d.last_heartbeat_at)}${stale ? " STALE" : ""}` : "no heartbeat"}
@@ -89,6 +92,10 @@ export function FleetView() {
   const [showCreate, setShowCreate] = useState(false);
   const focusId = useTerminalStore((s) => s.focusDeploymentId);
   const clearFocus = useTerminalStore((s) => s.clearFocusDeployment);
+  const deployDraft = useTerminalStore((s) => s.deployDraft);
+  useEffect(() => {
+    if (deployDraft) setShowCreate(true);
+  }, [deployDraft]);
   useEffect(() => {
     if (focusId) {
       setSelectedId(focusId); // deep link from Monitor

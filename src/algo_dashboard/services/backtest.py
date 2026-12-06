@@ -808,14 +808,17 @@ def delete_run(db, data_dir: Path, run_id: str) -> None:
 
 
 def _segment_stats(rows: list[float]) -> dict[str, Any]:
+    from decimal import Decimal
+
     wins = [r for r in rows if r > 0]
     losses = [r for r in rows if r < 0]
     gross_loss = -sum(losses)
+    total = sum((Decimal(str(r)) for r in rows), Decimal(0))
     return {
         "trades": len(rows),
-        "net_pnl": round(sum(rows), 2),
+        "net_pnl": f"{total:.2f}",
         "win_rate": round(len(wins) / len(rows), 4) if rows else None,
-        "avg_pnl": round(sum(rows) / len(rows), 2) if rows else None,
+        "avg_pnl": f"{(total / len(rows)):.2f}" if rows else None,
         "profit_factor": round(sum(wins) / gross_loss, 4) if gross_loss > 0 else None,
     }
 

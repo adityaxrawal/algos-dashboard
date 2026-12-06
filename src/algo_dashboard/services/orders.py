@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
+
+_IST = ZoneInfo("Asia/Kolkata")
+
+
+def _ist_bounds(date_from: str | None, date_to: str | None) -> tuple[str | None, str | None]:
+    lo = datetime.combine(date.fromisoformat(date_from), datetime.min.time(), tzinfo=_IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if date_from else None
+    hi = datetime.combine(date.fromisoformat(date_to) + timedelta(days=1), datetime.min.time(), tzinfo=_IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if date_to else None
+    return lo, hi
 
 from ..errors import AppError
 
@@ -54,12 +63,13 @@ def list_orders(
     if reason:
         where.append("o.reject_reason LIKE ?")
         args.append(f"%{reason}%")
-    if date_from:
-        where.append("substr(o.created_at, 1, 10) >= ?")
-        args.append(date_from)
-    if date_to:
-        where.append("substr(o.created_at, 1, 10) <= ?")
-        args.append(date_to)
+    lo_utc, hi_utc = _ist_bounds(date_from, date_to)
+    if lo_utc:
+        where.append("o.created_at >= ?")
+        args.append(lo_utc)
+    if hi_utc:
+        where.append("o.created_at < ?")
+        args.append(hi_utc)
     if after:
         where.append("(o.created_at < ? OR (o.created_at = ? AND o.order_uid < ?))")
         args += [after[0], after[0], after[1]]
@@ -77,12 +87,13 @@ def count_orders(db, *, mode=None, status=None, deployment_id=None, date_from=No
         if val:
             where.append(f"{col} = ?")
             args.append(val)
-    if date_from:
-        where.append("substr(o.created_at, 1, 10) >= ?")
-        args.append(date_from)
-    if date_to:
-        where.append("substr(o.created_at, 1, 10) <= ?")
-        args.append(date_to)
+    lo_utc, hi_utc = _ist_bounds(date_from, date_to)
+    if lo_utc:
+        where.append("o.created_at >= ?")
+        args.append(lo_utc)
+    if hi_utc:
+        where.append("o.created_at < ?")
+        args.append(hi_utc)
     sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(o.state = 'rejected'), 0) AS rej FROM orders o "
            "LEFT JOIN deployments d ON d.deployment_id = o.run_id" + (" WHERE " + " AND ".join(where) if where else ""))
     with db.connection() as conn:

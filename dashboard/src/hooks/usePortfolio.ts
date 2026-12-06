@@ -14,7 +14,7 @@ export function usePortfolio() {
   const deps = depsQ.data?.items ?? [];
   const active = useMemo(() => deps.filter((d) => isActiveState(d.state)), [deps]);
   const pnlQs = useQueries({
-    queries: active.map((d) => ({ queryKey: depKeys.pnl(d.deployment_id), queryFn: () => v1.deploymentPnl(d.deployment_id), refetchInterval: 20_000 })),
+    queries: active.map((d) => ({ queryKey: depKeys.pnl(d.deployment_id), queryFn: () => v1.deploymentPnl(d.deployment_id, { series: false }), refetchInterval: 20_000 })),
   });
   const posQs = useQueries({
     queries: active.map((d) => ({ queryKey: depKeys.positions(d.deployment_id), queryFn: () => v1.deploymentPositions(d.deployment_id), refetchInterval: 20_000 })),

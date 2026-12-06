@@ -2,17 +2,18 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { v1, type DeploymentV1, type DriftSide } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
+import { fmtDec } from "../../utils/decimal";
 
 const n = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
 const COLOR = { info: "var(--text-muted, #888)", warn: "#f5a524", bad: "var(--neg, #e5484d)" } as const;
 
-const ROWS: { label: string; get: (s: DriftSide) => number | null; d?: number }[] = [
-  { label: "TRADES", get: (s) => s.n_trades, d: 0 },
-  { label: "TRADES / DAY", get: (s) => s.trades_per_day },
-  { label: "WIN RATE %", get: (s) => s.win_rate_pct, d: 1 },
-  { label: "AVG NET P&L ₹", get: (s) => s.avg_net_pnl },
-  { label: "AVG CHARGES ₹", get: (s) => s.avg_cost },
-  { label: "AVG SLIPPAGE bps", get: (s) => s.avg_slippage_bps },
+const ROWS: { label: string; fmt: (s: DriftSide) => string }[] = [
+  { label: "TRADES", fmt: (s) => n(s.n_trades, 0) },
+  { label: "TRADES / DAY", fmt: (s) => n(s.trades_per_day) },
+  { label: "WIN RATE %", fmt: (s) => n(s.win_rate_pct, 1) },
+  { label: "AVG NET P&L ₹", fmt: (s) => fmtDec(s.avg_net_pnl, { dp: 2 }) },
+  { label: "AVG CHARGES ₹", fmt: (s) => fmtDec(s.avg_cost, { dp: 2 }) },
+  { label: "AVG SLIPPAGE bps", fmt: (s) => n(s.avg_slippage_bps) },
 ];
 
 /** Does this deployment execute like the backtest assumed? Picks a finished run of the same strategy to compare. */
@@ -54,8 +55,8 @@ export function DriftTab({ dep }: { dep: DeploymentV1 }) {
               {ROWS.map((row) => (
                 <tr key={row.label}>
                   <td className="mono">{row.label}</td>
-                  <td className="mono r">{n(row.get(r.live!), row.d ?? 2)}</td>
-                  <td className="mono r">{n(row.get(r.backtest!), row.d ?? 2)}</td>
+                  <td className="mono r">{row.fmt(r.live!)}</td>
+                  <td className="mono r">{row.fmt(r.backtest!)}</td>
                 </tr>
               ))}
             </tbody>

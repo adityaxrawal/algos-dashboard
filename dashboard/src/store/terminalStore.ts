@@ -43,6 +43,8 @@ export function keepIfSame<T>(prev: T, next: T): T {
 
 interface TerminalStore {
   workspace: WorkspaceId;
+  deployDraft: { strategy_id: string; params: Record<string, unknown>; source_run_id?: string; config_hash?: string } | null;
+  setDeployDraft: (draft: { strategy_id: string; params: Record<string, unknown>; source_run_id?: string; config_hash?: string } | null) => void;
   commandOpen: boolean;
   helpOpen: boolean;
   density: Density;
@@ -93,6 +95,8 @@ interface TerminalStore {
 export const useTerminalStore = create<TerminalStore>((set, get) => ({
   workspace: workspaceFromSearch(typeof window === "undefined" ? "" : window.location.search) ?? "MONITOR",
   focusDeploymentId: null,
+  deployDraft: null,
+  setDeployDraft: (deployDraft) => set({ deployDraft }),
   commandOpen: false,
   helpOpen: false,
   density: loadDensity(),

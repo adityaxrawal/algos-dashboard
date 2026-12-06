@@ -3,13 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/client";
 import { TypedConfirm } from "../../components/terminal/TypedConfirm";
 import { useTerminalStore } from "../../store/terminalStore";
-import { v1, type DeploymentV1 } from "../../api/v1";
+import { v1, type DeploymentV1, type PnlResp } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { depKeys } from "../../hooks/useDeploymentStream";
 import { EquityChart } from "../backtest/EquityChart";
 import { DriftTab } from "./DriftTab";
+import { StructuresPanel } from "./StructuresPanel";
 import { HCell, HGrid, Panel } from "../../components/ui";
 import { Loading } from "../../components/ui/States";
+import { decSign, fmtDec } from "../../utils/decimal";
+import { isStaleLtp } from "../../utils/structures";
 
 const pnlClass = (s: string | null | undefined) => (Number(s) > 0 ? "pos" : Number(s) < 0 ? "neg" : "");
 
@@ -26,6 +29,7 @@ export function DeploymentDetail({ dep }: { dep: DeploymentV1 }) {
         <HCell span={4}><Panel title="OVERVIEW"><div className="u-ov-auto u-maxh-320px"><Overview dep={dep} /></div></Panel></HCell>
         <HCell span={5}><Panel title="POSITIONS"><div className="u-ov-auto u-maxh-320px"><Positions id={id} flattenable={active} /></div></Panel></HCell>
         <HCell span={7}><Panel title="ORDERS"><div className="u-ov-auto u-maxh-320px"><Orders id={id} /></div></Panel></HCell>
+        <HCell span={12}><Panel title="STRUCTURES"><StructuresPanel dep={dep} flattenable={active} /></Panel></HCell>
         <HCell span={6}><Panel title="DRIFT"><div className="u-ov-auto u-maxh-320px"><DriftTab dep={dep} /></div></Panel></HCell>
         <HCell span={6}><Panel title="LOGS"><div className="u-ov-auto u-maxh-320px"><Logs id={id} /></div></Panel></HCell>
       </HGrid>
@@ -81,16 +85,26 @@ function Positions({ id, flattenable }: { id: string; flattenable: boolean }) {
         </TypedConfirm>
       )}
       <table className="term-table">
-        <thead><tr><th>SYMBOL</th><th>PRODUCT</th><th>QTY</th><th>AVG</th><th>UPDATED</th><th /></tr></thead>
+        <thead><tr><th>SYMBOL</th><th>PRODUCT</th><th>QTY</th><th>AVG</th><th>LTP</th><th>MTM</th><th>EXPOSURE</th><th /></tr></thead>
         <tbody>
-          {q.data.items.map((p) => (
-            <tr key={p.symbol}>
-              <td className="mono">{p.symbol}</td><td className="mono">{p.product}</td>
-              <td className="mono r">{p.qty}</td><td className="mono r">{p.avg_price}</td>
-              <td className="mono muted">{p.updated_at}</td>
-              <td>{flattenable && <button className="btn btn-xs btn-neg" onClick={() => setTarget(p.symbol)}>FLATTEN</button>}</td>
-            </tr>
-          ))}
+          {q.data.items.map((p) => {
+            const stale = isStaleLtp(p.ltp_ts);
+            const unSign = decSign(p.unrealized) ?? 0;
+            return (
+              <tr key={p.symbol}>
+                <td className="mono">{p.symbol}{p.leg_group_id && <span className="muted"> [{p.leg_group_id}]</span>}</td>
+                <td className="mono">{p.product}</td>
+                <td className="mono r">{p.qty}</td>
+                <td className="mono r">{p.avg_price}</td>
+                <td className={`mono r ${stale ? "amber" : ""}`} title={p.ltp_ts ? `LTP @ ${p.ltp_ts}${stale ? " (stale > 60s)" : ""}` : "no live quote"}>
+                  {p.ltp ?? "—"}
+                </td>
+                <td className={`mono r ${unSign > 0 ? "pos" : unSign < 0 ? "neg" : ""}`}>{fmtDec(p.unrealized, { sign: true })}</td>
+                <td className="mono r">{fmtDec(p.notional ?? p.avg_price)}</td>
+                <td>{flattenable && <button className="btn btn-xs btn-neg" onClick={() => setTarget(p.symbol)}>FLATTEN</button>}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </>
@@ -141,7 +155,18 @@ function Orders({ id }: { id: string }) {
 }
 
 function Pnl({ id, live }: { id: string; live: boolean }) {
-  const q = useQuery({ queryKey: depKeys.pnl(id), queryFn: () => v1.deploymentPnl(id), refetchInterval: live ? 20_000 : false });
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: [...depKeys.pnl(id), "full"],
+    queryFn: async () => {
+      const prev = qc.getQueryData<PnlResp>([...depKeys.pnl(id), "full"]);
+      const lastTs = prev?.series.length ? prev.series[prev.series.length - 1].ts : undefined;
+      const res = await v1.deploymentPnl(id, lastTs ? { since: lastTs } : {});
+      if (!prev || !lastTs) return res;
+      return { ...res, series: res.series.length ? [...prev.series, ...res.series] : prev.series };
+    },
+    refetchInterval: live ? 20_000 : false,
+  });
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorCard err={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;

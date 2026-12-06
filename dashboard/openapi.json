@@ -4183,6 +4183,16 @@
               ],
               "title": "Since"
             }
+          },
+          {
+            "in": "query",
+            "name": "series",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Series",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -4438,6 +4448,99 @@
           }
         },
         "summary": "Stop Deployment"
+      }
+    },
+    "/api/v1/deployments/{deployment_id}/structures": {
+      "get": {
+        "description": "PAR-6 — grouped F&O leg structures with payoff, max loss, breakevens, and Greeks.",
+        "operationId": "deployment_structures_api_v1_deployments__deployment_id__structures_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Deployment Structures Api V1 Deployments  Deployment Id  Structures Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deployment Structures"
+      }
+    },
+    "/api/v1/deployments/{deployment_id}/structures/{group_id}/flatten": {
+      "post": {
+        "description": "PAR-6 — flatten all legs of an F&O structure.",
+        "operationId": "flatten_structure_api_v1_deployments__deployment_id__structures__group_id__flatten_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Flatten Structure Api V1 Deployments  Deployment Id  Structures  Group Id  Flatten Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flatten Structure"
       }
     },
     "/api/v1/fno/checks": {

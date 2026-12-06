@@ -38,12 +38,14 @@ def side_metrics(trades: pd.DataFrame, fills: pd.DataFrame) -> dict[str, Any]:
         "trading_days": 0, "trades_per_day": None, "avg_slippage_bps": None, "n_fills": len(fills),
     }
     if n:
+        from decimal import Decimal
+
         days = int(_days(trades["exit_ts"]).nunique())
         out.update(
             win_rate_pct=float((trades["net_pnl"] > 0).mean() * 100),
-            avg_net_pnl=float(trades["net_pnl"].mean()),
-            avg_gross_pnl=float(trades["gross_pnl"].mean()),
-            avg_cost=float(trades["costs"].mean()),
+            avg_net_pnl=f"{Decimal(str(float(trades['net_pnl'].mean()))):.2f}",
+            avg_gross_pnl=f"{Decimal(str(float(trades['gross_pnl'].mean()))):.2f}",
+            avg_cost=f"{Decimal(str(float(trades['costs'].mean()))):.2f}",
             trading_days=days,
             trades_per_day=float(n / days) if days else None,
         )
@@ -71,8 +73,10 @@ def compare_sides(live: dict[str, Any], base: dict[str, Any]) -> list[dict[str, 
         elif diff >= SLIPPAGE_WARN_BPS and ratio >= SLIPPAGE_WARN_RATIO:
             flags.append({"id": "slippage", "level": "warn", "text": f"Slippage {ls:.1f} bps vs {bs:.1f} bps modelled — raise the backtest's slippage/spread."})
 
-    if live["avg_cost"] and base["avg_cost"] and live["avg_cost"] > COST_WARN_RATIO * base["avg_cost"]:
-        flags.append({"id": "costs", "level": "warn", "text": f"Average charges per trade ₹{live['avg_cost']:.2f} vs ₹{base['avg_cost']:.2f} in the backtest — check the cost model against a contract note."})
+    lac = float(live["avg_cost"]) if live["avg_cost"] is not None else None
+    bac = float(base["avg_cost"]) if base["avg_cost"] is not None else None
+    if lac and bac and lac > COST_WARN_RATIO * bac:
+        flags.append({"id": "costs", "level": "warn", "text": f"Average charges per trade ₹{lac:.2f} vs ₹{bac:.2f} in the backtest — check the cost model against a contract note."})
 
     if base["n_trades"]:
         ratio = live["n_trades"] / base["n_trades"]
@@ -84,7 +88,8 @@ def compare_sides(live: dict[str, Any], base: dict[str, Any]) -> list[dict[str, 
     if live["win_rate_pct"] is not None and base["win_rate_pct"] is not None and live["win_rate_pct"] - base["win_rate_pct"] <= -WIN_RATE_DROP_PP:
         flags.append({"id": "win_rate", "level": "warn", "text": f"Win rate {live['win_rate_pct']:.0f}% vs {base['win_rate_pct']:.0f}% in the backtest."})
 
-    le, be = live["avg_net_pnl"], base["avg_net_pnl"]
+    le = float(live["avg_net_pnl"]) if live["avg_net_pnl"] is not None else None
+    be = float(base["avg_net_pnl"]) if base["avg_net_pnl"] is not None else None
     if le is not None and be is not None and be > 0:
         if le < 0:
             flags.append({"id": "expectancy", "level": "bad", "text": f"Average trade is ₹{le:.2f} (a loss) where the backtest expected ₹{be:.2f}."})

@@ -296,16 +296,25 @@ class PaperWorker:
         if loop is None:
             return {}
         with loop._state_lock:
+            from datetime import datetime, timezone
+
             prices = dict(loop.prices)
             margins = {s: i.margin_pct for s, i in loop.instruments.items()}
-            positions = [
-                {
-                    "symbol": sym, "security_id": loop.instruments[sym].security_id if sym in loop.instruments else "",
+            now_iso = datetime.now(timezone.utc).isoformat()
+            positions = []
+            for sym, p in loop.portfolio.positions.items():
+                if not p.is_open:
+                    continue
+                inst = loop.instruments.get(sym)
+                und = getattr(inst, "underlying", None) if inst else None
+                positions.append({
+                    "symbol": sym, "security_id": inst.security_id if inst else "",
                     "product": p.product.value, "qty": int(p.quantity), "avg_price": float(p.avg_price),
                     "opened_at": str(p.opened_at) if p.opened_at is not None else None,
-                }
-                for sym, p in loop.portfolio.positions.items() if p.is_open
-            ]
+                    "ltp": float(prices[sym]) if sym in prices else None,
+                    "ltp_ts": now_iso if sym in prices else None,
+                    "spot": float(prices[und]) if und and und in prices else None,
+                })
             unrealized = sum(p.unrealized(prices[sym]) for sym, p in loop.portfolio.positions.items() if p.is_open and sym in prices)
             equity = loop.portfolio.equity(prices, margins)
         return {"equity": float(equity), "unrealized": float(unrealized), "positions": positions}

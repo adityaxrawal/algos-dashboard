@@ -2,6 +2,7 @@ import { holdoutMax } from "../utils/researchNotice";
 import { usePreregBinding, useTrialPreview } from "../hooks/useResearchPreview";
 import { ResearchNotice } from "./backtest/ResearchNotice";
 import { resolveParams } from "../utils/cloneParams";
+import { decSign, fmtDec } from "../utils/decimal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../api/client";
@@ -47,10 +48,11 @@ const pnlClass = (n: number) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
 const ACTIVE = new Set(["queued", "running"]);
 
 function Segment({ title, s }: { title: string; s: SegmentStats }) {
+  const sg = decSign(s.net_pnl) ?? 0;
   return (
     <div className="kpi-box">
       <div className="kpi-label">{title}</div>
-      <div className={`kpi-val ${pnlClass(s.net_pnl)}`}>{s.net_pnl.toFixed(2)}</div>
+      <div className={`kpi-val ${sg > 0 ? "pos" : sg < 0 ? "neg" : ""}`}>{fmtDec(s.net_pnl, { dp: 2 })}</div>
       <div className="kpi-sub">
         {s.trades} trades · win {s.win_rate === null ? "—" : `${(s.win_rate * 100).toFixed(1)}%`} · PF {fmt(s.profit_factor)}
       </div>
@@ -114,12 +116,29 @@ function Results({ runId }: { runId: string }) {
   const m = metricsQ.data;
   return (
     <div className="stack">
-      <div className="mono muted fs-micro">
-        {runId} · cfg {d.config_hash?.slice(0, 10)} · code {d.code_git_hash?.slice(0, 8)} · data {d.data_version_hash?.slice(0, 10)}
-        {" · "}
+      <div className="mono muted fs-micro u-d-flex u-ai-center u-gap-8px u-fw-wrap">
+        <span>
+          {runId} · cfg {d.config_hash?.slice(0, 10)} · code {d.code_git_hash?.slice(0, 8)} · data {d.data_version_hash?.slice(0, 10)}
+        </span>
         {(["trades", "equity", "metrics"] as const).map((w) => (
           <a key={w} href={v1.backtestExportUrl(runId, w)} className="u-mr-8px">CSV:{w}</a>
         ))}
+        <button
+          type="button"
+          className="btn btn-xs btn-amber"
+          data-testid="deploy-from-run"
+          onClick={() => {
+            useTerminalStore.getState().setDeployDraft({
+              strategy_id: String(d.config.strategy ?? ""),
+              params: (d.config.params as Record<string, unknown>) ?? {},
+              source_run_id: runId,
+              config_hash: d.config_hash ?? undefined,
+            });
+            useTerminalStore.getState().setWorkspace("F1_FLEET");
+          }}
+        >
+          DEPLOY THIS CONFIG
+        </button>
       </div>
       {(d.warnings ?? []).length > 0 && (
         <div data-testid="run-warnings" className="u-bl-3px-solid-f5a524 u-pl-8px">
