@@ -36,7 +36,9 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
   const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
   const [allowOvernight, setAllowOvernight] = useState(false);
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
+  const [universeName, setUniverseName] = useState("");
   const [q, setQ] = useState("");
+  const universesQ = useQuery({ queryKey: ["v1", "universes"], queryFn: v1.universes });
 
   useEffect(() => {
     if (deployDraft) {
@@ -79,8 +81,8 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
 
   const formError = !strategyId
     ? "Select a strategy"
-    : picked.length === 0
-      ? "Pick at least one instrument"
+    : picked.length === 0 && !universeName
+      ? "Pick at least one instrument (or select a universe)"
       : !(Number(capital) > 0)
         ? "Capital must be > 0"
         : (sizingError(sizing) ?? fnoDeployError(fno, picked.map((p) => p.symbol)));
@@ -94,7 +96,7 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
         strategy_id: strategyId,
         mode,
         params,
-        instrument_ids: picked.map((p) => p.instrument_id),
+        ...(picked.length ? { instrument_ids: picked.map((p) => p.instrument_id) } : { universe: universeName }),
         capital,
         risk: riskNum,
         sizing: toPayload(sizing),
@@ -163,6 +165,12 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             </label>
             <label className="u-d-flex u-fd-column u-gap-3px u-gc-span-2">{lbl("INSTRUMENTS (search ≥ 2 chars)")}
               <input className="input" value={q} placeholder="RELIANCE" onChange={(e) => setQ(e.target.value)} />
+            </label>
+            <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OR UNIVERSE (today's members)")}
+              <select className="select" value={universeName} onChange={(e) => setUniverseName(e.target.value)}>
+                <option value="">— pick instruments above —</option>
+                {(universesQ.data?.items ?? []).map((u) => <option key={u.name} value={u.name}>{u.name} ({u.n_symbols})</option>)}
+              </select>
             </label>
           </div>
           {searchQ.data && searchQ.data.items.length > 0 && (

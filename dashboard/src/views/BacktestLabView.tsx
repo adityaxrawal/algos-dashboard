@@ -85,6 +85,11 @@ function Bars({ title, data }: { title: string; data: Record<string, number> }) 
   );
 }
 
+const DEFAULT_TRADE_COLS = [
+  "entry_ts", "exit_ts", "symbol", "side", "qty",
+  "entry_price", "exit_price", "gross_pnl", "costs", "net_pnl", "exit_reason",
+];
+
 function Results({ runId }: { runId: string }) {
   const detailQ = useQuery({
     queryKey: ["v1", "bt", runId],
@@ -96,9 +101,16 @@ function Results({ runId }: { runId: string }) {
   useEffect(() => {
     if (done) void qc.invalidateQueries({ queryKey: ["v1", "backtests"] }); // finished run → show it in history now
   }, [done, qc]);
+  const [tradeCursorStack, setTradeCursorStack] = useState<(string | undefined)[]>([undefined]);
+  const [showAllCols, setShowAllCols] = useState(false);
+  const curTradeCursor = tradeCursorStack[tradeCursorStack.length - 1];
   const metricsQ = useQuery({ queryKey: ["v1", "bt", runId, "m"], queryFn: () => v1.backtestMetrics(runId), enabled: done });
   const equityQ = useQuery({ queryKey: ["v1", "bt", runId, "e"], queryFn: () => v1.backtestEquity(runId), enabled: done });
-  const tradesQ = useQuery({ queryKey: ["v1", "bt", runId, "t"], queryFn: () => v1.backtestTrades(runId), enabled: done });
+  const tradesQ = useQuery({
+    queryKey: ["v1", "bt", runId, "t", curTradeCursor ?? ""],
+    queryFn: () => v1.backtestTrades(runId, { limit: 50, cursor: curTradeCursor }),
+    enabled: done,
+  });
 
   if (detailQ.isPending) return <Loading />;
   if (detailQ.isError) return <ErrorCard err={detailQ.error} onRetry={() => void detailQ.refetch()} />;
@@ -112,7 +124,9 @@ function Results({ runId }: { runId: string }) {
     );
   }
   const trades = tradesQ.data?.items ?? [];
-  const tradeCols = trades.length ? Object.keys(trades[0]).slice(0, 9) : [];
+  const allKeys = trades.length ? Object.keys(trades[0]) : [];
+  const defaultCols = DEFAULT_TRADE_COLS.filter((c) => allKeys.includes(c));
+  const tradeCols = showAllCols ? allKeys : (defaultCols.length ? defaultCols : allKeys.slice(0, 9));
   const m = metricsQ.data;
   return (
     <div className="stack">
@@ -183,15 +197,43 @@ function Results({ runId }: { runId: string }) {
       <MonteCarloPanel runId={runId} />
       {trades.length === 0 && tradesQ.data && <div className="mono muted">NO TRADES.</div>}
       {trades.length > 0 && (
-        <div className="u-ov-auto u-maxh-280px">
-          <table className="term-table">
-            <thead><tr>{tradeCols.map((c) => <th key={c}>{c.toUpperCase()}</th>)}</tr></thead>
-            <tbody>
-              {trades.map((t, i) => (
-                <tr key={i}>{tradeCols.map((c) => <td key={c} className="mono">{fmt(t[c])}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="stack">
+          <div className="u-d-flex u-ai-center u-jc-space-between u-gap-8px">
+            <button type="button" className="btn btn-xs" onClick={() => setShowAllCols((v) => !v)}>
+              {showAllCols ? "DEFAULT COLUMNS" : `ALL COLUMNS (${allKeys.length})`}
+            </button>
+            <div className="u-d-flex u-gap-6px">
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={tradeCursorStack.length <= 1}
+                onClick={() => setTradeCursorStack((s) => s.slice(0, -1))}
+              >
+                PREV
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={!tradesQ.data?.has_more || !tradesQ.data?.next_cursor}
+                onClick={() => {
+                  const nxt = tradesQ.data?.next_cursor;
+                  if (nxt) setTradeCursorStack((s) => [...s, nxt]);
+                }}
+              >
+                NEXT
+              </button>
+            </div>
+          </div>
+          <div className="u-ov-auto u-maxh-280px">
+            <table className="term-table">
+              <thead><tr>{tradeCols.map((c) => <th key={c}>{c.toUpperCase()}</th>)}</tr></thead>
+              <tbody>
+                {trades.map((t, i) => (
+                  <tr key={i}>{tradeCols.map((c) => <td key={c} className="mono">{fmt(t[c])}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -240,6 +282,10 @@ export function BacktestLabView() {
   const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
   const [fill, setFill] = useState<FillForm>(DEFAULT_FILL);
   const [universe, setUniverse] = useState<UniverseForm>(DEFAULT_UNIVERSE);
+  const [symbolMode, setSymbolMode] = useState<"typed" | "universe">("typed");
+  const [histFilter, setHistFilter] = useState<{ strategy: string; status: string; from: string; to: string }>({ strategy: "", status: "", from: "", to: "" });
+  const [histExtra, setHistExtra] = useState<BacktestRunRow[]>([]);
+  const [histCursor, setHistCursor] = useState<string | null>(null);
   const [adjustVolume, setAdjustVolume] = useState(true);
   const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
   const [params, setParams] = useState<Record<string, unknown>>({});
@@ -292,10 +338,22 @@ export function BacktestLabView() {
   }, [presetsQ.data]);
 
   const historyQ = useQuery({
-    queryKey: ["v1", "backtests"],
-    queryFn: () => v1.backtests({ limit: 20 }),
+    queryKey: ["v1", "backtests", histFilter],
+    queryFn: () =>
+      v1.backtests({
+        strategy: histFilter.strategy || undefined,
+        status: histFilter.status || undefined,
+        from: histFilter.from || undefined,
+        to: histFilter.to || undefined,
+        limit: 20,
+      }),
     refetchInterval: (q) => (q.state.data?.items.some((r) => ACTIVE.has(r.status)) ? 2_000 : 10_000),
   });
+  useEffect(() => {
+    setHistExtra([]);
+    setHistCursor(historyQ.data?.has_more ? historyQ.data.next_cursor : null);
+  }, [historyQ.data]);
+  const historyItems = useMemo(() => [...(historyQ.data?.items ?? []), ...histExtra], [historyQ.data, histExtra]);
 
   const symbolList = useMemo(
     () => symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean),
@@ -304,21 +362,23 @@ export function BacktestLabView() {
 
   const formError = useMemo(() => {
     if (!strategyId) return "Select a strategy";
-    if (symbolList.length === 0 && !fno.enabled) return "Enter at least one symbol (or enable F&O)";
+    if (symbolList.length === 0 && !fno.enabled && !(symbolMode === "universe" && universe.name)) {
+      return "Enter at least one symbol (or select all members of a universe / enable F&O)";
+    }
     if (!from || !to) return "Choose a date range";
     if (from > to) return "'from' must be on/before 'to'";
     if (oosSplit && !(oosSplit > from && oosSplit <= to)) return "OOS split must be after 'from' and on/before 'to'";
     if (!(Number(capital) > 0)) return "Capital must be > 0";
     if (!(Number(slippage) >= 0 && Number(slippage) <= 1000)) return "Slippage must be 0–1000 bps";
     return sizingError(sizing) ?? fillError(fill) ?? universeError(universe) ?? fnoError(fno, timeframe);
-  }, [strategyId, symbolList, from, to, oosSplit, capital, slippage, sizing, fill, universe, fno, timeframe]);
+  }, [strategyId, symbolList, symbolMode, from, to, oosSplit, capital, slippage, sizing, fill, universe, fno, timeframe]);
 
   const buildBody = (): BacktestBody => {
       const riskNum: Record<string, number> = {};
       for (const [k, v] of Object.entries(risk)) if (v !== "") riskNum[k] = Number(v);
       const body: BacktestBody = {
         strategy_id: strategyId,
-        symbols: symbolList.map((symbol) => ({ symbol, segment: "NSE_EQ", instrument: "EQUITY" })),
+        symbols: symbolMode === "universe" && universe.name ? [] : symbolList.map((symbol) => ({ symbol })),
         timeframe,
         from,
         to,
@@ -428,8 +488,20 @@ export function BacktestLabView() {
                   {presetsQ.data?.items.map((x) => <option key={x.preset_id} value={x.preset_id}>{x.name}</option>)}
                 </select>
               </label>
-              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOLS (NSE EQUITY, comma-separated)")}
-                <input className="input" value={symbols} placeholder="RELIANCE, TCS" onChange={(e) => setSymbols(e.target.value)} />
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOLS (comma-separated; segment auto-resolved)")}
+                <input
+                  className="input"
+                  value={symbols}
+                  disabled={symbolMode === "universe" && Boolean(universe.name)}
+                  placeholder={symbolMode === "universe" && universe.name ? `All members of ${universe.name}` : "RELIANCE, NIFTY, TCS"}
+                  onChange={(e) => setSymbols(e.target.value)}
+                />
+              </label>
+              <label className="u-d-flex u-fd-column u-gap-3px">{lbl("SYMBOL SOURCE")}
+                <select className="select" value={symbolMode} onChange={(e) => setSymbolMode(e.target.value as "typed" | "universe")}>
+                  <option value="typed">Typed symbols</option>
+                  <option value="universe">All members of universe</option>
+                </select>
               </label>
               <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TIMEFRAME")}
                 <select className="select" value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>
@@ -499,17 +571,39 @@ export function BacktestLabView() {
           <span>RUN HISTORY</span>
           <span className="muted mono fs-micro">select 2–6 to compare</span>
         </div>
-        <div className="panel-body u-ov-auto">
+        <div className="panel-body stack u-ov-auto">
+          <div className="u-d-flex u-gap-6px u-fw-wrap u-ai-center">
+            <select
+              className="select"
+              value={histFilter.strategy}
+              onChange={(e) => setHistFilter((f) => ({ ...f, strategy: e.target.value }))}
+            >
+              <option value="">All strategies</option>
+              {strategies.map((s) => <option key={s.strategy_id} value={s.strategy_id}>{s.strategy_id}</option>)}
+            </select>
+            <select
+              className="select"
+              value={histFilter.status}
+              onChange={(e) => setHistFilter((f) => ({ ...f, status: e.target.value }))}
+            >
+              <option value="">All statuses</option>
+              <option value="completed">completed</option>
+              <option value="running">running</option>
+              <option value="failed">failed</option>
+            </select>
+            <input className="input" type="date" value={histFilter.from} onChange={(e) => setHistFilter((f) => ({ ...f, from: e.target.value }))} title="Created from" />
+            <input className="input" type="date" value={histFilter.to} onChange={(e) => setHistFilter((f) => ({ ...f, to: e.target.value }))} title="Created to" />
+          </div>
           {historyQ.isPending && <Loading />}
           {historyQ.isError && <ErrorCard err={historyQ.error} onRetry={() => void historyQ.refetch()} />}
-          {historyQ.data && historyQ.data.items.length === 0 && (
-            <div className="mono muted">No runs yet — configure your first backtest.</div>
+          {historyQ.data && historyItems.length === 0 && (
+            <div className="mono muted">No runs match the filters.</div>
           )}
-          {historyQ.data && historyQ.data.items.length > 0 && (
+          {historyItems.length > 0 && (
             <table className="term-table">
               <thead><tr><th /><th>RUN</th><th>STRATEGY</th><th>TF</th><th>RANGE</th><th>STATUS</th><th>RETURN</th><th /></tr></thead>
               <tbody>
-                {historyQ.data.items.map((r) => (
+                {historyItems.map((r) => (
                   <tr key={r.run_id} className={selected === r.run_id ? "active" : ""}>
                     <td>
                       <input
@@ -541,6 +635,26 @@ export function BacktestLabView() {
                 ))}
               </tbody>
             </table>
+          )}
+          {histCursor && (
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={async () => {
+                const page = await v1.backtests({
+                  strategy: histFilter.strategy || undefined,
+                  status: histFilter.status || undefined,
+                  from: histFilter.from || undefined,
+                  to: histFilter.to || undefined,
+                  limit: 20,
+                  cursor: histCursor,
+                });
+                setHistExtra((prev) => [...prev, ...page.items]);
+                setHistCursor(page.has_more ? page.next_cursor : null);
+              }}
+            >
+              LOAD MORE RUNS
+            </button>
           )}
           <ComparePanel ids={compare} />
         </div>

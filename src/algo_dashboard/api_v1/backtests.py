@@ -7,7 +7,7 @@ import uuid
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 
 from ..errors import AppError
 from ..services import analytics as analytics_svc
@@ -39,6 +39,8 @@ def create_backtest(body: BacktestRequest) -> dict[str, Any]:
     params = body.model_dump(by_alias=True)
     config = bt_svc.validate_request(params)
     strategy_registry.require(config["strategy_id"])  # 412 before anything queues
+    bt_svc.resolve_symbols_from_db(config, db(), data_dir())
+    params["symbols"] = config["symbols"]
     guard = ResearchGuard(research_dir())
     plan = guard.plan_backtest(config)
     flags = guard.check(plan)  # 409 HOLDOUT_LOCKED before anything queues (PRC-1)
@@ -64,12 +66,19 @@ def create_backtest(body: BacktestRequest) -> dict[str, Any]:
 
 
 @router.get("/backtests")
-def list_backtests(strategy: str | None = None, limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
+def list_backtests(
+    strategy: str | None = None,
+    status: str | None = None,
+    from_: str | None = Query(default=None, alias="from"),
+    to: str | None = None,
+    limit: int = 50,
+    cursor: str | None = None,
+) -> dict[str, Any]:
     """BT-02 — run history (newest first, keyset cursor)."""
     limit = max(1, min(limit, 200))
     cur = decode_cursor(cursor)
     after = (str(cur["c"]), str(cur["i"])) if cur.get("c") and cur.get("i") else None
-    items, has_more = bt_svc.list_runs(db(), strategy=strategy, limit=limit, after=after)
+    items, has_more = bt_svc.list_runs(db(), strategy=strategy, status=status, date_from=from_, date_to=to, limit=limit, after=after)
     next_cursor = None
     if has_more and items:
         next_cursor = encode_cursor({"c": items[-1]["created_at"], "i": items[-1]["run_id"]})

@@ -4481,6 +4481,9 @@ export interface operations {
         parameters: {
             query?: {
                 strategy?: string | null;
+                status?: string | null;
+                from?: string | null;
+                to?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };

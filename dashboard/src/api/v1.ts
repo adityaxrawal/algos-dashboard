@@ -79,7 +79,7 @@ export interface BacktestRunRow {
 
 export interface BacktestBody {
   strategy_id: string;
-  symbols: { symbol: string; segment: string; instrument: string; security_id?: string }[];
+  symbols: { symbol: string; segment?: string; instrument?: string; security_id?: string }[];
   timeframe: string;
   from: string;
   to: string;
@@ -168,10 +168,14 @@ export interface DeploymentCreateBody {
   strategy_id: string;
   mode: "paper" | "live";
   params: Record<string, unknown>;
-  instrument_ids: string[];
+  instrument_ids?: string[];
+  universe?: string;
   capital: string;
   risk: Record<string, number>;
   sizing?: SizingPayload;
+  fno?: FnoPayload;
+  allow_overnight?: boolean;
+  session?: Record<string, string>;
   source_run_id?: string;
   config_hash?: string;
 }
@@ -661,7 +665,7 @@ export interface CoverageResp {
 }
 
 export interface IngestBody {
-  symbols: { symbol: string; segment: string; instrument: string; security_id?: string }[];
+  symbols: { symbol: string; segment?: string; instrument?: string; security_id?: string }[];
   timeframe: string;
   from: string;
   to: string;
@@ -936,7 +940,7 @@ export const v1 = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  backtests: (params: { strategy?: string; limit?: number; cursor?: string } = {}) =>
+  backtests: (params: { strategy?: string; status?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}) =>
     req<Page<BacktestRunRow>>(`/api/v1/backtests${qs(params)}`),
   backtest: (id: string) => req<BacktestDetail>(`/api/v1/backtests/${encodeURIComponent(id)}`),
   backtestAnalytics: (id: string, window = 63) =>
@@ -986,8 +990,8 @@ export const v1 = {
   backtestMetrics: (id: string) => req<BacktestMetricsResp>(`/api/v1/backtests/${encodeURIComponent(id)}/metrics`),
   backtestEquity: (id: string) =>
     req<Page<{ ts: string; equity: number }>>(`/api/v1/backtests/${encodeURIComponent(id)}/equity?limit=5000`),
-  backtestTrades: (id: string) =>
-    req<Page<Record<string, unknown>>>(`/api/v1/backtests/${encodeURIComponent(id)}/trades?limit=500`),
+  backtestTrades: (id: string, params: { limit?: number; cursor?: string } = {}) =>
+    req<Page<Record<string, unknown>>>(`/api/v1/backtests/${encodeURIComponent(id)}/trades${qs({ limit: 500, ...params })}`),
   compareBacktests: (ids: string[]) =>
     req<{ items: { run_id: string; config: BacktestDetail["config"]; metrics: Record<string, unknown> }[] }>(
       `/api/v1/backtests/compare?ids=${ids.map(encodeURIComponent).join(",")}`,

@@ -173,11 +173,13 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
     timeframe = validate_timeframe(str(body.get("timeframe") or ""))
 
     fno = normalise_fno(body.get("fno"))
+    universe = normalise_universe(body.get("universe"))
+    has_universe = bool(universe and universe.get("name"))
     raw_symbols = body.get("symbols")
-    if raw_symbols in (None, []) and fno:
+    if raw_symbols in (None, []) and (fno or has_universe):
         raw_symbols = []
-    if not isinstance(raw_symbols, list) or (not raw_symbols and not fno):
-        raise AppError("symbols must be a non-empty list (or provide an fno block)", error_code="INVALID_PARAMS", http_status=400)
+    if not isinstance(raw_symbols, list) or (not raw_symbols and not fno and not has_universe):
+        raise AppError("symbols must be a non-empty list (or provide an fno or universe block)", error_code="INVALID_PARAMS", http_status=400)
     if enforce_limits and len(raw_symbols) > MAX_SYMBOLS:
         raise AppError(f"at most {MAX_SYMBOLS} symbols per run", error_code="INVALID_PARAMS", http_status=400)
     symbols: list[dict[str, str]] = []
@@ -197,7 +199,7 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
                 "security_id": str(item.get("security_id") or ""),
             }
         )
-    if not symbols and not fno:
+    if not symbols and not fno and not has_universe:
         raise AppError("no valid symbols", error_code="INVALID_PARAMS", http_status=400)
 
     from_d = _parse_date(body.get("from"), "from")
@@ -287,7 +289,6 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
     except FillModelError as exc:
         raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "fill_model"}) from exc
 
-    universe = normalise_universe(body.get("universe"))
     if fno:
         if fno["options"] and fno["futures"]:
             raise _fno_bad("run options and futures separately: expired options are intraday, expired futures are daily only")
@@ -746,10 +747,38 @@ def load_manifest(data_dir: Path, run_id: str) -> dict[str, Any]:
         raise AppError(f"Unreadable manifest for {run_id!r}", error_code="INTERNAL_ERROR", http_status=500) from exc
 
 
+def resolve_symbols_from_db(req: dict[str, Any], db, data_dir: Path) -> None:
+    """Expand universe members when `symbols` is empty (PAR-1) and resolve segments from `instruments` (PAR-2)."""
+    from .universes import load_point_in_time
+
+    if not req["symbols"] and req.get("universe") and req["universe"].get("name"):
+        base = load_point_in_time(data_dir, req["universe"]["name"])
+        members = sorted(base.members_over(date.fromisoformat(req["from"]), date.fromisoformat(req["to"])))
+        req["symbols"] = [{"symbol": s, "segment": "NSE_EQ", "instrument": "EQUITY", "security_id": ""} for s in members]
+
+    if not req["symbols"]:
+        return
+
+    with db.connection() as conn:
+        for item in req["symbols"]:
+            row = conn.execute(
+                "SELECT segment, instrument_type, security_id FROM instruments WHERE symbol = ? ORDER BY instrument_id LIMIT 1",
+                (item["symbol"],),
+            ).fetchone()
+            if row:
+                item["segment"] = str(row["segment"] or item["segment"] or "NSE_EQ").upper()
+                item["instrument"] = str(row["instrument_type"] or item["instrument"] or "EQUITY").upper()
+                if not item.get("security_id"):
+                    item["security_id"] = str(row["security_id"] or "")
+
+
 def list_runs(
     db,
     *,
     strategy: str | None = None,
+    status: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     limit: int = 50,
     after: tuple[str, str] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
@@ -758,6 +787,15 @@ def list_runs(
     if strategy:
         where.append("strategy = ?")
         args.append(strategy)
+    if status:
+        where.append("status = ?")
+        args.append(status)
+    if date_from:
+        where.append("substr(created_at, 1, 10) >= ?")
+        args.append(date_from)
+    if date_to:
+        where.append("substr(created_at, 1, 10) <= ?")
+        args.append(date_to)
     if after is not None:
         where.append("(created_at < ? OR (created_at = ? AND run_id < ?))")
         args.extend([after[0], after[0], after[1]])
