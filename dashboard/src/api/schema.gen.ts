@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-export interface paths {
+interface paths {
     "/api/alerts": {
         parameters: {
             query?: never;
@@ -2807,7 +2807,7 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
@@ -3259,2213 +3259,464 @@ export interface components {
     headers: never;
     pathItems: never;
 }
-export type $defs = Record<string, never>;
-export interface operations {
-    get_alerts_api_alerts_get: {
-        parameters: {
-            query?: {
+type $defs = Record<string, never>;
+type NeverParams = {
+    query?: never;
+    header?: never;
+    path?: never;
+    cookie?: never;
+};
+type QueryParams<Q> = {
+    query?: Q;
+    header?: never;
+    path?: never;
+    cookie?: never;
+};
+type RequiredQueryParams<Q> = {
+    query: Q;
+    header?: never;
+    path?: never;
+    cookie?: never;
+};
+type PathParams<P> = {
+    query?: never;
+    header?: never;
+    path: P;
+    cookie?: never;
+};
+type QueryPathParams<Q, P> = {
+    query?: Q;
+    header?: never;
+    path: P;
+    cookie?: never;
+};
+type RequiredQueryPathParams<Q, P> = {
+    query: Q;
+    header?: never;
+    path: P;
+    cookie?: never;
+};
+type JsonBody<B> = {
+    content: {
+        "application/json": B;
+    };
+};
+type JsonResponse<T> = {
+    headers: {
+        [name: string]: unknown;
+    };
+    content: {
+        "application/json": T;
+    };
+};
+type TextResponse<T> = {
+    headers: {
+        [name: string]: unknown;
+    };
+    content: {
+        "text/plain": T;
+    };
+};
+type NoContentResponse = {
+    headers: {
+        [name: string]: unknown;
+    };
+    content?: never;
+};
+type ValidationError422 = JsonResponse<components["schemas"]["HTTPValidationError"]>;
+type Json200<T> = {
+    200: JsonResponse<T>;
+    422: ValidationError422;
+};
+type Json200Only<T> = {
+    200: JsonResponse<T>;
+};
+type Json202<T> = {
+    202: JsonResponse<T>;
+    422: ValidationError422;
+};
+type NoContent204 = {
+    204: NoContentResponse;
+    422: ValidationError422;
+};
+type Op<TResponses, TParams = NeverParams> = {
+    parameters: TParams;
+    requestBody?: never;
+    responses: TResponses;
+};
+type OptBodyOp<TResponses, TBody, TParams = NeverParams> = {
+    parameters: TParams;
+    requestBody?: JsonBody<TBody>;
+    responses: TResponses;
+};
+type ReqBodyOp<TResponses, TBody, TParams = NeverParams> = {
+    parameters: TParams;
+    requestBody: JsonBody<TBody>;
+    responses: TResponses;
+};
+interface operations {
+    get_alerts_api_alerts_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }[]>, QueryParams<{
                 status?: string | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    test_email_alert_api_alerts_test_email_post: OptBodyOp<Json200<{
                         [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    test_email_alert_api_alerts_test_email_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                } | null>;
+    get_audit_api_audit_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_audit_api_audit_get: {
-        parameters: {
-            query?: {
+                    }[]>, QueryParams<{
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    get_events_api_data_events_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_events_api_data_events_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    put_events_api_data_events_put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    put_events_api_data_events_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    data_store_inventory_api_data_store_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    data_store_inventory_api_data_store_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }[]>>;
+    list_deployments_api_deployments_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    }[];
-                };
-            };
-        };
-    };
-    list_deployments_api_deployments_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }[]>>;
+    kill_all_deployments_api_deployments_kill_all_post: Op<Json200Only<{
                         [key: string]: unknown;
-                    }[];
-                };
-            };
-        };
-    };
-    kill_all_deployments_api_deployments_kill_all_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    update_deployment_config_api_deployments__strategy___mode__config_put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    update_deployment_config_api_deployments__strategy___mode__config_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                strategy: string;
-                mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pause_deployment_api_deployments__strategy___mode__pause_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                }, PathParams<{
                 strategy: string;
                 mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    pause_deployment_api_deployments__strategy___mode__pause_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reset_kill_deployment_api_deployments__strategy___mode__reset_kill_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy: string;
                 mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    reset_kill_deployment_api_deployments__strategy___mode__reset_kill_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resume_deployment_api_deployments__strategy___mode__resume_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy: string;
                 mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    resume_deployment_api_deployments__strategy___mode__resume_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    square_off_deployment_api_deployments__strategy___mode__square_off_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy: string;
                 mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    square_off_deployment_api_deployments__strategy___mode__square_off_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_deployment_api_deployments__strategy___mode__start_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy: string;
                 mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+            }>>;
+    start_deployment_api_deployments__strategy___mode__start_post: OptBodyOp<Json200<{
+                        [key: string]: unknown;
+                    }>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stop_deployment_api_deployments__strategy___mode__stop_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                } | null, PathParams<{
                 strategy: string;
                 mode: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    stop_deployment_api_deployments__strategy___mode__stop_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    dhan_account_api_dhan_account_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>, PathParams<{
+                strategy: string;
+                mode: string;
+            }>>;
+    dhan_account_api_dhan_account_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    dhan_status_api_dhan_status_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    dhan_status_api_dhan_status_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    get_events_replay_api_events_get: {
-        parameters: {
-            query?: {
+                    }>>;
+    get_events_replay_api_events_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }[]>, QueryParams<{
                 after_id?: number;
                 run_id?: string | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stream_events_sse_api_events_stream_get: {
-        parameters: {
-            query?: {
+            }>>;
+    stream_events_sse_api_events_stream_get: Op<Json200<unknown>, QueryParams<{
                 after_id?: number;
                 run_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    health_api_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    health_api_health_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    search_instruments_api_instruments_search_get: {
-        parameters: {
-            query?: {
+                    }>>;
+    search_instruments_api_instruments_search_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 q?: string;
                 segment?: string | null;
                 mode?: string;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_jobs_api_jobs_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_jobs_api_jobs_get: {
-        parameters: {
-            query?: {
+                    }[]>, QueryParams<{
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    submit_data_fetch_api_jobs_data_fetch_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_data_fetch_api_jobs_data_fetch_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    submit_instruments_refresh_api_jobs_data_instruments_post: OptBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_instruments_refresh_api_jobs_data_instruments_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    journal_state_api_journal_state_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    journal_state_api_journal_state_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 mode?: string | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    kill_switch_layer2_api_kill_switch_layer2_post: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    kill_switch_layer2_api_kill_switch_layer2_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    kill_switch_layer3_api_kill_switch_layer3_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    kill_switch_layer3_api_kill_switch_layer3_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    get_logs_api_logs_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_logs_api_logs_get: {
-        parameters: {
-            query?: {
+                    }[]>, QueryParams<{
                 worker?: string | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    ops_backup_api_ops_backup_post: OptBodyOp<Json200<{
                         [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ops_backup_api_ops_backup_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                } | null>;
+    ops_preflight_api_ops_preflight_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ops_preflight_api_ops_preflight_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 require_static_ip?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    positions_api_positions_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    positions_api_positions_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 mode?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    reconcile_reports_api_reports_reconcile_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reconcile_reports_api_reports_reconcile_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    get_sanitized_settings_api_settings_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_sanitized_settings_api_settings_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    account_funds_api_v1_account_funds_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    account_funds_api_v1_account_funds_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 refresh?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    account_holdings_api_v1_account_holdings_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    account_holdings_api_v1_account_holdings_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 refresh?: boolean;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    account_orders_api_v1_account_orders_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    account_orders_api_v1_account_orders_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 refresh?: boolean;
                 status?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    account_positions_api_v1_account_positions_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    account_positions_api_v1_account_positions_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 refresh?: boolean;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    account_sync_api_v1_account_sync_post: Op<{
+        202: JsonResponse<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    account_sync_api_v1_account_sync_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>;
+    }>;
+    account_trades_api_v1_account_trades_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    account_trades_api_v1_account_trades_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 refresh?: boolean;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_alerts_api_v1_alerts_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_alerts_api_v1_alerts_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 status?: string | null;
                 severity?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_backtests_api_v1_backtests_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_backtests_api_v1_backtests_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 strategy?: string | null;
                 status?: string | null;
                 from?: string | null;
                 to?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    create_backtest_api_v1_backtests_post: ReqBodyOp<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_backtest_api_v1_backtests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BacktestRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>, components["schemas"]["BacktestRequest"]>;
+    compare_backtests_api_v1_backtests_compare_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    compare_backtests_api_v1_backtests_compare_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 ids: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    get_backtest_api_v1_backtests__run_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_backtest_api_v1_backtests__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    delete_backtest_api_v1_backtests__run_id__delete: Op<NoContent204, PathParams<{
+                run_id: string;
+            }>>;
+    backtest_analytics_api_v1_backtests__run_id__analytics_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_backtest_api_v1_backtests__run_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    backtest_analytics_api_v1_backtests__run_id__analytics_get: {
-        parameters: {
-            query?: {
+                    }>, QueryPathParams<{
                 window?: number;
-            };
-            header?: never;
-            path: {
+            }, {
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    clone_backtest_api_v1_backtests__run_id__clone_post: OptBodyOp<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clone_backtest_api_v1_backtests__run_id__clone_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                } | null, PathParams<{
+                run_id: string;
+            }>>;
+    backtest_equity_api_v1_backtests__run_id__equity_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    backtest_equity_api_v1_backtests__run_id__equity_get: {
-        parameters: {
-            query?: {
+                    }>, QueryPathParams<{
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path: {
+            }, {
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    backtest_export_api_v1_backtests__run_id__export_get: {
-        parameters: {
-            query?: {
+            }>>;
+    backtest_export_api_v1_backtests__run_id__export_get: Op<Json200<unknown>, QueryPathParams<{
                 what?: string;
-            };
-            header?: never;
-            path: {
+            }, {
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    backtest_metrics_api_v1_backtests__run_id__metrics_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    backtest_metrics_api_v1_backtests__run_id__metrics_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    backtest_monte_carlo_api_v1_backtests__run_id__monte_carlo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MonteCarloRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    backtest_monte_carlo_api_v1_backtests__run_id__monte_carlo_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    backtest_trades_api_v1_backtests__run_id__trades_get: {
-        parameters: {
-            query?: {
+                    }>, components["schemas"]["MonteCarloRequest"], PathParams<{
+                run_id: string;
+            }>>;
+    backtest_trades_api_v1_backtests__run_id__trades_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryPathParams<{
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path: {
+            }, {
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    put_credentials_api_v1_broker_credentials_put: ReqBodyOp<NoContent204, components["schemas"]["CredentialsRequest"]>;
+    broker_ip_status_api_v1_broker_ip_status_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_credentials_api_v1_broker_credentials_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CredentialsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    broker_ip_status_api_v1_broker_ip_status_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    get_reconciliation_api_v1_broker_reconciliation_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    get_reconciliation_api_v1_broker_reconciliation_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    acknowledge_reconciliation_api_v1_broker_reconciliation_acknowledge_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    acknowledge_reconciliation_api_v1_broker_reconciliation_acknowledge_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    run_reconciliation_api_v1_broker_reconciliation_run_post: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_reconciliation_api_v1_broker_reconciliation_run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    broker_status_api_v1_broker_status_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    broker_status_api_v1_broker_status_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 refresh?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    token_renew_api_v1_broker_token_renew_post: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    token_renew_api_v1_broker_token_renew_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    events_get_api_v1_data_events_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    events_get_api_v1_data_events_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    events_put_api_v1_data_events_put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    events_put_api_v1_data_events_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    events_parse_api_v1_data_events_parse_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    events_parse_api_v1_data_events_parse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    data_health_get_api_v1_data_health_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    data_health_get_api_v1_data_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    data_health_dataset_api_v1_data_health__dataset__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    data_health_dataset_api_v1_data_health__dataset__get: {
-        parameters: {
-            query?: {
+                    }>, QueryPathParams<{
                 days?: number;
-            };
-            header?: never;
-            path: {
+            }, {
                 dataset: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    nifty500_history_api_v1_data_nifty500_history_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    nifty500_history_api_v1_data_nifty500_history_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 date?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    data_report_api_v1_data_reports__name__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            }>>;
+    data_report_api_v1_data_reports__name__get: Op<{
+        200: TextResponse<string>;
+        422: ValidationError422;
+    }, PathParams<{
                 name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_deployments_api_v1_deployments_get: {
-        parameters: {
-            query?: {
+            }>>;
+    list_deployments_api_v1_deployments_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 mode?: string | null;
                 state?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    create_deployment_api_v1_deployments_post: ReqBodyOp<{
+        201: JsonResponse<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_deployment_api_v1_deployments_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeploymentCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>;
+        422: ValidationError422;
+    }, components["schemas"]["DeploymentCreate"]>;
+    get_deployment_api_v1_deployments__deployment_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_deployment_api_v1_deployments__deployment_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    live_confirmation_api_v1_deployments__deployment_id__confirmations_post: {
-        parameters: {
+            }>>;
+    live_confirmation_api_v1_deployments__deployment_id__confirmations_post: ReqBodyOp<Json200<unknown>, {
+                    [key: string]: unknown;
+                }, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
@@ -5474,146 +3725,35 @@ export interface operations {
                 deployment_id: string;
             };
             cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_drift_api_v1_deployments__deployment_id__drift_get: {
-        parameters: {
-            query: {
+        }>;
+    deployment_drift_api_v1_deployments__deployment_id__drift_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, RequiredQueryPathParams<{
                 /** @description finished backtest to compare against */
                 run_id: string;
-            };
-            header?: never;
-            path: {
+            }, {
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    deployment_logs_api_v1_deployments__deployment_id__logs_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_logs_api_v1_deployments__deployment_id__logs_get: {
-        parameters: {
-            query?: {
+                    }>, QueryPathParams<{
                 level?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path: {
+            }, {
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    deployment_orders_api_v1_deployments__deployment_id__orders_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_orders_api_v1_deployments__deployment_id__orders_get: {
-        parameters: {
-            query?: {
+                    }>, QueryPathParams<{
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path: {
+            }, {
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pause_deployment_api_v1_deployments__deployment_id__pause_post: {
-        parameters: {
+            }>>;
+    pause_deployment_api_v1_deployments__deployment_id__pause_post: OptBodyOp<Json200<unknown>, {
+                    [key: string]: unknown;
+                } | null, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
@@ -5622,139 +3762,28 @@ export interface operations {
                 deployment_id: string;
             };
             cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_pnl_api_v1_deployments__deployment_id__pnl_get: {
-        parameters: {
-            query?: {
+        }>;
+    deployment_pnl_api_v1_deployments__deployment_id__pnl_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryPathParams<{
                 since?: string | null;
                 series?: boolean;
-            };
-            header?: never;
-            path: {
+            }, {
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    deployment_positions_api_v1_deployments__deployment_id__positions_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_positions_api_v1_deployments__deployment_id__positions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    deployment_preflight_api_v1_deployments__deployment_id__preflight_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_preflight_api_v1_deployments__deployment_id__preflight_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_deployment_api_v1_deployments__deployment_id__start_post: {
-        parameters: {
+            }>>;
+    start_deployment_api_v1_deployments__deployment_id__start_post: OptBodyOp<Json200<unknown>, {
+                    [key: string]: unknown;
+                } | null, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
@@ -5763,37 +3792,10 @@ export interface operations {
                 deployment_id: string;
             };
             cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+        }>;
+    stop_deployment_api_v1_deployments__deployment_id__stop_post: OptBodyOp<Json200<unknown>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stop_deployment_api_v1_deployments__deployment_id__stop_post: {
-        parameters: {
+                } | null, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
@@ -5802,906 +3804,147 @@ export interface operations {
                 deployment_id: string;
             };
             cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    deployment_structures_api_v1_deployments__deployment_id__structures_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                deployment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+        }>;
+    deployment_structures_api_v1_deployments__deployment_id__structures_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    flatten_structure_api_v1_deployments__deployment_id__structures__group_id__flatten_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
+                deployment_id: string;
+            }>>;
+    flatten_structure_api_v1_deployments__deployment_id__structures__group_id__flatten_post: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, PathParams<{
                 deployment_id: string;
                 group_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    fno_checks_api_v1_fno_checks_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    fno_checks_api_v1_fno_checks_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    list_expiries_api_v1_fno_expiries_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    list_expiries_api_v1_fno_expiries_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 underlying: string;
                 kind?: string;
                 start: string;
                 end: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_expiry_rules_api_v1_fno_expiry_rules_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_expiry_rules_api_v1_fno_expiry_rules_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 underlying?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    put_expiry_rule_api_v1_fno_expiry_rules_put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_expiry_rule_api_v1_fno_expiry_rules_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExpiryRuleBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_expiry_rule_api_v1_fno_expiry_rules_delete: {
-        parameters: {
-            query: {
+                    }>, components["schemas"]["ExpiryRuleBody"]>;
+    delete_expiry_rule_api_v1_fno_expiry_rules_delete: Op<NoContent204, RequiredQueryParams<{
                 underlying: string;
                 kind: string;
                 effective_from: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_lot_sizes_api_v1_fno_lot_sizes_get: {
-        parameters: {
-            query?: {
+            }>>;
+    list_lot_sizes_api_v1_fno_lot_sizes_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 symbol?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    put_lot_size_api_v1_fno_lot_sizes_put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_lot_size_api_v1_fno_lot_sizes_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LotSizeBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_lot_size_api_v1_fno_lot_sizes_delete: {
-        parameters: {
-            query: {
+                    }>, components["schemas"]["LotSizeBody"]>;
+    delete_lot_size_api_v1_fno_lot_sizes_delete: Op<NoContent204, RequiredQueryParams<{
                 symbol: string;
                 effective_from: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sync_reference_from_dhan_api_v1_fno_reference_sync_from_dhan_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    sync_reference_from_dhan_api_v1_fno_reference_sync_from_dhan_post: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    health_api_v1_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    health_api_v1_health_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    instruments_api_v1_instruments_get: {
-        parameters: {
-            query?: {
+                    }>>;
+    instruments_api_v1_instruments_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 q?: string;
                 segment?: string | null;
                 instrument_type?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    sync_instruments_api_v1_instruments_sync_post: OptBodyOp<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sync_instruments_api_v1_instruments_sync_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["InstrumentSyncRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>, components["schemas"]["InstrumentSyncRequest"] | null>;
+    instrument_detail_api_v1_instruments__instrument_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    instrument_detail_api_v1_instruments__instrument_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 instrument_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    candles_api_v1_market_data_candles_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    candles_api_v1_market_data_candles_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 symbol: string;
                 timeframe: string;
                 from?: string | null;
                 to?: string | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_corporate_actions_api_v1_market_data_corporate_actions_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_corporate_actions_api_v1_market_data_corporate_actions_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 symbol?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    add_corporate_action_api_v1_market_data_corporate_actions_post: ReqBodyOp<{
+        201: JsonResponse<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_corporate_action_api_v1_market_data_corporate_actions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CorporateActionBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_corporate_action_api_v1_market_data_corporate_actions__action_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>;
+        422: ValidationError422;
+    }, components["schemas"]["CorporateActionBody"]>;
+    delete_corporate_action_api_v1_market_data_corporate_actions__action_id__delete: Op<NoContent204, PathParams<{
                 action_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    coverage_api_v1_market_data_coverage_get: {
-        parameters: {
-            query?: {
+            }>>;
+    coverage_api_v1_market_data_coverage_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 source?: string;
                 timeframe?: string | null;
                 symbol?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    gaps_api_v1_market_data_gaps_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    gaps_api_v1_market_data_gaps_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 timeframe: string;
                 symbol?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    start_ingest_api_v1_market_data_ingest_post: ReqBodyOp<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_ingest_api_v1_market_data_ingest_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IngestRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>, components["schemas"]["IngestRequest"]>;
+    ingest_status_api_v1_market_data_ingest__job_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ingest_status_api_v1_market_data_ingest__job_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    quality_api_v1_market_data_quality_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    quality_api_v1_market_data_quality_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 symbol: string;
                 timeframe: string;
                 check?: string | null;
                 limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    volume_anomalies_api_v1_market_data_volume_anomalies_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    volume_anomalies_api_v1_market_data_volume_anomalies_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 symbol: string;
                 window?: number;
                 min_ratio?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    market_indices_get_api_v1_market_indices_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    market_indices_get_api_v1_market_indices_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    market_session_get_api_v1_market_session_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    market_session_get_api_v1_market_session_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 date?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_orders_api_v1_orders_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_orders_api_v1_orders_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 mode?: string | null;
                 status?: string | null;
                 symbol?: string | null;
@@ -6712,107 +3955,24 @@ export interface operations {
                 to?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    count_orders_api_v1_orders_count_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    count_orders_api_v1_orders_count_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 mode?: string | null;
                 status?: string | null;
                 deployment_id?: string | null;
                 from?: string | null;
                 to?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    get_order_api_v1_orders__order_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_order_api_v1_orders__order_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 order_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_order_api_v1_orders__order_id__cancel_post: {
-        parameters: {
+            }>>;
+    cancel_order_api_v1_orders__order_id__cancel_post: OptBodyOp<Json200<unknown>, {
+                    [key: string]: unknown;
+                } | null, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
@@ -6821,1502 +3981,250 @@ export interface operations {
                 order_id: string;
             };
             cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+        }>;
+    flatten_positions_api_v1_positions_flatten_post: ReqBodyOp<Json202<unknown>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    flatten_positions_api_v1_positions_flatten_post: {
-        parameters: {
+                }, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
             };
             path?: never;
             cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_report_api_v1_reports_get: {
-        parameters: {
-            query?: {
+        }>;
+    get_report_api_v1_reports_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 period?: string;
                 date?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    send_report_api_v1_reports_send_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    send_report_api_v1_reports_send_post: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 period?: string;
                 date?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_research_api_v1_research_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_research_api_v1_research_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    create_research_api_v1_research_post: ReqBodyOp<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    create_research_api_v1_research_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResearchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>, components["schemas"]["ResearchRequest"]>;
+    research_binding_api_v1_research_binding_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    research_binding_api_v1_research_binding_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 strategy_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    research_ledger_api_v1_research_ledger_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    research_ledger_api_v1_research_ledger_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 prereg?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    research_preregs_api_v1_research_preregs_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    research_preregs_api_v1_research_preregs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    research_prereg_document_api_v1_research_preregs__prereg__document_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>>;
+    research_prereg_document_api_v1_research_preregs__prereg__document_get: Op<Json200<{
+                        [key: string]: string;
+                    }>, PathParams<{
                 prereg: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    research_report_api_v1_research_reports__name__get: Op<Json200<{
                         [key: string]: string;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    research_report_api_v1_research_reports__name__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    trial_preview_api_v1_research_trial_preview_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+            }>>;
+    trial_preview_api_v1_research_trial_preview_post: ReqBodyOp<Json200<{
+                        [key: string]: unknown;
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    get_research_api_v1_research__run_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_research_api_v1_research__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_research_api_v1_research__run_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            }>>;
+    delete_research_api_v1_research__run_id__delete: Op<NoContent204, PathParams<{
                 run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_breakers_api_v1_risk_breakers_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_breakers_api_v1_risk_breakers_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    release_breaker_api_v1_risk_breakers__scope__release_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>>;
+    release_breaker_api_v1_risk_breakers__scope__release_post: ReqBodyOp<Json200<{
+                        [key: string]: unknown;
+                    }>, {
+                    [key: string]: unknown;
+                }, PathParams<{
                 scope: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    daily_risk_api_v1_risk_daily_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    daily_risk_api_v1_risk_daily_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    events_api_v1_risk_events_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    events_api_v1_risk_events_get: {
-        parameters: {
-            query?: {
+                    }>, QueryParams<{
                 type?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    engage_api_v1_risk_kill_switch_engage_post: {
-        parameters: {
+            }>>;
+    engage_api_v1_risk_kill_switch_engage_post: OptBodyOp<Json200<unknown>, {
+                    [key: string]: unknown;
+                } | null, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
             };
             path?: never;
             cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+        }>;
+    release_api_v1_risk_kill_switch_release_post: OptBodyOp<Json200<unknown>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    release_api_v1_risk_kill_switch_release_post: {
-        parameters: {
+                } | null, {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
             };
             path?: never;
             cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
+        }>;
+    get_limits_api_v1_risk_limits_get: Op<Json200Only<{
+                        [key: string]: unknown;
+                    }>>;
+    put_limits_api_v1_risk_limits_put: ReqBodyOp<Json200<{
+                        [key: string]: unknown;
+                    }>, {
                     [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_limits_api_v1_risk_limits_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    get_settings_api_v1_settings_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    put_limits_api_v1_risk_limits_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>>;
+    put_settings_api_v1_settings_put: ReqBodyOp<Json200<{
+                        [key: string]: unknown;
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    get_alert_settings_api_v1_settings_alerts_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_settings_api_v1_settings_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    put_alert_settings_api_v1_settings_alerts_put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    put_settings_api_v1_settings_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    test_alert_api_v1_settings_alerts_test_post: OptBodyOp<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_alert_settings_api_v1_settings_alerts_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    put_alert_settings_api_v1_settings_alerts_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                } | null>;
+    get_cost_model_api_v1_settings_cost_model_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    test_alert_api_v1_settings_alerts_test_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    put_cost_model_segment_api_v1_settings_cost_model__segment__put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_cost_model_api_v1_settings_cost_model_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    put_cost_model_segment_api_v1_settings_cost_model__segment__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, components["schemas"]["CostSegmentUpdate"], PathParams<{
                 segment: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CostSegmentUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    reset_cost_model_segment_api_v1_settings_cost_model__segment__delete: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reset_cost_model_segment_api_v1_settings_cost_model__segment__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 segment: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_strategies_api_v1_strategies_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_strategies_api_v1_strategies_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    scaffold_preview_api_v1_strategies_scaffold_post: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    scaffold_preview_api_v1_strategies_scaffold_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }>;
+    strategy_detail_api_v1_strategies__strategy_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    strategy_detail_api_v1_strategies__strategy_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    list_presets_api_v1_strategies__strategy_id__presets_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_presets_api_v1_strategies__strategy_id__presets_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    create_preset_api_v1_strategies__strategy_id__presets_post: ReqBodyOp<{
+        201: JsonResponse<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_preset_api_v1_strategies__strategy_id__presets_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                strategy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+                    }>;
+        422: ValidationError422;
+    }, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                }, PathParams<{
+                strategy_id: string;
+            }>>;
+    update_preset_api_v1_strategies__strategy_id__presets__preset_id__put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_preset_api_v1_strategies__strategy_id__presets__preset_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, {
+                    [key: string]: unknown;
+                }, PathParams<{
                 strategy_id: string;
                 preset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_preset_api_v1_strategies__strategy_id__presets__preset_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            }>>;
+    delete_preset_api_v1_strategies__strategy_id__presets__preset_id__delete: Op<NoContent204, PathParams<{
                 strategy_id: string;
                 preset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    promotion_status_api_v1_strategies__strategy_id__promotion_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                strategy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    promotion_status_api_v1_strategies__strategy_id__promotion_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    promotion_review_api_v1_strategies__strategy_id__promotion_review_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 strategy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
+            }>>;
+    promotion_review_api_v1_strategies__strategy_id__promotion_review_post: ReqBodyOp<{
+        201: JsonResponse<{
+                        [key: string]: unknown;
+                    }>;
+        422: ValidationError422;
+    }, {
                     [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    strategy_schema_api_v1_strategies__strategy_id__schema_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                }, PathParams<{
                 strategy_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    strategy_schema_api_v1_strategies__strategy_id__schema_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_jobs_api_v1_system_jobs_get: {
-        parameters: {
-            query?: {
+                    }>, PathParams<{
+                strategy_id: string;
+            }>>;
+    list_jobs_api_v1_system_jobs_get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, QueryParams<{
                 status?: string | null;
                 kind?: string | null;
                 limit?: number;
                 cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    get_job_api_v1_system_jobs__job_id__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_job_api_v1_system_jobs__job_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    cancel_job_api_v1_system_jobs__job_id__cancel_post: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_job_api_v1_system_jobs__job_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    resume_job_api_v1_system_jobs__job_id__resume_post: Op<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resume_job_api_v1_system_jobs__job_id__resume_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    retry_job_api_v1_system_jobs__job_id__retry_post: Op<Json202<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    retry_job_api_v1_system_jobs__job_id__retry_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    system_status_api_v1_system_status_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    system_status_api_v1_system_status_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    list_universes_api_v1_universes_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    list_universes_api_v1_universes_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    scan_universe_api_v1_universes_scan_get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    scan_universe_api_v1_universes_scan_get: {
-        parameters: {
-            query: {
+                    }>, RequiredQueryParams<{
                 /** @description comma-separated candidates */
                 symbols: string;
                 as_of?: string | null;
@@ -8324,288 +4232,40 @@ export interface operations {
                 min_adv_inr?: number;
                 min_price?: number;
                 window?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    get_universe_api_v1_universes__name__get: Op<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_universe_api_v1_universes__name__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, PathParams<{
                 name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    put_universe_api_v1_universes__name__put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_universe_api_v1_universes__name__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, components["schemas"]["UniverseBody"], PathParams<{
                 name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UniverseBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_universe_api_v1_universes__name__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            }>>;
+    delete_universe_api_v1_universes__name__delete: Op<NoContent204, PathParams<{
                 name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_watchlists_api_v1_watchlists_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    get_watchlists_api_v1_watchlists_get: Op<Json200Only<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    create_watchlist_api_v1_watchlists_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WatchlistCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+                    }>>;
+    create_watchlist_api_v1_watchlists_post: ReqBodyOp<{
+        201: JsonResponse<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_watchlist_api_v1_watchlists__watchlist_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>;
+        422: ValidationError422;
+    }, components["schemas"]["WatchlistCreate"]>;
+    get_watchlist_api_v1_watchlists__watchlist_id__get: Op<Json200<{
+                        [key: string]: unknown;
+                    }>, PathParams<{
                 watchlist_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
+            }>>;
+    update_watchlist_api_v1_watchlists__watchlist_id__put: ReqBodyOp<Json200<{
                         [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_watchlist_api_v1_watchlists__watchlist_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+                    }>, components["schemas"]["WatchlistUpdate"], PathParams<{
                 watchlist_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WatchlistUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_watchlist_api_v1_watchlists__watchlist_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            }>>;
+    delete_watchlist_api_v1_watchlists__watchlist_id__delete: Op<NoContent204, PathParams<{
                 watchlist_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
+            }>>;
 }

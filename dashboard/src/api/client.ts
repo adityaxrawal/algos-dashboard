@@ -1,3 +1,4 @@
+import { ApiClientError, parseErrorEnvelope } from "./errors";
 import { recordLatency } from "./latency";
 import type {
   AuditLogRowDTO,
@@ -13,34 +14,6 @@ import type {
 const MUTATING = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-export class ApiClientError extends Error {
-  status: number;
-  errorCode: string;
-  requestId?: string;
-  details?: Record<string, unknown>;
-
-  constructor(
-    message: string,
-    opts: { status: number; errorCode: string; requestId?: string; details?: Record<string, unknown> },
-  ) {
-    super(message);
-    this.name = "ApiClientError";
-    this.status = opts.status;
-    this.errorCode = opts.errorCode;
-    this.requestId = opts.requestId;
-    this.details = opts.details;
-  }
-}
-
-export function formatError(err: unknown): string {
-  if (err instanceof ApiClientError) {
-    const code = err.errorCode ? `[${err.errorCode}] ` : "";
-    const req = err.requestId ? ` (req:${err.requestId})` : "";
-    return `${code}${err.message}${req}`;
-  }
-  return err instanceof Error ? err.message : String(err);
-}
-
 function authHeaders(init?: RequestInit): Record<string, string> {
   const token = import.meta.env.VITE_ALGO_API_TOKEN;
   if (!token || !MUTATING.has((init?.method ?? "GET").toUpperCase())) return {};
@@ -48,76 +21,54 @@ function authHeaders(init?: RequestInit): Record<string, string> {
   return { "x-algo-token": token, Authorization: `Bearer ${token}` };
 }
 
-export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+function linkAbortSignal(controller: AbortController, externalSignal?: AbortSignal | null): () => void {
+  if (!externalSignal) return () => {};
+  const onAbort = () => controller.abort();
+  if (externalSignal.aborted) {
+    controller.abort();
+    return () => {};
+  }
+  externalSignal.addEventListener("abort", onAbort, { once: true });
+  return () => externalSignal.removeEventListener("abort", onAbort);
+}
+
+function toRequestError(err: unknown, timeoutMs: number): ApiClientError {
+  const isAbort = err instanceof DOMException && err.name === "AbortError";
+  return new ApiClientError(
+    isAbort ? `Request timed out after ${Math.round(timeoutMs / 1000)}s` : "Network error reaching API server",
+    { status: 0, errorCode: isAbort ? "REQUEST_TIMEOUT" : "NETWORK_ERROR" },
+  );
+}
+
+async function fetchWithTimeout(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<Response> {
   const timeoutMs = init?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
-  const externalSignal = init?.signal;
-  const onExternalAbort = () => controller.abort();
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort();
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
+  const unlink = linkAbortSignal(controller, init?.signal);
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  let res: Response;
-  const t0 = performance.now();
   try {
-    res = await fetch(url, {
+    return await fetch(url, {
       ...init,
       signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeaders(init),
-        ...(init?.headers || {}),
-      },
+      headers: { "Content-Type": "application/json", ...authHeaders(init), ...init?.headers },
     });
   } catch (err) {
-    const isAbort = err instanceof DOMException && err.name === "AbortError";
-    throw new ApiClientError(
-      isAbort ? `Request timed out after ${Math.round(timeoutMs / 1000)}s` : "Network error reaching API server",
-      { status: 0, errorCode: isAbort ? "REQUEST_TIMEOUT" : "NETWORK_ERROR" },
-    );
+    throw toRequestError(err, timeoutMs);
   } finally {
     window.clearTimeout(timer);
-    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+    unlink();
   }
+}
 
+export async function req<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const t0 = performance.now();
+  const res = await fetchWithTimeout(url, init);
   recordLatency(performance.now() - t0); // time to response headers — what the footer calls API latency
   const reqIdHeader = res.headers.get("x-request-id") ?? undefined;
   if (!res.ok) {
     const text = await res.text();
-    let message = text || `${res.status} ${res.statusText}`;
-    let errorCode = `HTTP_${res.status}`;
-    let requestId = reqIdHeader;
-    let details: Record<string, unknown> | undefined;
-    try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (parsed.error && typeof parsed.error === "object") {
-        // /api/v1 envelope: { error: { code, message, details, request_id } }
-        const env = parsed.error as Record<string, unknown>;
-        if (typeof env.message === "string" && env.message) message = env.message;
-        if (typeof env.code === "string" && env.code) errorCode = env.code;
-        if (typeof env.request_id === "string" && env.request_id) requestId = env.request_id;
-        if (env.details && typeof env.details === "object") details = env.details as Record<string, unknown>;
-      } else {
-        if (typeof parsed.message === "string" && parsed.message) {
-          message = parsed.message;
-        } else if (typeof parsed.detail === "string" && parsed.detail) {
-          message = parsed.detail;
-        }
-        if (typeof parsed.error_code === "string" && parsed.error_code) errorCode = parsed.error_code;
-        if (typeof parsed.request_id === "string" && parsed.request_id) requestId = parsed.request_id;
-        if (parsed.details && typeof parsed.details === "object") details = parsed.details as Record<string, unknown>;
-      }
-    } catch {
-      // non-JSON response
-    }
+    const { message, errorCode, requestId, details } = parseErrorEnvelope(text, `${res.status} ${res.statusText}`, reqIdHeader);
     throw new ApiClientError(message, { status: res.status, errorCode, requestId, details });
   }
-
   if (res.status === 204) return undefined as T; // DELETE endpoints answer 204 with no body
   try {
     return (await res.json()) as T;

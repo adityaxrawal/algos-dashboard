@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { applyFrame, depKeys } from "../../hooks/useDeploymentStream";
+import { depKeys } from "../../hooks/depKeys";
+import { applyFrame } from "../../hooks/streamCache";
 import type { DeploymentPosition, Page } from "../v1";
 import { StreamState, type Frame } from "../stream";
 
