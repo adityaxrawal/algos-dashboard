@@ -13,9 +13,11 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from decimal import Decimal
 
 import pandas as pd
 
+from ..clock import RealClock
 from ..types import Instrument, OrderIntent, ProductType
 
 logger = logging.getLogger(__name__)
@@ -49,10 +51,10 @@ class RiskLimits:
 @dataclass
 class RiskManager:
     limits: RiskLimits = field(default_factory=RiskLimits)
-    daily_pnl: float = 0.0
-    daily_pnl_date: date = field(default_factory=date.today)
-    weekly_pnl: float = 0.0
-    weekly_iso: tuple[int, int] = field(default_factory=lambda: date.today().isocalendar()[:2])
+    daily_pnl: float | Decimal = 0.0
+    daily_pnl_date: date = field(default_factory=lambda: RealClock().today_ist())
+    weekly_pnl: float | Decimal = 0.0
+    weekly_iso: tuple[int, int] = field(default_factory=lambda: RealClock().today_ist().isocalendar()[:2])
     kill_switch: bool = False
     clock: Clock | None = None  # injectable for tests; defaults to wall clock
     ban_symbols: set[str] = field(default_factory=set)
@@ -104,10 +106,10 @@ class RiskManager:
             return "kill switch engaged"
         if self.circuit_breaker_tripped:
             return f"circuit breaker tripped after {self._consecutive_rejects} consecutive rejects"
-        if self.daily_pnl <= -abs(self.limits.max_loss_per_day_inr) or self._daily_halt_date == wall_dt.date():
-            return f"daily loss limit hit ({self.daily_pnl:.0f})"
-        if self.weekly_pnl <= -abs(self.limits.max_loss_per_week_inr):
-            return f"weekly loss limit hit ({self.weekly_pnl:.0f})"
+        if Decimal(str(self.daily_pnl)) <= -abs(Decimal(str(self.limits.max_loss_per_day_inr))) or self._daily_halt_date == wall_dt.date():
+            return f"daily loss limit hit ({float(self.daily_pnl):.0f})"
+        if Decimal(str(self.weekly_pnl)) <= -abs(Decimal(str(self.limits.max_loss_per_week_inr))):
+            return f"weekly loss limit hit ({float(self.weekly_pnl):.0f})"
 
         if instrument is not None:
             itype = instrument.instrument_type.upper()
@@ -219,10 +221,19 @@ class RiskManager:
     def update_ban_list(self, symbols: set[str]) -> None:
         self.ban_symbols = {s.upper() for s in symbols}
 
-    def record_fill_pnl(self, pnl_inr: float, now: datetime | pd.Timestamp | None = None) -> None:
+    @property
+    def daily_pnl_dec(self) -> Decimal:
+        return Decimal(str(self.daily_pnl))
+
+    @property
+    def weekly_pnl_dec(self) -> Decimal:
+        return Decimal(str(self.weekly_pnl))
+
+    def record_fill_pnl(self, pnl_inr: float | Decimal, now: datetime | pd.Timestamp | None = None) -> None:
         self._roll_day(now)
-        self.daily_pnl += pnl_inr
-        self.weekly_pnl += pnl_inr
+        delta = Decimal(str(pnl_inr))
+        self.daily_pnl = Decimal(str(self.daily_pnl)) + delta
+        self.weekly_pnl = Decimal(str(self.weekly_pnl)) + delta
 
     def square_off_due(self, now: datetime | pd.Timestamp | None = None, instrument: Instrument | None = None) -> bool:
         t = self._now(now)
@@ -252,11 +263,11 @@ class RiskManager:
                 due.append(sym)
         return due
 
-    def daily_loss_breached(self, unrealized_pnl: float, now: datetime | pd.Timestamp | None = None) -> bool:
+    def daily_loss_breached(self, unrealized_pnl: float | Decimal, now: datetime | pd.Timestamp | None = None) -> bool:
         """True when realized daily PnL + open unrealized PnL breaches the daily loss cap."""
         self._roll_day(now)
-        limit = abs(float(self.limits.max_loss_per_day_inr))
-        return limit > 0 and (self.daily_pnl + float(unrealized_pnl)) <= -limit
+        limit = abs(Decimal(str(self.limits.max_loss_per_day_inr)))
+        return limit > 0 and (Decimal(str(self.daily_pnl)) + Decimal(str(unrealized_pnl))) <= -limit
 
     def trip_daily_halt(self, now: datetime | pd.Timestamp | None = None) -> None:
         """Block further risk-increasing entries for the current trading day after a forced exit."""
@@ -278,13 +289,13 @@ class RiskManager:
     def _roll_day(self, now: datetime | pd.Timestamp | None = None) -> None:
         today = self._now_date(now)
         if today != self.daily_pnl_date:
-            self.daily_pnl = 0.0
+            self.daily_pnl = Decimal(0)
             self._daily_orders = 0
             self.daily_pnl_date = today
             self._daily_halt_date = None
         iso = today.isocalendar()[:2]
         if iso != self.weekly_iso:
-            self.weekly_pnl = 0.0
+            self.weekly_pnl = Decimal(0)
             self.weekly_iso = iso
 
     def _now(self, now: datetime | pd.Timestamp | None = None) -> time:
@@ -294,7 +305,7 @@ class RiskManager:
         return self._wall(now).date()
 
     def _wall(self, now: datetime | pd.Timestamp | None = None) -> datetime:
-        ts = now if now is not None else (self.clock() if self.clock else datetime.now())
+        ts = now if now is not None else (self.clock() if self.clock else RealClock().now_ist())
         if isinstance(ts, pd.Timestamp):
             return ts.to_pydatetime()
         return ts

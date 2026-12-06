@@ -654,6 +654,16 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        23,
+        "uq_deployments_active_include_errored",
+        """
+        DROP INDEX IF EXISTS uq_deployments_active;
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_deployments_active
+            ON deployments(strategy_id, mode)
+            WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored');
+        """,
+    ),
 ]
 
 

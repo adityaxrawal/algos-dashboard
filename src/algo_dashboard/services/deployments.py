@@ -1052,32 +1052,48 @@ class DeploymentService:
     def daily_risk(self) -> dict[str, Any]:
         """Today's P&L per streamed-state deployment and the worst single loss.
 
-        The engine enforces `max_daily_loss` inside each deployment's own RiskManager (realized-today + unrealized
-        against the limit), so the comparable figure is the worst single deployment, not a sum across deployments.
-        A winner never offsets another deployment's loss.
+        The engine enforces `max_daily_loss`, `max_positions`, and `max_orders_per_day` inside each deployment's
+        own RiskManager, so the comparable figure is the worst single deployment, not a sum across deployments.
         """
+        from .orders import _ist_bounds
+
+        today_str = self._clock.today_ist().isoformat()
+        lo_utc, hi_utc = _ist_bounds(today_str, today_str)
         marks = ",".join("?" for _ in STREAM_STATES)
         with self.db.connection() as conn:
             rows = conn.execute(
                 f"SELECT deployment_id, mode, state FROM deployments WHERE state IN ({marks}) ORDER BY deployment_id", STREAM_STATES
             ).fetchall()
             out: list[dict[str, Any]] = []
+            worst_pos = 0
+            worst_ord = 0
             for r in rows:
-                today_real = self._today_realized(conn, r["deployment_id"])
+                did = r["deployment_id"]
+                today_real = self._today_realized(conn, did)
                 last = conn.execute(
-                    "SELECT unrealized FROM deployment_pnl WHERE deployment_id = ? ORDER BY ts DESC LIMIT 1", (r["deployment_id"],)
+                    "SELECT unrealized FROM deployment_pnl WHERE deployment_id = ? ORDER BY ts DESC LIMIT 1", (did,)
                 ).fetchone()
                 unreal = Decimal(str(last["unrealized"])) if last else Decimal(0)
-                out.append({"deployment_id": r["deployment_id"], "mode": r["mode"], "state": r["state"],
+                n_pos = int(conn.execute("SELECT COUNT(*) FROM positions WHERE run_id = ?", (did,)).fetchone()[0])
+                n_ord = int(conn.execute(
+                    "SELECT COUNT(*) FROM orders WHERE run_id = ? AND state != 'rejected' AND created_at >= ? AND created_at < ?",
+                    (did, lo_utc, hi_utc),
+                ).fetchone()[0])
+                worst_pos = max(worst_pos, n_pos)
+                worst_ord = max(worst_ord, n_ord)
+                out.append({"deployment_id": did, "mode": r["mode"], "state": r["state"],
                             "today_realized": _money(today_real), "today_unrealized": _money(unreal),
-                            "today_total": _money(today_real + unreal)})
+                            "today_total": _money(today_real + unreal),
+                            "open_positions": n_pos, "orders_today": n_ord})
         worst, worst_id = Decimal(0), None
         for d in out:
             loss = -Decimal(d["today_total"])
             if loss > worst:
                 worst, worst_id = loss, d["deployment_id"]
-        return {"trading_day": self._clock.today_ist().isoformat(), "worst_loss": _money(worst),
-                "worst_deployment_id": worst_id, "deployments": out}
+        return {"trading_day": today_str, "worst_loss": _money(worst),
+                "worst_deployment_id": worst_id,
+                "worst_positions": worst_pos, "worst_orders_today": worst_ord,
+                "deployments": out}
 
     def logs(self, deployment_id: str, level: str | None = None, limit: int = 100, after_id: int | None = None) -> tuple[list[dict[str, Any]], bool]:
         self.get(deployment_id)

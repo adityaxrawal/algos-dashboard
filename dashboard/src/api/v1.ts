@@ -496,6 +496,8 @@ export interface DailyRiskResp {
   /** Worst single deployment's loss today (positive number, "0.00" when none) — what the engine limits per deployment. */
   worst_loss: string;
   worst_deployment_id: string | null;
+  worst_positions?: number;
+  worst_orders_today?: number;
   deployments: { deployment_id: string; mode: "paper" | "live"; state: string; today_realized: string; today_unrealized: string; today_total: string }[];
 }
 

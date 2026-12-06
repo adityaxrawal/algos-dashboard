@@ -19,6 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ..clock import RealClock
 from ..errors import AppError
 from ..research.binding import Binding, Registry, gate_status
 from ..research.ledger import ResearchLedger, config_hash
@@ -115,9 +116,22 @@ class ResearchGuard:
     def commit(self, plan: TrialPlan, kind: str, run_id: str) -> None:
         """Append the ledger rows for a run that was accepted (call after :meth:`check`)."""
         b = plan.binding
-        if b is None:
-            return
         window = f"{plan.start}..{plan.end}"
+        if b is None:
+            exp_path = self.dir / "exploration.md"
+            with _LOCK:
+                if not exp_path.exists():
+                    exp_path.write_text(
+                        "# Exploration Log (unregistered strategies)\n\n"
+                        "| date | strategy | run | config_hash | window | run_id |\n"
+                        "|---|---|---|---|---|---|\n",
+                        encoding="utf-8",
+                    )
+                today = RealClock().today_ist().isoformat()
+                with exp_path.open("a", encoding="utf-8") as fh:
+                    for cfg in plan.configs:
+                        fh.write(f"| {today} | {plan.strategy_id} | ui-{kind} | {config_hash(cfg)} | {window} | {run_id} |\n")
+            return
         with _LOCK:
             known = self._known(b.prereg)
             for cfg in plan.configs:
