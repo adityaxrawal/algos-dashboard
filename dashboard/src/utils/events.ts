@@ -1,12 +1,7 @@
-export interface EventRow { date: string; type: string; label: string; source: string }
+import type { EventRow } from "./eventTypes";
 
-export const EVENT_TYPE_LABEL: Record<string, string> = {
-  budget: "Union Budget", rbi_policy: "RBI policy", fomc: "FOMC", election: "Election result", other: "Other",
-};
-
-export const blankEvent = (): EventRow => ({ date: "", type: "other", label: "", source: "" });
-
-export const sortEvents = (rows: EventRow[]): EventRow[] => [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
+export const sortEvents = (rows: EventRow[]): EventRow[] =>
+  [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
 
 const key = (r: EventRow) => `${r.date}|${r.type}|${r.label}|${r.source}`;
 

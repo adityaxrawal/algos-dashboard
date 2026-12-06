@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { istDate, marketSessions, type CalendarDay } from "../session";
+import { istDate } from "../istTime";
+import { marketSessions } from "../session";
+import type { CalendarDay } from "../sessionTypes";
 
 // IST = UTC+5:30. Wednesday 2026-12-02.
 const ist = (hhmm: string, day = "2026-12-02") => new Date(`${day}T${hhmm}:00+05:30`).getTime();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DataHealth, DatasetHealth } from "../../api/v1";
-import { hasDrilldown, lagText, statusTone, tokenLeft, topBarHealth } from "../dataHealth";
+import { hasDrilldown, lagText, tokenLeft, topBarHealth } from "../dataHealth";
+import { statusTone } from "../dataHealthDisplay";
 
 const health = (red: string[], amber: string[] = []) =>
   ({ summary: { status: red.length ? "red" : amber.length ? "amber" : "green", red, amber } }) as unknown as DataHealth;

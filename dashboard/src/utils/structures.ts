@@ -1,12 +1,5 @@
 import type { StructureLeg } from "../api/v1";
 
-/** Returns true when `ltpTs` is older than `maxAgeMs` (default 60 s). */
-export function isStaleLtp(ltpTs: string | null | undefined, nowMs = Date.now(), maxAgeMs = 60_000): boolean {
-  if (!ltpTs) return false;
-  const ms = Date.parse(ltpTs);
-  return Number.isFinite(ms) && nowMs - ms > maxAgeMs;
-}
-
 /** Payoff at expiry for a list of legs at a given spot price. */
 export function structurePayoffAt(legs: Pick<StructureLeg, "qty" | "avg_price" | "strike" | "option_type">[], spot: number): number {
   let total = 0;

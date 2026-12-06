@@ -3,9 +3,9 @@ import { absDec, decCmp, mulInt, sumDec } from "./decimal";
 import { isActiveState } from "./portfolio";
 
 /** Heartbeat older than this on a running deployment is stale (same threshold as the Fleet cards). */
-export const STALE_HEARTBEAT_S = 15;
+const STALE_HEARTBEAT_S = 15;
 /** A `failed` deployment younger than this is shown in NEEDS ATTENTION. */
-export const FAILED_RECENT_MS = 24 * 3600 * 1000;
+const FAILED_RECENT_MS = 24 * 3600 * 1000;
 
 type DepLite = Pick<DeploymentV1, "deployment_id" | "strategy_id" | "mode" | "state" | "capital" | "last_heartbeat_at" | "error"> &
   Partial<Pick<DeploymentV1, "created_at" | "started_at" | "stopped_at">>;
@@ -31,30 +31,46 @@ function rank(r: DeploymentRow): number {
   return (r.mode === "live" ? 0 : 10) + (r.state === "running" ? 0 : r.state === "errored" ? 1 : 2);
 }
 
+function heartbeatAgeS(ts: string | null | undefined, nowMs: number): number | null {
+  return ts ? Math.max(0, (nowMs - new Date(ts).getTime()) / 1000) : null;
+}
+
+function lastDeploymentChange(d: DepLite): string | null {
+  return d.stopped_at ?? d.started_at ?? d.created_at ?? null;
+}
+
+function toDeploymentRow(
+  d: DepLite,
+  pnlById: Record<string, { realized: string; unrealized: string } | undefined>,
+  posById: Record<string, { qty: number; avg_price: string }[] | undefined>,
+  nowMs: number,
+): DeploymentRow {
+  const p = pnlById[d.deployment_id];
+  const age = heartbeatAgeS(d.last_heartbeat_at, nowMs);
+  return {
+    id: d.deployment_id,
+    strategy: d.strategy_id,
+    mode: d.mode,
+    state: d.state,
+    capital: d.capital,
+    pnl: p ? sumDec([p.realized, p.unrealized]) : null,
+    positions: posById[d.deployment_id]?.length ?? 0,
+    heartbeatAgeS: age,
+    stale: d.state === "running" && age !== null && age > STALE_HEARTBEAT_S,
+    error: d.error,
+    lastChangeAt: lastDeploymentChange(d),
+  };
+}
+
 export function buildDeploymentRows(
   deps: DepLite[],
   pnlById: Record<string, { realized: string; unrealized: string } | undefined>,
   posById: Record<string, { qty: number; avg_price: string }[] | undefined>,
   nowMs: number,
 ): DeploymentRow[] {
-  const rows = deps.map((d): DeploymentRow => {
-    const p = pnlById[d.deployment_id];
-    const age = d.last_heartbeat_at ? Math.max(0, (nowMs - new Date(d.last_heartbeat_at).getTime()) / 1000) : null;
-    return {
-      id: d.deployment_id,
-      strategy: d.strategy_id,
-      mode: d.mode,
-      state: d.state,
-      capital: d.capital,
-      pnl: p ? sumDec([p.realized, p.unrealized]) : null,
-      positions: posById[d.deployment_id]?.length ?? 0,
-      heartbeatAgeS: age,
-      stale: d.state === "running" && age !== null && age > STALE_HEARTBEAT_S,
-      error: d.error,
-      lastChangeAt: d.stopped_at ?? d.started_at ?? d.created_at ?? null,
-    };
-  });
-  return rows.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  return deps
+    .map((d) => toDeploymentRow(d, pnlById, posById, nowMs))
+    .sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
 }
 
 export interface PositionRow {
@@ -113,6 +129,56 @@ export interface AttentionItem {
   workspace: "F1_FLEET" | "F5_BLOTTER" | "F9_BROKER";
 }
 
+function errorSuffix(err: string | null): string {
+  return err ? `: ${err}` : "";
+}
+
+function modeSeverity(mode: DeploymentRow["mode"]): "crit" | "warn" {
+  return mode === "live" ? "crit" : "warn";
+}
+
+function erroredAttention(r: DeploymentRow): AttentionItem | null {
+  if (r.state !== "errored") return null;
+  return { kind: "errored", severity: "crit", text: `${r.strategy} (${r.id}) errored${errorSuffix(r.error)}`, workspace: "F1_FLEET" };
+}
+
+function failedAttention(r: DeploymentRow, nowMs: number): AttentionItem | null {
+  if (r.state !== "failed" || !r.lastChangeAt) return null;
+  // Only a recent failure is an alert; a failure from last week is history (it stays in the Fleet list).
+  const at = new Date(r.lastChangeAt).getTime();
+  if (!Number.isFinite(at) || nowMs - at > FAILED_RECENT_MS) return null;
+  return { kind: "failed", severity: modeSeverity(r.mode), text: `${r.strategy} (${r.id}) failed to start${errorSuffix(r.error)}`, workspace: "F1_FLEET" };
+}
+
+function pausedAttention(r: DeploymentRow): AttentionItem | null {
+  if ((r.state !== "paused" && r.state !== "pausing") || !r.error) return null;
+  // The platform pauses a deployment when the broker rejects the token; a manual pause carries no error.
+  const workspace = /auth|token/i.test(r.error) ? "F9_BROKER" : "F1_FLEET";
+  return { kind: "paused", severity: modeSeverity(r.mode), text: `${r.strategy} (${r.id}) paused: ${r.error}`, workspace };
+}
+
+function staleAttention(r: DeploymentRow): AttentionItem | null {
+  if (!r.stale) return null;
+  return { kind: "stale", severity: modeSeverity(r.mode), text: `${r.strategy} (${r.id}) heartbeat is ${Math.round(r.heartbeatAgeS ?? 0)}s old`, workspace: "F1_FLEET" };
+}
+
+function rowAttention(r: DeploymentRow, nowMs: number): AttentionItem | null {
+  return erroredAttention(r) ?? failedAttention(r, nowMs) ?? pausedAttention(r) ?? staleAttention(r);
+}
+
+function reconAttention(rc: { status: string; stale: boolean; diffs: number } | null): AttentionItem | null {
+  if (!rc) return null;
+  if (rc.status !== "match") {
+    return {
+      kind: "recon",
+      severity: rc.status === "mismatch" ? "crit" : "warn",
+      text: `Broker reconciliation ${rc.status}${rc.stale ? " (stale)" : ""} — ${rc.diffs} difference(s)`,
+      workspace: "F9_BROKER",
+    };
+  }
+  return rc.stale ? { kind: "recon", severity: "warn", text: "Broker reconciliation is stale — re-run it", workspace: "F9_BROKER" } : null;
+}
+
 export function attentionItems(input: {
   rows: DeploymentRow[];
   killEngaged: boolean;
@@ -124,43 +190,11 @@ export function attentionItems(input: {
   const nowMs = input.nowMs ?? Date.now();
   if (input.killEngaged) items.push({ kind: "kill", severity: "crit", text: "Kill switch is engaged — start/resume is blocked", workspace: "F5_BLOTTER" });
   for (const r of input.rows) {
-    if (r.state === "errored") {
-      items.push({ kind: "errored", severity: "crit", text: `${r.strategy} (${r.id}) errored${r.error ? `: ${r.error}` : ""}`, workspace: "F1_FLEET" });
-    } else if (r.state === "failed") {
-      // Only a recent failure is an alert; a failure from last week is history (it stays in the Fleet list).
-      const at = r.lastChangeAt ? new Date(r.lastChangeAt).getTime() : NaN;
-      if (Number.isFinite(at) && nowMs - at <= FAILED_RECENT_MS) {
-        items.push({ kind: "failed", severity: r.mode === "live" ? "crit" : "warn", text: `${r.strategy} (${r.id}) failed to start${r.error ? `: ${r.error}` : ""}`, workspace: "F1_FLEET" });
-      }
-    } else if ((r.state === "paused" || r.state === "pausing") && r.error) {
-      // The platform pauses a deployment when the broker rejects the token; a manual pause carries no error.
-      const auth = /auth|token/i.test(r.error);
-      items.push({
-        kind: "paused",
-        severity: r.mode === "live" ? "crit" : "warn",
-        text: `${r.strategy} (${r.id}) paused: ${r.error}`,
-        workspace: auth ? "F9_BROKER" : "F1_FLEET",
-      });
-    } else if (r.stale) {
-      items.push({
-        kind: "stale",
-        severity: r.mode === "live" ? "crit" : "warn",
-        text: `${r.strategy} (${r.id}) heartbeat is ${Math.round(r.heartbeatAgeS ?? 0)}s old`,
-        workspace: "F1_FLEET",
-      });
-    }
+    const item = rowAttention(r, nowMs);
+    if (item) items.push(item);
   }
-  const rc = input.reconciliation;
-  if (rc && rc.status !== "match") {
-    items.push({
-      kind: "recon",
-      severity: rc.status === "mismatch" ? "crit" : "warn",
-      text: `Broker reconciliation ${rc.status}${rc.stale ? " (stale)" : ""} — ${rc.diffs} difference(s)`,
-      workspace: "F9_BROKER",
-    });
-  } else if (rc && rc.stale) {
-    items.push({ kind: "recon", severity: "warn", text: "Broker reconciliation is stale — re-run it", workspace: "F9_BROKER" });
-  }
+  const recon = reconAttention(input.reconciliation);
+  if (recon) items.push(recon);
   if (!input.hasCredentials) items.push({ kind: "broker", severity: "warn", text: "No Dhan credentials configured", workspace: "F9_BROKER" });
   return items.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "crit" ? -1 : 1));
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { decCmp, decSign, fmtDec, sumDec } from "../decimal";
+import { decCmp, decSign, sumDec } from "../decimal";
+import { fmtDec } from "../decimalFormat";
 
 describe("sumDec (money is never float)", () => {
   it("is exact where float addition is not", () => {

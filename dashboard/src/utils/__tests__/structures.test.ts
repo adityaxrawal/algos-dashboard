@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isStaleLtp, payoffCurve, structurePayoffAt } from "../structures";
+import { payoffCurve, structurePayoffAt } from "../structures";
+import { isStaleLtp } from "../timeFormat";
 
 describe("structures helpers (PAR-5 & PAR-6)", () => {
   it("flags LTP older than 60s as stale", () => {

@@ -40,41 +40,67 @@ function emptyTotals(): ModeTotals {
   return { realized: "0", unrealized: "0", total: "0", todayRealized: "0", todayTotal: "0", exposure: "0", openPositions: 0, deployments: 0, loaded: true };
 }
 
+interface ModeAcc {
+  r: string[];
+  u: string[];
+  t: string[];
+  e: string[];
+}
+
+function pushPositions(acc: ModeAcc, ps: PosLite[]): void {
+  for (const x of ps) {
+    acc.e.push(absDec(x.notional ?? mulInt(x.ltp ?? x.avg_price, Math.abs(x.qty))));
+  }
+}
+
+function accumulateDeployment(
+  d: DepLite,
+  out: Portfolio,
+  acc: { paper: ModeAcc; live: ModeAcc },
+  pnlById: Record<string, PnlLite | undefined>,
+  posById: Record<string, PosLite[] | undefined>,
+): void {
+  if (!isActiveState(d.state)) return;
+  const m = d.mode === "live" ? "live" : "paper";
+  const t = out[m];
+  t.deployments += 1;
+  const p = pnlById[d.deployment_id];
+  const ps = posById[d.deployment_id];
+  if (!p || !ps) t.loaded = false;
+  if (p) {
+    acc[m].r.push(p.realized);
+    acc[m].u.push(p.unrealized);
+    acc[m].t.push(p.today_realized);
+  }
+  if (ps) {
+    t.openPositions += ps.length;
+    out.openPositions += ps.length;
+    pushPositions(acc[m], ps);
+  }
+}
+
+function finalizeModeTotals(totals: ModeTotals, acc: ModeAcc): void {
+  totals.realized = sumDec(acc.r);
+  totals.unrealized = sumDec(acc.u);
+  totals.total = sumDec([totals.realized, totals.unrealized]);
+  totals.todayRealized = sumDec(acc.t);
+  totals.todayTotal = sumDec([totals.todayRealized, totals.unrealized]);
+  totals.exposure = sumDec(acc.e);
+}
+
 export function aggregatePortfolio(
   deps: DepLite[],
   pnlById: Record<string, PnlLite | undefined>,
   posById: Record<string, PosLite[] | undefined>,
 ): Portfolio {
   const out: Portfolio = { paper: emptyTotals(), live: emptyTotals(), openPositions: 0 };
-  const mk = () => ({ r: [] as string[], u: [] as string[], t: [] as string[], e: [] as string[] });
+  const mk = (): ModeAcc => ({ r: [], u: [], t: [], e: [] });
   const acc = { paper: mk(), live: mk() };
   for (const d of deps) {
-    if (!isActiveState(d.state)) continue;
-    const m = d.mode === "live" ? "live" : "paper";
-    const t = out[m];
-    t.deployments += 1;
-    const p = pnlById[d.deployment_id];
-    const ps = posById[d.deployment_id];
-    if (!p || !ps) t.loaded = false;
-    if (p) {
-      acc[m].r.push(p.realized);
-      acc[m].u.push(p.unrealized);
-      acc[m].t.push(p.today_realized);
-    }
-    if (ps) {
-      t.openPositions += ps.length;
-      out.openPositions += ps.length;
-      for (const x of ps) acc[m].e.push(absDec(x.notional ?? mulInt(x.ltp ?? x.avg_price, Math.abs(x.qty))));
-    }
+    accumulateDeployment(d, out, acc, pnlById, posById);
   }
-  for (const m of ["paper", "live"] as const) {
-    out[m].realized = sumDec(acc[m].r);
-    out[m].unrealized = sumDec(acc[m].u);
-    out[m].total = sumDec([out[m].realized, out[m].unrealized]);
-    out[m].todayRealized = sumDec(acc[m].t);
-    out[m].todayTotal = sumDec([out[m].todayRealized, out[m].unrealized]);
-    out[m].exposure = sumDec(acc[m].e);
-  }
+  finalizeModeTotals(out.paper, acc.paper);
+  finalizeModeTotals(out.live, acc.live);
   return out;
 }
 

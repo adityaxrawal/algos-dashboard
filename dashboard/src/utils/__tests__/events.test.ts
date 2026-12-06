@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blankEvent, eventsDirty, mergeImported, rowProblem, sortEvents, type EventRow } from "../events";
+import { blankEvent, type EventRow } from "../eventTypes";
+import { eventsDirty, mergeImported, rowProblem, sortEvents } from "../events";
 
 const e = (date: string, type = "budget", label = "Union Budget", source = ""): EventRow => ({ date, type, label, source });
 

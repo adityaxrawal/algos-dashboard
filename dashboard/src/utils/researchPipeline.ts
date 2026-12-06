@@ -1,4 +1,4 @@
-import type { GateStatus, PipelineStep, PreregCard } from "../api/v1";
+import type { GateStatus, PreregCard, ResearchPipelineStep } from "../api/v1";
 
 export type Tone = "pos" | "amber" | "neg" | "muted" | "cyan";
 
@@ -7,7 +7,7 @@ export const OUTCOME_WORD: Record<PreregCard["outcome"], string> = {
 };
 export const outcomeTone = (o: PreregCard["outcome"]): Tone => (o === "accepted" || o === "passed" || o === "spent" ? "pos" : o === "failed" ? "neg" : o === "open" ? "amber" : "muted");
 
-export const STEP_GLYPH: Record<PipelineStep["state"], { ch: string; tone: Tone }> = {
+export const STEP_GLYPH: Record<ResearchPipelineStep["state"], { ch: string; tone: Tone }> = {
   done: { ch: "●", tone: "pos" }, fail: { ch: "✕", tone: "neg" }, pending: { ch: "○", tone: "amber" }, skipped: { ch: "–", tone: "muted" },
 };
 
