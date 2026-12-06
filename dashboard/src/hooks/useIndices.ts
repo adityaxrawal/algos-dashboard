@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ApiClientError } from "../api/client";
+import { ApiClientError } from "../api/errors";
 import { v1 } from "../api/v1";
 
 /** NIFTY / BANKNIFTY / INDIA VIX (MKT-01). `unavailable` = no broker credentials → the strip hides instead of erroring. */

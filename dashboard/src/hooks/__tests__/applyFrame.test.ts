@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../../api/stream";
-import { applyFrame, depKeys, onStreamStatus } from "../useDeploymentStream";
+import { depKeys } from "../depKeys";
+import { applyFrame, onStreamStatus } from "../streamCache";
 
 const dep = (id: string, state = "running") => ({ deployment_id: id, state });
 const pos = (symbol: string) => ({ symbol, qty: 1, avg_price: "1", product: "I", opened_at: null, updated_at: "" }) as never;

@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { api, formatError } from "../api/client";
+import { api } from "../api/client";
+import { formatError } from "../api/errors";
 import { v1 } from "../api/v1";
 import type { StreamFrame } from "../api/v1";
 import { searchWithWorkspace, workspaceFromSearch } from "../nav";
@@ -26,7 +27,7 @@ let _syncInFlight: Promise<void> | null = null;
 let _refreshFailStreak = 0;
 
 /** A single failed poll is noise (a dropped packet, a 5 s DNS blip): only surface API ERROR after this many consecutive failures. */
-export const API_ERROR_AFTER_FAILS = 2;
+const API_ERROR_AFTER_FAILS = 2;
 
 /**
  * Keep the previous reference when a poll returns the same data, so subscribers don't re-render
@@ -39,6 +40,20 @@ export function keepIfSame<T>(prev: T, next: T): T {
   } catch {
     return next;
   }
+}
+
+function pickSettled<T>(res: PromiseSettledResult<T>, prev: T): T {
+  return res.status === "fulfilled" ? keepIfSame(prev, res.value) : prev;
+}
+
+function nextRefreshError(results: PromiseSettledResult<unknown>[], prevError: string | null): string | null {
+  const errs = results
+    .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+    .map((r) => formatError(r.reason));
+  _refreshFailStreak = errs.length > 0 ? _refreshFailStreak + 1 : 0;
+  if (_refreshFailStreak === 0) return null;
+  if (_refreshFailStreak < API_ERROR_AFTER_FAILS) return prevError;
+  return errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1} more)`;
 }
 
 interface TerminalStore {
@@ -167,21 +182,14 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
     ]);
     // Discard stale out-of-order responses if a newer refreshCore() started after us
     if (epoch !== _refreshEpoch) return;
-    const results = [health, dhan, jobs, logs];
-    const errs = results
-      .filter((r): r is PromiseRejectedResult => r.status === "rejected")
-      .map((r) => formatError(r.reason));
-    _refreshFailStreak = errs.length > 0 ? _refreshFailStreak + 1 : 0;
-    const rawError = errs.length > 0 ? (errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1} more)`) : null;
+    const apiError = nextRefreshError([health, dhan, jobs, logs], get().apiError);
     const st = get();
-    // While under the threshold keep whatever banner state we already had (no flash on, no flash off).
-    const apiError = _refreshFailStreak === 0 ? null : _refreshFailStreak >= API_ERROR_AFTER_FAILS ? rawError : st.apiError;
     set({
-      health: health.status === "fulfilled" ? keepIfSame(st.health, health.value) : st.health,
-      dhanStatus: dhan.status === "fulfilled" ? keepIfSame(st.dhanStatus, dhan.value) : st.dhanStatus,
-      jobs: jobs.status === "fulfilled" ? keepIfSame(st.jobs, jobs.value) : st.jobs,
-      logs: logs.status === "fulfilled" ? keepIfSame(st.logs, logs.value) : st.logs,
-      apiError: apiError === st.apiError ? st.apiError : apiError,
+      health: pickSettled(health, st.health),
+      dhanStatus: pickSettled(dhan, st.dhanStatus),
+      jobs: pickSettled(jobs, st.jobs),
+      logs: pickSettled(logs, st.logs),
+      apiError,
     });
   },
 
@@ -227,35 +235,45 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   killAll: async () => {
     // Layer 1 = the global kill switch (RSK-03): pauses every deployment, flattens intraday
     // positions, blocks start/resume until released from the Risk panel (F5).
-    try {
-      await v1.engageKillSwitch("operator: KILL ALL from the emergency modal");
-      get().showToast("KILL SWITCH ENGAGED — all deployments paused (release it on F5)", "err");
-      set({ killModalOpen: false });
-      await get().refreshCore();
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : String(err), "err");
-    }
+    await runKillAction(
+      get,
+      set,
+      () => v1.engageKillSwitch("operator: KILL ALL from the emergency modal"),
+      "KILL SWITCH ENGAGED — all deployments paused (release it on F5)",
+    );
   },
 
   killLayer2: async () => {
-    try {
-      await api.triggerKillLayer2();
-      get().showToast("Layer 2 Direct Broker Order Cancel & Position Exit executed", "err");
-      set({ killModalOpen: false });
-      await get().refreshCore();
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : String(err), "err");
-    }
+    await runKillAction(
+      get,
+      set,
+      () => api.triggerKillLayer2(),
+      "Layer 2 Direct Broker Order Cancel & Position Exit executed",
+    );
   },
 
   killLayer3: async (confirmText: string) => {
-    try {
-      await api.triggerKillLayer3(confirmText);
-      get().showToast("Layer 3 Dhan Account Kill Switch ACTIVATED", "err");
-      set({ killModalOpen: false });
-      await get().refreshCore();
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : String(err), "err");
-    }
+    await runKillAction(
+      get,
+      set,
+      () => api.triggerKillLayer3(confirmText),
+      "Layer 3 Dhan Account Kill Switch ACTIVATED",
+    );
   },
 }));
+
+async function runKillAction(
+  get: () => TerminalStore,
+  set: (partial: Partial<TerminalStore>) => void,
+  fn: () => Promise<unknown>,
+  successMsg: string,
+) {
+  try {
+    await fn();
+    get().showToast(successMsg, "err");
+    set({ killModalOpen: false });
+    await get().refreshCore();
+  } catch (err) {
+    get().showToast(err instanceof Error ? err.message : String(err), "err");
+  }
+}
