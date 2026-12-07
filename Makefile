@@ -1,4 +1,4 @@
-.PHONY: help setup app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
+.PHONY: help setup demo app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -7,6 +7,7 @@ PYTEST := .venv/bin/pytest
 help:
 	@echo "App"
 	@echo "  make setup        Install everything (Python venv + packages, frontend packages)  - first time only"
+	@echo "  make demo         Try the app with no Dhan account: fake broker, seeded throwaway data -> http://localhost:5174"
 	@echo "  make app          Start backend + frontend together (Ctrl-C stops both) -> http://localhost:5173"
 	@echo "  make api          Start only the backend (Python API)   -> http://localhost:8000/docs"
 	@echo "  make app-dev      Like app, but the backend restarts on every backend/src/ save (coding only:"
@@ -45,6 +46,13 @@ api-dev:
 
 ui:
 	cd frontend && pnpm run dev
+
+# The seeded e2e stack on its own ports, so it never collides with (or drives) a real `make app`. It runs in a temp
+# folder: the repo's `.env` is never read, and every DhanClient is the in-process fake.
+demo:
+	@echo "demo: fake Dhan, throwaway data -> http://localhost:5174  -  Ctrl-C stops it"
+	@bash -c 'trap "kill 0" EXIT; $(PYTHON) backend/scripts/e2e_server.py 8100 & \
+	  (cd frontend && VITE_API_TARGET=http://127.0.0.1:8100 VITE_DEV_PORT=5174 pnpm run dev); wait'
 
 app:
 	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"

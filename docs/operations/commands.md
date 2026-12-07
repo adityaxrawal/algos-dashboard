@@ -7,6 +7,7 @@ Run everything from the repository folder. `make help` lists all commands.
 | Command | What it does |
 |---|---|
 | `make setup` | Installs everything: Python environment and packages, frontend packages. First time only (or after pulling new dependencies). |
+| `make demo` | Try the app without a Dhan account: the real app against an in-process fake Dhan, with seeded data in a throwaway folder; open http://localhost:5174. Never reads `.env`, never contacts a broker, and uses its own ports (8100, 5174), so it can run beside `make app`. |
 | `make app` | Starts the backend and the frontend together; open http://localhost:5173. Ctrl-C stops both. |
 | `make api` | Starts only the backend (Python API); its interactive docs are at http://localhost:8000/docs. |
 | `make app-dev` / `make api-dev` | Same, but the backend restarts whenever a file under `backend/src/` is saved. A restart marks every active deployment `stopped` (never auto-resumed), so use these only while coding — never with live trading or paper sessions you want counted. |
