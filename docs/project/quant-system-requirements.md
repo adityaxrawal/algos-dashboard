@@ -1,7 +1,7 @@
 # Quant system requirements (multi-signal, two sleeves)
 
 Written 2026-12-03. **Status: approved by the owner 2026-12-03** (decisions in §9). Nothing here is built yet;
-milestones M17–M23 are in the [roadmap](roadmap.md).
+milestones M17–M23 and their successors are in the [plan](plan.md).
 
 This document adds a research-and-decision layer to the existing platform (M0–M16). It does **not** redesign
 what exists. Every requirement says whether the platform already has it, has part of it, or needs it built.
@@ -35,7 +35,7 @@ signals have been shown to work, fundamentals that need a paid vendor.
 | | In scope | Out of scope |
 |---|---|---|
 | Instruments | NSE equity cash (CNC delivery; MIS intraday only if a signal needs it) · NIFTY index futures and options (BANKNIFTY monthly as a secondary candidate) | Stock futures/options (lot values too large for ₹5 L), currency, commodity, BSE-only names |
-| Capital | ₹5 L live; ₹10 L paper (owner-stated 2026-12-02) | Leverage beyond exchange margin |
+| Capital | ₹6 L live (₹5 L until 2026-12-08, when the F&O sleeve was raised); ₹10 L paper (owner-stated 2026-12-02) | Leverage beyond exchange margin |
 | Data | Dhan Data API (₹499/month plan) · free NSE/BSE public archives (§9 D4) | Paid fundamentals, alternative data |
 | Horizon | Equity: intraday, multi-day to a few weeks, and monthly — all three researched as candidates (§9 D3). Index F&O: intraday to one expiry cycle, overnight allowed for defined-risk positions | Long-term investing (> 3 months) |
 
@@ -157,18 +157,18 @@ this conversation and must be confirmed against the code when the milestone star
 | QS-MON-04 | Daily/weekly report includes sleeve P&L, drawdown, exposure, signal health | 🟡 | M15 reports; add sleeve and signal sections |
 | QS-MON-05 | Trading journal of manual interventions (pauses, overrides) with reason | 🟡 | Audit log exists; add reason prompt |
 
-## 5. Capital and risk budget (approved 2026-12-03, §9 D1/D2)
+## 5. Capital and risk budget (approved 2026-12-03, §9 D1/D2; F&O sleeve raised to ₹2.5 L 2026-12-08)
 
 | Item | Value | Why |
 |---|---|---|
-| Equity cash sleeve | ₹3,00,000 (60 %) | 12–15 names at ₹20–25k each fits the ₹50k live per-order cap and the ₹25k minimum (DP charge) |
-| Index F&O sleeve | ₹1,50,000 (30 %) | Margin for 1–2 defined-risk NIFTY positions plus buffer |
-| Cash buffer | ₹50,000 (10 %) | Margin spikes, MTM |
-| Account drawdown stop | 15 % from peak (₹75,000) | Inside the owner-stated 10–20 % band |
+| Equity cash sleeve | ₹3,00,000 (50 %) | 12–15 names at ₹20–25k each fits the ₹50k live per-order cap and the ₹25k minimum (DP charge) |
+| Index F&O sleeve | ₹2,50,000 (≈ 42 %) | Margin for 1–2 defined-risk NIFTY positions plus buffer, or one NIFTY futures lot (~₹1.9 L, plan L08). Was ₹1,50,000 until 2026-12-08 |
+| Cash buffer | ₹50,000 (≈ 8 %) | Margin spikes, MTM |
+| Account drawdown stop | 15 % from peak (₹90,000) | Inside the owner-stated 10–20 % band |
 | Equity sleeve drawdown stop | 15 % of sleeve (₹45,000) | |
-| F&O sleeve drawdown stop | 20 % of sleeve (₹30,000) | |
-| F&O max loss per position | 1.5 % of account (₹7,500) | One bad expiry cannot break the sleeve |
-| Daily loss limit | 2 % of account (₹10,000) | |
+| F&O sleeve drawdown stop | 20 % of sleeve (₹50,000) | |
+| F&O max loss per position | 1.5 % of account (₹9,000) | One bad expiry cannot break the sleeve |
+| Daily loss limit | 2 % of account (₹12,000) | |
 | Live scale-up | Minimum size for ≥ 3 months live; then step up only if live results are inside the backtest band (QS-MON-02) | |
 
 ## 6. Pre-registered pass/fail criteria (approved 2026-12-03, §9 D6)
@@ -247,7 +247,7 @@ M21 can run in parallel with M20 research but must be done before any strategy g
 
 | # | Decision | Proposed default | Owner answer (2026-12-03) |
 |---|---|---|---|
-| D1 | Capital split equity / F&O / cash | 60 / 30 / 10 | Accepted |
+| D1 | Capital split equity / F&O / cash | 60 / 30 / 10 | Accepted; **changed 2026-12-08**: ₹3 L / ₹2.5 L / ₹0.5 L on ₹6 L (≈ 50 / 42 / 8) |
 | D2 | Account and sleeve drawdown stops | 15 % account; 15 % equity sleeve; 20 % F&O sleeve | Accepted |
 | D3 | Equity holding period | Multi-day to weeks primary; intraday only as a tested candidate | **Changed:** research all three — intraday, days to weeks, monthly — each pre-registered and judged by §6; no horizon is favoured in advance |
 | D4 | Add free NSE/BSE public archives | Yes (bhavcopy + delivery, constituents, ban list, participant OI, holidays) | Accepted (all five) |

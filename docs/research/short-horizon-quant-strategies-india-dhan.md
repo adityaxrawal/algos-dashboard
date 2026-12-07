@@ -66,7 +66,7 @@ whether the backtest, paper and live paths agree. In parallel, close the two gap
 
 ## 2. Dashboard state (what the platform can run on 2026-12-03)
 
-Read from `docs/project/status.md`, `docs/project/roadmap.md`, `docs/guides/strategy-plugins.md` and the code.
+Read from `docs/project/status.md`, `docs/project/roadmap.md` (since replaced by `plan.md`), `docs/guides/strategy-plugins.md` and the code.
 
 | Area | State | Consequence for strategy choice |
 |---|---|---|
@@ -439,5 +439,5 @@ coverage, as noted.
 - Live Dhan history probe, 2026-12-03 (read-only; script kept outside the repo; results in §10.1).
 
 **This repository** (state on 2026-12-03, branch `dev`, commit `4c74b1a`): `docs/project/status.md`,
-`docs/project/roadmap.md`, `docs/guides/strategy-plugins.md`, `docs/reference/dhan-integration.md`,
+`docs/project/roadmap.md` (now `plan.md`), `docs/guides/strategy-plugins.md`, `docs/reference/dhan-integration.md`,
 `src/algo_dashboard/backtest/costs.py`, `backtest/options_model.py`, `execution/feed.py`, `data/instruments.py`.

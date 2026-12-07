@@ -39,5 +39,5 @@ When a **strategy** prereg is approved, add it to `registry.json` in this folder
 The dashboard/API read it: a run of that strategy that reaches `holdout_start` is refused (`HOLDOUT_LOCKED`) until the ledger holds a
 `§6.2 gate` row with decision `pass` (written by `algod strategy-test`), and every dashboard run is appended to the ledger as a trial
 (`run=ui`). A failed gate or a `final` row closes the hold-out for good. Signal preregs are not bound (they are not strategies).
-`equity-sleeve` → `eq-sleeve` is registered; add `fno-credit-spread` when its prereg is approved (M22).
+`equity-sleeve` → `eq-sleeve` is registered; each library strategy (plan §6, L01–L10) is added when its prereg is approved (M28).
 

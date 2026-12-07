@@ -210,7 +210,7 @@ algo-dashboard/
 |---|---|
 | 1–3 | Read this guide and `docs/03-dhan-integration.md`. Write your own strategy hypothesis sentence (template above). |
 | 4–7 | Generate Dhan API credentials. Run `backend/scripts/fetch_history.py` for NIFTY + a few stocks. Start `backend/scripts/collect_bars.py` so minute history accumulates. |
-| 8–14 | Follow `docs/project/roadmap.md`: the data layer and backtest engine land first — validate everything against hand-checkable fixtures. |
+| 8–14 | Follow `docs/project/plan.md`: the data layer and backtest engine land first — validate everything against hand-checkable fixtures. |
 | 15–21 | Paper trade with the platform's paper mode once it ships. Compare against your hand calculations. |
 | 22–30 | Only after the roadmap's live milestone (with kill switch + pre-flight) consider real capital, one strategy at minimum size. |
 

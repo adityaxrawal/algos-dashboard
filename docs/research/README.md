@@ -34,7 +34,7 @@ How a signal goes from idea to the accepted-signal register. The rules behind it
 
 **Working order (owner, 2026-12-05):** strategy-first. Each strategy names the signal it needs; that signal is
 pre-registered and tested (steps 1–4) as one step inside the strategy's plan, then the strategy is tested (step 5).
-No stand-alone signal batches. Current plan: [defined-risk NIFTY credit spreads](plan-fno-credit-spread.md).
+No stand-alone signal batches. Current plan: the [strategy library](../project/plan.md) (10 strategies, one prereg each, run through the §6.2 gate in batch).
 
 5. **Strategy test (requirements §6.2).** A strategy built on accepted signals gets its own prereg (grid, gates,
    thresholds), then:

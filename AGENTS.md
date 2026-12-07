@@ -10,7 +10,7 @@ Frontend: React 18 + TS + Vite (`frontend/`).
 work gated in code. See `docs/project/status.md` for what is verified and what is open.
 
 ## Read the docs first
-1. `docs/project/status.md` — what is built / verified / open; then `docs/project/roadmap.md`.
+1. `docs/project/status.md` — what is built / verified / open; then `docs/project/plan.md`.
 2. `docs/architecture/overview.md` + `docs/development/conventions.md` — layout and rules.
 3. The spec you are implementing: `docs/guides/dashboard.md`,
    `docs/api/reference.md`, `docs/architecture/data-model.md`,
@@ -19,7 +19,7 @@ work gated in code. See `docs/project/status.md` for what is verified and what i
 
 ## Rules
 1. **One milestone at a time** — take the next unfinished AC in
-   `docs/project/roadmap.md`; do not spray changes across milestones.
+   `docs/project/plan.md`; do not spray changes across milestones.
 2. **Tests before features** — failing test first for new behaviour;
    `make verify` (ruff + pytest) green before every commit,
    `make verify-all` (adds `npm run build`) before merge.

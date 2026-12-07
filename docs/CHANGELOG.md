@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Plan: strategy library track (M24)
+
+- **Added:** `docs/project/plan.md` — the strategy library plan (10 strategies L01–L10, data back-fill, margins/leverage/
+  surveillance, batch §6.2 gate, library screen, funnel, monitoring, operations), replacing the roadmap.
+- **Removed:** `docs/project/roadmap.md` (history kept in plan §12), `docs/project/frontend-improvement-plan.md` (every
+  item done), `docs/research/plan-fno-credit-spread.md` (old M22, now strategy L07). Links updated.
+
 ### Repository layout: backend/ and frontend/
 
 - **Changed:** the React app moved from `dashboard/` to `frontend/`; the Python project (`pyproject.toml`, `src/`,
