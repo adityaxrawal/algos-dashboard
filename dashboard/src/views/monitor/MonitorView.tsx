@@ -3,6 +3,7 @@ import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { Badge, Gauge, HCell, HGrid, Kpi, KpiStrip, Panel, Stat } from "../../components/ui";
 import { Empty } from "../../components/ui/States";
+import { useTrippedBreakers } from "../../hooks/useBreakers";
 import { depKeys } from "../../hooks/depKeys";
 import { useNow } from "../../hooks/useNow";
 import { useOrdersToday, useOrdersTodayCounts } from "../../hooks/useOrdersToday";
@@ -309,6 +310,7 @@ export function MonitorView() {
   const hasLive = deps.some((d) => d.mode === "live" && isActiveState(d.state));
   const reconQ = useQuery({ queryKey: ["v1", "reconciliation"], queryFn: v1.reconciliation, enabled: hasLive, refetchInterval: 15_000 });
   const counts = useOrdersTodayCounts();
+  const trippedBreakers = useTrippedBreakers();
 
   const rows = buildDeploymentRows(deps, pnlById, posById, now);
   const positions = flattenPositions(deps, posById);
@@ -316,6 +318,7 @@ export function MonitorView() {
   const attention = attentionItems({
     rows,
     killEngaged: risk.killEngaged,
+    trippedBreakers,
     reconciliation: rc ? { status: rc.status, stale: rc.stale, diffs: rc.diffs.length } : null,
     hasCredentials: dhanStatus ? dhanStatus.has_credentials : true,
   });

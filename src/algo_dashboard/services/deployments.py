@@ -100,11 +100,14 @@ class DeploymentService:
         self._last_pnl: dict[str, tuple[str, ...]] = {}
         self._last_pnl_row: dict[str, float] = {}
         self.live_reconcile_every_s = 15.0
+        self.breaker_every_s = 15.0
+        self._last_breaker_check = -1e9
 
     # ---- helpers ----------------------------------------------------------
 
     @staticmethod
     def _row(row: sqlite3.Row) -> dict[str, Any]:
+        from .drawdown_breaker import sleeve_for_config
         from .promotion import passed_config_hash
 
         cfg = json.loads(row["config_json"] or "{}")
@@ -126,6 +129,7 @@ class DeploymentService:
             "fno": cfg.get("fno") or {},
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
             "capital": row["capital"],
+            "sleeve": sleeve_for_config(cfg),  # M21: which drawdown breaker (besides `account`) governs it
             "source_run_id": src_run,
             "config_hash": cfg_hash,
             "tested": tested,
@@ -228,7 +232,8 @@ class DeploymentService:
                     changed = True
         except sqlite3.IntegrityError as exc:
             raise AppError(
-                "another deployment of this strategy and mode is already active",
+                "another deployment of this strategy and mode is active or errored — stop it (an errored one needs "
+                "attention first) before starting this one",
                 error_code="CONFLICT",
                 http_status=409,
             ) from exc
@@ -284,7 +289,10 @@ class DeploymentService:
                     ids = [
                         r["instrument_id"]
                         for r in conn.execute(
-                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) ORDER BY instrument_id",
+                            # point-in-time universes are NSE cash members: one NSE_EQ instrument per symbol, never
+                            # the BSE listing or a derivative that shares the symbol
+                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) AND upper(segment) = 'NSE_EQ' "
+                            "ORDER BY instrument_id",
                             members,
                         ).fetchall()
                     ]
@@ -563,6 +571,7 @@ class DeploymentService:
                     if time.monotonic() - last_snap >= self._snapshot_every_s:
                         last_snap = time.monotonic()
                         self._persist_snapshot(deployment_id, worker)
+                    self._maybe_enforce_breakers()
                     continue
                 # worker thread is gone
                 clean = bool(getattr(worker, "exited_normally", False))
@@ -589,6 +598,56 @@ class DeploymentService:
                 return  # state changed under us (stop/recovery) — nothing to do
             except Exception:
                 logger.exception("deployment monitor error for %s", deployment_id)
+
+    def _maybe_enforce_breakers(self) -> None:
+        """Run `enforce_breakers` at most every `breaker_every_s`, once for the whole service (not per monitor)."""
+        with self._lock:
+            if time.monotonic() - self._last_breaker_check < self.breaker_every_s:
+                return
+            self._last_breaker_check = time.monotonic()
+        try:
+            self.enforce_breakers()
+        except Exception:
+            logger.exception("drawdown breaker check failed")
+
+    def enforce_breakers(self) -> list[str]:
+        """M21 / QS-RISK-03 — a tripped account or sleeve breaker pauses new entries: every running deployment in its
+        scope is paused (resume goes through `start`, which refuses while the breaker is tripped) and one alert is
+        queued per trip. Returns the ids paused by this call."""
+        from . import drawdown_breaker
+
+        items, newly = drawdown_breaker.evaluate_trips(self.db)
+        for scope in newly:
+            b = next(x for x in items if x["scope"] == scope)
+            self._alert("kill_switch", "error", f"{b['label']} DRAWDOWN BREAKER TRIPPED",
+                        f"{b['label']} drawdown {b['drawdown_pct']:.2f}% from peak ₹{b['peak_equity']} reached the "
+                        f"{b['limit_pct']:.0f}% limit. Running deployments in this scope are paused; release on F5 RISK "
+                        f"by typing {b['release_phrase']} with a reason.",
+                        dedupe_key=f"breaker-{scope}-{b['tripped_at']}")
+        if not any(b["tripped"] for b in items):
+            return []
+        with self.db.connection() as conn:
+            running = conn.execute("SELECT * FROM deployments WHERE state = 'running'").fetchall()
+        paused: list[str] = []
+        for row in running:
+            dep = self._row(row)
+            b = drawdown_breaker.blocked_scope(items, drawdown_breaker.sleeve_for_config(dep))
+            if b is None:
+                continue
+            did = dep["deployment_id"]
+            worker = self._workers.get(did)
+            try:
+                if worker is not None:
+                    worker.pause()
+                self._transition(did, ("running",), "pausing", action="breaker_tripped", actor="system",
+                                 details={"scope": b["scope"], "drawdown_pct": b["drawdown_pct"]})
+                self._transition(did, ("pausing",), "paused", action="paused", actor="system",
+                                 error=f"{b['scope']} drawdown breaker tripped ({b['drawdown_pct']:.2f}% >= "
+                                       f"{b['limit_pct']:.0f}%): release on F5 RISK, then resume")
+                paused.append(did)
+            except AppError:
+                continue  # its state changed under us (stopped / paused meanwhile)
+        return paused
 
     def _drain_logs(self, deployment_id: str, worker: Worker) -> None:
         drain = getattr(worker, "drain_logs", None)
@@ -992,17 +1051,42 @@ class DeploymentService:
             rows = [dict(r) for r in conn.execute("SELECT * FROM positions WHERE run_id = ? ORDER BY symbol", (deployment_id,)).fetchall()]
         return build_structures(rows, self._clock.today_ist())
 
-    def flatten_structure(self, deployment_id: str, group_id: str) -> dict[str, Any]:
+    def flatten_structure(self, deployment_id: str, group_id: str, actor: str = "api") -> dict[str, Any]:
+        """PAR-6 — close every leg of a leg group through the worker (risk gate, journal, costs like any order).
+
+        Short legs are bought back before long hedges are sold, and if a short leg cannot be closed the hedges are
+        left on: the structure never passes through a naked-short state on the way out."""
         self.get(deployment_id)
         with self.db.connection() as conn:
-            syms = [
-                r["symbol"]
-                for r in conn.execute("SELECT symbol FROM positions WHERE run_id = ? AND leg_group_id = ?", (deployment_id, group_id)).fetchall()
-            ]
-        if not syms:
+            rows = conn.execute(
+                "SELECT symbol, qty FROM positions WHERE run_id = ? AND leg_group_id = ? AND qty != 0",
+                (deployment_id, group_id),
+            ).fetchall()
+        if not rows:
             raise AppError(f"structure {group_id} has no open legs", error_code="NOT_FOUND", http_status=404)
-        results = [self.flatten(deployment_id, s) for s in syms]
-        return {"group_id": group_id, "symbols": syms, "results": results}
+        worker = self._workers.get(deployment_id)
+        fn = getattr(worker, "flatten", None)
+        if fn is None:
+            raise AppError(f"deployment {deployment_id!r} is not running", error_code="CONFLICT", http_status=409)
+        legs = sorted(((r["symbol"], int(r["qty"])) for r in rows), key=lambda x: (x[1] > 0, x[0]))
+        results: list[dict[str, Any]] = []
+        short_failed = False
+        for symbol, qty in legs:
+            if short_failed and qty > 0:
+                results.append({"symbol": symbol, "ok": False, "message": "kept: a short leg could not be closed"})
+                continue
+            try:
+                res = fn(symbol)
+            except Exception as exc:  # noqa: BLE001 — report per leg, decide on the rest below
+                res = {"symbol": symbol, "ok": False, "message": sanitize_text(str(exc))}
+            results.append(res)
+            if qty < 0 and not res.get("ok"):
+                short_failed = True
+        with self.db.transaction() as conn:
+            self._audit(conn, "structure.flatten", f"{deployment_id}:{group_id}", {"results": results}, actor)
+        if not all(r.get("ok") for r in results):
+            raise AppError("some legs could not be flattened", error_code="UPSTREAM_ERROR", http_status=502, details={"results": results})
+        return {"group_id": group_id, "symbols": [s for s, _ in legs], "results": results}
 
     def pnl(self, deployment_id: str, since: str | None = None, series: bool = True) -> dict[str, Any]:
         self.get(deployment_id)

@@ -120,7 +120,7 @@ export function splitOrders<T extends Pick<OrderRow, "order_id" | "state" | "upd
   return { working, fills };
 }
 
-export type AttentionKind = "kill" | "errored" | "failed" | "paused" | "stale" | "recon" | "broker";
+export type AttentionKind = "kill" | "breaker" | "errored" | "failed" | "paused" | "stale" | "recon" | "broker";
 export interface AttentionItem {
   kind: AttentionKind;
   severity: "crit" | "warn";
@@ -182,6 +182,8 @@ function reconAttention(rc: { status: string; stale: boolean; diffs: number } | 
 export function attentionItems(input: {
   rows: DeploymentRow[];
   killEngaged: boolean;
+  /** M21 drawdown breakers that are tripped (new entries in their scope are paused until a typed release). */
+  trippedBreakers?: { label: string; drawdown_pct: number; limit_pct: number }[];
   reconciliation: { status: string; stale: boolean; diffs: number } | null;
   hasCredentials: boolean;
   nowMs?: number;
@@ -189,6 +191,14 @@ export function attentionItems(input: {
   const items: AttentionItem[] = [];
   const nowMs = input.nowMs ?? Date.now();
   if (input.killEngaged) items.push({ kind: "kill", severity: "crit", text: "Kill switch is engaged — start/resume is blocked", workspace: "F5_BLOTTER" });
+  for (const b of input.trippedBreakers ?? []) {
+    items.push({
+      kind: "breaker",
+      severity: "crit",
+      text: `${b.label} drawdown breaker tripped (${b.drawdown_pct.toFixed(2)}% ≥ ${b.limit_pct.toFixed(0)}%) — entries paused; release on F5`,
+      workspace: "F5_BLOTTER",
+    });
+  }
   for (const r of input.rows) {
     const item = rowAttention(r, nowMs);
     if (item) items.push(item);

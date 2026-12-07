@@ -200,6 +200,8 @@ Optimisation and walk-forward reuse the BT-01 request (`base`) so costs, sizing,
 | DEP-07 | GET `/api/v1/deployments/{id}/preflight` | checklist: token, IP, funds, risk limits, market open, kill switch | — → `PreflightResponse{checks:[{id, passed, detail}]}` | `NOT_FOUND` | Sync |
 | DEP-08 | GET `/api/v1/deployments/{id}/orders` | orders for this deployment `?cursor` | — → `CursorPage[Order]` | `NOT_FOUND` | Sync |
 | DEP-09 | GET `/api/v1/deployments/{id}/positions` | positions snapshot | — → `Position[]` | `NOT_FOUND` | Sync |
+| PAR-6 | GET `/api/v1/deployments/{id}/structures` | open F&O leg groups (`leg_group_id`) parsed from the platform contract symbols (`NIFTY-29DEC2026-24000-CE`, `NIFTY-FUT-29DEC2026`): net credit, payoff max profit/loss (`null` = unbounded), breakevens, DTE, net Greeks (Black-Scholes at a fixed 15 % σ — indicative only) | — → `{items: Structure[]}` | `NOT_FOUND` | Sync |
+| PAR-6 | POST `/api/v1/deployments/{id}/structures/{group_id}/flatten` | close every leg of a group through the worker (risk gate, journal); short legs are bought back first and, if one fails, the long hedges are kept on; audited `structure.flatten` | — → `{group_id, symbols, results[]}` | `NOT_FOUND` (no open legs), `CONFLICT` (not running), `UPSTREAM_ERROR` 502 (some legs failed; `details.results`) | Sync |
 | DEP-10 | GET `/api/v1/deployments/{id}/pnl` | intraday P&L series + lifetime and **today (IST)** figures (`today_realized`, `trading_day`) | `?since` → `PnlResponse` | `NOT_FOUND` | Sync |
 | DEP-11 | GET `/api/v1/deployments/{id}/logs` | log tail `?cursor&level` | — → `CursorPage[LogEntry]` | `NOT_FOUND` | Sync |
 
@@ -227,6 +229,8 @@ Both steps require `Idempotency-Key`.
 | RSK-03 | POST `/api/v1/risk/kill-switch/engage` | engage global kill switch | `{reason}` → `RiskState` | `INVALID_PARAMS` (reason required) | Sync |
 | RSK-04 | POST `/api/v1/risk/kill-switch/release` | release (requires reason; audited) | `{reason}` → `RiskState` | `PRECONDITION_FAILED` (live release blocked without pre-flight re-check) | Sync |
 | RSK-05 | GET `/api/v1/risk/events` | kill-switch trips, limit breaches, risk rejects `?type&cursor` | — → `CursorPage[RiskEvent]` | — | Sync |
+| RSK-08 | GET `/api/v1/risk/breakers` | M21 drawdown breakers from peak equity (`deployment_pnl`): `account` 15 %, `equity` sleeve 15 %, `fno` sleeve 20 %. Also evaluated every 15 s by the deployment monitor: a trip queues one alert and **pauses every running deployment in its scope** (account = all); start/resume is refused (`412`) while tripped | — → `{items: [{scope, label, limit_pct, peak_equity, peak_date, current_equity, drawdown_pct, inr_to_stop, tripped, tripped_at, release_phrase}]}` | — | Sync |
+| RSK-09 | POST `/api/v1/risk/breakers/{scope}/release` | release a tripped breaker; peak resets to current equity; audited `breaker.release`; paused deployments stay paused until resumed | `{typed: "RELEASE-<SCOPE>", reason (≥ 10 chars)}` → breaker | `INVALID_PARAMS`, `NOT_FOUND` (scope), `CONFLICT` (not tripped) | Sync |
 | RSK-07 | GET `/api/v1/risk/daily` | today's (IST) P&L per streamed-state deployment and the **worst single loss** — what the DAILY LOSS gauge compares with `max_daily_loss` (the engine enforces that limit per deployment: realized-today + unrealized) | — → `{trading_day, worst_loss, worst_deployment_id, deployments[]}` | — | Sync |
 
 ### Settings & alerts (`SET-*`, `ALR-01`)

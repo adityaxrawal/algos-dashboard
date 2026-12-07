@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Search, ShieldAlert, Terminal, Wifi, WifiOff } from "lucide-react";
-import { v1 } from "../../api/v1";
 import { useTerminalStore } from "../../store/terminalStore";
 import { getISTClock } from "../../utils/timeFormat";
+import { useTrippedBreakers } from "../../hooks/useBreakers";
 import { usePortfolio } from "../../hooks/usePortfolio";
 import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
 import { useDataHealth } from "../../hooks/useDataHealth";
@@ -72,8 +71,7 @@ function riskStripDisplay(
 
 function RiskStripButton({ onClick }: { onClick: () => void }) {
   const risk = useRiskHeadroom();
-  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000, staleTime: 10_000 });
-  const tripped = (breakersQ.data?.items ?? []).filter((b) => b.tripped);
+  const tripped = useTrippedBreakers();
   const { tone, title, text } = riskStripDisplay(tripped, risk);
 
   return (

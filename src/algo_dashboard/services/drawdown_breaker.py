@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
+from ..clock import RealClock
 from ..errors import AppError
 
 LIMITS: dict[str, float] = {"account": 15.0, "equity": 15.0, "fno": 20.0}
@@ -14,7 +14,7 @@ LABELS: dict[str, str] = {"account": "ACCOUNT", "equity": "EQUITY SLEEVE", "fno"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _dec(v: float | Decimal) -> str:
@@ -59,8 +59,14 @@ def _compute_scope_equity(conn, scopes_by_dep: dict[str, str], target_scope: str
 
 def evaluate(db) -> list[dict[str, Any]]:
     """Evaluate all three drawdown breakers against `deployment_pnl`, persisting trips."""
+    return evaluate_trips(db)[0]
+
+
+def evaluate_trips(db) -> tuple[list[dict[str, Any]], list[str]]:
+    """`evaluate`, plus the scopes that tripped on this evaluation (so the caller alerts once per trip)."""
     now = _now()
     out: list[dict[str, Any]] = []
+    newly: list[str] = []
     with db.transaction() as conn:
         dep_rows = conn.execute("SELECT deployment_id, config_json FROM deployments").fetchall()
         scopes_by_dep = {r["deployment_id"]: sleeve_for_config(json.loads(r["config_json"] or "{}")) for r in dep_rows}
@@ -95,6 +101,7 @@ def evaluate(db) -> list[dict[str, Any]]:
                     (peak_eq, peak_date, cur_eq, dd_pct, limit_pct, 1 if tripped else 0, tripped_at, now, scope),
                 )
             if tripped and not was_tripped:
+                newly.append(scope)
                 conn.execute(
                     "INSERT INTO drawdown_breaker_events (scope, action, drawdown_pct, reason, actor, ts_utc) VALUES (?, 'trip', ?, ?, 'system', ?)",
                     (scope, dd_pct, f"drawdown {dd_pct:.2f}% >= {limit_pct:.1f}% limit", now),
@@ -113,21 +120,30 @@ def evaluate(db) -> list[dict[str, Any]]:
                 "tripped_at": tripped_at,
                 "release_phrase": f"RELEASE-{scope.upper()}",
             })
-    return out
+    return out, newly
+
+
+def blocked_scope(items: list[dict[str, Any]], sleeve: str) -> dict[str, Any] | None:
+    """The tripped breaker (account first, then the sleeve) that blocks new entries in `sleeve`, if any."""
+    by_scope = {b["scope"]: b for b in items}
+    for sc in ("account", sleeve):
+        b = by_scope.get(sc)
+        if b and b["tripped"]:
+            return b
+    return None
 
 
 def check_allowed(db, sleeve: str) -> None:
     """Block deployment start if either `account` or `sleeve` drawdown breaker is tripped."""
-    by_scope = {b["scope"]: b for b in evaluate(db)}
-    for sc in ("account", sleeve):
-        b = by_scope.get(sc)
-        if b and b["tripped"]:
-            raise AppError(
-                f"blocked by {sc} drawdown breaker ({b['drawdown_pct']:.2f}% >= {b['limit_pct']:.1f}%); release on F5 RISK",
-                error_code="PRECONDITION_FAILED",
-                http_status=412,
-                details={"scope": sc, "drawdown_pct": b["drawdown_pct"], "limit_pct": b["limit_pct"]},
-            )
+    b = blocked_scope(evaluate(db), sleeve)
+    if b is not None:
+        sc = b["scope"]
+        raise AppError(
+            f"blocked by {sc} drawdown breaker ({b['drawdown_pct']:.2f}% >= {b['limit_pct']:.1f}%); release on F5 RISK",
+            error_code="PRECONDITION_FAILED",
+            http_status=412,
+            details={"scope": sc, "drawdown_pct": b["drawdown_pct"], "limit_pct": b["limit_pct"]},
+        )
 
 
 def release(db, scope: str, *, typed: str, reason: str, actor: str = "api") -> dict[str, Any]:
@@ -145,6 +161,8 @@ def release(db, scope: str, *, typed: str, reason: str, actor: str = "api") -> d
     now = _now()
     with db.transaction() as conn:
         row = conn.execute("SELECT * FROM drawdown_breakers WHERE scope = ?", (sc,)).fetchone()
+        if row is None or not row["tripped"]:
+            raise AppError(f"{sc} drawdown breaker is not tripped", error_code="CONFLICT", http_status=409)
         cur_eq = float(row["current_equity"]) if row else 0.0
         dd_pct = float(row["drawdown_pct"]) if row else 0.0
         conn.execute(

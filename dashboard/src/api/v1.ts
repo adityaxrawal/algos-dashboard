@@ -154,6 +154,8 @@ export interface DeploymentV1 {
   session: Record<string, unknown>;
   risk: Record<string, number>;
   capital: string;
+  /** M21: which sleeve breaker (besides `account`) governs this deployment. */
+  sleeve?: "equity" | "fno";
   source_run_id?: string | null;
   config_hash?: string | null;
   tested?: boolean;

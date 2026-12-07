@@ -125,3 +125,18 @@ describe("attentionItems — failed and paused-with-error deployments (BUG-6)", 
   });
 });
 
+
+describe("attentionItems — drawdown breakers (M21/MIS-4)", () => {
+  it("raises a crit item per tripped breaker that points at F5", () => {
+    const items = attentionItems({
+      rows: [],
+      killEngaged: false,
+      trippedBreakers: [{ label: "EQUITY SLEEVE", drawdown_pct: 16.2, limit_pct: 15 }],
+      reconciliation: null,
+      hasCredentials: false,
+    });
+    expect(items[0]).toMatchObject({ kind: "breaker", severity: "crit", workspace: "F5_BLOTTER" });
+    expect(items[0].text).toContain("EQUITY SLEEVE");
+    expect(items[0].text).toContain("16.20%");
+  });
+});

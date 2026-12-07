@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/errors";
 import { v1, type DrawdownBreaker } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { TypedConfirm } from "../../components/terminal/TypedConfirm";
 import { Loading } from "../../components/ui/States";
+import { BREAKERS_KEY, useBreakers } from "../../hooks/useBreakers";
 import { useTerminalStore } from "../../store/terminalStore";
 import { fmtDec } from "../../utils/decimalFormat";
 
@@ -102,12 +103,7 @@ function ReleaseBreakerDialog({
 export function DrawdownBreakersPanel() {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
-  const q = useQuery({
-    queryKey: ["v1", "risk", "breakers"],
-    queryFn: v1.riskBreakers,
-    refetchInterval: 15_000,
-    staleTime: 10_000,
-  });
+  const q = useBreakers();
   const [target, setTarget] = useState<DrawdownBreaker | null>(null);
   const [reason, setReason] = useState("");
   const releaseM = useMutation({
@@ -116,7 +112,7 @@ export function DrawdownBreakersPanel() {
       showToast(`${b.label} breaker released`, "ok");
       setTarget(null);
       setReason("");
-      void qc.invalidateQueries({ queryKey: ["v1", "risk", "breakers"] });
+      void qc.invalidateQueries({ queryKey: BREAKERS_KEY });
     },
     onError: (e) => showToast(formatError(e), "err"),
   });

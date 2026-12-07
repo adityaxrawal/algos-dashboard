@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { v1, type DeploymentV1 } from "../api/v1";
 import { ErrorCard } from "../components/terminal/QueryStates";
+import { useTrippedBreakers } from "../hooks/useBreakers";
 import { depKeys } from "../hooks/depKeys";
 import { useTerminalStore } from "../store/terminalStore";
 import { sumDec } from "../utils/decimal";
@@ -16,13 +17,9 @@ import { Loading } from "../components/ui/States";
  * Deployments (F1) — DASHBOARD_SPEC §7/§8 on DEP-01..11 + RT-01: paper, and live behind the typed pre-flight gate.
  */
 
-function isFnoDeployment(d: DeploymentV1): boolean {
-  const fnoEnabled = Boolean((d as unknown as { fno?: { enabled?: boolean } }).fno?.enabled);
-  return fnoEnabled || d.instrument_ids.some((i) => i.startsWith("NSE_FNO:") || i.startsWith("MCX_FO:"));
-}
-
 function isBreakerBlocked(d: DeploymentV1, trippedScopes: Set<string>): boolean {
-  return trippedScopes.has("account") || trippedScopes.has(isFnoDeployment(d) ? "fno" : "equity");
+  // the server classifies the sleeve (drawdown_breaker.sleeve_for_config); the UI never re-derives it
+  return trippedScopes.has("account") || (d.sleeve !== undefined && trippedScopes.has(d.sleeve));
 }
 
 function KillSwitchBanner({ ks }: { ks: { engaged?: boolean; since?: string | null; reason?: string | null } | undefined }) {
@@ -177,9 +174,9 @@ function useDeploymentsList() {
 
 function useFleetRiskData(hasLive: boolean) {
   const riskQ = useQuery({ queryKey: depKeys.risk, queryFn: v1.riskLimits, refetchInterval: 15_000 });
-  const breakersQ = useQuery({ queryKey: ["v1", "risk", "breakers"], queryFn: v1.riskBreakers, refetchInterval: 15_000, staleTime: 10_000 });
+  const tripped = useTrippedBreakers();
   const reconQ = useQuery({ queryKey: ["v1", "reconciliation"], queryFn: v1.reconciliation, enabled: hasLive, refetchInterval: 15_000 });
-  const trippedScopes = new Set((breakersQ.data?.items ?? []).filter((b) => b.tripped).map((b) => b.scope));
+  const trippedScopes = new Set(tripped.map((b) => b.scope));
   const ks = riskQ.data?.kill_switch;
   return { trippedScopes, ks, recon: reconQ.data };
 }

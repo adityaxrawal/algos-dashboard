@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from ..backtest.options_model import bs_greeks
-
-_DASHED_OPT_RE = re.compile(r"^([A-Z0-9]+)-(\d{4}-\d{2}-\d{2})-(\d+(?:\.\d+)?)-(CE|PE)$", re.IGNORECASE)
-_COMPACT_OPT_RE = re.compile(r"^([A-Z]+?)(\d{2})([A-Z]{3})(\d+(?:\.\d+)?)(CE|PE)$", re.IGNORECASE)
-_MONTHS = {"JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6, "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12}
+from ..data.fno_reference import parse_contract_symbol
 
 
 def _dec(v: float | Decimal) -> str:
@@ -19,16 +15,14 @@ def _dec(v: float | Decimal) -> str:
 
 
 def parse_option_symbol(symbol: str) -> dict[str, Any] | None:
-    """Parse dashed (`NIFTY-2026-12-31-24200-PE`) or compact (`NIFTY26DEC24000PE`) option symbols."""
-    m = _DASHED_OPT_RE.match(symbol.strip())
-    if m:
-        return {"underlying": m.group(1).upper(), "expiry": m.group(2), "strike": float(m.group(3)), "option_type": m.group(4).upper()}
-    m = _COMPACT_OPT_RE.match(symbol.strip())
-    if m:
-        mon = _MONTHS.get(m.group(3).upper())
-        exp = f"20{m.group(2)}-{mon:02d}-01" if mon else None
-        return {"underlying": m.group(1).upper(), "expiry": exp, "strike": float(m.group(4)), "option_type": m.group(5).upper()}
-    return None
+    """Leg fields from a platform contract symbol (`NIFTY-29DEC2026-24000-CE`, `NIFTY-FUT-29DEC2026`).
+
+    Delegates to `fno_reference.parse_contract_symbol`, the one parser for the symbols the platform writes; a
+    future comes back with `strike=None` (a linear leg). `None` for anything else (e.g. a cash-equity hedge)."""
+    p = parse_contract_symbol(symbol.strip().upper())
+    if p is None:
+        return None
+    return {"underlying": p["underlying"], "expiry": p["expiry"].isoformat(), "strike": p["strike"], "option_type": p["option_type"]}
 
 
 def _payoff_at_spot(legs: list[dict[str, Any]], spot: float) -> float:
@@ -134,6 +128,8 @@ def build_structures(positions: list[dict[str, Any]], today_ist: date) -> list[d
                     greeks["gamma"] += q * g["gamma"]
                     greeks["theta"] += q * g["theta_day"]
                     greeks["vega"] += q * g["vega_1pct"]
+                elif leg["underlying"]:  # a future: delta one per unit, no gamma/theta/vega
+                    greeks["delta"] += int(leg["qty"])
 
         max_profit, max_loss, breakevens = _payoff_summary(legs)
         out.append({

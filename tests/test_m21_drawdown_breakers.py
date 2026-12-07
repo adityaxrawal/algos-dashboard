@@ -73,3 +73,72 @@ def test_m21_expected_shortfall_95():
     rets = pd.Series([-0.10] + [0.01] * 19)
     es = expected_shortfall_95(rets)
     assert es == pytest.approx(10.0, abs=0.01)
+
+
+class _PauseWorker:
+    def __init__(self):
+        self.paused = 0
+
+    def preflight(self):
+        return [{"id": "feed", "passed": True, "detail": "ok"}]
+
+    def start(self):
+        pass
+
+    def pause(self):
+        self.paused += 1
+
+    def resume(self):
+        pass
+
+    def stop(self, square_off=True):
+        pass
+
+    def alive(self):
+        return True
+
+
+def test_m21_trip_pauses_running_deployments_in_scope_and_alerts_once(tmp_path):
+    """QS-RISK-03: a trip pauses new entries in running deployments (not just future starts) and alerts once."""
+    from test_deployments import NullStrategy, _create
+
+    from algo_dashboard.services import alerts as alerts_svc
+    from algo_dashboard.strategies import registry
+
+    registry.unregister("null-strat")
+    registry.register("null-strat", NullStrategy)
+    db = Database(tmp_path / "t.db")
+    worker = _PauseWorker()
+    svc = DeploymentService(db, lambda d: worker, heartbeat_s=60, snapshot_every_s=3600)
+    try:
+        did = _create(svc)["deployment_id"]
+        svc.start(did)
+        assert svc.enforce_breakers() == []  # no P&L history: nothing tripped
+        with db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO deployment_pnl (deployment_id, ts, realized, unrealized, equity) VALUES "
+                "(?, '2026-12-01T09:00:00Z', '0.00', '0.00', '500000.00'), (?, '2026-12-01T10:00:00Z', '-90000.00', '0.00', '410000.00')",
+                (did, did),
+            )
+        assert svc.enforce_breakers() == [did]
+        dep = svc.get(did)
+        assert dep["state"] == "paused" and worker.paused == 1 and dep["sleeve"] == "equity"
+        assert "drawdown breaker" in (dep["error"] or "")
+        # resuming goes through start(), which the tripped breaker refuses
+        with pytest.raises(AppError, match="breaker"):
+            svc.start(did)
+        assert svc.enforce_breakers() == []  # already paused: idempotent
+        items, _ = alerts_svc.list_alerts(db, status=None, severity="error", limit=10, after=None)
+        subjects = [i["subject"] for i in items]
+        assert subjects.count("EQUITY SLEEVE DRAWDOWN BREAKER TRIPPED") == 1
+        assert subjects.count("ACCOUNT DRAWDOWN BREAKER TRIPPED") == 1
+    finally:
+        svc.shutdown()
+
+
+def test_m21_release_of_a_breaker_that_is_not_tripped_is_refused(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db_svc.evaluate(db)
+    with pytest.raises(AppError) as ei:
+        db_svc.release(db, "fno", typed="RELEASE-FNO", reason="nothing to release here at all")
+    assert ei.value.http_status == 409
