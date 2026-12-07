@@ -1,7 +1,7 @@
 .PHONY: help setup app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
-RUFF := ../.venv/bin/ruff
+RUFF := .venv/bin/ruff
 PYTEST := .venv/bin/pytest
 
 help:
@@ -81,8 +81,8 @@ db-shell:
 db-backup:
 	.venv/bin/algod backup --restore-check
 
-lint:  # from backend/: ruff takes the working directory as the project root when sorting first-party imports
-	cd backend && $(RUFF) check src tests
+lint:
+	$(RUFF) check backend/src backend/tests
 
 test:
 	$(PYTEST) -q backend/tests

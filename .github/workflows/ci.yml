@@ -17,8 +17,7 @@ jobs:
       - name: Install
         run: pip install -e "./backend[dev,dashboard]" pip-audit
       - name: Lint
-        run: ruff check src tests
-        working-directory: backend
+        run: ruff check backend/src backend/tests
       - name: Import sweep
         run: |
           python -c "
