@@ -20,7 +20,7 @@ project's code, rules and traps only.
 | Daily panel for a point-in-time universe | `research/panel.py` `load_daily_panel` |
 | Concrete signals (D7: only here) | `strategies/_shared/signals/*.py`, each `@register` |
 | CLI | `algod signal-test`, `algod signal-accept` (`cli.py`) |
-| Tests (every registered signal is contract-tested automatically) | `tests/test_signal_research.py` |
+| Tests (every registered signal is contract-tested automatically) | `backend/tests/test_signal_research.py` |
 
 ## Rules
 

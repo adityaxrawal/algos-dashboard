@@ -75,14 +75,14 @@ Strategy backtests and anything run by hand get a row with the same columns, app
 
 ## Exploration vs confirmation
 
-- Notebooks (`algo_dashboard.research.notebook`, `notebooks/`) are for exploration on the research window only.
+- Notebooks (`algo_dashboard.research.notebook`, `backend/notebooks/`) are for exploration on the research window only.
 - Exploration may produce ideas; it never produces evidence. Anything worth keeping becomes a prereg, then a
   clean test.
 
 ## Repo rules that still apply
 
-- Concrete signals and strategy logic only under `src/algo_dashboard/strategies/`; generic research tools under
-  `src/algo_dashboard/research/` must not name a strategy (CLAUDE.md rule 3).
+- Concrete signals and strategy logic only under `backend/src/algo_dashboard/strategies/`; generic research tools under
+  `backend/src/algo_dashboard/research/` must not name a strategy (CLAUDE.md rule 3).
 - Every order, even in research backtests, goes through `execution/risk.py`.
 - Tests first for any new code; `make verify` before commit; commit only when the owner asks.
 

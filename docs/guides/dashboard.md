@@ -1,7 +1,7 @@
 # Dashboard guide
 
 As built (2026-12-01). Every page lists purpose, behaviour, states and the API ids it uses
-([API reference](../api/reference.md)). Real-browser coverage: `dashboard/e2e/` (Playwright).
+([API reference](../api/reference.md)). Real-browser coverage: `frontend/e2e/` (Playwright).
 
 **Conventions.** Times display in IST (API is UTC). Money is a decimal string. Server state is TanStack Query; the
 Zustand store holds UI state only (workspace, toast, kill modal, stream status). Filters live in the URL
@@ -10,7 +10,7 @@ watermark and a delta applies only if `seq` is beyond it (reconnect → resume f
 age; every failed query shows an error card with retry; every mutation surfaces `error.code` + `request_id`.
 Dangerous actions use a typed confirmation (`TypedConfirm`): the button stays disabled until the exact phrase is typed.
 
-**UI primitives** (`dashboard/src/components/ui/`): `Panel`, `Kpi`/`KpiStrip`, `Badge`, `Stat`, `Gauge`, `Toolbar`, `SubTabs`, `HGrid`/`HCell`. New
+**UI primitives** (`frontend/src/components/ui/`): `Panel`, `Kpi`/`KpiStrip`, `Badge`, `Stat`, `Gauge`, `Toolbar`, `SubTabs`, `HGrid`/`HCell`. New
 screens use these instead of ad-hoc markup. `Stat` and `utils/decimal.ts` format and sum money from decimal strings (BigInt, never
 float). Colour is semantic only: green/red = sign of a number, amber = warning/stale, red panel border = live. Density
 (`<html data-density="compact">`) is a CSS-variable switch. Static inline styles are generated utility classes (`utilities.css`, `u-*`, `!important` so the cascade matches the old inline styles); only runtime-computed styles stay inline.
@@ -29,7 +29,7 @@ preflight, running, paused, pausing, stopping, errored); the lifetime figure (si
 in the Monitor subtitle. The footer shows real-time frame age (amber > 20 s, red > 45 s), API latency (median of the last 20
 calls), session phase and the status line. `?` opens the keyboard help.
 
-**Navigation.** Four modes, each with numbered screens (`dashboard/src/nav.ts` is the single model; a unit test asserts every
+**Navigation.** Four modes, each with numbered screens (`frontend/src/nav.ts` is the single model; a unit test asserts every
 workspace sits in exactly one mode):
 
 | Mode | Screens (digit · F-key) |

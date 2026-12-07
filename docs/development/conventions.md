@@ -41,7 +41,7 @@ Status: **in force** for all new and changed code.
 ## Testing
 
 - Offline-only: no network, no real credentials; use synthetic data and `testing/fake_dhan.py` +
-  `tests/fixtures/dhan_samples/`. Browser tests (`dashboard/e2e`) run an isolated seeded stack that forces every
+  `backend/tests/fixtures/dhan_samples/`. Browser tests (`frontend/e2e`) run an isolated seeded stack that forces every
   `DhanClient` onto the fake and never reads `.env`.
 - One assertion theme per test; name states the behaviour
   (`test_<unit>_<condition>_<expected>`).

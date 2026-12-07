@@ -19,7 +19,7 @@ say so and recommend a fresh-session review before promotion (requirement QS-VAL
 | # | Check | Tool in this repo | Hard fail if |
 |---|---|---|---|
 | 1 | Pre-registration exists and predates the first run | git log of `docs/research/prereg/<id>.md` vs `docs/research/ledger.md` | missing or written after results |
-| 2 | Plugin contract: determinism, no lookahead, valid intents, golden fixture | `tests/test_plugin_contract.py` | any failure |
+| 2 | Plugin contract: determinism, no lookahead, valid intents, golden fixture | `backend/tests/test_plugin_contract.py` | any failure |
 | 3 | Costs realistic | `backtest/costs.py`, `backtest/fillmodel.py`; F&O: tick spread and expiry settlement (QS-STR-07/08) | option backtest uses % slippage on cheap premiums, or settles at last bar instead of official close — results not trusted until M19 is done |
 | 4 | Out-of-sample performance | walk-forward with purge/embargo (`research/walkforward.py`) | OOS net Sharpe below §6.2 |
 | 5 | Multiple testing | Deflated Sharpe and PBO (`research/overfitting.py`) with the **ledger's** trial count | DSR probability < 0.95, PBO > 0.2 |

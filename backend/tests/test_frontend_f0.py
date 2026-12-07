@@ -241,9 +241,10 @@ def test_pnl_delta_carries_today_realized(tmp_path, monkeypatch):
 def test_ui_fallback_state_list_equals_backend_stream_states():
     """BUG-2 contract: the UI's ACTIVE_STATES (utils/portfolio.ts) must equal STREAM_STATES; editing one side fails here."""
     import re
-    from pathlib import Path
 
-    ts = (Path(__file__).resolve().parents[1] / "dashboard" / "src" / "utils" / "portfolio.ts").read_text()
+    from algo_dashboard.paths import FRONTEND_ROOT
+
+    ts = (FRONTEND_ROOT / "src" / "utils" / "portfolio.ts").read_text()
     m = re.search(r"export const ACTIVE_STATES = \[([^\]]*)\] as const;", ts)
     assert m, "ACTIVE_STATES not found in portfolio.ts"
     ui = [s.strip().strip('"') for s in m.group(1).split(",") if s.strip()]

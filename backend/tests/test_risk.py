@@ -7,6 +7,7 @@ CR-02: MARKET orders must carry a verifiable reference price, and risk-reducing
 
 from datetime import datetime
 
+from algo_dashboard.clock import IST
 from algo_dashboard.execution.risk import RiskLimits, RiskManager
 from algo_dashboard.types import OrderIntent, OrderType, Position, ProductType, Side
 
@@ -37,7 +38,7 @@ def test_default_clock_no_name_error():
     # these all hit the wall-clock path that used to crash
     rm.record_fill_pnl(-50.0)
     assert isinstance(rm.square_off_due(), bool)
-    assert rm._now_date() == datetime.now().date()
+    assert rm._now_date() == datetime.now(IST).date()  # risk dates are IST; the host clock may be UTC
     # approve() with an in-window wall clock path is exercised via injected clock below
     rm2 = RiskManager(clock=_in_window_clock())
     assert rm2.approve(_entry(), cash=100_000, equity=100_000, positions={}, ref_price=100.0) is None

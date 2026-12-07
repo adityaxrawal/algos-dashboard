@@ -1,7 +1,7 @@
 # API reference
 
-Status: **built** — every endpoint below is implemented under `src/algo_dashboard/api_v1/`
-(`tests/test_api_contract.py` fails if one is missing; `dashboard/openapi.json` + `schema.gen.ts` are generated from it).
+Status: **built** — every endpoint below is implemented under `backend/src/algo_dashboard/api_v1/`
+(`backend/tests/test_api_contract.py` fails if one is missing; `frontend/openapi.json` + `schema.gen.ts` are generated from it).
 Interactive docs: `/docs`. The legacy `/api/*` bridge (health, kill-switch layers 2/3 shims, audit, reports/reconcile,
 ops/preflight) still exists for the few screens not yet moved to `/api/v1`.
 
@@ -429,7 +429,7 @@ the engine. The strategy never sees which.
 3. **Golden backtests** — tiny hand-verifiable datasets (2 symbols × 30 bars)
    with expected trades/equity committed as fixtures.
 4. **API contract tests** — schema assertions against the generated OpenAPI.
-5. **Recorded Dhan fixtures** — `tests/fixtures/dhan_samples/` (exists today)
+5. **Recorded Dhan fixtures** — `backend/tests/fixtures/dhan_samples/` (exists today)
    replayed through a fake server (`testing/fake_dhan.py` exists today).
 6. **End-to-end** — Playwright against an isolated seeded stack (see [testing](../development/testing.md)).
 

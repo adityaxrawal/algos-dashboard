@@ -12,6 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ..errors import AppError
+from ..paths import REPO_ROOT
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -56,7 +57,7 @@ def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple
     """Return (has_prereg, passed_config_hash) from docs/research/prereg/registry.json + ledger.md.
 
     Called once per deployment row on every list/get, so the answer is memoised on both files' mtimes."""
-    root = repo_root or Path(__file__).resolve().parents[3]
+    root = repo_root or REPO_ROOT
     reg_path = root / "docs" / "research" / "prereg" / "registry.json"
     ledger_path = root / "docs" / "research" / "ledger.md"
     key = (str(root), strategy_id)

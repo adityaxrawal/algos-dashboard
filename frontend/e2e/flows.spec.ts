@@ -573,7 +573,7 @@ test("F12: the research pipeline shows prereg outcomes, the hold-out lock and th
   expect(errors).toEqual([]);
 });
 
-// Last in this file: it releases the F&O breaker that scripts/e2e_server.py seeds as tripped.
+// Last in this file: it releases the F&O breaker that backend/scripts/e2e_server.py seeds as tripped.
 test("F5: a tripped drawdown breaker is shown in the top bar and Monitor, and release needs the typed phrase and a reason (MIS-4)", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("BREAKER TRIPPED", { exact: true })).toBeVisible(); // top-bar risk strip

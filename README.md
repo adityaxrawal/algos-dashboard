@@ -31,17 +31,27 @@ Run the API server and dashboard:
 
 ```bash
 # terminal 1: API (OpenAPI at http://127.0.0.1:8000/docs)
-pip install -e ".[dashboard]"
+pip install -e "./backend[dashboard]"
 uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
 
 # terminal 2: UI (proxies /api and /ws to :8000)
-cd dashboard && npm install && npm run dev   # http://localhost:5173
+cd frontend && npm install && npm run dev    # http://localhost:5173
+```
+
+## Repository layout
+
+```
+backend/              Python: the algo_dashboard package, the `algod` CLI, tests, CI scripts, notebooks
+frontend/             React 18 + TypeScript + Vite + TanStack Query (Vitest, Playwright)
+docs/                 status, architecture, API reference, guides, runbook, decisions
+config/  data/        runtime config and state (data/ is gitignored: SQLite database, bars, logs)
+Makefile              one entry point, run from the root: make setup / app / verify / verify-all
 ```
 
 ## Architecture
 
 ```
-src/algo_dashboard/
+backend/src/algo_dashboard/
 ├── api.py, api_v1/   FastAPI app + versioned REST/WebSocket surface (OpenAPI at /docs)
 ├── services/         use-cases: backtests, deployments (state machine), live gates, reconciliation, alerts, presets…
 ├── execution/        TradingLoop, PaperBroker, DhanBroker, RiskManager (the order gate), kill switch, workers
@@ -51,7 +61,7 @@ src/algo_dashboard/
 ├── db/               SQLite (WAL) + append-only migrations (v1–v10)
 ├── ops/ cli.py       preflight, backup, scheduler, launchd; `algod` CLI
 └── testing/          in-process fake Dhan with fault injection
-dashboard/            React 18 + TypeScript + Vite + TanStack Query (Vitest, Playwright)
+frontend/             React 18 + TypeScript + Vite + TanStack Query (Vitest, Playwright)
 ```
 
 Key properties:
@@ -73,9 +83,9 @@ what is not) · [architecture](docs/architecture/overview.md) · [API reference]
 ## Testing
 
 ```bash
-make verify                                   # ruff + pytest (local; tests/ is untracked)
-make verify-all                               # + dashboard build
-cd dashboard && npm test && npm run test:e2e  # Vitest + Playwright (isolated stack, fake Dhan only)
+make verify                                   # ruff + pytest
+make verify-all                               # + frontend lint and build
+cd frontend && npm test && npm run test:e2e   # Vitest + Playwright (isolated stack, fake Dhan only)
 ```
 
 Tests run fully offline against synthetic data and an in-process fake Dhan — no credentials. See

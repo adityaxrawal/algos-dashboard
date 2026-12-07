@@ -2,9 +2,9 @@
 
 1. Branch from `dev`; one logical change per commit, conventional messages (`feat|fix|refactor|docs|test|chore(scope): …`).
 2. Write the failing test first; keep `make verify` green before every commit and `make verify-all` plus
-   `cd dashboard && npm test && npm run test:e2e` before merging.
+   `cd frontend && npm test && npm run test:e2e` before merging.
 3. Follow [development/conventions.md](development/conventions.md). The hard rules:
-   - strategy code only under `src/algo_dashboard/strategies/` ([plugin guide](guides/strategy-plugins.md));
+   - strategy code only under `backend/src/algo_dashboard/strategies/` ([plugin guide](guides/strategy-plugins.md));
    - every order goes through `execution/risk.py`; no broker calls from strategies or API handlers;
    - never log or return secrets; credentials are write-only;
    - migrations are append-only; money is `Decimal`/decimal strings; time goes through `clock.py`.

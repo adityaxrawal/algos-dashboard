@@ -15,9 +15,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -e ".[dev,dashboard]" pip-audit
+        run: pip install -e "./backend[dev,dashboard]" pip-audit
       - name: Lint
         run: ruff check src tests
+        working-directory: backend
       - name: Import sweep
         run: |
           python -c "
@@ -32,13 +33,13 @@ jobs:
       - name: CLI smoke
         run: algod --help
       - name: Platform stays strategy-agnostic
-        run: python scripts/check_no_strategy_names.py
+        run: python backend/scripts/check_no_strategy_names.py
       - name: OpenAPI client is up to date
-        run: python scripts/check_openapi.py
+        run: python backend/scripts/check_openapi.py
       - name: Dependency audit (Python)
         run: pip-audit --strict --progress-spinner off || true  # advisory until a baseline of accepted findings exists
       - name: Tests
-        run: pytest -q
+        run: pytest -q backend/tests
 
   frontend:
     runs-on: ubuntu-latest
@@ -51,22 +52,22 @@ jobs:
         with:
           node-version: "20"
           cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
+          cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install
         run: pnpm install --frozen-lockfile
-        working-directory: dashboard
+        working-directory: frontend
       - name: Lint
         run: pnpm run lint
-        working-directory: dashboard
+        working-directory: frontend
       - name: Typecheck + build
         run: pnpm run build
-        working-directory: dashboard
+        working-directory: frontend
       - name: Unit tests (RT-01 client rules)
         run: pnpm test  # the script is already `vitest run`
-        working-directory: dashboard
+        working-directory: frontend
       - name: Dependency audit (pnpm)
         run: pnpm audit --audit-level=high || true  # advisory until a baseline of accepted findings exists
-        working-directory: dashboard
+        working-directory: frontend
 
   e2e:
     runs-on: ubuntu-latest
@@ -83,16 +84,16 @@ jobs:
         with:
           node-version: "20"
           cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
+          cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install backend
         run: |
           python -m venv .venv
-          .venv/bin/pip install -e ".[dev,dashboard]"
+          .venv/bin/pip install -e "./backend[dev,dashboard]"
       - name: Install frontend + browser
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
-        working-directory: dashboard
+        working-directory: frontend
       - name: Playwright (isolated seeded stack, fake Dhan only)
         run: pnpm exec playwright test
-        working-directory: dashboard
+        working-directory: frontend
