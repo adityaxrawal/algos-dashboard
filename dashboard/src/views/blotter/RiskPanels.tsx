@@ -14,9 +14,9 @@ const LIMIT_FIELDS: { key: LimitKey; label: string }[] = [
   { key: "max_daily_loss", label: "MAX DAILY LOSS ₹" },
   { key: "max_open_positions", label: "MAX OPEN POSITIONS" },
   { key: "max_orders_per_day", label: "MAX ORDERS / DAY" },
-  { key: "max_position_value", label: "MAX POSITION VALUE ₹" },
-  { key: "max_total_capital", label: "MAX TOTAL CAPITAL ₹" },
-  { key: "max_symbol_concentration_pct", label: "MAX SYMBOL CONC %" },
+  { key: "max_position_value", label: "MAX POSITION VALUE ₹ (raises the live ₹50,000 cap)" },
+  { key: "max_total_capital", label: "MAX TOTAL CAPITAL ₹ ACROSS ACTIVE DEPLOYMENTS (checked at start)" },
+  { key: "max_symbol_concentration_pct", label: "MAX % OF CAPITAL IN ONE SYMBOL, ALL DEPLOYMENTS COMBINED" },
 ];
 
 const EVENT_LABEL: Record<string, (e: RiskEvent) => string> = {

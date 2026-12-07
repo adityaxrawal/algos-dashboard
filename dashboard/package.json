@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "lint": "eslint . --max-warnings 41",
+    "lint": "eslint . --max-warnings 0",
     "test:e2e": "playwright test",
     "gen:api": "node scripts/gen-api.mjs"
   },

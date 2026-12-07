@@ -62,7 +62,7 @@ jobs:
         run: pnpm run build
         working-directory: dashboard
       - name: Unit tests (RT-01 client rules)
-        run: pnpm test -- --run
+        run: pnpm test  # the script is already `vitest run`
         working-directory: dashboard
       - name: Dependency audit (pnpm)
         run: pnpm audit --audit-level=high || true  # advisory until a baseline of accepted findings exists
