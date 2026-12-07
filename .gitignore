@@ -19,9 +19,6 @@ frontend/dist/
 # Local audit report (never tracked)
 /audit-report.md
 
-AGENTS.md
-CLAUDE.md
-
 frontend/test-results/
 frontend/playwright-report/
 
