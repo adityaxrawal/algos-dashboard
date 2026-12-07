@@ -7,7 +7,6 @@ The golden tests run against the real M20 records in docs/research.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 import requests
@@ -16,11 +15,12 @@ from test_backtest_api import _LocalUvicorn
 
 import algo_dashboard.api as api_mod
 from algo_dashboard.errors import AppError
+from algo_dashboard.paths import REPO_ROOT
 from algo_dashboard.research.mdhtml import render
 from algo_dashboard.services import research_pipeline as rp
 
 env = _api.env
-REAL = Path(__file__).resolve().parents[1] / "docs" / "research"
+REAL = REPO_ROOT / "docs" / "research"
 
 
 # --- markdown → safe HTML -------------------------------------------------------------------------------------------

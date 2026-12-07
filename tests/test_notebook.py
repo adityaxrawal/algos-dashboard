@@ -88,9 +88,10 @@ def test_research_wrapper_runs_an_optimisation_with_the_documented_keys(seeded):
 
 def test_example_notebooks_are_valid_and_their_code_compiles():
     import json
-    from pathlib import Path
 
-    for path in sorted((Path(__file__).parents[1] / "notebooks").glob("*.ipynb")):
+    from algo_dashboard.paths import BACKEND_ROOT
+
+    for path in sorted((BACKEND_ROOT / "notebooks").glob("*.ipynb")):
         nbk = json.loads(path.read_text())
         assert nbk["nbformat"] == 4
         for cell in nbk["cells"]:

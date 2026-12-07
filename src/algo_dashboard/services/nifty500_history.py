@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ..paths import REPO_ROOT
 from .universes import load_point_in_time
 
 OPEN_CONFLICTS = [
@@ -30,7 +31,7 @@ def _read_csv_rows(path: Path, limit: int = 300) -> list[dict[str, str]]:
 
 
 def build_history(data_dir: Path, as_of: date, repo_root: Path | None = None) -> dict[str, Any]:
-    root = repo_root or Path(__file__).resolve().parents[3]
+    root = repo_root or REPO_ROOT
     pit_path = data_dir / "universes" / "nifty500-pit.csv"
     members: list[str] = []
     if pit_path.is_file():

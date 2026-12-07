@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from algo_dashboard.paths import REPO_ROOT
 from algo_dashboard.types import Instrument, Segment
 
 # --- Hermetic tests: never read the developer's real .env and never touch the real SMTP/Dhan. -----------------------
@@ -35,7 +36,7 @@ def _research_sandbox() -> None:
     import tempfile
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent / "docs" / "research"
+    src = REPO_ROOT / "docs" / "research"
     tmp = Path(tempfile.mkdtemp(prefix="algo-research-"))
     shutil.copytree(src, tmp / "research")
     os.environ["ALGO_RESEARCH_DIR"] = str(tmp / "research")
@@ -52,7 +53,7 @@ def _hermetic(monkeypatch):
 
     from algo_dashboard import config
 
-    real_env = (Path(__file__).resolve().parent.parent / ".env").resolve()
+    real_env = (REPO_ROOT / ".env").resolve()
     real_loader = config._load_dotenv
     # Skip only the developer's real .env; tests that point at their own temp env file still exercise the loader.
     monkeypatch.setattr(config, "_load_dotenv", lambda path: None if Path(path).resolve() == real_env else real_loader(path))

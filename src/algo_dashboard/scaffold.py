@@ -23,11 +23,12 @@ from pathlib import Path
 from typing import Any
 
 from .errors import AppError
+from .paths import BACKEND_ROOT
 from .strategies import registry
 
 KINDS = ("blank", "mean-reversion", "momentum")
 NAME_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = BACKEND_ROOT
 
 
 def _bad(msg: str, code: str = "INVALID_PARAMS", status: int = 400) -> AppError:
