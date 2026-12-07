@@ -116,3 +116,25 @@ def test_par1_deployment_universe_takes_one_nse_listing_per_member(tmp_path):
     svc = DeploymentService(db, Settings(data_dir=tmp_path))
     dep = svc.create({"strategy_id": "reference-sma", "mode": "paper", "params": {}, "universe": "test-pit", "capital": "100000"})
     assert dep["instrument_ids"] == ["NSE_EQ:2885"]
+
+
+def test_par1_universe_expansion_has_its_own_cap(tmp_path, monkeypatch):
+    import pytest
+
+    from algo_dashboard.errors import AppError
+
+    db = Database(tmp_path / "test.db")
+    (tmp_path / "universes").mkdir()
+    rows = "".join(f"S{i:04d},2020-01-01,2026-12-31\n" for i in range(12))
+    (tmp_path / "universes" / "big.csv").write_text("symbol,valid_from,valid_to\n" + rows)
+    body = {"strategy_id": "reference-sma", "symbols": [], "universe": {"name": "big"}, "timeframe": "daily",
+            "from": "2024-01-01", "to": "2024-06-01"}
+    monkeypatch.setattr(bt_svc, "MAX_SYMBOLS", 5)  # more than a hand-picked list may hold ...
+    req = bt_svc.validate_request(body)
+    bt_svc.resolve_symbols_from_db(req, db, tmp_path)
+    assert len(req["symbols"]) == 12  # ... is fine for a universe
+    monkeypatch.setattr(bt_svc, "MAX_UNIVERSE_SYMBOLS", 10)
+    req = bt_svc.validate_request(body)
+    with pytest.raises(AppError) as ei:
+        bt_svc.resolve_symbols_from_db(req, db, tmp_path)
+    assert ei.value.http_status == 400 and ei.value.details["members"] == 12

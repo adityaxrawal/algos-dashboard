@@ -7,11 +7,9 @@ import { TypedConfirm } from "../../components/terminal/TypedConfirm";
 import { Loading } from "../../components/ui/States";
 import { depKeys } from "../../hooks/depKeys";
 import { useTerminalStore } from "../../store/terminalStore";
-import { decSign } from "../../utils/decimal";
+import { decSign, toScaled } from "../../utils/decimal";
 import { fmtDec } from "../../utils/decimalFormat";
 import { payoffCurve } from "../../utils/structures";
-
-const PER_POS_MAX_LOSS_CAP = 7500;
 
 type PayoffPt = { x: number; y: number };
 
@@ -61,6 +59,9 @@ function LegRow({ l }: { l: StructureLeg }) {
       <td className="mono r">{l.qty}</td>
       <td className="mono r">{l.avg_price}</td>
       <td className="mono r">{ltpText}</td>
+      <td className="mono r" title={l.iv_source === "assumed" ? "no usable LTP: assumed vol" : "implied from LTP"}>
+        {l.iv_pct == null ? "—" : `${l.iv_pct.toFixed(1)}%${l.iv_source === "assumed" ? "*" : ""}`}
+      </td>
       <td className={`mono r ${mtmCls}`}>{fmtDec(l.unrealized, { sign: true })}</td>
     </tr>
   );
@@ -71,7 +72,7 @@ function StructureLegsTable({ s }: { s: DeploymentStructure }) {
     <div className="u-mt-6px stack">
       <PayoffChart s={s} />
       <table className="term-table">
-        <thead><tr><th>SYMBOL</th><th>SIDE</th><th>QTY</th><th>ENTRY</th><th>LTP</th><th>MTM</th></tr></thead>
+        <thead><tr><th>SYMBOL</th><th>SIDE</th><th>QTY</th><th>ENTRY</th><th>LTP</th><th>IV</th><th>MTM</th></tr></thead>
         <tbody>
           {s.legs.map((l) => <LegRow key={l.symbol} l={l} />)}
         </tbody>
@@ -82,22 +83,31 @@ function StructureLegsTable({ s }: { s: DeploymentStructure }) {
 
 const SIGN_CLASS: Record<number, string> = { 1: "pos", [-1]: "neg" };
 
-function MaxLossReadout({ maxLoss }: { maxLoss: string | null }) {
-  if (!maxLoss) {
-    return <>MAX LOSS <b>UNBOUNDED</b></>;
+/** Max loss vs the deployment's own `max_loss_per_structure_inr` (no cap configured → the amount alone). */
+function MaxLossReadout({ s }: { s: DeploymentStructure }) {
+  const over = s.over_cap === true;
+  if (!s.max_loss) {
+    return <>MAX LOSS <b className={s.max_loss_cap ? "neg" : ""}>UNBOUNDED</b></>;
   }
-  const mlNum = Number(maxLoss);
-  const mlPct = Math.min(100, Math.round((mlNum / PER_POS_MAX_LOSS_CAP) * 100));
+  const ml = toScaled(s.max_loss);
+  const cap = toScaled(s.max_loss_cap);
+  const pct = ml !== null && cap !== null && cap > 0n ? Number((ml * 100n) / cap) : null;
   return (
     <>
-      MAX LOSS <b className={mlNum > PER_POS_MAX_LOSS_CAP ? "neg" : ""}>{fmtDec(maxLoss, { inr: true })}</b>
-      {` (${mlPct}% of ₹7,500 cap)`}
+      MAX LOSS <b className={over ? "neg" : ""}>{fmtDec(s.max_loss, { inr: true })}</b>
+      {pct !== null && ` (${pct}% of ${fmtDec(s.max_loss_cap, { inr: true, dp: 0 })} cap)`}
     </>
   );
 }
 
-function StructureGreeks({ greeks, spot }: { greeks: DeploymentStructure["greeks"]; spot: string | null }) {
-  const spotSuffix = spot ? ` · SPOT ${fmtDec(spot, { dp: 2 })}` : "";
+const GREEKS_BASIS: Record<string, string> = {
+  implied: "IV from LTP",
+  assumed: "σ 15% assumed (no usable LTP)",
+  mixed: "IV from LTP; * legs assume σ 15%",
+};
+
+function StructureGreeks({ greeks, spot, basis }: { greeks: DeploymentStructure["greeks"]; spot: string | null; basis?: string | null }) {
+  const spotSuffix = (spot ? ` · SPOT ${fmtDec(spot, { dp: 2 })}` : "") + (basis ? ` · ${GREEKS_BASIS[basis] ?? basis}` : "");
   return (
     <div className="mono muted fs-micro u-mt-4px">
       Δ {greeks.delta.toFixed(2)} · Γ {greeks.gamma.toFixed(4)} · Θ {greeks.theta.toFixed(2)}/d · ν {greeks.vega.toFixed(2)}
@@ -138,12 +148,12 @@ function StructureCard({
         <button type="button" className="btn btn-xs" onClick={onToggle}>{glyph} {s.group_id}</button>
         <span className="mono fs-chrome">{structureSummary(s)}</span>
         <span className="mono fs-chrome">
-          CREDIT {fmtDec(s.net_credit, { inr: true })} · <MaxLossReadout maxLoss={s.max_loss} />
+          CREDIT {fmtDec(s.net_credit, { inr: true })} · <MaxLossReadout s={s} />
         </span>
         <span className={`mono fs-chrome ${structureMtmClass(s.unrealized)}`}>MTM {fmtDec(s.unrealized, { sign: true, inr: true })}</span>
         {flattenable && <button type="button" className="btn btn-xs btn-neg" onClick={onFlatten}>FLATTEN GROUP</button>}
       </div>
-      <StructureGreeks greeks={s.greeks} spot={s.spot} />
+      <StructureGreeks greeks={s.greeks} spot={s.spot} basis={s.greeks_basis} />
       {open && <StructureLegsTable s={s} />}
     </div>
   );
@@ -155,12 +165,15 @@ function useFlattenStructure(id: string, onDone: () => void) {
   return useMutation({
     mutationFn: (groupId: string) => v1.flattenStructure(id, groupId),
     onSuccess: () => {
-      showToast("Structure flatten queued (all legs)", "ok");
+      showToast("Structure flattened (all legs closed)", "ok");
       onDone();
       void qc.invalidateQueries({ queryKey: depKeys.positions(id) });
       void qc.invalidateQueries({ queryKey: ["v1", "dep", id, "structures"] });
     },
-    onError: (e) => showToast(formatError(e), "err"),
+    onError: (e) => {
+      showToast(formatError(e), "err");
+      void qc.invalidateQueries({ queryKey: ["v1", "dep", id, "structures"] }); // some legs may have closed
+    },
   });
 }
 
@@ -215,7 +228,10 @@ function FlattenStructureConfirm({
       onConfirm={() => onConfirm(target)}
       onCancel={onCancel}
     >
-      <div className="mono fs-chrome">Closes every leg in group {target} atomically through the risk gate.</div>
+      <div className="mono fs-chrome">
+        Closes every leg in group {target} through the risk gate. Short legs are bought back first; if one cannot be
+        closed, the long hedges are kept on.
+      </div>
     </TypedConfirm>
   );
 }

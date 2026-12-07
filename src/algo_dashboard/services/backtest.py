@@ -38,7 +38,8 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = logging.getLogger(__name__)
 
 TIMEFRAMES = ("1m", "5m", "15m", "25m", "60m", "daily")
-MAX_SYMBOLS = 200
+MAX_SYMBOLS = 200  # a hand-picked symbol list
+MAX_UNIVERSE_SYMBOLS = 1000  # a stored point-in-time universe expanded over the run window (NIFTY 500 churns past 500)
 MAX_RANGE_DAYS = {"daily": 3653, "intraday": 1827}
 
 
@@ -754,6 +755,12 @@ def resolve_symbols_from_db(req: dict[str, Any], db, data_dir: Path) -> None:
     if not req["symbols"] and req.get("universe") and req["universe"].get("name"):
         base = load_point_in_time(data_dir, req["universe"]["name"])
         members = sorted(base.members_over(date.fromisoformat(req["from"]), date.fromisoformat(req["to"])))
+        if len(members) > MAX_UNIVERSE_SYMBOLS:
+            raise AppError(
+                f"universe {req['universe']['name']!r} has {len(members)} members over {req['from']}..{req['to']}; at most "
+                f"{MAX_UNIVERSE_SYMBOLS} per run — shorten the window or use `algod strategy-test`",
+                error_code="INVALID_PARAMS", http_status=400, details={"field": "universe", "members": len(members)},
+            )
         req["symbols"] = [{"symbol": s, "segment": "NSE_EQ", "instrument": "EQUITY", "security_id": ""} for s in members]
 
     if not req["symbols"]:

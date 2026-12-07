@@ -51,6 +51,39 @@ def bs_price(
     return float(max(strike * disc * _norm_cdf(-d2) - spot * _norm_cdf(-d1), 0.0))
 
 
+IV_LO, IV_HI = 0.01, 5.0  # 1% .. 500% annualised: outside this the quote is not a usable price for a vol
+
+
+def implied_vol(
+    price: float,
+    spot: float,
+    strike: float,
+    t_years: float,
+    rate: float,
+    option_type: str = "CE",
+    tol: float = 1e-6,
+) -> float | None:
+    """Black-Scholes implied volatility by bisection (price is monotone in sigma). `None` when the price is at/below the
+    discounted intrinsic floor or above the IV_HI price, when inputs are degenerate, or at expiry — callers then fall
+    back to an assumed sigma and say so."""
+    if price <= 0 or spot <= 0 or strike <= 0 or t_years <= 0:
+        return None
+    lo_p = bs_price(spot, strike, t_years, rate, IV_LO, option_type)
+    hi_p = bs_price(spot, strike, t_years, rate, IV_HI, option_type)
+    if not (lo_p < price < hi_p):
+        return None
+    lo, hi = IV_LO, IV_HI
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        if bs_price(spot, strike, t_years, rate, mid, option_type) < price:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < tol:
+            break
+    return 0.5 * (lo + hi)
+
+
 def bs_greeks(
     spot: float,
     strike: float,

@@ -76,10 +76,15 @@ def _live_enabled() -> bool:
     return Settings.load().live_trading_enabled
 
 
+# Deployment-only risk settings the engine gate does not read (backtests reject them). The F&O structure max-loss cap
+# drives the STRUCTURES gauge; enforcing it at order time is M22's F&O max-loss sizing (QS-RISK, open).
+DEPLOYMENT_ONLY_RISK_FIELDS = frozenset({"max_loss_per_structure_inr"})
+
+
 def _risk_fields() -> frozenset[str]:
     from .backtest import RISK_FIELDS
 
-    return RISK_FIELDS
+    return RISK_FIELDS | DEPLOYMENT_ONLY_RISK_FIELDS
 
 
 class DeploymentService:
@@ -1046,10 +1051,17 @@ class DeploymentService:
     def structures(self, deployment_id: str) -> list[dict[str, Any]]:
         from .structures import build_structures
 
-        self.get(deployment_id)
+        dep = self.get(deployment_id)
         with self.db.connection() as conn:
             rows = [dict(r) for r in conn.execute("SELECT * FROM positions WHERE run_id = ? ORDER BY symbol", (deployment_id,)).fetchall()]
-        return build_structures(rows, self._clock.today_ist())
+        raw_cap = (dep.get("risk") or {}).get("max_loss_per_structure_inr")
+        cap = Decimal(str(raw_cap)) if raw_cap not in (None, "") and Decimal(str(raw_cap)) > 0 else None
+        out = build_structures(rows, self._clock.today_ist())
+        for s in out:
+            s["max_loss_cap"] = _money(cap) if cap is not None else None
+            # unbounded max loss is over any cap; null when no cap is configured
+            s["over_cap"] = None if cap is None else (s["max_loss"] is None or Decimal(s["max_loss"]) > cap)
+        return out
 
     def flatten_structure(self, deployment_id: str, group_id: str, actor: str = "api") -> dict[str, Any]:
         """PAR-6 — close every leg of a leg group through the worker (risk gate, journal, costs like any order).

@@ -461,6 +461,9 @@ export interface StructureLeg {
   option_type: "CE" | "PE" | null;
   expiry: string | null;
   underlying: string | null;
+  /** Annualised vol used for this leg's Greeks, in %; `iv_source` says whether it was solved from the LTP. */
+  iv_pct?: number | null;
+  iv_source?: "implied" | "assumed" | null;
 }
 
 export interface DeploymentStructure {
@@ -477,6 +480,12 @@ export interface DeploymentStructure {
   max_loss: string | null;
   breakevens: number[];
   greeks: { delta: number; gamma: number; theta: number; vega: number };
+  /** implied = every option leg's vol solved from its LTP; assumed = none could be (15%); mixed = some. */
+  greeks_basis?: "implied" | "assumed" | "mixed" | null;
+  /** The deployment's `risk.max_loss_per_structure_inr`, null when not set. */
+  max_loss_cap?: string | null;
+  /** null when no cap is set; true when max loss is above it (or unbounded). */
+  over_cap?: boolean | null;
   legs: StructureLeg[];
 }
 

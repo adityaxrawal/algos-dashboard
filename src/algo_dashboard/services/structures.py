@@ -6,8 +6,11 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from ..backtest.options_model import bs_greeks
+from ..backtest.options_model import bs_greeks, implied_vol
 from ..data.fno_reference import parse_contract_symbol
+
+RATE = 0.065  # annual risk-free rate for Black-Scholes (≈ 91-day T-bill)
+ASSUMED_IV = 0.15  # used only for a leg whose LTP gives no implied vol (no quote, below intrinsic, at expiry)
 
 
 def _dec(v: float | Decimal) -> str:
@@ -114,15 +117,25 @@ def build_structures(positions: list[dict[str, Any]], today_ist: date) -> list[d
                 "option_type": parsed.get("option_type"),
                 "expiry": parsed.get("expiry"),
                 "underlying": parsed.get("underlying"),
+                "iv_pct": None,
+                "iv_source": None,
             })
 
         expiry = min(expiries) if expiries else None
         dte = max(0, (date.fromisoformat(expiry) - today_ist).days) if expiry else None
         t_years = max((dte or 0) / 365.25, 1e-6)
+        sources: set[str] = set()
         if spot and spot > 0:
             for leg in legs:
                 if leg["strike"] is not None and leg["option_type"]:
-                    g = bs_greeks(spot, float(leg["strike"]), t_years, 0.065, 0.15, str(leg["option_type"]))
+                    k, opt = float(leg["strike"]), str(leg["option_type"])
+                    ltp = float(leg["ltp"]) if leg["ltp"] is not None else None
+                    iv = implied_vol(ltp, spot, k, t_years, RATE, opt) if ltp is not None else None
+                    leg["iv_source"] = "implied" if iv is not None else "assumed"
+                    sigma = iv if iv is not None else ASSUMED_IV
+                    leg["iv_pct"] = round(sigma * 100, 2)
+                    sources.add(leg["iv_source"])
+                    g = bs_greeks(spot, k, t_years, RATE, sigma, opt)
                     q = int(leg["qty"])
                     greeks["delta"] += q * g["delta"]
                     greeks["gamma"] += q * g["gamma"]
@@ -146,6 +159,8 @@ def build_structures(positions: list[dict[str, Any]], today_ist: date) -> list[d
             "max_loss": _dec(max_loss) if max_loss is not None else None,
             "breakevens": breakevens,
             "greeks": {k: round(v, 4) for k, v in greeks.items()},
+            # "implied": every option leg's sigma solved from its LTP; "assumed": none could be (15% used); "mixed": some
+            "greeks_basis": (sources.pop() if len(sources) == 1 else "mixed") if sources else None,
             "legs": legs,
         })
     return out

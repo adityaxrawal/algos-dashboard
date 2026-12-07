@@ -200,3 +200,69 @@ def test_par6_flatten_structure_unknown_group_is_404(tmp_path):
         assert ei.value.http_status == 404
     finally:
         svc.shutdown()
+
+
+def test_implied_vol_round_trips_black_scholes_and_rejects_impossible_prices():
+    import pytest
+
+    from algo_dashboard.backtest.options_model import bs_price, implied_vol
+
+    for opt, k in (("CE", 24800.0), ("PE", 24200.0)):
+        p = bs_price(24500.0, k, 21 / 365.25, 0.065, 0.18, opt)
+        assert implied_vol(p, 24500.0, k, 21 / 365.25, 0.065, opt) == pytest.approx(0.18, abs=1e-4)
+    assert implied_vol(1.0, 24500.0, 24000.0, 21 / 365.25, 0.065, "CE") is None  # below intrinsic
+    assert implied_vol(100.0, 24500.0, 24000.0, 0.0, 0.065, "CE") is None  # at expiry
+
+
+def test_par6_greeks_use_implied_vol_from_ltp_and_say_when_assumed():
+    from datetime import date
+
+    from algo_dashboard.backtest.options_model import bs_price
+    from algo_dashboard.services.structures import build_structures
+
+    t = 23 / 365.25
+    ce = bs_price(24500.0, 24800.0, t, 0.065, 0.22, "CE")
+    rows = [
+        {"symbol": "NIFTY-31DEC2026-24800-CE", "qty": -75, "avg_price": 90.0, "ltp": ce, "spot": 24500.0, "leg_group_id": "g"},
+        {"symbol": "NIFTY-31DEC2026-25000-CE", "qty": 75, "avg_price": 50.0, "ltp": None, "spot": 24500.0, "leg_group_id": "g"},
+    ]
+    s = build_structures(rows, date(2026, 12, 8))[0]
+    legs = {leg["symbol"]: leg for leg in s["legs"]}
+    assert legs["NIFTY-31DEC2026-24800-CE"]["iv_source"] == "implied"
+    assert abs(legs["NIFTY-31DEC2026-24800-CE"]["iv_pct"] - 22.0) < 0.05
+    assert legs["NIFTY-31DEC2026-25000-CE"]["iv_source"] == "assumed" and legs["NIFTY-31DEC2026-25000-CE"]["iv_pct"] == 15.0
+    assert s["greeks_basis"] == "mixed"
+
+
+def test_par6_max_loss_cap_comes_from_the_deployment_risk_setting(tmp_path):
+    """No strategy constant in the platform: the cap is the deployment's own `max_loss_per_structure_inr` (or none)."""
+    import json
+
+    db = Database(tmp_path / "test.db")
+    _seed_deployment(db)
+    with db.transaction() as conn:
+        for sym, qty in (("NIFTY-31DEC2026-24200-PE", -75), ("NIFTY-31DEC2026-24000-PE", 75)):
+            conn.execute(
+                "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at, spot, leg_group_id) "
+                "VALUES ('d1', ?, '1', 'NRML', ?, ?, 0.0, NULL, 'x', 24500.0, 'g')", (sym, qty, 100.0 if qty < 0 else 60.0))
+    svc = DeploymentService(db, Settings(data_dir=tmp_path))
+    s = svc.structures("d1")[0]
+    assert s["max_loss"] == "12000.00" and s["max_loss_cap"] is None and s["over_cap"] is None  # (200-40)*75
+    with db.transaction() as conn:
+        conn.execute("UPDATE deployments SET config_json = ? WHERE deployment_id = 'd1'",
+                     (json.dumps({"risk": {"max_loss_per_structure_inr": 7500}}),))
+    s = svc.structures("d1")[0]
+    assert s["max_loss_cap"] == "7500.00" and s["over_cap"] is True
+
+
+def test_structure_cap_is_a_deployment_only_risk_field(tmp_path):
+    import pytest
+
+    from algo_dashboard.errors import AppError
+    from algo_dashboard.services import backtest as bt_svc
+    from algo_dashboard.services.deployments import _risk_fields
+
+    assert "max_loss_per_structure_inr" in _risk_fields()
+    with pytest.raises(AppError):
+        bt_svc.validate_request({"strategy_id": "reference-sma", "symbols": [{"symbol": "INFY"}], "timeframe": "daily",
+                                 "from": "2024-01-01", "to": "2024-06-01", "risk": {"max_loss_per_structure_inr": 7500}})
