@@ -25,6 +25,26 @@ def _scrub_env() -> None:
 _scrub_env()
 
 
+def _research_sandbox() -> None:
+    """Point ALGO_RESEARCH_DIR at a throwaway copy of docs/research for the whole session (set before any test or
+    spawned server starts). Without it, API tests that run backtests for unregistered strategies appended rows to the
+    repo's git-tracked docs/research/exploration.md; tests that need a specific dir still monkeypatch it."""
+    import atexit
+    import os
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "docs" / "research"
+    tmp = Path(tempfile.mkdtemp(prefix="algo-research-"))
+    shutil.copytree(src, tmp / "research")
+    os.environ["ALGO_RESEARCH_DIR"] = str(tmp / "research")
+    atexit.register(shutil.rmtree, tmp, True)
+
+
+_research_sandbox()
+
+
 @pytest.fixture(autouse=True)
 def _hermetic(monkeypatch):
     import smtplib
