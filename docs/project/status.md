@@ -59,7 +59,7 @@ from secondary sources, flagged unverified.
    brokerage. Reconcile against a real contract note (F8 → Advanced).
 4. **M7 elapsed time.** Promotion needs 20 real paper sessions per strategy; the platform only counts them.
 5. **CI** runs lint, import sweep, strategy-agnostic check, OpenAPI drift, Vitest, build, Playwright and pytest (advisory
-   pip-audit/npm-audit). `tests/` and `docs/` are tracked since 2026-12-01.
+   pip-audit/npm-audit). `tests/` (now `backend/tests/`) and `docs/` are tracked since 2026-12-01.
 6. F&O in PAPER/LIVE is built (M16; fake Dhan only): contracts from the Dhan master, option-chain OI/IV, short-option margin, expiry exits. Not built: Greeks/payoff screens; auto-adopting a held contract that left the strike window after a restart. F&O reference data (lot sizes, expiry rules) can now be cross-checked against the Dhan master (F8 → FNO → VERIFY NOW) for CURRENT values; earlier history stays UNVERIFIED until confirmed against NSE circulars.
    (Sizing, fill model and the strategy stop toolkit exist since M8; optimiser, walk-forward, overfitting statistics and Monte Carlo since M9.) physical-delivery brokerage in the cost model.
 
@@ -173,7 +173,7 @@ from secondary sources, flagged unverified.
 
 - Paper/live fills for a stopped-with-hold deployment are restored from the per-deployment journal on next start.
 - `SIMULATED_FEED=true` gives an always-in-session clock and random-walk quotes (demo/e2e only; opt-in).
-- The Playwright suite and `scripts/e2e_server.py` force every `DhanClient` onto the in-process fake and never read `.env`.
+- The Playwright suite and `backend/scripts/e2e_server.py` force every `DhanClient` onto the in-process fake and never read `.env`.
 
 10. **Data pipeline and live warm-up gaps (found 2026-12-05, not fixed).**
    - ~~The nightly LaunchAgent fetches NSE files only~~ — **fixed (F2, 2026-12-05):** `algod nightly` (LaunchAgent

@@ -1,7 +1,7 @@
 # Documentation
 
 Docs are code: they live in the repo, change in the same commit as the behaviour they describe, and are checked by
-contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔ `tests/test_plugin_contract.py`).
+contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔ `backend/tests/test_plugin_contract.py`).
 
 | Section | Document | Read it when |
 |---|---|---|

@@ -1,7 +1,7 @@
 # STRATEGY_PLUGIN_CONTRACT
 
-Strategies live **only** under `src/algo_dashboard/strategies/<plugin>/`. No strategy ids, class names or
-strategy-specific branches anywhere else (`scripts/check_no_strategy_names.py` fails CI otherwise).
+Strategies live **only** under `backend/src/algo_dashboard/strategies/<plugin>/`. No strategy ids, class names or
+strategy-specific branches anywhere else (`backend/scripts/check_no_strategy_names.py` fails CI otherwise).
 Working example: `strategies/reference_sma/` (a contract exemplar, not a recommendation).
 
 ## Shape
@@ -44,12 +44,12 @@ An `OrderIntent` carries symbol, side, integer quantity, order type, optional li
 
 ## Quality bar (enforced by tests)
 
-`tests/test_plugin_contract.py` runs for **every** registered plugin automatically:
+`backend/tests/test_plugin_contract.py` runs for **every** registered plugin automatically:
 
 1. params model present, renders a JSON schema, `name/version/summary` set;
 2. deterministic (run twice → identical trades and equity);
 3. no lookahead (mutating future bars never changes earlier decisions or equity);
-4. a committed golden fixture `tests/fixtures/golden_<id>_expected.json` (hand-verifiable data and expected trades;
+4. a committed golden fixture `backend/tests/fixtures/golden_<id>_expected.json` (hand-verifiable data and expected trades;
    the plugin's own test asserts it);
 5. intents valid (positive int quantity, lot multiples, ticks, known symbols);
 6. same plugin runs in paper (`TradingLoop`+`PaperBroker`) and live dry-run (`DhanBroker` → fake Dhan).
@@ -78,13 +78,13 @@ All in `strategies/toolkit.py`; each works the same in backtest, paper and live.
 ## Scaffold generator and notebooks (M15)
 
 `algod new-strategy <id> --kind blank|mean-reversion|momentum [--dry-run]` writes `strategies/<id>/{__init__,strategy}.py`,
-`tests/test_plugin_<id>.py` and a **draft** golden fixture. Nothing is overwritten (all-or-nothing). The generated strategy opens with a
+`backend/tests/test_plugin_<id>.py` and a **draft** golden fixture. Nothing is overwritten (all-or-nothing). The generated strategy opens with a
 HYPOTHESIS / EXPECTED FAILURE MODES block to fill in. The golden test **skips** until you hand-verify the trades and set
 `hand_verified: true` — expected values are never generated from the code under test. `blank` fails the generic "produces intents"
 contract test on purpose until you write the logic. Plain hand-written plugins remain fully supported.
 
 `from algo_dashboard.research import notebook as nb` gives `bars`, `backtest` (same validation, costs and engine as F4; exploratory,
-persists nothing), `research` (runs F12's job and saves its artifact) and `plot_equity`. Examples: `notebooks/`.
+persists nothing), `research` (runs F12's job and saves its artifact) and `plot_equity`. Examples: `backend/notebooks/`.
 
 
 ## F&O in paper and live (M16)

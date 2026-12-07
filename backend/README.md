@@ -1,7 +1,7 @@
 # backend
 
 The Python side of algo-dashboard: the `algo_dashboard` package (FastAPI app, backtest/paper/live engine,
-risk checks, data jobs, the embedded DuckDB schema and its migrations) and the `algod` CLI.
+risk checks, data jobs, the SQLite schema and its append-only migrations) and the `algod` CLI.
 
 | Folder | What is in it |
 |---|---|

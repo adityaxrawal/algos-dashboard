@@ -1,7 +1,7 @@
 # Dhan API Integration Reference
 
 What this codebase uses from Dhan's Trading + Data API (v2), and how it maps to
-`src/algo_dashboard/`. Base URL: `https://api.dhan.co/v2`. Auth: header
+`backend/src/algo_dashboard/`. Base URL: `https://api.dhan.co/v2`. Auth: header
 `access-token` + `client-id` (both from Dhan web → Profile → Access Token;
 tokens are valid until 30 days or regenerate-on-demand — see Dhan docs).
 
@@ -49,7 +49,7 @@ broker can substitute cleanly.
 
 - `interval`: 1 | 5 | 15 | 25 | 60 minutes
 - **Hard limitation: only the last 5 trading days.** Plan accordingly
-  (see `scripts/collect_bars.py` — persist bars daily to build your own history).
+  (see `backend/scripts/collect_bars.py` — persist bars daily to build your own history).
 
 ### 3. Expired option candles — `POST /charts/rollingoption`
 

@@ -64,8 +64,8 @@ signals have been shown to work, fundamentals that need a paid vendor.
 | Main danger | Cost and turnover | Tail loss (gaps, expiry day, VIX spikes) |
 | Platform shape | One plugin with `min_symbols` > 1 over a point-in-time universe (M11) | One plugin on NIFTY with `ctx.contracts` (M12/M16) |
 
-**Rule kept from CLAUDE.md:** concrete signals and sleeve logic live under `src/algo_dashboard/strategies/`.
-Generic research tooling (signal evaluation that accepts *any* series) lives under `src/algo_dashboard/research/`
+**Rule kept from CLAUDE.md:** concrete signals and sleeve logic live under `backend/src/algo_dashboard/strategies/`.
+Generic research tooling (signal evaluation that accepts *any* series) lives under `backend/src/algo_dashboard/research/`
 and never names a strategy. See decision D7.
 
 ## 4. Requirements by layer

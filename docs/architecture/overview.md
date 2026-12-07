@@ -1,14 +1,14 @@
 # ARCHITECTURE
 
-As built (2026-12-01). Back end `src/algo_dashboard/` (FastAPI, Python 3.12, SQLite WAL + parquet) · front end
-`dashboard/` (React 18, TypeScript, Vite, TanStack Query, one small Zustand store).
+As built (2026-12-01). Back end `backend/src/algo_dashboard/` (FastAPI, Python 3.12, SQLite WAL + parquet) · front end
+`frontend/` (React 18, TypeScript, Vite, TanStack Query, one small Zustand store).
 
 ## Layout
 
 ```
-dashboard/src/        views/ (one per F-key) · api/ (v1.ts hand-typed + schema.gen.ts generated, stream.ts RT-01)
+frontend/src/         views/ (one per F-key) · api/ (v1.ts hand-typed + schema.gen.ts generated, stream.ts RT-01)
                       hooks/ (useDeploymentStream, useUrlState) · components/terminal/ (chrome, TypedConfirm)
-src/algo_dashboard/
+backend/src/algo_dashboard/
   api.py              app, error envelope, auth middleware, lifespan (recovery, workers, reconcile at boot)
   api_v1/             routers: system broker account instruments market_data strategies backtests deployments
                       risk alerts settings realtime         ← thin; logic lives in services/
@@ -21,7 +21,7 @@ src/algo_dashboard/
   strategies/         base.py registry.py  <plugin>/  ← the ONLY place strategy code may live
   db/                 connection.py (WAL, retry) migrations.py (append-only, v1–v10) repository.py
   testing/fake_dhan.py   in-process Dhan v2 fake with fault injection (401/429/DH-904/slow ack/rate limits)
-scripts/              e2e_server.py (isolated seeded stack) · check_no_strategy_names.py · check_openapi.py
+backend/scripts/      e2e_server.py (isolated seeded stack) · check_no_strategy_names.py · check_openapi.py
 ```
 
 ## One strategy, three modes
@@ -73,6 +73,6 @@ before a state change. `RiskManager` additionally enforces the minimum-size caps
 ## Testing pyramid
 
 pytest (unit, property, golden, API, fault-injection against the fake Dhan; local, `/tests` is untracked) ·
-Vitest (RT-01 client rules) · Playwright (real Chromium on `scripts/e2e_server.py`, fake Dhan only) ·
+Vitest (RT-01 client rules) · Playwright (real Chromium on `backend/scripts/e2e_server.py`, fake Dhan only) ·
 contract tests: committed `openapi.json` equals the app; every endpoint in the API reference exists; every plugin meets the
 quality bar.

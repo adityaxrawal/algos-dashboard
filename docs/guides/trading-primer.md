@@ -99,7 +99,7 @@ You need three kinds of data:
 2. **Historical intraday (minute bars)** — Dhan `POST /charts/intraday` gives only
    the **last 5 trading days**. This is the single most important limitation to know.
    Options:
-   - Start a **bar collector today** (`scripts/collect_bars.py`) that persists minute
+   - Start a **bar collector today** (`backend/scripts/collect_bars.py`) that persists minute
      bars to parquet every day. In ~3–6 months you own enough history to backtest
      properly.
    - Buy deep history from an Indian vendor (TrueData, Global Datafeeds, GDFL) and
@@ -170,15 +170,16 @@ expectancy within reasonable error, before risking a rupee.
 ```
 algo-dashboard/
 ├── docs/                          ← README.md is the index; project/status.md is the current state
-├── src/algo_dashboard/
-│   ├── api_v1/ services/          ← REST + WebSocket, use-cases
-│   ├── data/                      ← Dhan client + rate limiter, parquet store, instrument master
-│   ├── backtest/                  ← engine, cost model, metrics
-│   ├── strategies/                ← registry + plugins (the only place strategy code lives)
-│   └── execution/                 ← risk gate, trading loop, paper/live brokers, workers
-├── scripts/                       ← e2e server, CI checks
-├── tests/                         ← offline tests (untracked)
-└── dashboard/                     ← React UI (+ Vitest, Playwright)
+├── backend/
+│   ├── backend/src/algo_dashboard/
+│   │   ├── api_v1/ services/      ← REST + WebSocket, use-cases
+│   │   ├── data/                  ← Dhan client + rate limiter, parquet store, instrument master
+│   │   ├── backtest/              ← engine, cost model, metrics
+│   │   ├── strategies/            ← registry + plugins (the only place strategy code lives)
+│   │   └── execution/             ← risk gate, trading loop, paper/live brokers, workers
+│   ├── backend/scripts/                   ← e2e server, CI checks
+│   └── backend/tests/                     ← offline tests
+└── frontend/                      ← React UI (+ Vitest, Playwright)
 ```
 
 ---
@@ -208,7 +209,7 @@ algo-dashboard/
 | Days | Action |
 |---|---|
 | 1–3 | Read this guide and `docs/03-dhan-integration.md`. Write your own strategy hypothesis sentence (template above). |
-| 4–7 | Generate Dhan API credentials. Run `scripts/fetch_history.py` for NIFTY + a few stocks. Start `scripts/collect_bars.py` so minute history accumulates. |
+| 4–7 | Generate Dhan API credentials. Run `backend/scripts/fetch_history.py` for NIFTY + a few stocks. Start `backend/scripts/collect_bars.py` so minute history accumulates. |
 | 8–14 | Follow `docs/project/roadmap.md`: the data layer and backtest engine land first — validate everything against hand-checkable fixtures. |
 | 15–21 | Paper trade with the platform's paper mode once it ships. Compare against your hand calculations. |
 | 22–30 | Only after the roadmap's live milestone (with kill switch + pre-flight) consider real capital, one strategy at minimum size. |

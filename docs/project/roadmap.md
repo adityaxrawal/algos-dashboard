@@ -77,7 +77,7 @@ audit log for every live action. **Not done:** pytest in CI (tests untracked by 
 
 ## Per-plugin checklist (M7)
 
-1. `tests/test_plugin_contract.py` passes automatically for the new id (params schema, determinism, no lookahead,
+1. `backend/tests/test_plugin_contract.py` passes automatically for the new id (params schema, determinism, no lookahead,
    intents valid, committed golden fixture).
 2. Written hypothesis (template in `01-getting-started.md`).
 3. ≥ 20 paper sessions → F2 shows the count → review recorded (approve/reject, reviewer, notes).

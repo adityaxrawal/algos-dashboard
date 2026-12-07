@@ -5,10 +5,10 @@ How a signal goes from idea to the accepted-signal register. The rules behind it
 
 1. **Pre-register.** Write `docs/research/prereg/<id>.md` (template in the `quant-research-protocol` skill): the
    economic reason, the formula, the horizon, the parameter ranges, the data window and the pass/fail thresholds.
-2. **Write the signal** as a `Signal` subclass in `src/algo_dashboard/strategies/_shared/signals/<name>.py` with a
+2. **Write the signal** as a `Signal` subclass in `backend/src/algo_dashboard/strategies/_shared/signals/<name>.py` with a
    `SignalSpec` (id, version, horizon in trading days, `score` −1..+1 or `rank` 0..1, rationale) and `@register`.
    `compute(panel)` gets wide frames (date × symbol: `open`, `high`, `low`, `close`, `volume`) and returns one
-   forecast frame; the value at date *t* may use data up to the close of *t* only. `tests/test_signal_research.py`
+   forecast frame; the value at date *t* may use data up to the close of *t* only. `backend/tests/test_signal_research.py`
    checks every registered signal for scale, determinism and lookahead automatically.
 3. **Test it** (research window only; the last 12 months are locked):
 

@@ -25,7 +25,7 @@ Short form: `make app` (backend + frontend), `make api`, `make ui`, `make db-sta
 
 ```bash
 uvicorn algo_dashboard.api:app --port 8000        # API + OpenAPI at /docs
-cd dashboard && npm run dev                        # UI at http://localhost:5173 (proxies /api and the WebSocket)
+cd frontend && npm run dev                        # UI at http://localhost:5173 (proxies /api and the WebSocket)
 algod db-init                                      # migrate the database explicitly (the API also migrates on start)
 algod generate-launchd                             # macOS LaunchAgents + caffeinate for unattended running
 ```
@@ -123,10 +123,10 @@ pre-flight shows `fno_master` and `fno_underlyings` and blocks the start if eith
 ## Backup and restore
 
 `algod backup` (SQLite online backup + config/journal, optional restore drill) and `algod eod-report` (adds log
-rotation). Back up `data/`, `config/`, `.env` and — because they are untracked — `tests/` and `docs/` too.
+rotation). Back up `data/`, `config/`, `.env` and — because they are untracked — `backend/tests/` and `docs/` too.
 Restore: stop the API, replace `data/algo.db*`, start; boot recovery marks active deployments `stopped`.
 
 ## Verifying a change before deploying it
 
-`make verify-all` → `cd dashboard && npm test && npm run test:e2e`. The Playwright stack uses a fake Dhan and a throwaway
+`make verify-all` → `cd frontend && npm test && npm run test:e2e`. The Playwright stack uses a fake Dhan and a throwaway
 data directory and never reads `.env`.

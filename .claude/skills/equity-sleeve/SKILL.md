@@ -20,7 +20,7 @@ judging: `quant-validation-gate`; signals: `signal-research`. Generic theory: gl
 | Accepted signals | `strategies/_shared/signals/{momentum,low_vol,high_52w}.py`; register `docs/research/signals.md` |
 | Rejected signals | code removed 2026-12-05 (last in `351639a`); preregs `eq-rev-5d`, `eq-intraday-mom`, reports and ledger rows kept |
 | §6.2 gate (generic) | `research/strategy_gate.py`; engine runner + pool `services/strategy_test.py`; CLI `algod strategy-test` |
-| Tests | `tests/test_sleeve_portfolio.py`, `test_plugin_equity_sleeve.py`, `test_equity_signals.py`, `test_strategy_gate.py` |
+| Tests | `backend/tests/test_sleeve_portfolio.py`, `test_plugin_equity_sleeve.py`, `test_equity_signals.py`, `test_strategy_gate.py` |
 
 ## How the plugin decides (monthly by default)
 
@@ -35,7 +35,7 @@ fill at the next open.
 - **The prereg fixes everything.** Signals, gates, grid (N 8/10/12, buffer 1/1.5/2, SMA 150/200/250) and thresholds
   are in `eq-sleeve.md`. A new signal, gate or parameter range is a new prereg, not an edit.
 - **Strategy ids and signal ids stay in `strategies/`.** `research/strategy_gate.py`, `services/strategy_test.py`
-  and the CLI take any strategy (CI: `scripts/check_no_strategy_names.py`).
+  and the CLI take any strategy (CI: `backend/scripts/check_no_strategy_names.py`).
 - **Evidence only from `algod strategy-test`.** It needs `docs/research/prereg/<id>.md`, refuses `--to` on or after
   `--holdout-start`, records every grid point in the ledger and writes the report. Pass `--prior-trials` for trials
   outside this prereg's ledger rows (the signal stage: 5 for eq-sleeve).
