@@ -20,8 +20,8 @@ export default tseslint.config(
     },
   },
   { files: ["scripts/**/*.mjs", "*.config.{js,ts}"], languageOptions: { globals: { ...globals.node } } },
-  // Pre-existing accessibility debt (clickable divs, modal backdrops, autoFocus) is tracked as ARC-5 in
-  // docs/project/frontend-improvement-plan.md. Kept visible as warnings so it cannot grow unnoticed; new code
+  // Pre-existing accessibility debt (clickable divs, modal backdrops, autoFocus) was tracked as ARC-5 in the
+  // frontend improvement plan (done; see git history of docs/project/frontend-improvement-plan.md). Kept visible as warnings so it cannot grow unnoticed; new code
   // should not add to the count (lint runs with --max-warnings set to the current baseline).
   {
     files: ["src/**/*.tsx"],

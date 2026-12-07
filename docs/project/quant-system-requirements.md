@@ -1,7 +1,7 @@
 # Quant system requirements (multi-signal, two sleeves)
 
 Written 2026-12-03. **Status: approved by the owner 2026-12-03** (decisions in §9). Nothing here is built yet;
-milestones M17–M23 are in the [roadmap](roadmap.md).
+milestones M17–M23 and their successors are in the [plan](plan.md).
 
 This document adds a research-and-decision layer to the existing platform (M0–M16). It does **not** redesign
 what exists. Every requirement says whether the platform already has it, has part of it, or needs it built.
