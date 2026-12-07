@@ -110,7 +110,9 @@ test("P5: Monitor cockpit on a phone — one column, full-width panels, no page-
   expect(m.overflow).toBeLessThanOrEqual(0);
   // the index strip scrolls sideways on a phone instead of clipping its last symbol
   const strip = page.locator(".index-strip");
-  expect(await strip.evaluate((e) => getComputedStyle(e).overflowX)).toBe("auto");
+  // retrying assertion: IndexStrip swaps its loading <div> for the loaded one, and a one-shot read can land on the
+  // detached element (getComputedStyle then returns "")
+  await expect(strip).toHaveCSS("overflow-x", "auto");
   await expect(strip.locator(".idx-item").nth(2)).toBeAttached(); // the quotes load asynchronously; scroll only once they are in
   await strip.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
   const lastIdx = strip.locator(".idx-item").last();
