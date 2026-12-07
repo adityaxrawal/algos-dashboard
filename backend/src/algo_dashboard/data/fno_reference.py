@@ -131,6 +131,11 @@ def parse_contract_symbol(symbol: str) -> dict[str, Any] | None:
     return None
 
 
+def near_expiry_flag(ref: FnoReference, underlying: str, day: date) -> str:
+    """Module-level form of `FnoReference.near_expiry_flag` (M25.1), for callers that hold a reference store."""
+    return ref.near_expiry_flag(underlying, day)
+
+
 # ---- store ---------------------------------------------------------------------------------------------------------
 
 
@@ -249,6 +254,11 @@ class FnoReference:
         span = (10 if kind == "weekly" else 40) * max(code, 1) + 10
         found = self.expiries(underlying, kind, on_date, on_date + timedelta(days=span))
         return found[code - 1] if 0 < code <= len(found) else None
+
+    def near_expiry_flag(self, underlying: str, day: date) -> str:
+        """Dhan's expiryFlag for the near contract on `day`: "WEEK" while a weekly expiry falls on or after it, else "MONTH"
+        (BANKNIFTY after its last weekly, 13 Nov 2024). Read from the rules table, so an edited rule changes the answer."""
+        return "WEEK" if self.expiry_for(underlying.strip().upper(), "weekly", day) is not None else "MONTH"
 
     # ---- verification against the Dhan instrument master -------------------------------------------------------------
     def sync_from_master(self, master: Any, as_of: date) -> dict[str, Any]:

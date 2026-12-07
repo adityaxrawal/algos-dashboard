@@ -11,6 +11,7 @@ from algo_dashboard.data.fno_reference import (
     FnoReference,
     format_option_symbol,
     generate_expiries,
+    near_expiry_flag,
     parse_contract_symbol,
 )
 from algo_dashboard.db import Database
@@ -155,6 +156,26 @@ def test_a_none_rule_is_accepted(ref):
 
 
 # ---- contract symbols -----------------------------------------------------------------------------------
+
+
+def test_near_expiry_flag_switches_banknifty_to_monthly_after_its_last_weekly(ref):
+    """M25.1: the back-fill asks Dhan for WEEK or MONTH per session; BANKNIFTY weeklies ended with the 13 Nov 2024 expiry."""
+    assert near_expiry_flag(ref, "BANKNIFTY", date(2024, 11, 7)) == "WEEK"
+    assert near_expiry_flag(ref, "BANKNIFTY", date(2024, 11, 13)) == "WEEK"  # its own expiry day is still a weekly session
+    assert near_expiry_flag(ref, "BANKNIFTY", date(2024, 11, 14)) == "MONTH"
+    assert near_expiry_flag(ref, "BANKNIFTY", date(2026, 6, 15)) == "MONTH"
+    assert near_expiry_flag(ref, "banknifty", date(2023, 3, 1)) == "WEEK"
+
+
+def test_near_expiry_flag_is_always_weekly_for_nifty(ref):
+    for day in (date(2021, 12, 1), date(2024, 11, 14), date(2025, 9, 1), date(2025, 9, 2), date(2026, 12, 8)):
+        assert near_expiry_flag(ref, "NIFTY", day) == "WEEK", day
+
+
+def test_near_expiry_flag_follows_an_edited_rule(ref):
+    ref.set_expiry_rule("NIFTY", "weekly", "2026-12-01", -1, verified=True)
+    assert near_expiry_flag(ref, "NIFTY", date(2026, 11, 20)) == "WEEK"
+    assert near_expiry_flag(ref, "NIFTY", date(2026, 12, 8)) == "MONTH"
 
 
 def test_option_and_future_symbols_roundtrip():
