@@ -143,3 +143,12 @@ def test_report_handles_missing_things(tmp_path):
     with pytest.raises(AppError) as e2:
         drift_report(db, data_dir, "dep-1", "bt-nope")
     assert e2.value.http_status == 404
+
+
+def test_side_metrics_es_is_a_percent_of_that_sides_capital():
+    """ES 95% is the mean worst-5%-day loss as a % of the side's own capital, never of a fixed ₹1 lakh."""
+    t = _trades([-5000.0] + [100.0] * 19)
+    t["exit_ts"] = pd.date_range("2026-11-02", periods=20, freq="D").astype(str)
+    assert side_metrics(t, _fills(4.0), capital=500_000)["es_95_pct"] == pytest.approx(1.0)
+    assert side_metrics(t, _fills(4.0), capital=1_000_000)["es_95_pct"] == pytest.approx(0.5)
+    assert side_metrics(t, _fills(4.0))["es_95_pct"] is None

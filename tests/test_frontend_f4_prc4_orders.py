@@ -84,3 +84,53 @@ def test_section11_orders_date_filter_uses_ist_day(tmp_path):
     assert orders_svc.count_orders(db, date_from="2026-12-02", date_to="2026-12-02")["count"] == 1
     rows_dec2, _ = orders_svc.list_orders(db, date_from="2026-12-02", date_to="2026-12-02")
     assert len(rows_dec2) == 1
+
+
+def test_passed_config_hash_is_memoised_and_sees_file_changes(tmp_path, monkeypatch):
+    """`_row` asks once per deployment row: the files are parsed once, and re-read only when they change."""
+    import json
+
+    from algo_dashboard.services import promotion
+
+    pre = tmp_path / "docs" / "research" / "prereg"
+    pre.mkdir(parents=True)
+    (pre / "registry.json").write_text(json.dumps({"strategies": {"s": {"prereg": "p1"}}}))
+    ledger = tmp_path / "docs" / "research" / "ledger.md"
+    ledger.write_text("| date | prereg | run |\n|---|---|---|\n")
+    calls = []
+    real = promotion._passed_config_hash
+    monkeypatch.setattr(promotion, "_passed_config_hash", lambda *a: calls.append(a) or real(*a))
+    assert promotion.passed_config_hash("s", tmp_path) == (True, None)
+    assert promotion.passed_config_hash("s", tmp_path) == (True, None)
+    assert len(calls) == 1
+    ledger.write_text(ledger.read_text() + "| 2026-12-01 | p1 | strategy-test §6.2 | abc123 | x | w | r | pass |\n")
+    assert promotion.passed_config_hash("s", tmp_path) == (True, "abc123")
+    assert len(calls) == 2
+
+
+def test_orders_bad_date_filter_is_a_400_not_a_500(tmp_path):
+    import pytest
+
+    from algo_dashboard.errors import AppError
+    from algo_dashboard.services import orders as order_svc
+
+    db = Database(tmp_path / "t.db")
+    for kw in ({"date_from": "garbage"}, {"date_to": "2026-13-01"}):
+        with pytest.raises(AppError) as ei:
+            order_svc.list_orders(db, limit=10, **kw)
+        assert ei.value.http_status == 400
+        with pytest.raises(AppError) as ei:
+            order_svc.count_orders(db, **kw)
+        assert ei.value.http_status == 400
+
+
+def test_ist_day_bounds_are_exact_at_midnight():
+    from algo_dashboard.services.orders import _ist_bounds
+
+    lo, hi = _ist_bounds("2026-12-01", "2026-12-01")
+    first_ms_of_day = "2026-11-30T18:30:00.000Z"  # 00:00:00.000 IST on 2026-12-01
+    last_ms_before = "2026-11-30T18:29:59.999Z"
+    first_ms_next_day = "2026-12-01T18:30:00.000Z"
+    late_first_second = "2026-12-01T18:30:00.500Z"
+    assert lo <= first_ms_of_day < hi and not (lo <= last_ms_before)
+    assert not (first_ms_next_day < hi) and not (late_first_second < hi)

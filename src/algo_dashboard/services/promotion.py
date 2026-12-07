@@ -41,12 +41,37 @@ def record_heartbeat(db, *, strategy_id: str, deployment_id: str, errored: bool 
         )
 
 
-def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, str | None]:
-    """Return (has_prereg, passed_config_hash) from docs/research/prereg/registry.json + ledger.md."""
-    import json
+def _stamp(p: Path) -> tuple[int, int] | None:
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
 
+
+_HASH_CACHE: dict[tuple[str, str], tuple[tuple[Any, Any], tuple[bool, str | None]]] = {}
+
+
+def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, str | None]:
+    """Return (has_prereg, passed_config_hash) from docs/research/prereg/registry.json + ledger.md.
+
+    Called once per deployment row on every list/get, so the answer is memoised on both files' mtimes."""
     root = repo_root or Path(__file__).resolve().parents[3]
     reg_path = root / "docs" / "research" / "prereg" / "registry.json"
+    ledger_path = root / "docs" / "research" / "ledger.md"
+    key = (str(root), strategy_id)
+    stamp = (_stamp(reg_path), _stamp(ledger_path))
+    hit = _HASH_CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    out = _passed_config_hash(strategy_id, reg_path, ledger_path)
+    _HASH_CACHE[key] = (stamp, out)
+    return out
+
+
+def _passed_config_hash(strategy_id: str, reg_path: Path, ledger_path: Path) -> tuple[bool, str | None]:
+    import json
+
     if not reg_path.exists():
         return False, None
     try:
@@ -57,7 +82,6 @@ def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple
     if not entry:
         return False, None
     prereg_id = entry.get("prereg")
-    ledger_path = root / "docs" / "research" / "ledger.md"
     if not prereg_id or not ledger_path.exists():
         return True, None
     for line in ledger_path.read_text(encoding="utf-8").splitlines():

@@ -7,15 +7,29 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..errors import AppError
+
 _IST = ZoneInfo("Asia/Kolkata")
 
 
+def _ist_day(value: str, field: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise AppError(f"{field} must be an IST calendar date YYYY-MM-DD, got {value!r}", error_code="INVALID_PARAMS",
+                       http_status=400, details={"field": field}) from None
+
+
 def _ist_bounds(date_from: str | None, date_to: str | None) -> tuple[str | None, str | None]:
-    lo = datetime.combine(date.fromisoformat(date_from), datetime.min.time(), tzinfo=_IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if date_from else None
-    hi = datetime.combine(date.fromisoformat(date_to) + timedelta(days=1), datetime.min.time(), tzinfo=_IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if date_to else None
+    """[from 00:00 IST, (to + 1 day) 00:00 IST) as UTC strings in the journal's `…HH:MM:SS.mmmZ` form, so plain string
+    comparison is exact (with a bare `…SSZ` bound, '.' < 'Z' put the first second after IST midnight on the wrong day)."""
+    def utc(d: date) -> str:
+        return datetime.combine(d, datetime.min.time(), tzinfo=_IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    lo = utc(_ist_day(date_from, "from")) if date_from else None
+    hi = utc(_ist_day(date_to, "to") + timedelta(days=1)) if date_to else None
     return lo, hi
 
-from ..errors import AppError
 
 TERMINAL = {"filled", "rejected", "cancelled", "expired"}
 _SELECT = (

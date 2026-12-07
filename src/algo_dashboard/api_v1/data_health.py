@@ -93,5 +93,8 @@ def nifty500_history(date_str: str | None = Query(default=None, alias="date")) -
 
     from ..services import nifty500_history as svc
 
-    d = _date.fromisoformat(date_str) if date_str else RealClock().today_ist()
+    try:
+        d = _date.fromisoformat(date_str) if date_str else RealClock().today_ist()
+    except ValueError:
+        raise AppError("date must be YYYY-MM-DD", error_code="INVALID_PARAMS", http_status=400, details={"field": "date"}) from None
     return svc.build_history(data_dir(), d)

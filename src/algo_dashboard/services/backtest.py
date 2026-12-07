@@ -761,9 +761,13 @@ def resolve_symbols_from_db(req: dict[str, Any], db, data_dir: Path) -> None:
 
     with db.connection() as conn:
         for item in req["symbols"]:
+            # The requested segment wins when the master has it (RELIANCE stays NSE_EQ even though BSE_EQ:… sorts
+            # first); otherwise NSE cash, then indices (NIFTY typed with the default NSE_EQ resolves to IDX_I).
             row = conn.execute(
-                "SELECT segment, instrument_type, security_id FROM instruments WHERE symbol = ? ORDER BY instrument_id LIMIT 1",
-                (item["symbol"],),
+                "SELECT segment, instrument_type, security_id FROM instruments WHERE symbol = ? ORDER BY "
+                "CASE WHEN upper(segment) = ? THEN 0 WHEN upper(segment) = 'NSE_EQ' THEN 1 WHEN upper(segment) = 'IDX_I' THEN 2 "
+                "ELSE 3 END, instrument_id LIMIT 1",
+                (item["symbol"], str(item.get("segment") or "").upper()),
             ).fetchone()
             if row:
                 item["segment"] = str(row["segment"] or item["segment"] or "NSE_EQ").upper()

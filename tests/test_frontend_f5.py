@@ -81,3 +81,38 @@ def test_par3_list_runs_filters_by_status_and_dates(tmp_path):
         )
     rows, _ = bt_svc.list_runs(db, status="completed", date_from="2026-12-01", date_to="2026-12-01")
     assert [r["run_id"] for r in rows] == ["r1"]
+
+
+def _dual_listed(db):
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO instruments (instrument_id, symbol, name, segment, instrument_type, security_id, lot_size) VALUES "
+            "('BSE_EQ:500325', 'RELIANCE', 'Reliance', 'BSE_EQ', 'EQUITY', '500325', 1),"
+            "('NSE_EQ:2885', 'RELIANCE', 'Reliance', 'NSE_EQ', 'EQUITY', '2885', 1)"
+        )
+
+
+def test_par2_requested_segment_is_kept_when_the_master_has_it(tmp_path):
+    """BSE_EQ:… sorts before NSE_EQ:…; resolution must not silently move an NSE backtest to the BSE listing."""
+    db = Database(tmp_path / "test.db")
+    _dual_listed(db)
+    base = {"strategy_id": "reference-sma", "timeframe": "daily", "from": "2024-01-01", "to": "2024-06-01"}
+    nse = bt_svc.validate_request({**base, "symbols": [{"symbol": "RELIANCE"}]})
+    bt_svc.resolve_symbols_from_db(nse, db, tmp_path)
+    assert (nse["symbols"][0]["segment"], nse["symbols"][0]["security_id"]) == ("NSE_EQ", "2885")
+    bse = bt_svc.validate_request({**base, "symbols": [{"symbol": "RELIANCE", "segment": "BSE_EQ"}]})
+    bt_svc.resolve_symbols_from_db(bse, db, tmp_path)
+    assert (bse["symbols"][0]["segment"], bse["symbols"][0]["security_id"]) == ("BSE_EQ", "500325")
+
+
+def test_par1_deployment_universe_takes_one_nse_listing_per_member(tmp_path):
+    from algo_dashboard.strategies import registry
+
+    registry.discover()
+    db = Database(tmp_path / "test.db")
+    _dual_listed(db)
+    (tmp_path / "universes").mkdir()
+    (tmp_path / "universes" / "test-pit.csv").write_text("symbol,valid_from,valid_to\nRELIANCE,2020-01-01,2099-12-31\n")
+    svc = DeploymentService(db, Settings(data_dir=tmp_path))
+    dep = svc.create({"strategy_id": "reference-sma", "mode": "paper", "params": {}, "universe": "test-pit", "capital": "100000"})
+    assert dep["instrument_ids"] == ["NSE_EQ:2885"]

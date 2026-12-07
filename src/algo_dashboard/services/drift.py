@@ -8,6 +8,7 @@ judges a sample smaller than MIN_TRADES — it says so instead.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ def _days(series: pd.Series) -> pd.Series:
     return pd.to_datetime(series, utc=True, errors="coerce").dt.tz_convert(None).dt.normalize()
 
 
-def side_metrics(trades: pd.DataFrame, fills: pd.DataFrame) -> dict[str, Any]:
+def side_metrics(trades: pd.DataFrame, fills: pd.DataFrame, capital: float | None = None) -> dict[str, Any]:
     n = len(trades)
     out: dict[str, Any] = {
         "n_trades": n, "win_rate_pct": None, "avg_net_pnl": None, "avg_gross_pnl": None, "avg_cost": None,
@@ -44,7 +45,8 @@ def side_metrics(trades: pd.DataFrame, fills: pd.DataFrame) -> dict[str, Any]:
 
         days = int(_days(trades["exit_ts"]).nunique())
         daily_pnl = trades.groupby(_days(trades["exit_ts"]))["net_pnl"].sum()
-        es = expected_shortfall_95(daily_pnl / 100_000.0) if len(daily_pnl) else None
+        # ES as % of the side's own capital (deployment capital / backtest initial_capital); unknown capital -> no ES
+        es = expected_shortfall_95(daily_pnl / capital) if len(daily_pnl) and capital and capital > 0 else None
         out.update(
             win_rate_pct=float((trades["net_pnl"] > 0).mean() * 100),
             avg_net_pnl=f"{Decimal(str(float(trades['net_pnl'].mean()))):.2f}",
@@ -137,9 +139,17 @@ def _in_window(frame: pd.DataFrame, col: str, lo: pd.Timestamp, hi: pd.Timestamp
     return frame[(d >= lo) & (d <= hi)]
 
 
+def _capital(raw: Any) -> float | None:
+    try:
+        v = float(Decimal(str(raw)))
+    except (ArithmeticError, ValueError, TypeError):
+        return None
+    return v if v > 0 else None
+
+
 def drift_report(db: Database, data_dir: Path, deployment_id: str, run_id: str) -> dict[str, Any]:
     with db.connection() as conn:
-        dep = conn.execute("SELECT deployment_id, strategy_id, mode, state FROM deployments WHERE deployment_id = ?", (deployment_id,)).fetchone()
+        dep = conn.execute("SELECT deployment_id, strategy_id, mode, state, capital FROM deployments WHERE deployment_id = ?", (deployment_id,)).fetchone()
     if dep is None:
         raise AppError(f"Unknown deployment {deployment_id!r}", error_code="NOT_FOUND", http_status=404)
     manifest = bt.load_manifest(data_dir, run_id)  # 404 for unknown runs
@@ -162,7 +172,8 @@ def drift_report(db: Database, data_dir: Path, deployment_id: str, run_id: str) 
         return {**base_out, "window": window,
                 "reason": f"The backtest has no trades in the deployment's window ({window['from']} → {window['to']}) — run it over that period to compare."}
 
-    live_m, bt_m = side_metrics(live_trades, live_fills), side_metrics(bt_trades, bt_fills)
+    live_m = side_metrics(live_trades, live_fills, _capital(dep["capital"]))
+    bt_m = side_metrics(bt_trades, bt_fills, _capital((manifest.get("config") or {}).get("initial_capital")))
     flags = compare_sides(live_m, bt_m)
     if not base_out["strategy_matches"]:
         flags.insert(0, {"id": "strategy", "level": "warn", "text": "The backtest was run for a different strategy than this deployment."})
