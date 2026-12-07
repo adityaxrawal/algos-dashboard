@@ -1,4 +1,4 @@
-.PHONY: help setup app api ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
+.PHONY: help setup app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -9,6 +9,8 @@ help:
 	@echo "  make setup        Install everything (Python venv + packages, frontend packages)  - first time only"
 	@echo "  make app          Start backend + frontend together (Ctrl-C stops both) -> http://localhost:5173"
 	@echo "  make api          Start only the backend (Python API)   -> http://localhost:8000/docs"
+	@echo "  make app-dev      Like app, but the backend restarts on every src/ save (coding only:"
+	@echo "  make api-dev        a restart stops all running deployments - never with live trading)"
 	@echo "  make ui           Start only the frontend (dashboard)   -> http://localhost:5173"
 	@echo "Database"
 	@echo "  make db-init      Create / upgrade the database (the API also does this on start)"
@@ -30,15 +32,27 @@ setup:
 	.venv/bin/pip install -e ".[dashboard,dev,live]"
 	cd dashboard && pnpm install
 
+# A restart marks every active deployment `stopped` (never auto-resumes), so auto-reload is opt-in: never run the
+# *-dev targets while paper sessions you want to count or live deployments are running.
+UVICORN := .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
+RELOAD := --reload --reload-dir src
+
 api:
-	.venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir src
+	$(UVICORN)
+
+api-dev:
+	$(UVICORN) $(RELOAD)
 
 ui:
 	cd dashboard && pnpm run dev
 
 app:
 	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"
-	@bash -c 'trap "kill 0" EXIT; .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir src & (cd dashboard && pnpm run dev); wait'
+	@bash -c 'trap "kill 0" EXIT; $(UVICORN) & (cd dashboard && pnpm run dev); wait'
+
+app-dev:
+	@echo "backend auto-reloads on src/ saves (stops running deployments) - frontend http://localhost:5173"
+	@bash -c 'trap "kill 0" EXIT; $(UVICORN) $(RELOAD) & (cd dashboard && pnpm run dev); wait'
 
 ui-test:
 	cd dashboard && pnpm test

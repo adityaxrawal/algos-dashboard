@@ -9,6 +9,7 @@ Run everything from the repository folder. `make help` lists all commands.
 | `make setup` | Installs everything: Python environment and packages, frontend packages. First time only (or after pulling new dependencies). |
 | `make app` | Starts the backend and the frontend together; open http://localhost:5173. Ctrl-C stops both. |
 | `make api` | Starts only the backend (Python API); its interactive docs are at http://localhost:8000/docs. |
+| `make app-dev` / `make api-dev` | Same, but the backend restarts whenever a file under `src/` is saved. A restart marks every active deployment `stopped` (never auto-resumed), so use these only while coding — never with live trading or paper sessions you want counted. |
 | `make ui` | Starts only the frontend (dashboard) at http://localhost:5173; it needs the backend running. |
 
 ## Database

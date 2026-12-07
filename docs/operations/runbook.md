@@ -29,7 +29,14 @@ cd dashboard && npm run dev                        # UI at http://localhost:5173
 algod db-init                                      # migrate the database explicitly (the API also migrates on start)
 algod generate-launchd                             # macOS LaunchAgents + caffeinate for unattended running
 ```
-On restart every active deployment is marked `stopped` ("interrupted by restart") and nothing resumes by itself.
+On restart every active deployment is marked `stopped` ("interrupted by restart") and nothing resumes by itself —
+which is why auto-reload is only in `make api-dev` / `make app-dev`: never use those with live trading or paper
+sessions you want counted.
+
+Upgrading a database (or restoring a backup) from before schema v23: v23 allows one active-or-**errored** deployment
+per strategy and mode. If the old database holds an errored deployment next to an active one, the upgrade keeps the
+active one and marks the older errored rows `stopped` (error text "stopped by migration 23 repair", audit action
+`deployment.migration_repair`) instead of failing to start.
 
 ## Daily routine (trading days)
 
