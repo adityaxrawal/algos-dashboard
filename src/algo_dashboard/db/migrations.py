@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -685,6 +686,43 @@ def current_schema_version(conn: sqlite3.Connection) -> int:
     return int(row["v"]) if row else 0
 
 
+def _repair_before_23(conn: sqlite3.Connection) -> None:
+    """Migration 23 adds `errored` to the one-active-deployment-per-(strategy, mode) unique index. A database from before
+    it may hold an errored deployment next to an active one (or two errored ones), which would make CREATE UNIQUE INDEX
+    fail and the app refuse to start. Keep one row per (strategy, mode) — the non-errored active one, else the most
+    recently updated errored one — and mark the older errored rows `stopped`, each audited. Migration 23 itself stays as
+    applied (append-only rule)."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    groups = conn.execute(
+        "SELECT strategy_id, mode FROM deployments WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored') "
+        "GROUP BY strategy_id, mode HAVING COUNT(*) > 1"
+    ).fetchall()
+    for g in groups:
+        rows = conn.execute(
+            "SELECT deployment_id, state FROM deployments WHERE strategy_id = ? AND mode = ? "
+            "AND state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored') "
+            "ORDER BY (state = 'errored'), updated_at DESC, deployment_id DESC",
+            (g["strategy_id"], g["mode"]),
+        ).fetchall()
+        for r in rows[1:]:
+            if r["state"] != "errored":
+                continue  # two non-errored actives were already impossible under the old index
+            conn.execute(
+                "UPDATE deployments SET state = 'stopped', stopped_at = ?, updated_at = ?, "
+                "error = COALESCE(error || ' · ', '') || 'stopped by migration 23 repair: superseded by ' || ? "
+                "WHERE deployment_id = ?",
+                (now, now, rows[0]["deployment_id"], r["deployment_id"]),
+            )
+            conn.execute(
+                "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES ('system', 'deployment.migration_repair', ?, ?, ?)",
+                (r["deployment_id"], json.dumps({"from": "errored", "to": "stopped", "kept": rows[0]["deployment_id"], "migration": 23}), now),
+            )
+
+
+# Data repairs run in the same transaction, just before the named migration's SQL (only when it is pending).
+_PRE_REPAIRS = {23: _repair_before_23}
+
+
 def apply_migrations(conn: sqlite3.Connection) -> list[int]:
     """Apply all pending migrations idempotently and return newly applied versions."""
     with _MIGRATION_LOCK:
@@ -706,6 +744,9 @@ def apply_migrations(conn: sqlite3.Connection) -> list[int]:
                     conn.execute("COMMIT")
                     applied.add(version)
                     continue
+                repair = _PRE_REPAIRS.get(version)
+                if repair is not None:
+                    repair(conn)
                 for stmt in sql.split(";"):
                     cleaned = stmt.strip()
                     if cleaned:
