@@ -572,3 +572,24 @@ test("F12: the research pipeline shows prereg outcomes, the hold-out lock and th
   await expect(viewer.locator("strong")).toContainText("for the e2e run");
   expect(errors).toEqual([]);
 });
+
+// Last in this file: it releases the F&O breaker that scripts/e2e_server.py seeds as tripped.
+test("F5: a tripped drawdown breaker is shown in the top bar and Monitor, and release needs the typed phrase and a reason (MIS-4)", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("BREAKER TRIPPED", { exact: true })).toBeVisible(); // top-bar risk strip
+  await expect(page.getByText(/F&O SLEEVE drawdown breaker tripped \(22\.00% ≥ 20%\)/)).toBeVisible(); // Monitor attention
+  await page.keyboard.press("F5");
+  const panel = page.getByTestId("drawdown-breakers");
+  await expect(panel.getByText("TRIPPED", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "RELEASE F&O SLEEVE BREAKER" }).click();
+  const dlg = page.getByRole("dialog", { name: "RELEASE F&O SLEEVE BREAKER" });
+  const go = dlg.getByRole("button", { name: "RELEASE BREAKER" });
+  await dlg.getByPlaceholder("RELEASE-FNO").fill("RELEASE-FNO");
+  await expect(go).toBeDisabled(); // phrase alone is not enough: a reason of >= 10 characters is required
+  await dlg.getByPlaceholder(/Reason/).fill("short");
+  await expect(go).toBeDisabled();
+  await dlg.getByPlaceholder(/Reason/).fill("reviewed the spreads and halved size");
+  await go.click();
+  await expect(panel.getByText("TRIPPED", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("BREAKER TRIPPED", { exact: true })).toHaveCount(0);
+});

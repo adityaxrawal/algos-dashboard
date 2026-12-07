@@ -150,6 +150,13 @@ from algo_dashboard.api_v1.deployments import get_service  # noqa: E402
 promotion.submit_review(db, "reference-sma", "approve", "e2e-seed", "seeded: 20 synthetic clean sessions for e2e")
 get_service().put_limits({"max_daily_loss": "10000", "max_open_positions": 2})
 reconciliation.reconcile(db, [], [])
+# a tripped F&O sleeve drawdown breaker (MIS-4): the live flows use an equity strategy, so they are not blocked; the last
+# flows test releases it
+with db.transaction() as conn:
+    conn.execute(
+        "INSERT INTO drawdown_breakers (scope, peak_equity, peak_date, current_equity, drawdown_pct, limit_pct, tripped, tripped_at, updated_at) "
+        "VALUES ('fno', 500000.0, '2026-11-20', 390000.0, 22.0, 20.0, 1, '2026-12-01T05:00:00Z', '2026-12-01T05:00:00Z')"
+    )
 
 import uvicorn  # noqa: E402
 

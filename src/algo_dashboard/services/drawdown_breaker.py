@@ -1,4 +1,7 @@
-"""M21 sleeve & account drawdown breakers (QS-RISK-03/07): account 15%, equity 15%, F&O 20%."""
+"""M21 sleeve & account drawdown breakers (QS-RISK-03/07): account 15%, equity 15%, F&O 20%.
+
+Live deployments only (owner decision 2026-12-08): the "account" is the real Dhan account, so paper equity never
+trips a breaker and a paper deployment is never blocked or paused by one."""
 
 from __future__ import annotations
 
@@ -68,7 +71,7 @@ def evaluate_trips(db) -> tuple[list[dict[str, Any]], list[str]]:
     out: list[dict[str, Any]] = []
     newly: list[str] = []
     with db.transaction() as conn:
-        dep_rows = conn.execute("SELECT deployment_id, config_json FROM deployments").fetchall()
+        dep_rows = conn.execute("SELECT deployment_id, config_json FROM deployments WHERE mode = 'live'").fetchall()
         scopes_by_dep = {r["deployment_id"]: sleeve_for_config(json.loads(r["config_json"] or "{}")) for r in dep_rows}
 
         for scope, limit_pct in LIMITS.items():

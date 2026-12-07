@@ -19,6 +19,7 @@ import { Loading } from "../components/ui/States";
 
 function isBreakerBlocked(d: DeploymentV1, trippedScopes: Set<string>): boolean {
   // the server classifies the sleeve (drawdown_breaker.sleeve_for_config); the UI never re-derives it
+  if (d.mode !== "live") return false; // breakers cover the live account only
   return trippedScopes.has("account") || (d.sleeve !== undefined && trippedScopes.has(d.sleeve));
 }
 

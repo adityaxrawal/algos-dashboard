@@ -12,8 +12,10 @@ from algo_dashboard.services import drawdown_breaker as db_svc
 from algo_dashboard.services.deployments import DeploymentService
 
 
-def test_m21_drawdown_breaker_trips_and_blocks_start(tmp_path):
+def test_m21_drawdown_breaker_trips_and_blocks_start(tmp_path, monkeypatch):
     from algo_dashboard.strategies import registry
+
+    monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
 
     registry.discover()
     db = Database(tmp_path / "test.db")
@@ -21,7 +23,7 @@ def test_m21_drawdown_breaker_trips_and_blocks_start(tmp_path):
     with db.transaction() as conn:
         conn.execute(
             "INSERT INTO deployments (deployment_id, strategy_id, mode, state, config_json, params_json, capital, created_at, updated_at) "
-            "VALUES ('d-eq', 'reference-sma', 'paper', 'running', '{\"instrument_ids\": [\"NSE_EQ:1333\"]}', '{}', '100000', ?, ?)",
+            "VALUES ('d-eq', 'reference-sma', 'live', 'running', '{\"instrument_ids\": [\"NSE_EQ:1333\"]}', '{}', '100000', ?, ?)",
             (now, now),
         )
         # Peak 100000, then dropped to 84000 (-16% drawdown -> trips 15% equity & account breakers)
@@ -36,11 +38,11 @@ def test_m21_drawdown_breaker_trips_and_blocks_start(tmp_path):
     assert breakers["account"]["tripped"] is True
     assert breakers["fno"]["tripped"] is False
 
-    # Starting a new equity deployment is blocked while equity/account breaker is tripped
+    # Starting a new live equity deployment is blocked while the equity/account breaker is tripped
     svc = DeploymentService(db, Settings(data_dir=tmp_path))
     dep2 = svc.create({
         "strategy_id": "reference-sma",
-        "mode": "paper",
+        "mode": "live",
         "params": {},
         "instrument_ids": ["NSE_EQ:1333"],
         "capital": "100000",
@@ -98,8 +100,9 @@ class _PauseWorker:
         return True
 
 
-def test_m21_trip_pauses_running_deployments_in_scope_and_alerts_once(tmp_path):
-    """QS-RISK-03: a trip pauses new entries in running deployments (not just future starts) and alerts once."""
+def test_m21_trip_pauses_running_deployments_in_scope_and_alerts_once(tmp_path, monkeypatch):
+    """QS-RISK-03: a trip pauses new entries in running live deployments (not just future starts) and alerts once;
+    paper deployments neither trip the breaker nor get paused by it."""
     from test_deployments import NullStrategy, _create
 
     from algo_dashboard.services import alerts as alerts_svc
@@ -111,9 +114,22 @@ def test_m21_trip_pauses_running_deployments_in_scope_and_alerts_once(tmp_path):
     worker = _PauseWorker()
     svc = DeploymentService(db, lambda d: worker, heartbeat_s=60, snapshot_every_s=3600)
     try:
-        did = _create(svc)["deployment_id"]
-        svc.start(did)
-        assert svc.enforce_breakers() == []  # no P&L history: nothing tripped
+        paper = _create(svc)["deployment_id"]
+        svc.start(paper)
+        with db.transaction() as conn:  # a 40% paper loss trips nothing
+            conn.execute(
+                "INSERT INTO deployment_pnl (deployment_id, ts, realized, unrealized, equity) VALUES "
+                "(?, '2026-12-01T09:00:00Z', '0.00', '0.00', '500000.00'), (?, '2026-12-01T10:00:00Z', '-200000.00', '0.00', '300000.00')",
+                (paper, paper),
+            )
+        assert svc.enforce_breakers() == []
+        assert not any(b["tripped"] for b in db_svc.evaluate(db))
+        svc.stop(paper)
+        monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
+        did = _create(svc, mode="live")["deployment_id"]
+        with db.transaction() as conn:  # running live (the live start gates are tested elsewhere)
+            conn.execute("UPDATE deployments SET state = 'running' WHERE deployment_id = ?", (did,))
+        svc._workers[did] = worker
         with db.transaction() as conn:
             conn.execute(
                 "INSERT INTO deployment_pnl (deployment_id, ts, realized, unrealized, equity) VALUES "
@@ -127,6 +143,9 @@ def test_m21_trip_pauses_running_deployments_in_scope_and_alerts_once(tmp_path):
         # resuming goes through start(), which the tripped breaker refuses
         with pytest.raises(AppError, match="breaker"):
             svc.start(did)
+        # a paper deployment still starts while the live breakers are tripped
+        paper2 = _create(svc, strategy_id="null-strat")["deployment_id"]
+        assert svc.start(paper2)["state"] == "running"
         assert svc.enforce_breakers() == []  # already paused: idempotent
         items, _ = alerts_svc.list_alerts(db, status=None, severity="error", limit=10, after=None)
         subjects = [i["subject"] for i in items]

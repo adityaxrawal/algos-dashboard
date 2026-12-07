@@ -376,8 +376,8 @@ class DeploymentService:
                 error_code="PRECONDITION_FAILED",
                 http_status=412,
             )
-        sleeve = drawdown_breaker.sleeve_for_config(dep)
-        drawdown_breaker.check_allowed(self.db, sleeve)
+        if dep["mode"] == "live":  # breakers cover the live account only
+            drawdown_breaker.check_allowed(self.db, drawdown_breaker.sleeve_for_config(dep))
         if dep["mode"] == "live":
             self._live_start_gates(dep, confirm_token, resume=dep["state"] == "paused", actor=actor)
         if dep["state"] == "paused":
@@ -611,7 +611,7 @@ class DeploymentService:
             logger.exception("drawdown breaker check failed")
 
     def enforce_breakers(self) -> list[str]:
-        """M21 / QS-RISK-03 — a tripped account or sleeve breaker pauses new entries: every running deployment in its
+        """M21 / QS-RISK-03 — a tripped account or sleeve breaker pauses new entries: every running live deployment in its
         scope is paused (resume goes through `start`, which refuses while the breaker is tripped) and one alert is
         queued per trip. Returns the ids paused by this call."""
         from . import drawdown_breaker
@@ -627,7 +627,7 @@ class DeploymentService:
         if not any(b["tripped"] for b in items):
             return []
         with self.db.connection() as conn:
-            running = conn.execute("SELECT * FROM deployments WHERE state = 'running'").fetchall()
+            running = conn.execute("SELECT * FROM deployments WHERE state = 'running' AND mode = 'live'").fetchall()
         paused: list[str] = []
         for row in running:
             dep = self._row(row)

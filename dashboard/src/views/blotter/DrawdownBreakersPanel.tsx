@@ -37,7 +37,7 @@ function BreakerTile({ b, onRelease }: { b: DrawdownBreaker; onRelease: () => vo
         peak {fmtDec(b.peak_equity, { inr: true, dp: 0 })} ({b.peak_date ?? "—"}) · {fmtDec(b.inr_to_stop, { inr: true, dp: 0 })} to stop
       </div>
       {b.tripped && (
-        <button type="button" className="btn btn-xs btn-neg u-mt-4px" onClick={onRelease}>RELEASE</button>
+        <button type="button" className="btn btn-xs btn-neg u-mt-4px" onClick={onRelease} aria-label={`RELEASE ${b.label} BREAKER`}>RELEASE BREAKER</button>
       )}
     </div>
   );
@@ -121,7 +121,7 @@ export function DrawdownBreakersPanel() {
     <div className="panel" data-testid="drawdown-breakers">
       <div className="panel-head">
         <span>DRAWDOWN BREAKERS (M21)</span>
-        <span className="muted mono fs-micro">account 15% · equity 15% · F&amp;O 20%</span>
+        <span className="muted mono fs-micro">live only · account 15% · equity 15% · F&amp;O 20%</span>
       </div>
       <div className="panel-body">
         <DrawdownBreakersBody q={q} onSelect={setTarget} />
