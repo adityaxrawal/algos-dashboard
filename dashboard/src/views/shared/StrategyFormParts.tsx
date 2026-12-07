@@ -201,18 +201,16 @@ export function RiskLimitsFields({
   title,
   risk,
   onChange,
-  fields = RISK_FIELDS,
 }: {
   title: string;
   risk: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
-  fields?: { key: string; label: string }[];
 }) {
   return (
     <div className="mt-3">
       {lbl(title)}
       <div className="config-form-grid">
-        {fields.map((f) => (
+        {RISK_FIELDS.map((f) => (
           <label key={f.key} className="u-d-flex u-fd-column u-gap-3px">
             {lbl(f.label)}
             <input

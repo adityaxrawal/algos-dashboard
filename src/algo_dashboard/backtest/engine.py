@@ -989,6 +989,13 @@ class BacktestEngine:
     def _queue_group(self, legs: list[OrderIntent], ts: pd.Timestamp, prices: dict[str, float]) -> None:
         """QS-STR-06: a leg group is queued whole or not at all. Buy legs (the hedges) go first, so they also fill first."""
         legs = sorted(legs, key=lambda i: 0 if i.side == Side.BUY else 1)
+        group_check = getattr(self.risk, "approve_group", None)
+        reason = group_check(legs, prices, self.positions) if callable(group_check) else None
+        if reason:  # QS-RISK-05: refused as a whole, before any leg is queued
+            for leg in legs:
+                self.order_log.append(_order_row(ts, leg, "rejected", f"leg group {_leg_group(leg)}: {reason}"))
+            self._bump_skip("structure_max_loss", ts)
+            return
         mark = len(self.pending)
         for i, leg in enumerate(legs):
             self._queue(leg, ts, prices.get(leg.symbol, 0.0))

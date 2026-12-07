@@ -19,7 +19,6 @@ import { SizingFields } from "../SizingFields";
 import { DEFAULT_SIZING, type SizingForm } from "../sizingTypes";
 import { DeploymentInstrumentChips } from "./DeploymentInstrumentChips";
 import { buildDeploymentBody, deploymentFormError } from "./createDeploymentForm";
-import { DEPLOYMENT_RISK_FIELDS } from "../riskFields";
 
 function applySchemaDefaults(
   defaults: Record<string, unknown>,
@@ -264,7 +263,6 @@ export function CreateDeployment({ onCreated }: { onCreated: (id: string) => voi
             title="RISK LIMITS FOR THIS DEPLOYMENT (blank = default; the tighter of these and the global limits applies)"
             risk={s.risk}
             onChange={s.setRisk}
-            fields={DEPLOYMENT_RISK_FIELDS}
           />
           <div className="mt-3"><SizingFields value={s.sizing} onChange={s.setSizing} /></div>
           <div className="mt-3">

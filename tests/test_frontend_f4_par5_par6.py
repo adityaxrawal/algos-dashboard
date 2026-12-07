@@ -255,14 +255,13 @@ def test_par6_max_loss_cap_comes_from_the_deployment_risk_setting(tmp_path):
     assert s["max_loss_cap"] == "7500.00" and s["over_cap"] is True
 
 
-def test_structure_cap_is_a_deployment_only_risk_field(tmp_path):
-    import pytest
-
-    from algo_dashboard.errors import AppError
+def test_structure_cap_is_a_risk_field_for_backtests_and_deployments(tmp_path):
+    """QS-RISK-05 is enforced by the engine gate, so a backtest (and the §6.2 gate run on it) applies the same cap."""
     from algo_dashboard.services import backtest as bt_svc
     from algo_dashboard.services.deployments import _risk_fields
 
     assert "max_loss_per_structure_inr" in _risk_fields()
-    with pytest.raises(AppError):
-        bt_svc.validate_request({"strategy_id": "reference-sma", "symbols": [{"symbol": "INFY"}], "timeframe": "daily",
-                                 "from": "2024-01-01", "to": "2024-06-01", "risk": {"max_loss_per_structure_inr": 7500}})
+    cfg = bt_svc.validate_request({"strategy_id": "reference-sma", "symbols": [{"symbol": "INFY"}], "timeframe": "daily",
+                                   "from": "2024-01-01", "to": "2024-06-01", "risk": {"max_loss_per_structure_inr": 7500}})
+    assert bt_svc.build_risk_manager(cfg).limits.max_loss_per_structure_inr == 7500.0
+    assert bt_svc.build_risk_manager({}).limits.max_loss_per_structure_inr == 0.0

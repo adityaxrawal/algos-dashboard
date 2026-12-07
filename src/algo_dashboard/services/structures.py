@@ -8,6 +8,7 @@ from typing import Any
 
 from ..backtest.options_model import bs_greeks, implied_vol
 from ..data.fno_reference import parse_contract_symbol
+from ..execution import payoff
 
 RATE = 0.065  # annual risk-free rate for Black-Scholes (≈ 91-day T-bill)
 ASSUMED_IV = 0.15  # used only for a leg whose LTP gives no implied vol (no quote, below intrinsic, at expiry)
@@ -26,47 +27,6 @@ def parse_option_symbol(symbol: str) -> dict[str, Any] | None:
     if p is None:
         return None
     return {"underlying": p["underlying"], "expiry": p["expiry"].isoformat(), "strike": p["strike"], "option_type": p["option_type"]}
-
-
-def _payoff_at_spot(legs: list[dict[str, Any]], spot: float) -> float:
-    total = 0.0
-    for leg in legs:
-        strike = leg.get("strike")
-        opt = leg.get("option_type")
-        qty = int(leg["qty"])
-        avg = float(leg["avg_price"])
-        if strike is None or not opt:
-            total += qty * (spot - avg)
-        elif opt == "CE":
-            total += qty * (max(spot - strike, 0.0) - avg)
-        else:
-            total += qty * (max(strike - spot, 0.0) - avg)
-    return total
-
-
-def _payoff_summary(legs: list[dict[str, Any]]) -> tuple[float | None, float | None, list[float]]:
-    strikes = sorted({float(l["strike"]) for l in legs if l.get("strike") is not None})
-    if not strikes:
-        return None, None, []
-    hi = strikes[-1] * 2.0 + 100.0
-    pts = [0.0, *strikes, hi]
-    vals = [_payoff_at_spot(legs, s) for s in pts]
-
-    # Check if unbounded on right (slope > 0 or < 0 beyond max strike)
-    right_slope = _payoff_at_spot(legs, hi + 100.0) - vals[-1]
-    max_profit: float | None = max(vals) if right_slope <= 1e-6 else None
-    min_val = min(vals)
-    max_loss: float | None = max(0.0, -min_val) if right_slope >= -1e-6 else None
-
-    breakevens: list[float] = []
-    for i in range(len(pts) - 1):
-        y1, y2 = vals[i], vals[i + 1]
-        if y1 == 0.0 and pts[i] > 0:
-            breakevens.append(round(pts[i], 2))
-        elif (y1 < 0 < y2) or (y1 > 0 > y2):
-            t = -y1 / (y2 - y1)
-            breakevens.append(round(pts[i] + t * (pts[i + 1] - pts[i]), 2))
-    return max_profit, max_loss, breakevens
 
 
 def build_structures(positions: list[dict[str, Any]], today_ist: date) -> list[dict[str, Any]]:
@@ -144,7 +104,9 @@ def build_structures(positions: list[dict[str, Any]], today_ist: date) -> list[d
                 elif leg["underlying"]:  # a future: delta one per unit, no gamma/theta/vega
                     greeks["delta"] += int(leg["qty"])
 
-        max_profit, max_loss, breakevens = _payoff_summary(legs)
+        max_profit, max_loss, breakevens = payoff.summary(
+            [{"qty": leg["qty"], "price": leg["avg_price"], "strike": leg["strike"], "option_type": leg["option_type"]} for leg in legs]
+        )
         out.append({
             "group_id": gid,
             "underlying": next((l["underlying"] for l in legs if l.get("underlying")), None),

@@ -1153,6 +1153,11 @@ class TradingLoop:
                 return f"{leg.symbol}: {rejection}"
             if not self._is_closing(leg):
                 need += leg.quantity * ref * rate
+        group_check = getattr(self.risk, "approve_group", None)
+        if callable(group_check):  # QS-RISK-05: the group's max loss at expiry, before any leg is sent
+            reason = group_check(legs, dict(self.prices), self.portfolio.positions)
+            if reason:
+                return reason
         if self.cfg.mode == "paper" and need > self.portfolio.cash:
             return f"the legs need ₹{need:,.0f} of capital, ₹{self.portfolio.cash:,.0f} is free"
         check = getattr(self.broker, "group_margin_check", None)

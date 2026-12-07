@@ -46,6 +46,7 @@ class RiskLimits:
     stock_fno_exit_time: time = time(15, 0)
     phase1_live_max_lots: int | None = None      # e.g. 1 lot for Phase-1 live
     phase1_live_max_eq_notional: float | None = None  # e.g. 50_000 for Phase-1 live
+    max_loss_per_structure_inr: float = 0.0      # QS-RISK-05: an F&O leg group's max loss at expiry; 0 = no cap
 
 
 @dataclass
@@ -186,6 +187,36 @@ class RiskManager:
         if intent.product != ProductType.INTRADAY and not self.limits.allow_overnight:
             return "overnight positions disabled"
 
+        return None
+
+    def approve_group(self, legs: list[OrderIntent], prices: dict[str, float], positions: dict) -> str | None:
+        """QS-RISK-05 — size F&O by max loss, not margin: the group's loss at expiry in the worst case (wing width × qty,
+        net of the premium received) must not exceed `max_loss_per_structure_inr`, and undefined risk is refused while
+        a cap is set. Checked once for the whole group, before any leg is queued or sent. Groups that only close
+        positions, and groups without a derivative leg, are not structures and pass."""
+        cap = float(self.limits.max_loss_per_structure_inr or 0.0)
+        if cap <= 0 or all(self._is_risk_reducing(leg, positions) for leg in legs):
+            return None
+        from ..data.fno_reference import parse_contract_symbol
+
+        parsed = {leg.symbol: parse_contract_symbol(leg.symbol) for leg in legs}
+        if not any(parsed.values()):
+            return None
+        rows = []
+        for leg in legs:
+            price = prices.get(leg.symbol)
+            if price is None or price <= 0:
+                return f"structure max loss: no price for {leg.symbol}, cannot size the group"
+            p = parsed[leg.symbol] or {}
+            rows.append({"qty": leg.quantity * leg.side.sign, "price": float(price),
+                         "strike": p.get("strike"), "option_type": p.get("option_type")})
+        from .payoff import summary
+
+        _, max_loss, _ = summary(rows)
+        if max_loss is None:
+            return f"structure max loss is unbounded (undefined risk) while a ₹{cap:,.0f} per-structure cap is set"
+        if max_loss > cap + 1e-6:
+            return f"structure max loss ₹{max_loss:,.0f} exceeds the ₹{cap:,.0f} per-structure cap"
         return None
 
     @staticmethod

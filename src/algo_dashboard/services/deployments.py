@@ -76,15 +76,10 @@ def _live_enabled() -> bool:
     return Settings.load().live_trading_enabled
 
 
-# Deployment-only risk settings the engine gate does not read (backtests reject them). The F&O structure max-loss cap
-# drives the STRUCTURES gauge; enforcing it at order time is M22's F&O max-loss sizing (QS-RISK, open).
-DEPLOYMENT_ONLY_RISK_FIELDS = frozenset({"max_loss_per_structure_inr"})
-
-
 def _risk_fields() -> frozenset[str]:
     from .backtest import RISK_FIELDS
 
-    return RISK_FIELDS | DEPLOYMENT_ONLY_RISK_FIELDS
+    return RISK_FIELDS
 
 
 class DeploymentService:

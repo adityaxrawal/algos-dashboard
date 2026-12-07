@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 _CAP_KEYS = (
     "max_loss_per_day_inr", "max_loss_per_week_inr", "max_loss_per_trade_inr",
     "max_positions", "max_orders_per_min", "max_orders_per_day", "phase1_live_max_eq_notional",
+    "max_loss_per_structure_inr",
 )
 
 

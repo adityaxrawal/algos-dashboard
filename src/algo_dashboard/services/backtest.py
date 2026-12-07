@@ -361,6 +361,7 @@ RISK_FIELDS = frozenset(
         "max_positions",
         "max_orders_per_min",
         "max_orders_per_day",
+        "max_loss_per_structure_inr",  # QS-RISK-05: F&O leg group max loss at expiry (0 / unset = no cap)
     }
 )
 _NEUTRAL_RISK = {
@@ -370,6 +371,7 @@ _NEUTRAL_RISK = {
     "max_positions": 10_000,
     "max_orders_per_min": 10_000_000,
     "max_orders_per_day": 10_000_000,
+    "max_loss_per_structure_inr": 0.0,
 }
 
 
@@ -387,6 +389,7 @@ def build_risk_manager(config: dict[str, Any]):
         max_positions=int(vals["max_positions"]),
         max_orders_per_min=int(vals["max_orders_per_min"]),
         max_orders_per_day=int(vals["max_orders_per_day"]),
+        max_loss_per_structure_inr=float(vals["max_loss_per_structure_inr"]),
         entry_start=time(0, 0),
         entry_end=time(23, 59, 59),
         # overnight policy is the engine's (allow_overnight / force_intraday_squareoff);
