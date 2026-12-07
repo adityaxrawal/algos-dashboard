@@ -101,4 +101,5 @@ Tests run fully offline against synthetic data and an in-process fake Dhan — n
 
 ## License
 
-Private use. Trading involves risk of loss; this software is provided as-is.
+[MIT](LICENSE). Trading involves risk of loss: the software is provided as-is, without warranty, and nothing in it
+is investment advice.
