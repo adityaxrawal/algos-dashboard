@@ -1,4 +1,4 @@
-"""Fail if a registered strategy plugin is named anywhere outside `src/algo_dashboard/strategies/`.
+"""Fail if a registered strategy plugin is named anywhere outside `backend/src/algo_dashboard/strategies/`.
 
 STRATEGY_PLUGIN_CONTRACT: no strategy ids, class names or strategy-specific branches in platform code or the UI.
 The plugin ids/classes/package names are discovered from the live registry, so new plugins are covered automatically.

@@ -23,4 +23,4 @@ def find_up(start: Path, *markers: str) -> Path | None:
 # Outside a source checkout (an installed wheel) the markers are absent: fall back to the working directory.
 BACKEND_ROOT: Path = find_up(_HERE, "pyproject.toml") or Path.cwd()
 REPO_ROOT: Path = find_up(_HERE, "Makefile", "docs") or Path.cwd()
-FRONTEND_ROOT: Path = REPO_ROOT / "dashboard"
+FRONTEND_ROOT: Path = REPO_ROOT / "frontend"

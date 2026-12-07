@@ -1,4 +1,4 @@
-"""Fail if dashboard/openapi.json (source of the generated TS client) is stale. Fix: `npm run gen:api` in dashboard/."""
+"""Fail if frontend/openapi.json (source of the generated TS client) is stale. Fix: `pnpm run gen:api` in frontend/."""
 
 import json
 import sys
@@ -11,6 +11,6 @@ from algo_dashboard.paths import FRONTEND_ROOT
 committed = json.loads((FRONTEND_ROOT / "openapi.json").read_text())
 live = json.loads(json.dumps(app.openapi(), sort_keys=True))
 if committed != live:
-    print("OpenAPI drifted: run `npm run gen:api` in dashboard/ and commit dashboard/openapi.json + src/api/schema.gen.ts")
+    print("OpenAPI drifted: run `pnpm run gen:api` in frontend/ and commit frontend/openapi.json + frontend/src/api/schema.gen.ts")
     sys.exit(1)
 print("OK: openapi.json matches the app")

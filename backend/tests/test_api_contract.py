@@ -8,10 +8,10 @@ from algo_dashboard.paths import FRONTEND_ROOT, REPO_ROOT
 
 
 def test_committed_openapi_matches_app():
-    """dashboard/openapi.json (source of src/api/schema.gen.ts) must be regenerated with `npm run gen:api`."""
+    """frontend/openapi.json (source of frontend/src/api/schema.gen.ts) must be regenerated with `pnpm run gen:api`."""
     committed = json.loads((FRONTEND_ROOT / "openapi.json").read_text())
     live = json.loads(json.dumps(app.openapi(), sort_keys=True))
-    assert committed == live, "OpenAPI drifted: run `npm run gen:api` in dashboard/ and commit"
+    assert committed == live, "OpenAPI drifted: run `pnpm run gen:api` in frontend/ and commit"
 
 
 def test_every_spec_endpoint_is_implemented():

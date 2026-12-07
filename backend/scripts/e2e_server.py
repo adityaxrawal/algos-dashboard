@@ -1,7 +1,7 @@
 """Seeded API server for the Playwright e2e suite (not used in production).
 
 Creates a throwaway data dir with one equity (GOLD), 60 daily bars with several SMA crossovers, and
-runs the real app with SIMULATED_FEED on. usage: python scripts/e2e_server.py [port]
+runs the real app with SIMULATED_FEED on. usage: python backend/scripts/e2e_server.py [port]
 """
 
 import json

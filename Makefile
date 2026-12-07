@@ -1,7 +1,7 @@
 .PHONY: help setup app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
-RUFF := .venv/bin/ruff
+RUFF := ../.venv/bin/ruff
 PYTEST := .venv/bin/pytest
 
 help:
@@ -9,7 +9,7 @@ help:
 	@echo "  make setup        Install everything (Python venv + packages, frontend packages)  - first time only"
 	@echo "  make app          Start backend + frontend together (Ctrl-C stops both) -> http://localhost:5173"
 	@echo "  make api          Start only the backend (Python API)   -> http://localhost:8000/docs"
-	@echo "  make app-dev      Like app, but the backend restarts on every src/ save (coding only:"
+	@echo "  make app-dev      Like app, but the backend restarts on every backend/src/ save (coding only:"
 	@echo "  make api-dev        a restart stops all running deployments - never with live trading)"
 	@echo "  make ui           Start only the frontend (dashboard)   -> http://localhost:5173"
 	@echo "Database"
@@ -29,13 +29,13 @@ help:
 
 setup:
 	test -d .venv || python3 -m venv .venv
-	.venv/bin/pip install -e ".[dashboard,dev,live]"
-	cd dashboard && pnpm install
+	.venv/bin/pip install -e "./backend[dashboard,dev,live]"
+	cd frontend && pnpm install
 
 # A restart marks every active deployment `stopped` (never auto-resumes), so auto-reload is opt-in: never run the
 # *-dev targets while paper sessions you want to count or live deployments are running.
 UVICORN := .venv/bin/uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
-RELOAD := --reload --reload-dir src
+RELOAD := --reload --reload-dir backend/src
 
 api:
 	$(UVICORN)
@@ -44,21 +44,21 @@ api-dev:
 	$(UVICORN) $(RELOAD)
 
 ui:
-	cd dashboard && pnpm run dev
+	cd frontend && pnpm run dev
 
 app:
 	@echo "backend http://localhost:8000/docs  -  frontend http://localhost:5173  -  Ctrl-C stops both"
-	@bash -c 'trap "kill 0" EXIT; $(UVICORN) & (cd dashboard && pnpm run dev); wait'
+	@bash -c 'trap "kill 0" EXIT; $(UVICORN) & (cd frontend && pnpm run dev); wait'
 
 app-dev:
-	@echo "backend auto-reloads on src/ saves (stops running deployments) - frontend http://localhost:5173"
-	@bash -c 'trap "kill 0" EXIT; $(UVICORN) $(RELOAD) & (cd dashboard && pnpm run dev); wait'
+	@echo "backend auto-reloads on backend/src/ saves (stops running deployments) - frontend http://localhost:5173"
+	@bash -c 'trap "kill 0" EXIT; $(UVICORN) $(RELOAD) & (cd frontend && pnpm run dev); wait'
 
 ui-test:
-	cd dashboard && pnpm test
+	cd frontend && pnpm test
 
 e2e:
-	cd dashboard && pnpm run test:e2e
+	cd frontend && pnpm run test:e2e
 
 # --- Database --------------------------------------------------------------------------------------------------------
 
@@ -81,17 +81,17 @@ db-shell:
 db-backup:
 	.venv/bin/algod backup --restore-check
 
-lint:
-	$(RUFF) check src tests
+lint:  # from backend/: ruff takes the working directory as the project root when sorting first-party imports
+	cd backend && $(RUFF) check src tests
 
 test:
-	$(PYTEST) -q
+	$(PYTEST) -q backend/tests
 
 ui-lint:
-	cd dashboard && pnpm run lint
+	cd frontend && pnpm run lint
 
 ui-build:
-	cd dashboard && pnpm run build
+	cd frontend && pnpm run build
 
 verify: lint test
 
