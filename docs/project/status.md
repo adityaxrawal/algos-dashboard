@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-08 · branch `fix/audit-post-f2` · backend 1,050+ tests, Vitest 204, Playwright 30 flows (thread and process isolation).
+Updated 2026-12-08 · branch `dev` · backend 1,070+ tests, Vitest 204, Playwright 30 flows (thread and process isolation).
 
 ## What exists
 
@@ -18,8 +18,8 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. T
 | **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
 | **M19 F&O engine correctness** (settlement at NSE's official close + exercise STT, option spread in ticks, delta on `ctx.contracts`, hedged-spread margin, atomic leg groups) | **done** end to end 2026-12-05: backtest, paper/live leg groups, real-data checks (item 8); open: measure the option spread — M20 run next |
 | **M20 equity sleeve** (5 pre-registered signals, QS-STR-01..04 helpers, `equity-sleeve` plugin, `algod strategy-test` §6.2 gate) | signals **done**: momentum-12-1, low-vol-252, high-52w accepted; reversal-5d, intraday-mom-20 fail on costs (code removed 2026-12-05; preregs, reports and ledger rows kept). Strategy **failed** §6.2 (item 9); no plugin to paper |
-| **M21 portfolio risk** | **in progress** 2026-12-08: live-only drawdown breakers (account 15 %, equity 15 %, F&O 20 %) enforced by the deployment monitor; ES 95 % in analytics and drift. Open: F&O max-loss sizing at order time, stress replay (QS-RISK-06) — see [roadmap](roadmap.md) |
-| **M22 F&O sleeve** (defined-risk NIFTY credit spreads) | **plan drafted** 2026-12-05, awaiting owner decisions: [plan](../research/plan-fno-credit-spread.md); needs M21 (stress replay) before any PASS |
+| **M21 portfolio risk** | **done** 2026-12-08: live-only drawdown breakers (account 15 %, equity 15 %, F&O 20 %) enforced by the deployment monitor; F&O leg groups sized by max loss at expiry (QS-RISK-05); stress replay as §6.2 check 9 (QS-RISK-06); ES 95 % in analytics and drift — see [roadmap](roadmap.md) |
+| **M22 F&O sleeve** (defined-risk NIFTY credit spreads) | **plan drafted** 2026-12-05, awaiting owner decisions: [plan](../research/plan-fno-credit-spread.md); the stress replay exists now, but its Mar 2020 day needs the NSE F&O back-fill (data starts Dec 2021) |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
@@ -161,7 +161,7 @@ from secondary sources, flagged unverified.
      First pick: defined-risk NIFTY credit spreads (M22, [plan](../research/plan-fno-credit-spread.md)).
    - **Not done in M20:** the acceptance "one plugin passes §6.2–6.3; enters M7 paper". A new attempt (e.g. volatility
      targeting, a different construction, or a different drawdown bar) is a new prereg and an owner decision; its
-     hold-out would also need the M21 stress replay.
+     hold-out would also need the M21 stress replay (built 2026-12-08; `algod strategy-test` now runs it).
    - Platform changes: signal `returns`/`product` (intraday basis and costs); research runs hand the benchmark to the
      strategy; `validate_request(enforce_limits=False)` for the CLI only; plugin contract data covers declared warm-up.
 

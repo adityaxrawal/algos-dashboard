@@ -120,11 +120,11 @@ this conversation and must be confirmed against the code when the milestone star
 |---|---|---|---|
 | QS-RISK-01 | Every order through `execution/risk.py` | ✅ | Non-negotiable |
 | QS-RISK-02 | Per-deployment budget, global cap, concentration cap, correlation, net beta | ✅ | M13 |
-| QS-RISK-03 | **Drawdown circuit breaker**: per sleeve and for the whole account, from equity peak; pauses new entries, alerts, needs typed release | ❌ | Not found in `risk.py` / `portfolio_guard.py` |
+| QS-RISK-03 | **Drawdown circuit breaker**: per sleeve and for the whole account, from equity peak; pauses new entries, alerts, needs typed release | ✅ | M21: `services/drawdown_breaker.py`, live deployments only (owner decision 2026-12-08) |
 | QS-RISK-04 | Daily loss limit and max open positions | ✅ | Global limits (`max_daily_loss`, `max_open_positions`) |
-| QS-RISK-05 | F&O per-trade max loss (defined by wing width × lot) checked before entry | ❌ | Size by max loss, not margin |
-| QS-RISK-06 | Stress test report per strategy: replay of named days (Mar 2020 crash, Jun 2024 election day, budget days, largest gap opens) and a ±5 % / ±10 % gap shock | ❌ | |
-| QS-RISK-07 | Expected shortfall (95 %) per sleeve from backtest and from paper/live | 🟡 | M10 analytics; add ES |
+| QS-RISK-05 | F&O per-trade max loss (defined by wing width × lot) checked before entry | ✅ | M21: `RiskManager.approve_group` + `execution/payoff.py`; risk field `max_loss_per_structure_inr`, backtest and paper/live |
+| QS-RISK-06 | Stress test report per strategy: replay of named days (Mar 2020 crash, Jun 2024 election day, budget days, largest gap opens) and a ±5 % / ±10 % gap shock | ✅ | M21: `research/stress.py`, §6.2 check 9 in `algod strategy-test`; a named day needs data that covers it | |
+| QS-RISK-07 | Expected shortfall (95 %) per sleeve from backtest and from paper/live | ✅ | M21: backtest analytics and drift (paper/live) |
 | QS-RISK-08 | Kill switch L1–L3 | ✅ | M6 |
 
 ### 4.5 Execution (role: execution quant, light)

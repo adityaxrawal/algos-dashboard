@@ -47,8 +47,11 @@ No stand-alone signal batches. Current plan: [defined-risk NIFTY credit spreads]
    It runs every grid point on the research window, a rolling walk-forward that chooses on training data only,
    the Deflated Sharpe with the ledger's trial count, PBO, 2× costs, the parameter plateau, three sub-periods, the
    drawdown limit (`--dd-limit`, ⅔ of the sleeve stop) and the position-period count. Every grid point is a ledger
-   row; the report goes to `docs/research/reports/`. The stress replay (QS-RISK-06) is built in M21, so until then
-   the best verdict is `NOT TESTABLE YET`.
+   row; the report goes to `docs/research/reports/`. Check 9 is the stress replay (QS-RISK-06, `research/stress.py`):
+   named days (2008 crisis … 2024 election result and budgets) inside the window, the data's three largest gap
+   opens, and ±5/±10 % gap shocks re-run on the day the selected parameters held the most positions; no scenario
+   may breach the sleeve stop (`--sleeve-stop`, default 1.5 × `--dd-limit`). With no named day in the window the
+   check, and so the verdict, is `NOT TESTABLE YET`.
 6. **Final hold-out** (`signal-test ... --final`) is for the strategy built on accepted signals, once §6.2 has
    passed (requirements §6.3). It runs once per prereg; a second attempt is refused.
 
