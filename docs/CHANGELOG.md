@@ -8,6 +8,9 @@
   `tests/`, `scripts/`, `notebooks/`) moved into `backend/`. `data/`, `config/`, `.env`, `.venv`, `docs/` and the
   `Makefile` stay at the root, and every `make` target still runs from the root. Existing checkouts: re-run
   `.venv/bin/pip install -e "./backend[dashboard,dev,live]"` (or `make setup`) and restart a running `make app`.
+- **Added:** MIT `LICENSE`; `make demo` (the app against the fake Dhan, no account needed); a quick start in the
+  README built on `make setup` / `make demo` / `make app`. `CLAUDE.md` and `AGENTS.md` are now tracked.
+- **Changed:** ruff is pinned to 0.17.x with its project config in `backend/pyproject.toml`.
 - **Added:** `algo_dashboard.paths` (`REPO_ROOT`, `BACKEND_ROOT`, `FRONTEND_ROOT`), found by marker files instead of
   counting parent folders.
 

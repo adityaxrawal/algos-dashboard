@@ -10,33 +10,35 @@ selectable from the UI. Broker: **Dhan** (Trading API + Data API).
 
 ## Quick start
 
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"          # add .[live] for Dhan orders, .[dashboard] for the API server
-cp .env.example .env             # fill in DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN
+Needs Python 3.10+ (CI uses 3.12), Node 20 and pnpm 9. Every command runs from the repository root.
 
+**Try it without a Dhan account.** `make demo` runs the real app against an in-process fake Dhan, with seeded demo
+data in a throwaway folder. It never reads `.env` and never contacts a broker.
+
+```bash
+make setup    # .venv with the backend, plus the frontend packages (first time only)
+make demo     # http://localhost:5174, Ctrl-C stops it
+```
+
+**With your Dhan account:**
+
+```bash
+make setup
+cp .env.example .env             # fill in DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN
+source .venv/bin/activate
+
+algod db-init
 # pull daily history into the local parquet store
 algod fetch-history --symbols NIFTY --security-id 13 --segment IDX_I --instrument FUTIDX --from 2022-01-01
-
 # start collecting minute bars TODAY (Dhan only serves the last 5 trading days)
 algod collect-bars --symbols NIFTY --security-id 13 --segment IDX_I --instrument FUTIDX --interval 5
+algod data-report                # data coverage and quality
+algod preflight                  # token, static IP, kill-switch readiness
 
-# data coverage / quality report, DB init, ops tooling
-algod data-report
-algod db-init
-algod preflight                 # token, static IP, kill-switch readiness
+make app                         # API http://localhost:8000/docs + UI http://localhost:5173, Ctrl-C stops both
 ```
 
-Run the API server and dashboard:
-
-```bash
-# terminal 1: API (OpenAPI at http://127.0.0.1:8000/docs)
-pip install -e "./backend[dashboard]"
-uvicorn algo_dashboard.api:app --host 127.0.0.1 --port 8000
-
-# terminal 2: UI (proxies /api and /ws to :8000)
-cd frontend && npm install && npm run dev    # http://localhost:5173
-```
+`make help` lists the rest (database, checks, market-data downloads).
 
 ## Repository layout
 
@@ -83,9 +85,10 @@ what is not) · [architecture](docs/architecture/overview.md) · [API reference]
 ## Testing
 
 ```bash
-make verify                                   # ruff + pytest
-make verify-all                               # + frontend lint and build
-cd frontend && npm test && npm run test:e2e   # Vitest + Playwright (isolated stack, fake Dhan only)
+make verify        # ruff + pytest
+make verify-all    # + frontend lint and build
+make ui-test       # Vitest
+make e2e           # Playwright (isolated seeded stack, fake Dhan only)
 ```
 
 Tests run fully offline against synthetic data and an in-process fake Dhan — no credentials. See
@@ -101,4 +104,5 @@ Tests run fully offline against synthetic data and an in-process fake Dhan — n
 
 ## License
 
-Private use. Trading involves risk of loss; this software is provided as-is.
+[MIT](LICENSE). Trading involves risk of loss: the software is provided as-is, without warranty, and nothing in it
+is investment advice.
