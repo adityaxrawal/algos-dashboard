@@ -71,7 +71,7 @@ code changes.
 | MIS-1 | Data health: dataset freshness, data-check results, nightly job, token expiry | missing | P1 | L | ✅ F2 done |
 | MIS-2 | Research view: preregs, ledger, register, reports, verdicts, hold-out state | missing | P1 | L | ✅ F3 done |
 | MIS-3 | F&O verification results (expiry check, reference check, option spreads) | missing | P2 | M | ✅ F3 done |
-| MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | ✅ M21/MIS-4 done |
+| MIS-4 | Sleeve and account drawdown breaker; expected shortfall | missing | P1 | M | ✅ UI done 2026-12-08 (M21 backend partial: see roadmap) |
 | MIS-5 | NSE archive datasets: coverage and quality per dataset | missing | P2 | M | ✅ F2 done |
 | MIS-6 | NIFTY 500 membership history: changes, corrections, conflicts | missing | P3 | M | ✅ F6 done |
 | ARC-1 | Two API generations, two WebSockets and 5 s polling feed two state stores | debt | P2 | L | ✅ F6 done (WS + 30s fallback) |
@@ -547,8 +547,13 @@ measured option spread median per strike distance with the date measured (feeds 
 
 ### MIS-4 — Sleeve and account drawdown breaker; expected shortfall (P1, M; built with M21)
 
+> **Status (2026-12-08): done.** F5 gauges, top-bar indicator, Monitor crit attention item, "blocked by sleeve breaker"
+> on live deployment cards, typed release with a reason, ES 95 % in F4 analytics and F1 drift, Playwright trip/release
+> flow. Breakers cover **live** deployments only (owner decision 2026-12-08). The breaker itself pauses running live
+> deployments in scope (it was only blocking starts, and only when the screen was open, until the 2026-12-08 audit).
+
 **Context.** Requirements QS-RISK-03/07: drawdown breaker per sleeve (equity 15 %, F&O 20 %) and account (15 %),
-pauses new entries, alerts, needs a typed release. ES (95 %) in analytics. Not built in the backend yet (M21).
+pauses new entries, alerts, needs a typed release. ES (95 %) in analytics.
 
 **Plan (UI part of M21).**
 - F5 RISK: three gauges (account, equity sleeve, F&O sleeve): drawdown from peak vs stop, peak date, ₹ to stop.

@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-05 · branch `feat/m20-equity-sleeve` · backend 912 tests, Vitest 138, Playwright 16 flows (thread and process isolation).
+Updated 2026-12-08 · branch `fix/audit-post-f2` · backend 1,050+ tests, Vitest 204, Playwright 30 flows (thread and process isolation).
 
 ## What exists
 
@@ -18,6 +18,7 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. T
 | **M18 signal research workflow** (signal contract, IC/decay/spread/turnover/cost report, overlap, ledger, register, enforced hold-out; `algod signal-test` / `signal-accept`) | done and tested; no signal pre-registered or accepted yet — see [quant system requirements](quant-system-requirements.md) and [research workflow](../research/README.md) |
 | **M19 F&O engine correctness** (settlement at NSE's official close + exercise STT, option spread in ticks, delta on `ctx.contracts`, hedged-spread margin, atomic leg groups) | **done** end to end 2026-12-05: backtest, paper/live leg groups, real-data checks (item 8); open: measure the option spread — M20 run next |
 | **M20 equity sleeve** (5 pre-registered signals, QS-STR-01..04 helpers, `equity-sleeve` plugin, `algod strategy-test` §6.2 gate) | signals **done**: momentum-12-1, low-vol-252, high-52w accepted; reversal-5d, intraday-mom-20 fail on costs (code removed 2026-12-05; preregs, reports and ledger rows kept). Strategy **failed** §6.2 (item 9); no plugin to paper |
+| **M21 portfolio risk** | **in progress** 2026-12-08: live-only drawdown breakers (account 15 %, equity 15 %, F&O 20 %) enforced by the deployment monitor; ES 95 % in analytics and drift. Open: F&O max-loss sizing at order time, stress replay (QS-RISK-06) — see [roadmap](roadmap.md) |
 | **M22 F&O sleeve** (defined-risk NIFTY credit spreads) | **plan drafted** 2026-12-05, awaiting owner decisions: [plan](../research/plan-fno-credit-spread.md); needs M21 (stress replay) before any PASS |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
@@ -33,12 +34,16 @@ Every endpoint in [API reference](../api/reference.md) is implemented (a contrac
 - **Kill switch** L1 engine (pause all, flatten intraday) · L2 broker cancel/close-all · L3 Dhan account switch;
   L2/L3 need typed `KILL`; release needs typed `RELEASE` and, with live exposure, a clean reconciliation.
 - Broker auth failure **pauses** the deployment (no retry storm). Reconciliation re-checks every 15 s while live.
+- **Drawdown breakers (M21, live only):** account 15 %, equity sleeve 15 %, F&O sleeve 20 % from peak equity, checked
+  every 15 s; a trip alerts once, pauses running live deployments in scope and refuses live start/resume until a typed
+  `RELEASE-<SCOPE>` with a reason (audited). Paper deployments are never tripped or blocked by them.
 
 ## Decisions (user-approved)
 
 Thread-per-deployment isolation (process isolation deferred; API unchanged if added) · restart marks active
 deployments `stopped` ("interrupted by restart"), never auto-resumes · `failed → preflight` retry allowed ·
-kill switch pauses all and release does not resume · IS/OOS split by trade exit date · global limits apply at
+kill switch pauses all and release does not resume · drawdown breakers cover live deployments only (2026-12-08) ·
+auto-reload is opt-in (`make api-dev` / `make app-dev`; 2026-12-08) because a restart stops active deployments · IS/OOS split by trade exit date · global limits apply at
 deployment start (tighter cap wins) · reference plugin only · tests and docs are **tracked** (changed 2026-12-01; they were gitignored, so CI could not run pytest) · promotion session = ≥ 120 min, no error, 20 days (owner-confirmed) · F&O exchange charges adopted
 from secondary sources, flagged unverified.
 
