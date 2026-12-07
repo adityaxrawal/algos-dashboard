@@ -74,7 +74,7 @@ def test_a_strong_graded_edge_passes_every_computed_check_but_the_stress_replay(
     assert rep.checks["oos_sharpe"].passed and rep.checks["deflated_sharpe"].passed
     assert rep.checks["cost_2x"].passed and rep.checks["sub_periods"].passed and rep.checks["bets"].passed
     assert rep.checks["plateau"].passed
-    assert rep.checks["stress_replay"].passed is None  # QS-RISK-06 not built: not testable
+    assert rep.checks["stress_replay"].passed is None  # no stress inputs given: not testable
     assert rep.verdict == "NOT TESTABLE YET"
     assert rep.n_trials == 9 + 5
 
@@ -201,4 +201,8 @@ def test_cli_strategy_test_runs_the_gate_and_records_every_grid_point(tmp_path, 
     led = ResearchLedger(research / "ledger.md")
     assert led.trials("p-2") == 2  # the summary row repeats the selected grid point: no extra trial
     assert len(led.rows("p-2")) == 3
-    assert (research / "reports").exists() and "§6.2" in Path(out["report"]).read_text()
+    report = Path(out["report"]).read_text()
+    assert (research / "reports").exists() and "§6.2" in report
+    # QS-RISK-06 ran: the ±5/±10 % shocks re-ran the selected parameters; no named day is in 2022-23, so at best n/t
+    assert "## Stress replay (QS-RISK-06)" in report and report.count("| shock |") == 4
+    assert out["checks"]["stress_replay"]["passed"] in (None, False)

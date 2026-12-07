@@ -16,7 +16,8 @@ Checks, in the order of the ``quant-validation-gate`` skill:
 - **Sub-periods** — positive in at least 2 of 3 equal parts of the window.
 - **Max drawdown** — full-window run and stitched OOS both within the limit.
 - **Enough bets** — position-periods = Σ over trades of ⌈holding trading days / period⌉.
-- **Stress replay** (QS-RISK-06) — not built yet: reported as not testable, so the verdict cannot be PASS.
+- **Stress replay** (QS-RISK-06, ``research/stress.py``) — named days, the data's largest gap opens and ±5/±10 % gap
+  shocks must not breach the sleeve stop; not testable when no stress inputs are given or no named day is in the window.
 
 Sharpe = annualised, net of costs, in excess of the platform risk-free proxy (as everywhere else in research).
 """
@@ -78,6 +79,7 @@ class GateReport:
     grid_results: list[dict[str, Any]]
     folds: list[dict[str, Any]]
     oos_returns: pd.Series = field(repr=False)
+    stress: Any = None  # research.stress.StressReport when stress inputs were given
 
     def to_markdown(self) -> str:
         def fmt(v):
@@ -102,6 +104,8 @@ class GateReport:
         for g in self.grid_results:
             out.append(f"| `{g['params']}` | {fmt(g['sharpe'])} | {fmt(g['return_pct'])} | {fmt(g['max_dd_pct'])} | "
                        f"{g['trades']} |")
+        if self.stress is not None:
+            out += ["", self.stress.to_markdown().rstrip("\n")]
         return "\n".join(out) + "\n"
 
 
@@ -150,9 +154,11 @@ def run_gate(
     min_bets: int = 200,
     bet_days: int = 21,
     run_many: Callable[[list[tuple]], list[RunOutcome]] | None = None,
+    stress: Any = None,
 ) -> GateReport:
     """``run_many`` evaluates a batch of ``(params, start, end, trade_start, cost_mult)`` calls (e.g. in a process
-    pool, in order); by default the calls go to ``run`` one by one."""
+    pool, in order); by default the calls go to ``run`` one by one. ``stress`` (``research.stress.StressInputs``) turns
+    on check 9; without it the check is not testable."""
     timeline = pd.DatetimeIndex(sorted(timeline))
     batch = run_many or (lambda calls: [run(*c) for c in calls])
     names = list(grid)
@@ -238,9 +244,18 @@ def run_gate(
         "bets": Check("Independent position-periods (selected)", bets, f"≥ {min_bets}", bets >= min_bets,
                       f"{bet_days}-day periods"),
         "stress_replay": Check("Stress replay (QS-RISK-06)", "—", "no sleeve-stop breach", None,
-                               "not built until M21"),
+                               "no stress inputs given"),
     }
+    stress_report = None
+    if stress is not None:
+        from .stress import stress_replay
+
+        stress_report = stress_replay(stress.shock_run, selected, sel_out, timeline, capital=capital,
+                                      sleeve_stop_pct=stress.sleeve_stop_pct, gaps=stress.gaps)
+        checks["stress_replay"] = Check("Stress replay (QS-RISK-06)", stress_report.worst_dd_pct,
+                                        f"no scenario DD > {stress.sleeve_stop_pct:g} %", stress_report.passed,
+                                        f"{len(stress_report.scenarios)} scenarios; {stress_report.note}")
     results = [c.passed for c in checks.values()]
     verdict = "FAIL" if any(p is False for p in results) else ("NOT TESTABLE YET" if None in results else "PASS")
     best_full = {"params": combos[best_i], "sharpe": sharpes[best_i]}
-    return GateReport(checks, verdict, n_trials, selected, best_full, grid_results, fold_rows, stitched)
+    return GateReport(checks, verdict, n_trials, selected, best_full, grid_results, fold_rows, stitched, stress_report)

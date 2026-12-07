@@ -379,6 +379,7 @@ def cmd_strategy_test(args, settings: Settings) -> None:
 
     from .research.ledger import ResearchLedger
     from .research.strategy_gate import run_gate
+    from .research.stress import StressInputs, largest_gaps
     from .services import backtest as bt
     from .services import strategy_test as st
     from .services.universes import load_point_in_time
@@ -415,10 +416,13 @@ def cmd_strategy_test(args, settings: Settings) -> None:
 
         ledger = ResearchLedger(research / "ledger.md")
         prior = ledger.trials(args.prereg)
+        sleeve_stop = args.sleeve_stop if args.sleeve_stop is not None else args.dd_limit * 1.5
+        stress = StressInputs(shock_run=lambda p, shock: runner.run(p, None, None, None, 1.0, shock),
+                              gaps=largest_gaps(runner.data), sleeve_stop_pct=sleeve_stop)
         report = run_gate(runner.run, grid, runner.timeline, capital=runner.capital, folds=args.folds,
                           train_ratio=args.train_ratio, purge_bars=args.purge_bars,
                           prior_trials=prior + args.prior_trials, dd_limit_pct=args.dd_limit, min_bets=args.min_bets,
-                          bet_days=args.bet_days, run_many=run_many)
+                          bet_days=args.bet_days, run_many=run_many, stress=stress)
 
     window = f"{start}..{end}"
     base = {"strategy": args.strategy, "universe": args.universe, "from": str(start), "to": str(end),
@@ -1035,6 +1039,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--purge-bars", type=int, default=21)
     p.add_argument("--prior-trials", type=int, default=0, help="trials outside this prereg's ledger rows (e.g. signal stage)")
     p.add_argument("--dd-limit", type=float, default=10.0, help="max drawdown %% of capital (⅔ of the sleeve stop)")
+    p.add_argument("--sleeve-stop", type=float, default=None,
+                   help="sleeve stop %% for the stress replay (QS-RISK-06); default 1.5 × --dd-limit")
     p.add_argument("--min-bets", type=int, default=200)
     p.add_argument("--bet-days", type=int, default=21, help="trading days per position-period")
     p.add_argument("--workers", type=int, default=4)

@@ -16,6 +16,7 @@ from ..backtest.costs import CostModel
 from ..config import Settings
 from ..db import Database
 from ..research.strategy_gate import RunOutcome
+from ..research.stress import shock_data
 from ..strategies import registry
 from . import backtest as bt
 from .research import _slice
@@ -44,9 +45,12 @@ class StrategyRunner:
         self.capital = float(config["initial_capital"])
         self.timeline = pd.DatetimeIndex(sorted(set().union(*[set(df.index) for df in self.data.values()])))
 
-    def run(self, params: dict[str, Any], start=None, end=None, trade_start=None, cost_mult: float = 1.0) -> RunOutcome:
+    def run(self, params: dict[str, Any], start=None, end=None, trade_start=None, cost_mult: float = 1.0,
+            shock: tuple[pd.Timestamp, float] | None = None) -> RunOutcome:
+        """``shock`` = (at, pct): every series gaps by ``pct`` at ``at`` and stays there (QS-RISK-06 gap shock)."""
         cfg = {**self.config, "params": {**(self.config.get("params") or {}), **params}}
-        data = _slice(self.data, start, end)
+        source = self.data if shock is None else shock_data(self.data, *shock)
+        data = _slice(source, start, end)
         engine = bt.build_engine(cfg, self.instruments, scaled_costs(self.cost_model, cost_mult),
                                  universe=bt.build_universe(cfg, data, self.settings.data_dir))
         bench = {} if self.benchmark is None else {"benchmark": self.benchmark, "benchmark_symbol": cfg["benchmark"]}
