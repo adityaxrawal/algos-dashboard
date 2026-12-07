@@ -4,11 +4,20 @@ import { hasDrilldown, lagText, tokenLeft, topBarHealth } from "../dataHealth";
 import { statusTone } from "../dataHealthDisplay";
 
 const health = (red: string[], amber: string[] = []) =>
-  ({ summary: { status: red.length ? "red" : amber.length ? "amber" : "green", red, amber } }) as unknown as DataHealth;
+  ({
+    summary: {
+      status: red.length ? "red" : amber.length ? "amber" : "green",
+      red,
+      amber,
+    },
+  }) as unknown as DataHealth;
 
 describe("topBarHealth", () => {
   it("is green only when nothing monitored is red or amber", () => {
-    expect(topBarHealth(health([]))).toMatchObject({ tone: "pos", label: "DATA OK" });
+    expect(topBarHealth(health([]))).toMatchObject({
+      tone: "pos",
+      label: "DATA OK",
+    });
   });
   it("turns amber (not alarm-red) when anything is red, and says how many", () => {
     const t = topBarHealth(health(["bhavcopy", "nightly"]));
@@ -17,7 +26,10 @@ describe("topBarHealth", () => {
     expect(t.title).toContain("nightly");
   });
   it("one day behind is amber too", () => {
-    expect(topBarHealth(health([], ["dhan_daily"]))).toMatchObject({ tone: "amber", label: "DATA 1 DAY BEHIND" });
+    expect(topBarHealth(health([], ["dhan_daily"]))).toMatchObject({
+      tone: "amber",
+      label: "DATA 1 DAY BEHIND",
+    });
   });
   it("is muted while the data is unavailable", () => {
     expect(topBarHealth(undefined).tone).toBe("muted");
@@ -27,12 +39,21 @@ describe("topBarHealth", () => {
 describe("row helpers", () => {
   it("lagText", () => {
     expect(lagText({ lag_days: 0, status: "green" })).toBe("current");
-    expect(lagText({ lag_days: 1, status: "amber" })).toBe("1 trading day behind");
-    expect(lagText({ lag_days: 3, status: "red" })).toBe("3 trading days behind");
+    expect(lagText({ lag_days: 1, status: "amber" })).toBe(
+      "1 trading day behind",
+    );
+    expect(lagText({ lag_days: 3, status: "red" })).toBe(
+      "3 trading days behind",
+    );
     expect(lagText({ lag_days: null, status: "missing" })).toBe("—");
   });
   it("statusTone", () => {
-    expect([statusTone("green"), statusTone("amber"), statusTone("red"), statusTone("missing")]).toEqual(["pos", "amber", "neg", "muted"]);
+    expect([
+      statusTone("green"),
+      statusTone("amber"),
+      statusTone("red"),
+      statusTone("missing"),
+    ]).toEqual(["pos", "amber", "neg", "muted"]);
   });
   it("tokenLeft", () => {
     expect(tokenLeft(null)).toBe("unknown");
