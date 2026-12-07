@@ -1,6 +1,6 @@
 # PLAN — strategy library → batch gate → funnel → live
 
-Status: **draft for owner approval**, written 2026-12-08 on `dev`. Nothing in milestones M25 onward is built.
+Status: **approved by the owner 2026-12-08** (§10 answered), written 2026-12-08 on `dev`. Nothing in milestones M25 onward is built.
 This file replaces `roadmap.md` (milestones M0–M21, kept in §12) and `docs/research/plan-fno-credit-spread.md` (old M22,
 now strategy L07 in §6). What is built and verified stays in [status](status.md). Pass/fail rules stay in
 [quant system requirements](quant-system-requirements.md) §6, **unchanged**.
@@ -77,6 +77,8 @@ in the ledger, and the table shows the §6.2 verdict, not a "best CAGR" sort.
 | 2026-12-08 | Option data at **1-minute** bars | owner |
 | 2026-12-08 | L08 (daily trend) trades **NIFTY futures** | owner — see risk R4 |
 | 2026-12-08 | L07: **weekly, iron condor + put credit spread, exit the session before expiry** | owner (closes old M22 §9) |
+| 2026-12-08 | §10 answers: Q1 trials **per prereg + library-wide total shown**; Q2 §6 drafts **accepted, each prereg reviewed in M28**; Q3 L01–L07 **also on BANKNIFTY, as separate gate runs**; Q4 L08 **tested anyway** (now fits the sleeve, next row); Q5 L06 **trades NIFTY weekly expiry day (0-DTE allowed)**; Q6 Dhan token **renewed by hand + health alert**; Q7 batches **may run beside deployments, pool capped at half the CPU cores** | owner |
+| 2026-12-08 | **F&O sleeve raised to ₹2.5 L by adding capital**: live account ₹6 L = equity ₹3 L / F&O ₹2.5 L / cash ₹0.5 L (≈ 50/42/8); stops: account 15 % = ₹90,000, F&O sleeve 20 % = ₹50,000, F&O max loss per position 1.5 % = ₹9,000, daily loss 2 % = ₹12,000. Paper stays ₹10 L. Supersedes D1's 60/30/10 | owner; requirements §5 |
 | 2026-12-08 | Margin: Dhan's leverage sheet imported by **CLI + nightly**; equity intraday leverage **capped in Settings** (default 2×); F&O margin = **today's rates sampled from Dhan's margin API**, applied to all history; **ASM/GSM/ESM/SMS stocks excluded and refused** | owner |
 
 ---
@@ -185,7 +187,7 @@ are written so they can be coded without judgement calls.
 - Costs: the Settings cost model (verified equity rates; F&O NSE circular rates), option spread = measured ticks
   (OPS-2; default 2 until measured), slippage per Settings. §6.2 also re-runs at 2× costs.
 - Fills: signal on a completed bar, fill at the **next bar's open** (existing fill model).
-- Capital: the **live** sleeve capital (F&O ₹1.5 L, equity ₹3 L), so drawdown limits mean what they will mean live.
+- Capital: the **live** sleeve capital (F&O ₹2.5 L, equity ₹3 L), so drawdown limits mean what they will mean live.
 - Sizing: by risk — `lots = floor(risk_per_trade × sleeve capital / (stop distance × lot size))`, minimum 1 lot or
   the trade is skipped and counted; `risk_per_trade` fixed at 1 % (not in any grid).
 - Intraday positions square off at **15:15 IST**; no new intraday entry after the strategy's last-entry time.
@@ -212,7 +214,7 @@ level and the option is exited when the index hits them; one position at a time 
 
 | Id | Name | Hypothesis | Rules | Grid | Data from |
 |---|---|---|---|---|---|
-| **L06** | 09:20 hedged straddle | Intraday option premium decays faster than realised moves (popular retail; evidence weak intraday, R3) | At 09:20 sell ATM CE + ATM PE, buy wings `wing_steps` strikes OTM on each side (iron fly, one leg group). Per short leg: stop at +`sl_pct` of its entry premium (buy back that leg **and its wing**). Exit all at 15:15. Skip expiry day for BANKNIFTY monthly; NIFTY: weekly expiry day allowed only if you say so (Q5) | `sl_pct` {25 %, 40 %, 50 %} × `wing_steps` {4, 6, 8} = **9** | 2021-12 |
+| **L06** | 09:20 hedged straddle | Intraday option premium decays faster than realised moves (popular retail; evidence weak intraday, R3) | At 09:20 sell ATM CE + ATM PE, buy wings `wing_steps` strikes OTM on each side (iron fly, one leg group). Per short leg: stop at +`sl_pct` of its entry premium (buy back that leg **and its wing**). Exit all at 15:15. Skip expiry day for BANKNIFTY monthly; NIFTY weekly expiry day (0-DTE) **allowed** (Q5, owner 2026-12-08) | `sl_pct` {25 %, 40 %, 50 %} × `wing_steps` {4, 6, 8} = **9** | 2021-12 |
 | **L07** | Weekly credit spread / iron condor (old M22) | Implied vol exceeds the vol that follows (variance risk premium), earned mostly overnight | Enter `entry_dte` = 3 trading days before weekly expiry at 15:00. `structure`: iron condor (short CE + short PE at |delta| = `short_delta`, wings `wing_steps` further out) or put credit spread (put side only). Exit: 50 % of credit captured, or loss = 2 × credit, or 15:15 the session **before** expiry. Skip entry if an event (M25.7) falls before expiry. Max loss per structure sized by QS-RISK-05 | `structure` {condor, put_spread} × `short_delta` {0.15, 0.20, 0.25} × `wing_steps` {2, 3, 4} = **18** | 2021-12 |
 
 **Swing (daily).**
@@ -239,7 +241,7 @@ level and the option is exited when the index hits them; one position at a time 
 
 | Task | What / why | Where | How | Done when |
 |---|---|---|---|---|
-| M24.1 | This plan | `docs/project/plan.md` | — | owner approves (§10 answered) |
+| M24.1 | This plan | `docs/project/plan.md` | — | **done 2026-12-08** — owner approved; answers in §2 and §10 |
 | M24.2 | Remove superseded docs | delete `docs/project/roadmap.md`, `docs/project/frontend-improvement-plan.md`, `docs/research/plan-fno-credit-spread.md` | history stays in git (`git log -- <path>`) | **done 2026-12-08** |
 | M24.3 | Fix every link to them | `CLAUDE.md`, `AGENTS.md`, `docs/README.md`, `docs/project/status.md`, `docs/project/quant-system-requirements.md`, `docs/research/README.md`, `docs/research/prereg/README.md`, `docs/guides/trading-primer.md`, `docs/research/short-horizon-quant-strategies-india-dhan.md`, `frontend/eslint.config.js` (comment), `backend/src/algo_dashboard/execution/manager.py` (error text) | point at `plan.md` / `status.md`; CHANGELOG lines are history and stay | **done 2026-12-08** — the grep finds only CHANGELOG, this plan and historical notes |
 | M24.4 | Status reflects the new track | `docs/project/status.md` | M22 row → "superseded by the library plan (L07)"; add M24–M31 rows | **done 2026-12-08** |
@@ -318,8 +320,8 @@ Per strategy (repeat 10×):
 
 Strategy-specific notes:
 - **L06/L07** use leg groups (atomic, BUY legs first) and QS-RISK-05 max-loss sizing; overnight hold for L07 only.
-- **L08** needs daily futures with rolls (M25.5) and `allows_overnight=True`; at live size the margin (~₹1.9 L) exceeds
-  the F&O sleeve (₹1.5 L): the gate will still run, but promotion is blocked by size unless Q4 changes it.
+- **L08** needs daily futures with rolls (M25.5) and `allows_overnight=True`; at live size the margin (~₹1.9 L) fits
+  the F&O sleeve (₹2.5 L, raised 2026-12-08) but uses most of it: L08 cannot run beside another F&O position.
 - **L09/L10** need M26.3 (leverage) and M26.4 (exclusions); L10 needs `nifty50-pit` (M25.6).
 - The intraday stock universe has a **survivorship gap**: Dhan serves 5-min bars only for current listings, so stocks
   delisted since 2021 are missing. Reported as a warning in every L09/L10 result (R5).
@@ -393,7 +395,7 @@ Branch `feat/m31-funnel`.
 | R1 | Costs (spread + STT + brokerage) exceed the edge for option buying (L01–L05) and narrow wings (L06/L07) | Most library rows FAIL | Expected; that is the point of the gate. If OPS-2 shows round-trip cost > median credit for an L07 grid point, record it as infeasible without running it |
 | R2 | ATM±10 window (±500 NIFTY pts) can't price far wings | L07 low-delta/wide-wing points unpriceable | M25.4 coverage report; points below 95 % are dropped **before** approval and recorded in the prereg |
 | R3 | Intraday short premium (L06) has weak evidence (premium earned overnight, Bhat et al. 2024) | Likely FAIL | Kept because it is the most common retail strategy; the gate decides |
-| R4 | L08 at live size: one NIFTY lot needs ~₹1.9 L margin > F&O sleeve ₹1.5 L | Cannot go live as specified | Q4 |
+| R4 | L08 at live size: one NIFTY lot needs ~₹1.9 L margin, ≈ 76 % of the ₹2.5 L F&O sleeve | Fits, but leaves room for little else in the sleeve; a margin hike could push it over | Sleeve raised to ₹2.5 L (owner 2026-12-08); risk gate's margin check (M12) refuses an entry that doesn't fit |
 | R5 | Intraday stock data is survivor-only (Dhan lists current names) | L09/L10 results optimistic | Warning on every result; consider passing only with margin above thresholds |
 | R6 | 4 years of option data (Dec 2021 → Nov 2025) for research, 1 year hold-out | Few regimes; Mar 2020 not in minute data | Stress replay uses NSE daily (M25.5); post-Oct-2024 check |
 | R7 | Many strategies × grids inflate false positives | A lucky PASS | Deflated Sharpe with ledger trials; Q1 on library-wide counting; single hold-out run |
@@ -405,12 +407,14 @@ Branch `feat/m31-funnel`.
 
 ## 10. Questions for you (answer when approving)
 
+**Answered 2026-12-08** (recorded in §2): Q1 a, Q2 a, Q3 a, Q4 a, **Q5 b (yes)**, Q6 a, Q7 a.
+
 | # | Question | Options (my recommendation first) |
 |---|---|---|
 | **Q1** | How should trials be counted for the Deflated Sharpe? | (a) **per prereg, and the library table also shows the library-wide total** — recommended; (b) library-wide count for every strategy (much stricter: ~171 trials) |
 | **Q2** | Should §6 drafts in this plan be accepted as the preregs' starting point, or do you want to change any rule/grid now? | (a) **accept as drafts, review each prereg in M28**; (b) change now (tell me which) |
 | **Q3** | Run L01–L07 on BANKNIFTY at all, given weeklies stopped Nov 2024 (monthly-only after)? | (a) **yes, as separate gate runs** (as written); (b) NIFTY only for option strategies, BANKNIFTY later |
-| **Q4** | L08 cannot fit the ₹1.5 L F&O sleeve at live size. What then? | (a) **test it anyway; if it passes, decide sizing then** (e.g. raise F&O capital); (b) switch L08 to NIFTY ETF; (c) drop L08 |
+| **Q4** | L08 cannot fit the ₹1.5 L F&O sleeve at live size (sleeve since raised to ₹2.5 L). What then? | (a) **test it anyway; if it passes, decide sizing then** (e.g. raise F&O capital); (b) switch L08 to NIFTY ETF; (c) drop L08 |
 | **Q5** | L06 on NIFTY weekly expiry day (0-DTE): allowed? | (a) **no — skip expiry day** (gamma risk); (b) yes |
 | **Q6** | Dhan token: keep renewing by hand, or automate `renew_token` from the nightly job? | (a) **by hand + health alert** for now; (b) automate |
 | **Q7** | Batch compute: may batches run while paper/live deployments are active on the same Mac? | (a) **yes, with the pool capped at half the CPU cores**; (b) only when nothing is deployed |

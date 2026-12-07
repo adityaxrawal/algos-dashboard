@@ -20,7 +20,7 @@ Backtest → paper → live on NSE via Dhan, every parameter chosen in the UI. T
 | **M20 equity sleeve** (5 pre-registered signals, QS-STR-01..04 helpers, `equity-sleeve` plugin, `algod strategy-test` §6.2 gate) | signals **done**: momentum-12-1, low-vol-252, high-52w accepted; reversal-5d, intraday-mom-20 fail on costs (code removed 2026-12-05; preregs, reports and ledger rows kept). Strategy **failed** §6.2 (item 9); no plugin to paper |
 | **M21 portfolio risk** | **done** 2026-12-08: live-only drawdown breakers (account 15 %, equity 15 %, F&O 20 %) enforced by the deployment monitor; F&O leg groups sized by max loss at expiry (QS-RISK-05); stress replay as §6.2 check 9 (QS-RISK-06); ES 95 % in analytics and drift — see [plan](plan.md) §12 |
 | **M22 F&O sleeve** (defined-risk NIFTY credit spreads) | **superseded 2026-12-08** by the strategy library: now strategy L07 of the [plan](plan.md) (owner chose weekly, iron condor + put spread, exit the session before expiry) |
-| **M24–M31 strategy library track** (data back-fill, margins/leverage/surveillance, library foundations, 10 strategies, batch §6.2 gate, library screen, funnel) | **plan drafted** 2026-12-08, awaiting owner approval: [plan](plan.md) §5–§7 and its questions §10. M24 (this plan, docs cleanup) done |
+| **M24–M31 strategy library track** (data back-fill, margins/leverage/surveillance, library foundations, 10 strategies, batch §6.2 gate, library screen, funnel) | **plan approved** 2026-12-08 ([plan](plan.md) §5–§7; §10 answers and the F&O sleeve raise to ₹2.5 L in §2). M24 (this plan, docs cleanup) done; M25 (data back-fill) next |
 
 Every endpoint in [API reference](../api/reference.md) is implemented (a contract test asserts it).
 
