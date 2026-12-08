@@ -1,6 +1,49 @@
 {
   "default_holdout_start": "2025-12-01",
   "strategies": {
-    "equity-sleeve": {"prereg": "eq-sleeve", "holdout_start": "2025-12-01"}
+    "equity-sleeve": {
+      "prereg": "eq-sleeve",
+      "holdout_start": "2025-12-01"
+    },
+    "idx-orb": {
+      "prereg": "idx-orb",
+      "holdout_start": "2025-12-01"
+    },
+    "idx-pdhl": {
+      "prereg": "idx-pdhl",
+      "holdout_start": "2025-12-01"
+    },
+    "idx-supertrend": {
+      "prereg": "idx-supertrend",
+      "holdout_start": "2025-12-01"
+    },
+    "idx-bb-rsi": {
+      "prereg": "idx-bb-rsi",
+      "holdout_start": "2025-12-01"
+    },
+    "idx-gap": {
+      "prereg": "idx-gap",
+      "holdout_start": "2025-12-01"
+    },
+    "opt-straddle": {
+      "prereg": "opt-straddle",
+      "holdout_start": "2025-12-01"
+    },
+    "opt-weekly-credit": {
+      "prereg": "opt-weekly-credit",
+      "holdout_start": "2025-12-01"
+    },
+    "fut-trend": {
+      "prereg": "fut-trend",
+      "holdout_start": "2025-12-01"
+    },
+    "stk-orb": {
+      "prereg": "stk-orb",
+      "holdout_start": "2025-12-01"
+    },
+    "stk-vwap-rev": {
+      "prereg": "stk-vwap-rev",
+      "holdout_start": "2025-12-01"
+    }
   }
 }

@@ -1,6 +1,6 @@
 # opt-weekly-credit: an iron condor / put credit spread opened 3 sessions before the weekly expiry earns the variance risk premium
 
-Date: 2026-12-08 · Library id: L07 · Plugin: `opt-weekly-credit` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L07 · Plugin: `opt-weekly-credit` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 Implied volatility of index options exceeds the volatility that follows on average (variance risk premium), and much of it is earned overnight. Defined-risk short premium over the last days of a weekly contract collects it with a capped loss.
@@ -25,7 +25,7 @@ Grid: 18 per underlying, 36 in all.
 
 **Decision for the owner — sizing.** Same as L06: at 1 % (₹2,500) a 150-point condor with ~38 points of credit risks ≈ ₹8,400 per lot and never trades. Recommended `risk_pct` 3.6 = ₹9,000 (per-position max loss / QS-RISK-05 cap); wider wings (4 × 50 = 200 points) then size to 0 lots on most weeks and are skipped (recorded).
 
-**Decision for the owner — event calendar.** `config/events.csv` has RBI, budget and election dates from 2011 but FOMC dates only from 2024, so the skip rule is weaker in 2021–2023. Options: **(a, recommended)** add the FOMC dates 2021-12 → 2023 (Fed calendar, ~16 rows) before the first run; (b) run as is and note it.
+**Decision for the owner — event calendar.** `config/events.csv` has RBI, budget and election dates from 2011 but FOMC dates only from 2024, so the skip rule is weaker in 2021–2023. Options: **(a, recommended)** add the FOMC dates 2021-12 → 2023 (Fed calendar, ~16 rows) before the first run; (b) run as is and note it. **Decided (a); done 2026-12-08: 17 FOMC decision dates 2021-12-15 → 2023-12-13 added from the Fed's historical calendars.**
 
 ## Data
 Index 5-min bars (timeline) (Dhan) 2021-12-03 →; option contracts: Dhan rolling-option 1-minute bars, nearest weekly expiry,

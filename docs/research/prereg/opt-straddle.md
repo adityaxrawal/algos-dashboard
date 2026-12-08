@@ -1,6 +1,6 @@
 # opt-straddle: a 09:20 short ATM straddle with wings (iron fly) and per-leg stops earns intraday premium decay
 
-Date: 2026-12-08 · Library id: L06 · Plugin: `opt-straddle` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L06 · Plugin: `opt-straddle` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 Index options carry a variance risk premium; selling at-the-money premium after the opening minutes and buying it back by the close earns theta when the day's realised move is smaller than priced. Wings cap the loss; per-leg stops cut the side that is being run over.

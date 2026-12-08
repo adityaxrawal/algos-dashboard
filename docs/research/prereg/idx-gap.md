@@ -1,6 +1,6 @@
 # idx-gap: large opening gaps on the index either fade or follow, predictably enough to trade with an option
 
-Date: 2026-12-08 · Library id: L05 · Plugin: `idx-gap` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L05 · Plugin: `idx-gap` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 An overnight gap is either an overreaction that fades back toward yesterday's close, or news that keeps going; testing both, with a fixed grid, shows which (if either) pays.

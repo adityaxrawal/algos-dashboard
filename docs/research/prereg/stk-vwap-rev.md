@@ -1,6 +1,6 @@
 # stk-vwap-rev: intraday deviations of NIFTY 50 stocks from their session VWAP revert
 
-Date: 2026-12-08 · Library id: L10 · Plugin: `stk-vwap-rev` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L10 · Plugin: `stk-vwap-rev` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 Large caps are liquid and heavily arbitraged; a sharp intraday move away from the volume-weighted average price is often impatient flow that market makers absorb and that partly reverts within the session.

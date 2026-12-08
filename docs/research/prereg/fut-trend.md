@@ -1,6 +1,6 @@
 # fut-trend: time-series momentum on NIFTY (long above a long EMA, short below) pays after costs and rolls
 
-Date: 2026-12-08 · Library id: L08 · Plugin: `fut-trend` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L08 · Plugin: `fut-trend` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 Index returns show time-series momentum: trends persist for weeks to months as information diffuses and flows chase performance. A long/short rule on the close versus a long moving average captures it; a trailing stop limits the damage in a reversal.

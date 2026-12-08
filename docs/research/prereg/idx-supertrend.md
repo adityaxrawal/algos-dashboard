@@ -1,6 +1,6 @@
 # idx-supertrend: an intraday Supertrend on the index catches trends long enough to pay for an option
 
-Date: 2026-12-08 · Library id: L03 · Plugin: `idx-supertrend` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L03 · Plugin: `idx-supertrend` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 Intraday trends persist; a volatility-scaled trailing line (Supertrend) separates trend from noise.

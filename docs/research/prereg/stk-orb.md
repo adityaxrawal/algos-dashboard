@@ -1,6 +1,6 @@
 # stk-orb: opening-range breakouts on the day's stocks in play (unusual opening volume) trend for the day
 
-Date: 2026-12-08 · Library id: L09 · Plugin: `stk-orb` 1.0.0 · Author: coding agent · **Status: draft — awaiting owner approval (M28 review)**
+Date: 2026-12-08 · Library id: L09 · Plugin: `stk-orb` 1.0.0 · Author: coding agent · **Approved by the owner 2026-12-08** (M28 review: R1–R8 as recommended)
 
 ## Hypothesis and economic reason
 A stock trading far more than usual at the open has news or institutional interest; its opening move tends to continue through the session as that interest keeps trading.
