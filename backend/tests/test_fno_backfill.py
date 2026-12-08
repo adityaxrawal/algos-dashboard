@@ -22,15 +22,16 @@ OFFSETS = 1  # ATM-1..ATM+1 -> 3 offsets x 2 types = 6 requests per session
 
 
 class FakeRolling:
-    def __init__(self, empty=(), fail=(), auth_fail_after=None):
+    def __init__(self, empty=(), fail=(), auth_fail_after=None, auth_message="token expired"):
         self.calls: list[tuple] = []
+        self.auth_message = auth_message
         self.empty, self.fail, self.auth_fail_after = set(empty), set(fail), auth_fail_after
 
     def rolling_option(self, security_id, exchange_segment, instrument, from_date, to_date, interval=5, expiry_flag="WEEK",
                        expiry_code=1, strike="ATM", drv_option_type="CALL", required_data=None):
         self.calls.append((from_date, expiry_flag, strike, drv_option_type, interval))
         if self.auth_fail_after is not None and len(self.calls) > self.auth_fail_after:
-            raise DhanAuthError("token expired")
+            raise DhanAuthError(self.auth_message)
         if (from_date, strike, drv_option_type) in self.fail:
             raise DhanAPIError("HTTP 500")
         key = "ce" if drv_option_type == "CALL" else "pe"
@@ -83,6 +84,13 @@ def test_resumes_after_an_interruption_without_refetching(env):
     again = FakeRolling()
     res2 = _run(env, again)
     assert res2.stopped is None and len(again.calls) == 18 - res.written
+
+
+def test_a_data_plan_rejection_says_check_the_plan_not_renew_the_token(env):
+    """Seen 2026-12-08: DH-902 'requires a Data APIs Plan' for a few minutes mid-run, then requests worked again."""
+    msg = 'HTTP 401: {"errorCode":"DH-902","errorMessage":"This API requires a Data APIs Plan. Current plan: Free Plan"}'
+    res = _run(env, FakeRolling(auth_fail_after=0, auth_message=msg))
+    assert res.stopped == "auth" and "Data API plan" in res.message and "renew it" not in res.message
 
 
 def test_stops_before_the_request_cap_and_says_where_to_resume(env):

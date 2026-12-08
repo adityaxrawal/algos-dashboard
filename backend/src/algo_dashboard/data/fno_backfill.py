@@ -155,7 +155,12 @@ def run_backfill(client: RollingClient, ref: FnoReference, data_dir: str | Path,
             except DhanAuthError as exc:
                 budget.add(1)
                 res.requests += 1
-                stop("auth", day, f"Dhan rejected the token ({exc}); renew it, then run the same command again")
+                if "DH-902" in str(exc):  # account-level: Dhan says no Data API plan (seen briefly mid-run 2026-12-08)
+                    why = (f"Dhan refused the request for lack of a Data API plan ({exc}); this has been transient - run the "
+                           "same command again, and if it repeats check the Data API subscription in Dhan")
+                else:
+                    why = f"Dhan rejected the token ({exc}); renew it, then run the same command again"
+                stop("auth", day, why)
                 halted = True
                 break
             except DhanAPIError as exc:
