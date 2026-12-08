@@ -101,7 +101,7 @@ def test_import_writes_a_dated_snapshot_and_diffs_against_the_previous_one(tmp_p
     day1 = tmp_path / "reference" / "margins" / "2026-12-08"
     assert (day1 / "leverage.parquet").exists() and (day1 / "surveillance.parquet").exists()
     assert (day1 / "raw" / "leverage-for-intraday-margin.csv").exists()
-    assert first.previous is None and first.leverage_rows == 11 and first.surveillance_rows == 6 * 4
+    assert first.previous is None and first.leverage_rows == 11 and first.surveillance_rows == 6 * 4 - 1  # AAATECH is listed twice in ASM (NSE)
 
     sheet.edit("1663719548", lambda t: t.replace("1,ARE&M,INE885A01032,5 x", "1,ARE&M,INE885A01032,2 x")
                .replace("4494,KAYA,INE587G01015,-,-,1 x,,\n", ""))
@@ -146,3 +146,21 @@ def test_cli_imports_with_the_sheet_id_from_settings(tmp_path, monkeypatch, caps
     out = capsys.readouterr().out
     assert "11 leverage rows" in out and "first snapshot" in out
     assert list((tmp_path / "reports").glob("margins-import-*.json"))
+
+
+def test_snapshot_is_stored_in_the_db_and_a_same_day_reimport_replaces_it(tmp_path):
+    from algo_dashboard.data.broker_margins import save_snapshot_to_db
+    from algo_dashboard.db import Database
+
+    db = Database(tmp_path / "algo.db")
+    sheet = FakeSheet()
+    import_margin_sheet(sheet, SHEET, tmp_path, clock=_clock(8), db=db)
+    with db.connection() as conn:
+        row = conn.execute("SELECT intraday, mtf, t5 FROM equity_leverage WHERE symbol = 'ARE&M'").fetchone()
+        assert tuple(row) == ("5", "3.35", None)
+        assert conn.execute("SELECT COUNT(*) FROM surveillance WHERE snapshot_date = '2026-12-08'").fetchone()[0] == 23
+    sheet.edit("1663719548", lambda t: t.replace("4494,KAYA,INE587G01015,-,-,1 x,,\n", ""))
+    import_margin_sheet(sheet, SHEET, tmp_path, clock=_clock(8), db=db)
+    with db.connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM equity_leverage WHERE snapshot_date = '2026-12-08'").fetchone()[0] == 10
+    assert callable(save_snapshot_to_db)

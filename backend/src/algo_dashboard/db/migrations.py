@@ -665,6 +665,73 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored');
         """,
     ),
+    (
+        24,
+        "margin_sheet_tables",
+        # M26.2: Dhan's margin sheet per import day. Leverage values are decimal strings; NULL = not allowed.
+        """
+        CREATE TABLE IF NOT EXISTS equity_leverage (
+            snapshot_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            isin TEXT NOT NULL,
+            intraday TEXT,
+            mtf TEXT,
+            t5 TEXT,
+            PRIMARY KEY (snapshot_date, symbol)
+        );
+        CREATE INDEX IF NOT EXISTS ix_equity_leverage_isin ON equity_leverage(isin, snapshot_date);
+        CREATE TABLE IF NOT EXISTS surveillance (
+            snapshot_date TEXT NOT NULL,
+            exchange TEXT NOT NULL,
+            list TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            isin TEXT NOT NULL DEFAULT '',
+            stage TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (snapshot_date, exchange, list, symbol)
+        );
+        CREATE INDEX IF NOT EXISTS ix_surveillance_isin ON surveillance(isin, snapshot_date);
+        """,
+    ),
+    (
+        25,
+        "equity_leverage_keyed_by_isin",
+        # M26.2: the real sheet lists different companies under one symbol (RAJPUTANA, SEL, ZEAL: two ISINs each), so
+        # v24's (snapshot_date, symbol) key cannot hold it. Rows are re-imported from the dated files; none can exist yet.
+        """
+        DROP TABLE IF EXISTS equity_leverage;
+        CREATE TABLE equity_leverage (
+            snapshot_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            isin TEXT NOT NULL,
+            intraday TEXT,
+            mtf TEXT,
+            t5 TEXT,
+            PRIMARY KEY (snapshot_date, isin)
+        );
+        CREATE INDEX IF NOT EXISTS ix_equity_leverage_symbol ON equity_leverage(symbol, snapshot_date);
+        """,
+    ),
+    (
+        26,
+        "equity_leverage_keyed_by_symbol_and_isin",
+        # M26.2: ISINs repeat too (SKP / SKP$, FOCUS / FOCUS$, two symbols of one gilt), so neither column alone is a key.
+        # The table holds no rows yet (each import failed on v24/v25's key); they come back from the dated files.
+        """
+        DROP TABLE IF EXISTS equity_leverage;
+        CREATE TABLE equity_leverage (
+            snapshot_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            isin TEXT NOT NULL,
+            intraday TEXT,
+            mtf TEXT,
+            t5 TEXT,
+            PRIMARY KEY (snapshot_date, symbol, isin)
+        );
+        CREATE INDEX IF NOT EXISTS ix_equity_leverage_symbol ON equity_leverage(symbol, snapshot_date);
+        CREATE INDEX IF NOT EXISTS ix_equity_leverage_isin ON equity_leverage(isin, snapshot_date);
+        """,
+    ),
 ]
 
 

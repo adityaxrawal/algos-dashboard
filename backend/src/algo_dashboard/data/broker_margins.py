@@ -174,7 +174,8 @@ def parse_surveillance_tab(text: str, tab: str) -> pd.DataFrame:
                     "isin": _cell(row, cols[spec.isin]) if spec.isin else "",
                     "stage": _cell(row, cols[spec.stage]) if spec.stage else "",
                     "name": _cell(row, cols[spec.name])})
-    return pd.DataFrame(out, columns=["exchange", "list", "symbol", "isin", "stage", "name"])
+    df = pd.DataFrame(out, columns=["exchange", "list", "symbol", "isin", "stage", "name"])
+    return df.drop_duplicates(["exchange", "list", "symbol"], keep="first").reset_index(drop=True)  # the sheet repeats some
 
 
 _TAB_ENTRY = re.compile(r'items\.push\(\{name: "((?:[^"\\]|\\.)*)", pageUrl: "[^"]*", gid: "(\d+)"')
@@ -277,8 +278,23 @@ def diff_snapshots(old_lev: pd.DataFrame, old_surv: pd.DataFrame, lev: pd.DataFr
     }
 
 
-def import_margin_sheet(fetcher: Fetcher, sheet_id: str, data_dir: Path, *, clock: Clock | None = None) -> ImportResult:
-    """Download every tab, parse, store today's snapshot (replacing an earlier one from the same day) and diff it."""
+def save_snapshot_to_db(db, day: date, lev: pd.DataFrame, surv: pd.DataFrame) -> None:
+    """Replace the `day` rows of equity_leverage and surveillance (migration v24) in one transaction."""
+    d = day.isoformat()
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM equity_leverage WHERE snapshot_date = ?", (d,))
+        conn.execute("DELETE FROM surveillance WHERE snapshot_date = ?", (d,))
+        conn.executemany(
+            "INSERT INTO equity_leverage (snapshot_date, symbol, isin, intraday, mtf, t5) VALUES (?, ?, ?, ?, ?, ?)",
+            [(d, r.symbol, r.isin, *(_fmt(getattr(r, f)) for f in LEVERAGE_FIELDS)) for r in lev.itertuples(index=False)])
+        conn.executemany(
+            "INSERT INTO surveillance (snapshot_date, exchange, list, symbol, isin, stage, name) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(d, r.exchange, r.list, r.symbol, r.isin, r.stage, r.name) for r in surv.itertuples(index=False)])
+
+
+def import_margin_sheet(fetcher: Fetcher, sheet_id: str, data_dir: Path, *, clock: Clock | None = None, db=None) -> ImportResult:
+    """Download every tab, parse, store today's snapshot (files, and the DB when `db` is given; an earlier import from the
+    same day is replaced) and diff it against the previous day's."""
     if not sheet_id:
         raise MarginSheetError("no margin sheet id configured (Settings > Margins)")
     today = (clock or RealClock()).today_ist()
@@ -303,6 +319,8 @@ def import_margin_sheet(fetcher: Fetcher, sheet_id: str, data_dir: Path, *, cloc
         (folder / "raw" / f"{slug(tab)}.csv").write_text(text)
     _to_store(lev).to_parquet(folder / "leverage.parquet", index=False)
     surv.to_parquet(folder / "surveillance.parquet", index=False)
+    if db is not None:
+        save_snapshot_to_db(db, today, lev, surv)
 
     res = ImportResult(day=today.isoformat(), previous=prev[2].isoformat() if prev else None,
                        leverage_rows=len(lev), surveillance_rows=len(surv), path=str(folder))

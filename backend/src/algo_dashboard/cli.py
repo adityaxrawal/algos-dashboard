@@ -752,7 +752,7 @@ def cmd_margins_import(args, settings: Settings) -> None:
     db = Database(settings.data_dir / "algo.db")
     sheet_id = args.sheet_id or get_defaults(db)["margins"]["sheet_id"]
     try:
-        res = import_margin_sheet(_margin_fetcher(), sheet_id, settings.data_dir)
+        res = import_margin_sheet(_margin_fetcher(), sheet_id, settings.data_dir, db=db)
     except MarginSheetError as exc:
         sys.exit(f"margins-import failed: {exc}")
     report = {"day": res.day, "previous": res.previous, "leverage_rows": res.leverage_rows,
