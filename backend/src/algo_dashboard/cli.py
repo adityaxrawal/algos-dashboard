@@ -376,6 +376,48 @@ def cmd_signal_test(args, settings: Settings) -> None:
     }, indent=2))
 
 
+# strategy-test flags a gate-spec owns (M27.5): with a spec they must not be given, so a run cannot drift from the prereg
+_SPEC_FLAGS = {"strategy": "strategy", "universe": "--universe", "from_": "--from", "to": "--to",
+               "holdout_start": "--holdout-start", "grid": "--grid", "params": "--params", "benchmark": "--benchmark",
+               "slippage_bps": "--slippage-bps", "folds": "--folds", "train_ratio": "--train-ratio",
+               "purge_bars": "--purge-bars", "min_bets": "--min-bets", "bet_days": "--bet-days"}
+_SPEC_REQUIRED = ("strategy", "universe", "from_", "to", "holdout_start", "grid")
+_SPEC_DEFAULTS = {"params": "{}", "benchmark": "NIFTY", "slippage_bps": 5.0, "folds": 5, "train_ratio": 0.7,
+                  "purge_bars": 21, "min_bets": 200, "bet_days": 21}
+
+
+def _apply_gate_spec(args, research) -> str | None:
+    """Fill the run's settings from the prereg's gate-spec; returns its hash, or None for an old prose-only prereg (whose
+    run then needs the flags). Refuses a flag the spec owns, and an invalid spec (naming the field)."""
+    from .research.gate_spec import GateSpecError, load_prereg
+
+    try:
+        spec, digest = load_prereg(research, args.prereg)
+    except GateSpecError as exc:
+        if "no ```gate-spec block" not in str(exc):
+            raise SystemExit(f"{args.prereg}: {exc}") from exc
+        missing = [_SPEC_FLAGS[k] for k in _SPEC_REQUIRED if getattr(args, k) is None]
+        if missing:
+            raise SystemExit(f"{args.prereg}: {exc}; without one the run needs {', '.join(missing)}") from exc
+        for k, v in _SPEC_DEFAULTS.items():
+            if getattr(args, k) is None:
+                setattr(args, k, v)
+        return None
+    given = [flag for k, flag in _SPEC_FLAGS.items() if getattr(args, k) is not None and not (k == "strategy" and args.strategy == spec.strategy)]
+    if given:
+        raise SystemExit(f"{args.prereg}: {', '.join(given)} given, but the prereg's gate-spec decides "
+                         f"{'it' if len(given) == 1 else 'them'}; change the prereg (a new prereg or a ledger row), not the command")
+    if spec.sleeve != "equity":
+        raise SystemExit(f"{args.prereg}: an fno gate-spec runs through the F&O gate (M27.6), not yet built")
+    args.strategy, args.universe = spec.strategy, spec.universe
+    args.from_, args.to, args.holdout_start = spec.from_.isoformat(), spec.to.isoformat(), spec.holdout_start.isoformat()
+    args.grid, args.params = json.dumps(spec.grid), json.dumps(spec.fixed_params)
+    args.benchmark, args.slippage_bps = spec.benchmark or "", spec.slippage_bps
+    args.folds, args.train_ratio, args.purge_bars = spec.folds, spec.train_ratio, spec.purge_bars
+    args.min_bets, args.bet_days = spec.min_bets, spec.bet_days
+    return digest
+
+
 def cmd_strategy_test(args, settings: Settings) -> None:
     """§6.2 research run of a registered strategy; never reads the hold-out (QS-VAL-01/03/04, QS-SIG-05)."""
     from concurrent.futures import ProcessPoolExecutor
@@ -391,6 +433,7 @@ def cmd_strategy_test(args, settings: Settings) -> None:
     research = _Path(args.research_dir)
     if not (research / "prereg" / f"{args.prereg}.md").exists():
         raise SystemExit(f"no pre-registration {research / 'prereg' / (args.prereg + '.md')}: write and commit it first")
+    spec_hash = _apply_gate_spec(args, research)
     start, end = date.fromisoformat(args.from_), date.fromisoformat(args.to)
     holdout = date.fromisoformat(args.holdout_start)
     if end >= holdout:
@@ -431,7 +474,7 @@ def cmd_strategy_test(args, settings: Settings) -> None:
     window = f"{start}..{end}"
     base = {"strategy": args.strategy, "universe": args.universe, "from": str(start), "to": str(end),
             "capital": args.capital, "benchmark": args.benchmark, "slippage_bps": args.slippage_bps,
-            "fixed_params": json.loads(args.params)}
+            "fixed_params": json.loads(args.params), **({"prereg_hash": spec_hash[:12]} if spec_hash else {})}
     for g in report.grid_results:
         ledger.record(args.prereg, {**base, "params": g["params"]}, args.what_changed or "grid point (full window)",
                       window, f"Sharpe {g['sharpe']:.3f}, return {g['return_pct']:.1f} %, max DD {g['max_dd_pct']:.1f} %",
@@ -447,6 +490,8 @@ def cmd_strategy_test(args, settings: Settings) -> None:
             (f"- Universe `{args.universe}` ({len(symbols)} members over the window, {len(missing)} without bars), "
              f"{window}, capital ₹{args.capital}, benchmark {args.benchmark or 'none'}, slippage {args.slippage_bps} bps"),
             f"- Hold-out from {holdout}: not read. Grid `{json.dumps(grid)}`; fixed params `{args.params}`",
+            (f"- Run from the prereg's gate-spec (hash `{spec_hash[:12]}`)" if spec_hash
+             else "- Run from command-line flags (prereg has no gate-spec)"),
             f"- Walk-forward: rolling, {args.folds} folds, train ratio {args.train_ratio}, purge {args.purge_bars} bars",
             (f"- Trials: {report.n_trials} = {len(report.grid_results)} grid points + "
              f"{prior} earlier ledger trials of this prereg + {args.prior_trials} signal-stage trials"), ""]
@@ -1160,26 +1205,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_signal_test)
 
     p = sub.add_parser("strategy-test", help="requirements §6.2 for a strategy; every grid point lands in the ledger")
-    p.add_argument("strategy", help="registered strategy id")
-    p.add_argument("--prereg", required=True, help="pre-registration id (docs/research/prereg/<id>.md must exist)")
-    p.add_argument("--universe", required=True, help="point-in-time universe name, e.g. nifty500-pit")
-    p.add_argument("--from", dest="from_", required=True)
-    p.add_argument("--to", required=True, help="last research date (before --holdout-start)")
-    p.add_argument("--holdout-start", required=True, help="first locked date")
-    p.add_argument("--grid", required=True, help='JSON: parameter -> list of values, e.g. \'{"n_names": [8, 10, 12]}\'')
-    p.add_argument("--params", default="{}", help="JSON: fixed parameters (not searched)")
+    p.add_argument("strategy", nargs="?", default=None,
+                   help="registered strategy id (from the prereg's gate-spec when it has one)")
+    p.add_argument("--prereg", required=True, help="pre-registration id (docs/research/prereg/<id>.md must exist); "
+                   "with a ```gate-spec block it defines the run and the flags below marked [spec] must be left out")
+    p.add_argument("--universe", help="[spec] point-in-time universe name, e.g. nifty500-pit")
+    p.add_argument("--from", dest="from_", help="[spec]")
+    p.add_argument("--to", help="[spec] last research date (before --holdout-start)")
+    p.add_argument("--holdout-start", help="[spec] first locked date")
+    p.add_argument("--grid", help='[spec] JSON: parameter -> list of values, e.g. \'{"n_names": [8, 10, 12]}\'')
+    p.add_argument("--params", help="[spec] JSON: fixed parameters (not searched); default {}")
     p.add_argument("--capital", default="300000")
-    p.add_argument("--benchmark", default="NIFTY")
-    p.add_argument("--slippage-bps", type=float, default=5.0)
-    p.add_argument("--folds", type=int, default=5)
-    p.add_argument("--train-ratio", type=float, default=0.7)
-    p.add_argument("--purge-bars", type=int, default=21)
+    p.add_argument("--benchmark", help="[spec] default NIFTY")
+    p.add_argument("--slippage-bps", type=float, help="[spec] default 5")
+    p.add_argument("--folds", type=int, help="[spec] default 5")
+    p.add_argument("--train-ratio", type=float, help="[spec] default 0.7")
+    p.add_argument("--purge-bars", type=int, help="[spec] default 21")
     p.add_argument("--prior-trials", type=int, default=0, help="trials outside this prereg's ledger rows (e.g. signal stage)")
     p.add_argument("--dd-limit", type=float, default=10.0, help="max drawdown %% of capital (⅔ of the sleeve stop)")
     p.add_argument("--sleeve-stop", type=float, default=None,
                    help="sleeve stop %% for the stress replay (QS-RISK-06); default 1.5 × --dd-limit")
-    p.add_argument("--min-bets", type=int, default=200)
-    p.add_argument("--bet-days", type=int, default=21, help="trading days per position-period")
+    p.add_argument("--min-bets", type=int, help="[spec] default 200")
+    p.add_argument("--bet-days", type=int, help="[spec] trading days per position-period; default 21")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--what-changed", default="", help="ledger note")
     p.add_argument("--research-dir", default="docs/research")
