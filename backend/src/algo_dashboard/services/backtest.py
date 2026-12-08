@@ -63,7 +63,8 @@ def _parse_date(value: str, field: str) -> date:
 
 INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
 _FNO_KEYS = {"underlyings", "options", "futures", "expiry_kind", "expiry_code", "offsets", "types", "interval", "allow_shorts",
-             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks"}
+             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks",
+             "futures_source"}
 
 
 def _fno_bad(msg: str) -> AppError:
@@ -113,9 +114,12 @@ def normalise_fno(raw: Any) -> dict[str, Any]:
         raise _fno_bad("margins must be fractions in (0, 1] and exit days 0-10")
     if spread is not None and not 0 <= spread <= 100:
         raise _fno_bad("option_spread_ticks must be 0-100 ticks")
+    fut_src = str(raw.get("futures_source") or "dhan")
+    if fut_src not in ("dhan", "bhavcopy"):
+        raise _fno_bad("futures_source must be dhan (Dhan's near-month daily) or bhavcopy (every NSE contract, 2011 on)")
     return {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
             "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
-            **margins, **exits, "option_spread_ticks": spread}
+            **margins, **exits, "option_spread_ticks": spread, "futures_source": fut_src}
 
 
 def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
@@ -607,7 +611,9 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
                     start=start, end=end, expiry_flag="WEEK" if fno["expiry_kind"] == "weekly" else "MONTH",
                     expiry_code=fno["expiry_code"], offsets=list(range(-fno["offsets"], fno["offsets"] + 1)), types=fno["types"],
                     interval=fno["interval"]))
-            if fno["futures"]:
+            if fno["futures"] and fno.get("futures_source") == "bhavcopy":
+                parts.append(bhavcopy_futures(settings, db, u["symbol"], "FUTIDX" if idx else "FUTSTK", start, end))
+            elif fno["futures"]:
                 parts.append(svc.future_contracts(
                     underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="FUTIDX" if idx else "FUTSTK",
                     start=start, end=end))
@@ -635,6 +641,32 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
     if not data:
         raise AppError("No bars to run on", error_code="PRECONDITION_FAILED", http_status=412)
     return RunInputs(data, instruments, list(dict.fromkeys(warnings)), settlement)
+
+
+def bhavcopy_futures(settings: Settings, db: Database, underlying: str, instrument: str, start: date, end: date):
+    """M28 (L08): every futures contract's daily bars from the stored NSE F&O bhavcopies (2011 on), so a roll can trade
+    the next month while the near month is still listed. Bars at IST midnight, like the daily BarStore."""
+    import pandas as pd
+
+    from ..data.continuous import contracts_from_fo_bhavcopy
+    from ..data.fno_data import FnoData
+    from ..data.fo_reference_check import load_index_fo
+    from ..data.nse_archives import NSEArchive
+
+    archive = NSEArchive(settings.data_dir, db)
+    u = underlying.upper()
+    out = FnoData(start=start, end=end, instrument=instrument, underlying=u)
+    for year in range(start.year, end.year + 1):  # a year at a time: the files are mostly option rows
+        f = load_index_fo(archive, max(start, date(year, 1, 1)), min(end, date(year, 12, 31)))
+        if f.empty:
+            continue
+        f = f[(f["instrument"] == instrument) & (f["symbol"] == u)]
+        for c in contracts_from_fo_bhavcopy(f, u, instrument):
+            prev = out.frames.get(c.contract_symbol)
+            out.frames[c.contract_symbol] = c.bars if prev is None else pd.concat([prev, c.bars]).sort_index()
+    if not out.frames:
+        out.missing[start.isoformat()] = [f"no {u} {instrument} rows in the stored NSE F&O bhavcopies (run nse-fetch)"]
+    return out
 
 
 def run_warnings(result, input_warnings: list[str]) -> list[str]:

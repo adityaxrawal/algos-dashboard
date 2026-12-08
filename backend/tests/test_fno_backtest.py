@@ -186,3 +186,22 @@ def test_no_rule_for_the_underlying_is_reported_not_crashed(fno_env):
         bt.run_backtest(lambda *_: None, {**body, "run_id": "bt-f8"})
     assert e.value.error_code == "PRECONDITION_FAILED" and "expiry" in str(e.value).lower()
     json.dumps(date(2025, 1, 1).isoformat())
+
+
+def test_bhavcopy_futures_source_is_validated_and_loads_every_contract(fno_env, monkeypatch):
+    fut = {**FNO, "options": False, "futures": True, "futures_source": "bhavcopy"}
+    assert bt.validate_request(_body(timeframe="daily", fno=fut))["fno"]["futures_source"] == "bhavcopy"
+    assert bt.validate_request(_body(timeframe="daily", fno={**fut, "futures_source": None}))["fno"]["futures_source"] == "dhan"
+    with pytest.raises(AppError):
+        bt.validate_request(_body(timeframe="daily", fno={**fut, "futures_source": "yahoo"}))
+
+    from algo_dashboard.data import fo_reference_check
+
+    rows = pd.DataFrame({  # served for every year asked: a contract spanning two years is stitched, not duplicated
+        "trade_date": ["2025-03-24", "2025-03-24", "2025-03-25"], "symbol": "TESTIDX", "instrument": "FUTIDX",
+        "expiry": ["2025-03-27", "2025-04-24", "2025-04-24"], "open": [100.0, 101.0, 102.0], "high": 103.0, "low": 99.0,
+        "close": [101.0, 102.0, 103.0], "contracts": [10.0, 5.0, 7.0], "oi": 1.0, "settle": [101.0, 102.0, 103.0]})
+    monkeypatch.setattr(fo_reference_check, "load_index_fo", lambda archive, s, e: rows)
+    out = bt.bhavcopy_futures(fno_env["settings"], fno_env["db"], "TESTIDX", "FUTIDX", date(2024, 12, 1), date(2025, 3, 31))
+    assert sorted(out.frames) == ["TESTIDX-FUT-24APR2025", "TESTIDX-FUT-27MAR2025"]
+    assert len(out.frames["TESTIDX-FUT-24APR2025"].index.unique()) == 2  # the next month trades beside the near month

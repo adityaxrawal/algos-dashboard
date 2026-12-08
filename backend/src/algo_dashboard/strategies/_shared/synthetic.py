@@ -92,3 +92,52 @@ def index_with_chain(days: list[date], closes: list[list[float]] | None = None, 
     idx = index_bars(days, closes, seed=seed, overnight_gap=overnight_gap)
     insts, frames = option_chain(idx, underlying, **chain_kw)
     return {underlying.upper(): index_instrument(underlying), **insts}, {underlying.upper(): idx, **frames}
+
+
+def daily_index(closes: list[float] | None = None, *, start: str = "2024-01-01", periods: int = 300, seed: int = 0,
+                vol: float = 0.01, drift: float = 0.0, base: float = 22000.0) -> pd.DataFrame:
+    """Daily index bars stamped at IST midnight (like the daily BarStore). `closes` given = exact closes; open = the
+    previous close, high/low = max/min(open, close) -/+ 0.2 %."""
+    days = pd.bdate_range(start, periods=len(closes) if closes is not None else periods)
+    if closes is None:
+        rng = np.random.default_rng(seed)
+        closes = list(base * np.exp(np.cumsum(rng.normal(drift, vol, len(days)))))
+    c = np.asarray(closes, dtype=float)
+    o = np.concatenate([[c[0]], c[:-1]])
+    idx = pd.DatetimeIndex(days).tz_localize("Asia/Kolkata")
+    df = pd.DataFrame({"open": o, "high": np.maximum(o, c) * 1.002, "low": np.minimum(o, c) * 0.998, "close": c,
+                       "volume": 0.0}, index=idx)
+    df.index.name = "timestamp"
+    return df
+
+
+def last_thursday(year: int, month: int) -> date:
+    d = (pd.Timestamp(year=year, month=month, day=1) + pd.offsets.MonthEnd(0)).date()
+    while d.weekday() != 3:
+        d -= pd.Timedelta(days=1)
+    return d
+
+
+def futures_chain(index: pd.DataFrame, underlying: str = "NIFTY", *, lot: int = 75, premium: float = 0.0,
+                  months_listed: int = 3, margin_pct: float = 0.12) -> tuple[dict[str, Instrument], dict[str, pd.DataFrame]]:
+    """Monthly index futures (last Thursday) copying the index bars + `premium` points, each listed for the
+    `months_listed` months up to and including its expiry, as in NSE's F&O bhavcopy."""
+    from ...data.fno_reference import format_future_symbol
+
+    days = index.index
+    first, last = days[0].date(), days[-1].date()
+    insts: dict[str, Instrument] = {}
+    frames: dict[str, pd.DataFrame] = {}
+    end = (pd.Timestamp(last) + pd.DateOffset(months=months_listed)).date()
+    for per in pd.period_range(first, end, freq="M"):
+        e = last_thursday(per.year, per.month)
+        listed_from = (pd.Timestamp(e) - pd.DateOffset(months=months_listed)).date()
+        mask = (days.date > listed_from) & (days.date <= e)
+        if mask.any():
+            sym = format_future_symbol(underlying, e)
+            f = index.loc[mask, ["open", "high", "low", "close", "volume"]].copy()
+            f[["open", "high", "low", "close"]] += premium
+            insts[sym] = Instrument("", sym, Segment.NSE_FNO, "FUTIDX", lot_size=lot, underlying=underlying.upper(), expiry=e,
+                                    margin_pct=margin_pct)
+            frames[sym] = f
+    return insts, frames
