@@ -4,6 +4,7 @@ import { formatError } from "../../api/errors";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
+import { CapitalPanel } from "./CapitalPanel";
 import { MarginsPanel } from "./MarginsPanel";
 
 function EnvironmentPanel({ st }: { st: Record<string, unknown> }) {
@@ -93,6 +94,7 @@ export function DefaultsTab() {
           sess={sess} setSess={setSess} savePending={save.isPending} onSave={() => save.mutate()}
         />
       </div>
+      <CapitalPanel />
       <MarginsPanel />
       {st && <EnvironmentPanel st={st} />}
     </div>

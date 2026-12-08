@@ -1,0 +1,15 @@
+# Hand-computed. period 2, mult 1. ATR = Wilder (alpha 1/2, seeded with bar 0's high-low). hl2 = (h+l)/2; bands hl2 -/+ ATR.
+# bar 1: atr 4, bands 98/106, close 103 >= hl2 102 -> up, line 98
+# bar 2: lower rises to 100 (basic 100 > 98); upper held at 106 (basic 108)
+# bar 3: atr 5, basic lower 97 < 100 and prev close 105 not below 100 -> lower held 100; close 100 not < 100 -> still up
+# bar 4: atr 5.5, upper falls to 103.5; close 96 < 100 -> down, line 103.5
+# bar 5: atr 6.75, upper held 103.5 (prev close 96 < 103.5); lower resets to 94.25 (prev close 96 < 100); close 103 not > 103.5
+# bar 6: atr 5.875, lower 99.625; close 107 > 103.5 -> up, line 99.625
+ts,high,low,close,volume,atr,supertrend,direction
+2024-06-03 09:15,102,98,100,1,4,,
+2024-06-03 09:20,104,100,103,1,4,98,1
+2024-06-03 09:25,106,102,105,1,4,100,1
+2024-06-03 09:30,105,99,100,1,5,100,1
+2024-06-03 09:35,101,95,96,1,5.5,103.5,-1
+2024-06-03 09:40,104,98,103,1,6.75,103.5,-1
+2024-06-03 09:45,108,103,107,1,5.875,99.625,1

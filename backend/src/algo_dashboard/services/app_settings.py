@@ -25,7 +25,12 @@ DEFAULTS: dict[str, Any] = {
     # M26: Dhan's public margin sheet (leverage + ASM/GSM/ESM/SMS lists) and the cap on equity intraday leverage used in
     # backtest and live sizing: margin = 1 / min(sheet leverage, cap). Dhan's sheet allows up to 5x.
     "margins": {"sheet_id": "1zqhM3geRNW_ZzEx62y0W5U2ZlaXxG-NDn0V8sJk5TQ4", "equity_intraday_leverage_cap": 2.0},
+    # M27.6: live capital and its sleeves (owner 2026-12-08: equity 3 L / F&O 2.5 L / cash 0.5 L of 6 L) and the drawdown
+    # stops (requirements §5). A §6.2 gate run with capital_source "sleeve" trades the sleeve's amount.
+    "capital": {"live": "600000", "equity": "300000", "fno": "250000",
+                "account_stop_pct": 15.0, "equity_stop_pct": 15.0, "fno_stop_pct": 20.0},
 }
+SLEEVES = ("equity", "fno")
 _SHEET_ID = re.compile(r"^[A-Za-z0-9_-]{10,100}$")
 MAX_INTRADAY_LEVERAGE = 5.0
 
@@ -42,10 +47,11 @@ def _hhmm(value: Any, field: str) -> str:
 
 def get_defaults(db) -> dict[str, Any]:
     stored, updated_at = kv_get(db, KEY)
-    merged = {**DEFAULTS, **{k: v for k, v in stored.items() if k not in ("session", "fno", "margins")}}
+    merged = {**DEFAULTS, **{k: v for k, v in stored.items() if k not in ("session", "fno", "margins", "capital")}}
     merged["session"] = {**DEFAULTS["session"], **(stored.get("session") or {})}
     merged["fno"] = {**DEFAULTS["fno"], **(stored.get("fno") or {})}
     merged["margins"] = {**DEFAULTS["margins"], **(stored.get("margins") or {})}
+    merged["capital"] = {**DEFAULTS["capital"], **(stored.get("capital") or {})}
     merged["updated_at"] = updated_at
     return merged
 
@@ -133,5 +139,50 @@ def put_settings(db, body: dict[str, Any]) -> dict[str, Any]:
                            error_code="INVALID_PARAMS", http_status=400)
         merged_m["equity_intraday_leverage_cap"] = float(v)
         cur["margins"] = merged_m
+    if "capital" in body:
+        cur["capital"] = _capital(body["capital"], cur["capital"])
     kv_put(db, KEY, cur)
     return get_settings(db)
+
+
+def _bad(msg: str) -> AppError:
+    return AppError(msg, error_code="INVALID_PARAMS", http_status=400)
+
+
+def _capital(c: Any, cur: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(c, dict) or set(c) - set(DEFAULTS["capital"]):
+        raise _bad(f"capital accepts {', '.join(DEFAULTS['capital'])}")
+    merged = {**cur, **c}
+    for k in ("live", *SLEEVES):
+        v = merged[k]
+        try:
+            if isinstance(v, bool | float):
+                raise InvalidOperation
+            amt = Decimal(str(v))
+        except InvalidOperation as exc:
+            raise _bad(f"capital.{k} must be a decimal string of rupees") from exc
+        if not amt.is_finite() or amt <= 0:
+            raise _bad(f"capital.{k} must be > 0")
+        merged[k] = str(amt)
+    if sum(Decimal(merged[k]) for k in SLEEVES) > Decimal(merged["live"]):
+        raise _bad("capital: the sleeves add up to more than the live capital")
+    for k in ("account_stop_pct", "equity_stop_pct", "fno_stop_pct"):
+        v = merged[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < float(v) <= 100:
+            raise _bad(f"capital.{k} must be a percentage in (0, 100]")
+        merged[k] = float(v)
+    return merged
+
+
+def sleeve_capital(db, sleeve: str) -> Decimal:
+    """Rupees allotted to a sleeve ("equity" | "fno") in Settings."""
+    if sleeve not in SLEEVES:
+        raise _bad(f"sleeve must be one of {', '.join(SLEEVES)}")
+    return Decimal(str(get_defaults(db)["capital"][sleeve]))
+
+
+def sleeve_stop_pct(db, sleeve: str) -> float:
+    """The sleeve's drawdown stop, percent of its capital."""
+    if sleeve not in SLEEVES:
+        raise _bad(f"sleeve must be one of {', '.join(SLEEVES)}")
+    return float(get_defaults(db)["capital"][f"{sleeve}_stop_pct"])

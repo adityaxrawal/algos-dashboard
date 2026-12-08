@@ -66,6 +66,7 @@ class Probe:
     exit_before_expiry: int | None = None
     skip_expiry_day: tuple[str, ...] = ()
     grid_points: tuple[str, ...] = ()
+    strategy: str | None = None  # plugin id whose gate this probe guards (M27.7); set with the prereg (M28)
 
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> Probe:
@@ -102,7 +103,8 @@ class Probe:
         skip = tuple(str(x).upper() for x in raw.get("skip_expiry_day") or [])
         if not set(skip) <= {"WEEK", "MONTH"}:
             raise ValueError(f"{pid}: skip_expiry_day takes WEEK and/or MONTH")
-        return cls(pid, entry_t, exit_t, tuple(legs), k("entry"), k("exit"), skip, tuple(raw.get("grid_points") or ()))
+        return cls(pid, entry_t, exit_t, tuple(legs), k("entry"), k("exit"), skip, tuple(raw.get("grid_points") or ()),
+                   str(raw["strategy"]).strip() if raw.get("strategy") else None)
 
 
 def load_probes(path: str | Path) -> list[Probe]:
@@ -288,7 +290,7 @@ def _evaluate(p: Probe, sessions: _Sessions, ref: FnoReference, days: list[date]
         if len(uncovered) < MAX_LISTED:
             uncovered.append({"day": day.isoformat(), "reason": reason})
     pct = round(100 * covered / entries, 2) if entries else None
-    return {"id": p.id, "grid_points": list(p.grid_points), "entries": entries, "covered": covered, "covered_pct": pct,
+    return {"id": p.id, "strategy": p.strategy, "grid_points": list(p.grid_points), "entries": entries, "covered": covered, "covered_pct": pct,
             "priceable": priceable, "priceable_pct": round(100 * priceable / entries, 2) if entries else None,
             "reasons": dict(reasons.most_common()), "uncovered": uncovered}
 

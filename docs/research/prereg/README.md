@@ -41,3 +41,40 @@ The dashboard/API read it: a run of that strategy that reaches `holdout_start` i
 (`run=ui`). A failed gate or a `final` row closes the hold-out for good. Signal preregs are not bound (they are not strategies).
 `equity-sleeve` → `eq-sleeve` is registered; each library strategy (plan §6, L01–L10) is added when its prereg is approved (M28).
 
+
+## The `gate-spec` block (M27.5): what the §6.2 gate runs
+
+Every **strategy** prereg written from M27 on carries exactly one fenced block tagged `gate-spec` holding a JSON object.
+`algod strategy-test --prereg <id>` then needs no other run flags, and refuses any flag the spec owns (strategy, universe,
+dates, grid, fixed params, benchmark, slippage, folds, train ratio, purge, min bets, bet days): a change is a new prereg
+or a ledger row, not a different command line. Parsed and validated by `research/gate_spec.py`; an invalid spec is
+refused with the field's name. The prereg's hash (spec JSON, canonicalised, plus the prose) is stored in every ledger row
+of the run (`prereg_hash`) and in the report. Old prose-only preregs (M20) still run from flags.
+
+| Field | Meaning |
+|---|---|
+| `strategy`, `version` | plugin id and the plugin version the prereg was written for |
+| `sleeve` | `equity` or `fno` |
+| `universe` | equity only: point-in-time universe name |
+| `fno`, `signal_symbol` | F&O only: the backtest `fno` block (underlyings, expiry kind, offsets, interval, …) and the index whose bars drive the signal and the timeline |
+| `timeframe` | `daily` or the intraday interval, e.g. `5m` |
+| `from`, `to`, `holdout_start` | research window; `to` must be before the locked hold-out |
+| `fixed_params`, `grid` | parameters not searched; parameter → list of values searched (no key in both) |
+| `folds`, `train_ratio`, `purge_bars` | walk-forward |
+| `min_bets` (equity) / `min_trades` (F&O) | minimum sample for the gate |
+| `bet_days` | trading days per position-period (default 21) |
+| `capital_source` | `sleeve`: capital = the sleeve's share of live capital in Settings |
+| `benchmark`, `slippage_bps` | optional; default none / 5 |
+
+````markdown
+```gate-spec
+{
+  "strategy": "<plugin id>", "version": "1.0.0", "sleeve": "fno",
+  "fno": {"underlyings": [{"symbol": "NIFTY", "security_id": "13"}], "expiry_kind": "weekly", "offsets": 10, "interval": 5},
+  "signal_symbol": "NIFTY", "timeframe": "5m",
+  "from": "2021-12-01", "to": "2025-11-30", "holdout_start": "2025-12-01",
+  "fixed_params": {}, "grid": {"or_minutes": [15, 30]},
+  "folds": 5, "train_ratio": 0.7, "purge_bars": 75, "min_trades": 80, "capital_source": "sleeve"
+}
+```
+````

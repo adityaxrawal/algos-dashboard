@@ -206,3 +206,68 @@ def test_cli_strategy_test_runs_the_gate_and_records_every_grid_point(tmp_path, 
     # QS-RISK-06 ran: the ±5/±10 % shocks re-ran the selected parameters; no named day is in 2022-23, so at best n/t
     assert "## Stress replay (QS-RISK-06)" in report and report.count("| shock |") == 4
     assert out["checks"]["stress_replay"]["passed"] in (None, False)
+
+
+def _spec_prereg(research, prereg_id, **over):
+    import json
+
+    spec = {"strategy": "equity-sleeve", "version": "1.0.0", "sleeve": "equity", "universe": "toy", "timeframe": "daily",
+            "from": "2022-01-03", "to": "2023-09-29", "holdout_start": "2023-10-02",
+            "fixed_params": {"signals": "momentum-12-1", "regime_sma": 0, "min_position": 0, "industry_cap": 1.0},
+            "grid": {"n_names": [1, 2]}, "folds": 2, "train_ratio": 0.8, "purge_bars": 5, "min_bets": 200, "bet_days": 21,
+            "capital_source": "sleeve", "benchmark": "BENCH", **over}
+    (research / "prereg").mkdir(parents=True, exist_ok=True)
+    (research / "prereg" / f"{prereg_id}.md").write_text(
+        f"# {prereg_id}\n\n## Hypothesis\n\nToy.\n\n```gate-spec\n{json.dumps(spec, indent=2)}\n```\n")
+
+
+def test_cli_strategy_test_runs_from_the_prereg_spec_alone(tmp_path, monkeypatch, capsys):
+    import json
+
+    from algo_dashboard import cli
+    from algo_dashboard.research.gate_spec import load_prereg
+    from algo_dashboard.research.ledger import ResearchLedger
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    syms = ["AAA", "BBB", "CCC", "DDD"]
+    _store(tmp_path, [*syms, "BENCH"])
+    (tmp_path / "universes").mkdir()
+    (tmp_path / "universes" / "toy.csv").write_text(
+        "symbol,valid_from,valid_to\n" + "".join(f"{s},2022-01-03,2026-12-31\n" for s in syms))
+    research = tmp_path / "research"
+    _spec_prereg(research, "p-3")
+    cli.main(["strategy-test", "--prereg", "p-3", "--workers", "1", "--research-dir", str(research)])
+    out = json.loads(capsys.readouterr().out)
+    assert out["trials"] == 2 and out["verdict"] in ("FAIL", "NOT TESTABLE YET")
+    _, digest = load_prereg(research, "p-3")
+    rows = ResearchLedger(research / "ledger.md").rows("p-3")
+    assert len(rows) == 3 and all(digest[:12] in r["config"] for r in rows)  # every row names the prereg it ran
+    report = Path(out["report"]).read_text()
+    assert digest[:12] in report and '{"n_names": [1, 2]}' in report
+
+
+def test_cli_strategy_test_refuses_flags_the_spec_owns(tmp_path, monkeypatch):
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    research = tmp_path / "research"
+    _spec_prereg(research, "p-4")
+    base = ["strategy-test", "--prereg", "p-4", "--research-dir", str(research)]
+    with pytest.raises(SystemExit, match="--grid.*gate-spec"):
+        cli.main([*base, "--grid", '{"n_names": [3]}'])
+    with pytest.raises(SystemExit, match="strategy.*gate-spec"):
+        cli.main(["strategy-test", "other-strategy", *base[1:]])
+    _spec_prereg(research, "p-5", folds=1)
+    with pytest.raises(SystemExit, match="folds"):
+        cli.main(["strategy-test", "--prereg", "p-5", "--research-dir", str(research)])
+
+
+def test_cli_strategy_test_without_a_spec_still_needs_the_flags(tmp_path, monkeypatch):
+    from algo_dashboard import cli
+
+    monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    research = tmp_path / "research"
+    (research / "prereg").mkdir(parents=True)
+    (research / "prereg" / "old.md").write_text("# prose only\n")
+    with pytest.raises(SystemExit, match="no ```gate-spec block.*--universe"):
+        cli.main(["strategy-test", "--prereg", "old", "--research-dir", str(research)])

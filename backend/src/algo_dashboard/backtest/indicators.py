@@ -95,3 +95,52 @@ def squeeze_on(frame: pd.DataFrame, bb_window: int = 20, bb_std: float = 2.0, kc
     bb = bollinger(frame["close"], bb_window, bb_std)
     kc = keltner(frame, kc_window, kc_mult)
     return (bb["upper"] < kc["upper"]) & (bb["lower"] > kc["lower"])
+
+
+def supertrend(frame: pd.DataFrame, period: int = 10, mult: float = 3.0) -> pd.DataFrame:
+    """Supertrend on Wilder ATR (M27.4): columns `supertrend` (the trailing line) and `direction` (+1 up, -1 down).
+
+    hl2 = (high + low) / 2; basic bands hl2 -/+ mult x ATR. The lower band only rises while the previous close stayed above
+    it, the upper band only falls while the previous close stayed below it. Direction flips down when the close falls below
+    the lower band and up when it rises above the upper band; the line is the lower band in an uptrend, else the upper.
+    The first `period - 1` bars are NaN (ATR warm-up); the first valid bar starts up if close >= hl2. Causal."""
+    n = len(frame)
+    line = np.full(n, np.nan)
+    direction = np.full(n, np.nan)
+    if n < period:
+        return pd.DataFrame({"supertrend": line, "direction": direction}, index=frame.index)
+    h = frame["high"].to_numpy(dtype=float)
+    l = frame["low"].to_numpy(dtype=float)
+    c = frame["close"].to_numpy(dtype=float)
+    a = atr(frame, period).to_numpy(dtype=float)
+    hl2 = (h + l) / 2.0
+    ub_basic, lb_basic = hl2 + mult * a, hl2 - mult * a
+    f = period - 1
+    ub, lb, d = ub_basic[f], lb_basic[f], 1.0 if c[f] >= hl2[f] else -1.0
+    line[f], direction[f] = (lb if d > 0 else ub), d
+    for i in range(f + 1, n):
+        ub = ub_basic[i] if (ub_basic[i] < ub or c[i - 1] > ub) else ub
+        lb = lb_basic[i] if (lb_basic[i] > lb or c[i - 1] < lb) else lb
+        if d > 0 and c[i] < lb:
+            d = -1.0
+        elif d < 0 and c[i] > ub:
+            d = 1.0
+        line[i], direction[i] = (lb if d > 0 else ub), d
+    return pd.DataFrame({"supertrend": line, "direction": direction}, index=frame.index)
+
+
+def supertrend_session(frame: pd.DataFrame, period: int = 10, mult: float = 3.0) -> pd.DataFrame:
+    """Supertrend restarted every session (ATR and bands from that day's bars only; NaN for its first period - 1 bars)."""
+    if frame.empty:
+        return pd.DataFrame({"supertrend": [], "direction": []}, index=frame.index, dtype=float)
+    days = pd.Series(frame.index.date, index=frame.index)
+    return pd.concat([supertrend(part, period, mult) for _, part in frame.groupby(days.values, sort=True)]).reindex(frame.index)
+
+
+def vwap_z(frame: pd.DataFrame, window: int = 20) -> pd.Series:
+    """(close - session VWAP) / rolling std of that deviation over the last `window` bars (current bar included; past
+    only). NaN until `window` deviations exist or when their std is zero."""
+    vwap, _ = vwap_session(frame)
+    dev = frame["close"].astype(float) - vwap
+    sd = dev.rolling(window, min_periods=window).std(ddof=0)
+    return dev / sd.replace(0.0, np.nan)
