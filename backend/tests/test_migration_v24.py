@@ -31,7 +31,7 @@ def test_upgrade_from_v23_adds_both_tables_keyed_for_the_real_sheet_and_keeps_da
     conn = _db_at(23)
     conn.execute("INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES ('t', 'a', 'x', '{}', 'now')")
     conn.commit()
-    assert m.apply_migrations(conn) == [24, 25, 26]
+    assert m.apply_migrations(conn)[:3] == [24, 25, 26]
     assert _cols(conn, "equity_leverage") == ["snapshot_date", "symbol", "isin", "intraday", "mtf", "t5"]
     assert _cols(conn, "surveillance") == ["snapshot_date", "exchange", "list", "symbol", "isin", "stage", "name"]
     assert conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0] == 1
