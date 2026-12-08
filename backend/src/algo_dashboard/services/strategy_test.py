@@ -34,7 +34,7 @@ def scaled_costs(model: CostModel, mult: float) -> CostModel:
 
 
 class StrategyRunner:
-    def __init__(self, config: dict[str, Any], settings: Settings | None = None) -> None:
+    def __init__(self, config: dict[str, Any], settings: Settings | None = None, timeline_symbol: str | None = None) -> None:
         registry.discover()
         self.config = config
         self.settings = settings or Settings.load()
@@ -43,7 +43,9 @@ class StrategyRunner:
         self.benchmark = bt.load_benchmark(config, self.settings)
         self.cost_model = bt.build_cost_model(config)
         self.capital = float(config["initial_capital"])
-        self.timeline = pd.DatetimeIndex(sorted(set().union(*[set(df.index) for df in self.data.values()])))
+        # an F&O run walks forward on its signal index's bars, not the union of hundreds of contract series (M27.6)
+        frames = [self.data[timeline_symbol]] if timeline_symbol in self.data else list(self.data.values())
+        self.timeline = pd.DatetimeIndex(sorted(set().union(*[set(df.index) for df in frames])))
 
     def run(self, params: dict[str, Any], start=None, end=None, trade_start=None, cost_mult: float = 1.0,
             shock: tuple[pd.Timestamp, float] | None = None) -> RunOutcome:
@@ -69,9 +71,9 @@ class StrategyRunner:
 _RUNNER: StrategyRunner | None = None
 
 
-def pool_init(config: dict[str, Any]) -> None:
+def pool_init(config: dict[str, Any], timeline_symbol: str | None = None) -> None:
     global _RUNNER
-    _RUNNER = StrategyRunner(config)
+    _RUNNER = StrategyRunner(config, timeline_symbol=timeline_symbol)
 
 
 def pool_run(call: tuple) -> RunOutcome:

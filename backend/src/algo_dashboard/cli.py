@@ -386,10 +386,10 @@ _SPEC_DEFAULTS = {"params": "{}", "benchmark": "NIFTY", "slippage_bps": 5.0, "fo
                   "purge_bars": 21, "min_bets": 200, "bet_days": 21}
 
 
-def _apply_gate_spec(args, research) -> str | None:
-    """Fill the run's settings from the prereg's gate-spec; returns its hash, or None for an old prose-only prereg (whose
-    run then needs the flags). Refuses a flag the spec owns, and an invalid spec (naming the field)."""
-    from .research.gate_spec import GateSpecError, load_prereg
+def _gate_spec_from(args, research):
+    """(spec, hash) from the prereg's gate-spec, refusing flags the spec owns; for an old prose-only prereg a spec built
+    from the flags (which are then required) and hash None. An invalid spec stops with the field's name."""
+    from .research.gate_spec import GateSpec, GateSpecError, load_prereg
 
     try:
         spec, digest = load_prereg(research, args.prereg)
@@ -399,107 +399,54 @@ def _apply_gate_spec(args, research) -> str | None:
         missing = [_SPEC_FLAGS[k] for k in _SPEC_REQUIRED if getattr(args, k) is None]
         if missing:
             raise SystemExit(f"{args.prereg}: {exc}; without one the run needs {', '.join(missing)}") from exc
-        for k, v in _SPEC_DEFAULTS.items():
-            if getattr(args, k) is None:
-                setattr(args, k, v)
-        return None
-    given = [flag for k, flag in _SPEC_FLAGS.items() if getattr(args, k) is not None and not (k == "strategy" and args.strategy == spec.strategy)]
+        try:
+            grid = json.loads(args.grid)
+        except json.JSONDecodeError:
+            grid = None
+        if not isinstance(grid, dict) or not grid or not all(isinstance(v, list) and v for v in grid.values()):
+            raise SystemExit("--grid must be a JSON object of non-empty lists, e.g. '{\"n_names\": [8, 10, 12]}'") from None
+        vals = {k: (getattr(args, k) if getattr(args, k) is not None else v) for k, v in _SPEC_DEFAULTS.items()}
+        try:
+            spec = GateSpec.model_validate({
+                "strategy": args.strategy, "version": "flags", "sleeve": "equity", "universe": args.universe,
+                "timeframe": "daily", "from": args.from_, "to": args.to, "holdout_start": args.holdout_start,
+                "fixed_params": json.loads(vals["params"]), "grid": grid, "folds": vals["folds"],
+                "train_ratio": vals["train_ratio"], "purge_bars": vals["purge_bars"], "min_bets": vals["min_bets"],
+                "bet_days": vals["bet_days"], "capital_source": "sleeve", "benchmark": vals["benchmark"] or None,
+                "slippage_bps": vals["slippage_bps"]})
+        except Exception as exc2:
+            raise SystemExit(f"{args.prereg}: {exc2}") from exc2
+        return spec, None
+    given = [flag for k, flag in _SPEC_FLAGS.items()
+             if getattr(args, k) is not None and not (k == "strategy" and args.strategy == spec.strategy)]
+    if args.capital is not None:
+        given.append("--capital")
     if given:
         raise SystemExit(f"{args.prereg}: {', '.join(given)} given, but the prereg's gate-spec decides "
                          f"{'it' if len(given) == 1 else 'them'}; change the prereg (a new prereg or a ledger row), not the command")
-    if spec.sleeve != "equity":
-        raise SystemExit(f"{args.prereg}: an fno gate-spec runs through the F&O gate (M27.6), not yet built")
-    args.strategy, args.universe = spec.strategy, spec.universe
-    args.from_, args.to, args.holdout_start = spec.from_.isoformat(), spec.to.isoformat(), spec.holdout_start.isoformat()
-    args.grid, args.params = json.dumps(spec.grid), json.dumps(spec.fixed_params)
-    args.benchmark, args.slippage_bps = spec.benchmark or "", spec.slippage_bps
-    args.folds, args.train_ratio, args.purge_bars = spec.folds, spec.train_ratio, spec.purge_bars
-    args.min_bets, args.bet_days = spec.min_bets, spec.bet_days
-    return digest
+    return spec, digest
 
 
 def cmd_strategy_test(args, settings: Settings) -> None:
     """§6.2 research run of a registered strategy; never reads the hold-out (QS-VAL-01/03/04, QS-SIG-05)."""
-    from concurrent.futures import ProcessPoolExecutor
+    from decimal import Decimal
     from pathlib import Path as _Path
 
-    from .research.ledger import ResearchLedger
-    from .research.strategy_gate import run_gate
-    from .research.stress import StressInputs, largest_gaps
-    from .services import backtest as bt
-    from .services import strategy_test as st
-    from .services.universes import load_point_in_time
+    from .services.gate_runner import GateJob, run_strategy_gate
 
     research = _Path(args.research_dir)
     if not (research / "prereg" / f"{args.prereg}.md").exists():
         raise SystemExit(f"no pre-registration {research / 'prereg' / (args.prereg + '.md')}: write and commit it first")
-    spec_hash = _apply_gate_spec(args, research)
-    start, end = date.fromisoformat(args.from_), date.fromisoformat(args.to)
-    holdout = date.fromisoformat(args.holdout_start)
-    if end >= holdout:
-        raise SystemExit(f"--to {end} reaches the locked hold-out (from {holdout}); research runs end before it")
-    grid = json.loads(args.grid)
-    if not isinstance(grid, dict) or not grid or not all(isinstance(v, list) and v for v in grid.values()):
-        raise SystemExit("--grid must be a JSON object of non-empty lists, e.g. '{\"n_names\": [8, 10, 12]}'")
-    universe = load_point_in_time(settings.data_dir, args.universe)
-    symbols = sorted(set(universe.members_over(start, end)))
-    config = bt.validate_request({
-        "strategy_id": args.strategy, "symbols": [{"symbol": s} for s in symbols], "timeframe": "daily",
-        "from": start.isoformat(), "to": end.isoformat(), "initial_capital": args.capital,
-        "slippage_bps": args.slippage_bps, "allow_overnight": True, "benchmark": args.benchmark or None,
-        "universe": {"name": args.universe}, "params": json.loads(args.params),
-    }, enforce_limits=False)
-    print(f"loading {len(symbols)} symbols…", file=sys.stderr)
-    runner = st.StrategyRunner(config, settings)
-    missing = sorted(set(symbols) - set(runner.data))
-    from contextlib import nullcontext
-
-    pool_cm = (ProcessPoolExecutor(max_workers=args.workers, initializer=st.pool_init, initargs=(config,))
-               if args.workers > 1 else nullcontext(None))
-    with pool_cm as pool:
-        def run_many(calls):
-            print(f"  {len(calls)} runs…", file=sys.stderr)
-            return list(pool.map(st.pool_run, calls)) if pool is not None else [runner.run(*c) for c in calls]
-
-        ledger = ResearchLedger(research / "ledger.md")
-        prior = ledger.trials(args.prereg)
-        sleeve_stop = args.sleeve_stop if args.sleeve_stop is not None else args.dd_limit * 1.5
-        stress = StressInputs(shock_run=lambda p, shock: runner.run(p, None, None, None, 1.0, shock),
-                              gaps=largest_gaps(runner.data), sleeve_stop_pct=sleeve_stop)
-        report = run_gate(runner.run, grid, runner.timeline, capital=runner.capital, folds=args.folds,
-                          train_ratio=args.train_ratio, purge_bars=args.purge_bars,
-                          prior_trials=prior + args.prior_trials, dd_limit_pct=args.dd_limit, min_bets=args.min_bets,
-                          bet_days=args.bet_days, run_many=run_many, stress=stress)
-
-    window = f"{start}..{end}"
-    base = {"strategy": args.strategy, "universe": args.universe, "from": str(start), "to": str(end),
-            "capital": args.capital, "benchmark": args.benchmark, "slippage_bps": args.slippage_bps,
-            "fixed_params": json.loads(args.params), **({"prereg_hash": spec_hash[:12]} if spec_hash else {})}
-    for g in report.grid_results:
-        ledger.record(args.prereg, {**base, "params": g["params"]}, args.what_changed or "grid point (full window)",
-                      window, f"Sharpe {g['sharpe']:.3f}, return {g['return_pct']:.1f} %, max DD {g['max_dd_pct']:.1f} %",
-                      "trial")
-    ledger.record(args.prereg, {**base, "params": report.selected},
-                  f"§6.2 gate: {args.folds}-fold walk-forward, selected = folds' mode", window,
-                  "; ".join(f"{k} {'pass' if c.passed else ('n/t' if c.passed is None else 'FAIL')}"
-                            for k, c in report.checks.items()), report.verdict.lower())
-    n = len({r["config"] for r in ledger.rows(args.prereg)})
-    path = research / "reports" / f"{args.prereg}-strategy-{args.strategy}-{n:03d}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    head = [f"# {args.prereg}: {args.strategy} — requirements §6.2", "",
-            (f"- Universe `{args.universe}` ({len(symbols)} members over the window, {len(missing)} without bars), "
-             f"{window}, capital ₹{args.capital}, benchmark {args.benchmark or 'none'}, slippage {args.slippage_bps} bps"),
-            f"- Hold-out from {holdout}: not read. Grid `{json.dumps(grid)}`; fixed params `{args.params}`",
-            (f"- Run from the prereg's gate-spec (hash `{spec_hash[:12]}`)" if spec_hash
-             else "- Run from command-line flags (prereg has no gate-spec)"),
-            f"- Walk-forward: rolling, {args.folds} folds, train ratio {args.train_ratio}, purge {args.purge_bars} bars",
-            (f"- Trials: {report.n_trials} = {len(report.grid_results)} grid points + "
-             f"{prior} earlier ledger trials of this prereg + {args.prior_trials} signal-stage trials"), ""]
-    path.write_text("\n".join(head) + report.to_markdown(), encoding="utf-8")
-    print(json.dumps({"verdict": report.verdict, "selected": report.selected, "trials": report.n_trials,
-                      "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4),
-                                     "passed": c.passed} for k, c in report.checks.items()},
-                      "missing_symbols": len(missing), "report": str(path)}, indent=2, default=str))
+    spec, digest = _gate_spec_from(args, research)
+    job = GateJob(prereg=args.prereg, spec=spec, research_dir=research, spec_hash=digest,
+                  capital=Decimal(args.capital) if args.capital is not None else None,
+                  dd_limit_pct=args.dd_limit, sleeve_stop_pct=args.sleeve_stop, prior_trials=args.prior_trials,
+                  workers=args.workers, what_changed=args.what_changed)
+    try:
+        out = run_strategy_gate(job, settings)
+    except ValueError as exc:
+        raise SystemExit(f"{args.prereg}: {exc}") from exc
+    print(json.dumps(out, indent=2, default=str))
 
 
 def cmd_signal_accept(args, settings: Settings) -> None:
@@ -1215,16 +1162,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--holdout-start", help="[spec] first locked date")
     p.add_argument("--grid", help='[spec] JSON: parameter -> list of values, e.g. \'{"n_names": [8, 10, 12]}\'')
     p.add_argument("--params", help="[spec] JSON: fixed parameters (not searched); default {}")
-    p.add_argument("--capital", default="300000")
+    p.add_argument("--capital", default=None,
+                   help="rupees (prose-only preregs only); default: the sleeve's capital in Settings")
     p.add_argument("--benchmark", help="[spec] default NIFTY")
     p.add_argument("--slippage-bps", type=float, help="[spec] default 5")
     p.add_argument("--folds", type=int, help="[spec] default 5")
     p.add_argument("--train-ratio", type=float, help="[spec] default 0.7")
     p.add_argument("--purge-bars", type=int, help="[spec] default 21")
     p.add_argument("--prior-trials", type=int, default=0, help="trials outside this prereg's ledger rows (e.g. signal stage)")
-    p.add_argument("--dd-limit", type=float, default=10.0, help="max drawdown %% of capital (⅔ of the sleeve stop)")
+    p.add_argument("--dd-limit", type=float, default=None,
+                   help="max drawdown %% of capital; default ⅔ of the sleeve stop in Settings")
     p.add_argument("--sleeve-stop", type=float, default=None,
-                   help="sleeve stop %% for the stress replay (QS-RISK-06); default 1.5 × --dd-limit")
+                   help="sleeve stop %% for the stress replay (QS-RISK-06); default the sleeve stop in Settings")
     p.add_argument("--min-bets", type=int, help="[spec] default 200")
     p.add_argument("--bet-days", type=int, help="[spec] trading days per position-period; default 21")
     p.add_argument("--workers", type=int, default=4)
