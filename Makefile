@@ -1,4 +1,4 @@
-.PHONY: help setup demo app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
+.PHONY: help setup demo app app-dev api api-dev ui ui-test e2e algod db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -23,6 +23,9 @@ help:
 	@echo "  make verify-all   verify + frontend lint + build (before merging)"
 	@echo "  make ui-test      Frontend unit tests"
 	@echo "  make e2e          Browser tests (starts its own fake-broker stack)"
+	@echo "CLI"
+	@echo "  make algod ARGS=\"option-spreads --underlying NIFTY BANKNIFTY\""
+	@echo "                   Run any algod command from any shell (bash, zsh, Nushell) - no venv activation needed"
 	@echo "Market data"
 	@echo "  make data-help    List the data commands (update, nse, dhan, releases, universe, check)"
 
@@ -67,6 +70,11 @@ ui-test:
 
 e2e:
 	cd frontend && pnpm run test:e2e
+
+# Any algod command through the venv, so it works from any shell (Nushell has no activate script for a stdlib venv).
+# ARGS is word-split by bash: quote multi-word values inside it, e.g. ARGS='index-close-check --index "Nifty Bank"'.
+algod:
+	@.venv/bin/algod $(or $(ARGS),--help)
 
 # --- Database --------------------------------------------------------------------------------------------------------
 
