@@ -1,0 +1,74 @@
+"""LIB-* endpoints (M29.4): the strategy library catalog and batches of §6.2 gate runs (docs/api/reference.md)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Header
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..services import gate_batch
+from ..services.library import library_catalog
+from .common import db, idempotent, research_dir, runner
+
+router = APIRouter(prefix="/api/v1")
+
+
+class BatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strategy_ids: list[str] = Field(..., min_length=1, max_length=50)
+
+
+@router.get("/library")
+def get_library() -> dict[str, Any]:
+    """LIB-01 — one row per strategy: plugin, prereg, trials, gate status and funnel stage."""
+    return {"items": library_catalog(db(), research_dir=research_dir())}
+
+
+@router.get("/library/estimate")
+def get_estimate(strategy_ids: str) -> dict[str, Any]:
+    """LIB-08 — before a batch: engine runs, full-window runs, estimated seconds and any data gap per planned run."""
+    from ..config import Settings
+
+    ids = [s.strip() for s in strategy_ids.split(",") if s.strip()]
+    return {"items": gate_batch.estimate_batch(db(), research_dir(), ids, Settings.load())}
+
+
+@router.get("/library/batches")
+def list_batches(limit: int = 20) -> dict[str, Any]:
+    """LIB-02 — the latest gate batches with their runs."""
+    return {"items": gate_batch.list_batches(db(), max(1, min(limit, 100)))}
+
+
+@router.post("/library/batches", status_code=202)
+def post_batch(body: BatchBody, idempotency_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """LIB-03 — queue a gate batch for the given strategies (202 + batch id + job id)."""
+    payload = body.model_dump()
+    return idempotent(idempotency_key, "library:batch", payload, lambda: gate_batch.start_batch(
+        db(), research_dir(), body.strategy_ids, runner(), requested_by="api"))
+
+
+@router.get("/library/batches/{batch_id}")
+def get_batch(batch_id: int) -> dict[str, Any]:
+    """LIB-04 — a batch, its Settings snapshot and its runs (summary)."""
+    return gate_batch.get_batch(db(), batch_id)
+
+
+@router.post("/library/batches/{batch_id}/cancel")
+def cancel_batch(batch_id: int) -> dict[str, Any]:
+    """LIB-05 — stop between grid points; finished runs stay."""
+    return gate_batch.cancel_batch(db(), batch_id, runner())
+
+
+@router.post("/library/batches/{batch_id}/resume", status_code=202)
+def resume_batch(batch_id: int, idempotency_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """LIB-06 — re-queue a cancelled or interrupted batch; runs that finished are skipped."""
+    return idempotent(idempotency_key, f"library:resume:{batch_id}", {},
+                      lambda: gate_batch.resume_batch(db(), research_dir(), batch_id, runner()))
+
+
+@router.get("/library/runs/{run_id}")
+def get_run(run_id: int) -> dict[str, Any]:
+    """LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity and the report markdown."""
+    return gate_batch.get_run(db(), run_id, research_dir())

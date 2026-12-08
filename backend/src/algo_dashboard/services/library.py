@@ -70,9 +70,9 @@ def _stage(row: dict[str, Any]) -> str:
     return "registered"
 
 
-def library_catalog(db, repo_root: Path | None = None) -> list[dict[str, Any]]:
+def library_catalog(db, repo_root: Path | None = None, research_dir: Path | None = None) -> list[dict[str, Any]]:
     root = Path(repo_root or REPO_ROOT)
-    research = root / "docs" / "research"
+    research = Path(research_dir) if research_dir is not None else root / "docs" / "research"
     plugins.discover()
     reg = Registry.load(research / "prereg" / "registry.json")
     ledger = ResearchLedger(research / "ledger.md")

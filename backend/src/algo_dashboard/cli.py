@@ -452,7 +452,64 @@ def cmd_strategy_test(args, settings: Settings) -> None:
         out = run_strategy_gate(job, settings)
     except ValueError as exc:
         raise SystemExit(f"{args.prereg}: {exc}") from exc
-    print(json.dumps(out, indent=2, default=str))
+    print(json.dumps({k: v for k, v in out.items() if k not in ("folds", "grid", "oos_equity")}, indent=2, default=str))
+
+
+def cmd_library(args, settings: Settings) -> None:
+    """M29.5: the strategy library and gate batches from the shell (the same rows the dashboard shows)."""
+    from pathlib import Path as _Path
+
+    from .db import Database
+    from .research.binding import Registry
+    from .services import gate_batch
+    from .services.library import library_catalog
+
+    research, db = _Path(args.research_dir), Database(settings.data_dir / "algo.db")
+    if args.library_cmd == "list":
+        print(f"{'strategy':<22} {'stage':<14} {'prereg':<16} {'gate':<8} trials")
+        for r in library_catalog(db, research_dir=research):
+            pre = (r.get("prereg") or {}).get("id") or "-"
+            gate = (r.get("gate") or {}).get("status") or "-"
+            print(f"{r['strategy_id']:<22} {r['stage']:<14} {pre:<16} {gate:<8} {r['trials']}")
+        return
+    if args.library_cmd == "show":
+        run = gate_batch.get_run(db, args.run_id, research)
+        print(f"run {run['id']} (batch {run['batch_id']}): {run['strategy_id']} {run['underlying'] or ''} "
+              f"[{run['status']}] {run['verdict'] or ''}".rstrip())
+        for name, c in (run["checks"] or {}).items():
+            print(f"  {name:<18} {c.get('value')!s:<12} {'pass' if c.get('passed') else 'FAIL' if c.get('passed') is False else 'n/t'}")
+        print(f"  report: {run['report_path'] or '-'}" + (f"\n  error: {run['error']}" if run["error"] else ""))
+        return
+    # run
+    if args.resume is not None:
+        if args.strategies or args.all_approved:
+            raise SystemExit("--resume takes no strategy ids")
+        bid = args.resume
+        gate_batch.get_batch(db, bid)
+        gate_batch.ensure_idle(db, except_id=bid)
+    else:
+        if bool(args.strategies) == bool(args.all_approved):
+            raise SystemExit("give strategy ids or --all-approved (not both)")
+        ids = args.strategies or sorted(Registry.load(research / "prereg" / "registry.json").bindings)
+        est = gate_batch.estimate_batch(db, research, ids, settings)
+        for e in est:
+            when = "no calibration yet" if e["est_seconds"] is None else f"~{e['est_seconds'] / 60:.0f} min"
+            print(f"  {e['strategy_id']:<18} {e['underlying'] or '-':<10} {e['engine_runs']:>4} engine runs "
+                  f"({e['full_window_runs']:.1f} full-window), {when}" + (f"; REFUSED: {e['data_gap']}" if e["data_gap"] else ""))
+        if args.estimate:
+            return
+        bid = gate_batch.create_batch(db, research, ids, requested_by="cli")
+    print(f"batch {bid}: running one gate at a time (Ctrl-C stops; resume with `algod library run --resume {bid}`)")
+    try:
+        out = gate_batch.run_batch(lambda msg, progress=None: print(f"  {msg}", file=sys.stderr), db=db,
+                                   research_dir=research, batch_id=bid, settings=settings, workers=args.workers)
+    except KeyboardInterrupt:
+        gate_batch.mark_interrupted(db, bid)
+        raise
+    b = gate_batch.get_batch(db, bid)
+    for r in b["runs"]:
+        print(f"  run {r['id']:<4} {r['strategy_id']:<18} {r['underlying'] or '-':<10} {r['status']:<9} {r['verdict'] or ''}")
+    print(f"batch {bid}: {out}")
 
 
 def cmd_signal_accept(args, settings: Settings) -> None:
@@ -1188,6 +1245,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--what-changed", default="", help="ledger note")
     p.add_argument("--research-dir", default="docs/research")
     p.set_defaults(func=cmd_strategy_test)
+
+    p = sub.add_parser("library", help="the strategy library and §6.2 gate batches (M29)")
+    lib = p.add_subparsers(dest="library_cmd", required=True)
+    q = lib.add_parser("list", help="every strategy plugin, its prereg, gate status and stage")
+    q.add_argument("--research-dir", default="docs/research")
+    q.set_defaults(func=cmd_library)
+    q = lib.add_parser("run", help="gate strategies as one batch, one run at a time, in the foreground")
+    q.add_argument("strategies", nargs="*", help="strategy ids (each needs an approved prereg in registry.json)")
+    q.add_argument("--all-approved", action="store_true", help="every strategy bound in registry.json")
+    q.add_argument("--resume", type=int, default=None, metavar="BATCH_ID", help="continue a cancelled/interrupted batch")
+    q.add_argument("--estimate", action="store_true", help="print the engine runs, time and data gaps per run; run nothing")
+    q.add_argument("--workers", type=int, default=None, help="processes per gate; default half the CPU cores")
+    q.add_argument("--research-dir", default="docs/research")
+    q.set_defaults(func=cmd_library)
+    q = lib.add_parser("show", help="one gate run: verdict, checks, report path")
+    q.add_argument("run_id", type=int)
+    q.add_argument("--research-dir", default="docs/research")
+    q.set_defaults(func=cmd_library)
 
     p = sub.add_parser("signal-accept", help="add a signal to the register from its passing research report")
     p.add_argument("report", help="report written by signal-test (docs/research/reports/...)")

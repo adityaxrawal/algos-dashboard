@@ -732,6 +732,47 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         CREATE INDEX IF NOT EXISTS ix_equity_leverage_isin ON equity_leverage(isin, snapshot_date);
         """,
     ),
+    (
+        27,
+        "gate_batches_and_runs",
+        # M29.1: a batch of §6.2 gate runs (one job) and one row per strategy x underlying it gates. The ledger and the
+        # report file stay the record of the research; these rows drive the job, the API and the library screen.
+        """
+        CREATE TABLE IF NOT EXISTS gate_batches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            requested_by TEXT NOT NULL,
+            strategy_ids TEXT NOT NULL,
+            settings_json TEXT NOT NULL,
+            settings_hash TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelling', 'cancelled')),
+            job_id TEXT,
+            finished_at TEXT,
+            error TEXT
+        );
+        CREATE TABLE IF NOT EXISTS gate_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            batch_id INTEGER NOT NULL REFERENCES gate_batches(id),
+            strategy_id TEXT NOT NULL,
+            prereg TEXT NOT NULL,
+            underlying TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'refused', 'failed', 'cancelled')),
+            verdict TEXT,
+            checks TEXT,
+            metrics TEXT,
+            prereg_hash TEXT,
+            plugin_version TEXT,
+            data_hash TEXT,
+            git_commit TEXT,
+            report_path TEXT,
+            started_at TEXT,
+            finished_at TEXT,
+            error TEXT,
+            UNIQUE (batch_id, strategy_id, underlying)
+        );
+        CREATE INDEX IF NOT EXISTS ix_gate_runs_strategy ON gate_runs(strategy_id, underlying, finished_at);
+        """,
+    ),
 ]
 
 
