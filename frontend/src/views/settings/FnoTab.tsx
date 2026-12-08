@@ -6,6 +6,7 @@ import { v1, type FnoSyncResult } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { DataTable } from "../../components/ui/DataTable";
 import { useTerminalStore } from "../../store/terminalStore";
+import { sampleRows } from "../../utils/fnoMarginSample";
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -46,7 +47,36 @@ function Margins() {
         </div>
         </fieldset>
         <div className="u-mt-8px"><button className="btn btn-amber" data-testid="m-save" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE</button></div>
+        <MarginSample sample={q.data?.fno_margin_sample} />
       </div>
+    </div>
+  );
+}
+
+/** M26.5: the latest `algod margin-sample` snapshot, read-only. It overrides the two margin fields above per underlying. */
+function MarginSample({ sample }: { sample: Parameters<typeof sampleRows>[0] }) {
+  const rows = sampleRows(sample);
+  return (
+    <div className="u-mt-8px" data-testid="fno-margin-sample">
+      {lbl(sample ? `DHAN MARGIN SAMPLE ${sample.date}${sample.in_session === false ? " (taken outside market hours)" : ""}` : "DHAN MARGIN SAMPLE")}
+      {!sample ? (
+        <div className="mono muted u-fs-micro">No Dhan sample yet: the two margin values above apply. Run <code>algod margin-sample</code> on a trading day.</div>
+      ) : (
+        <>
+          <div className="mono muted u-fs-micro">
+            For these underlyings the sample replaces the two margin values above in backtests, gates and paper deployments (a run's own values still win).
+            Intraday (MIS) entries use the MIS rate, everything else NRML.
+          </div>
+          <div className="table-wrap"><table className="term-table">
+            <thead><tr><th>UNDERLYING</th><th>FUT NRML</th><th>FUT MIS</th><th>SHORT OPT NRML</th><th>SHORT OPT MIS</th><th>MIS = NRML</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.underlying}><td>{r.underlying}</td><td>{r.futNrml}</td><td>{r.futMis}</td><td>{r.shortNrml}</td><td>{r.shortMis}</td><td>{r.misSame}</td></tr>
+              ))}
+            </tbody>
+          </table></div>
+        </>
+      )}
     </div>
   );
 }

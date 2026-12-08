@@ -84,6 +84,12 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   (cached for backtests). Re-run after each NSE lot or expiry change.
 - Option spread (QS-STR-08, needs a trading day, 09:30–15:15 IST): `algod option-spreads --samples 20 --interval 60`
   (~25 min, NIFTY + BANKNIFTY, ATM±5); set Settings → F&O "option spread (ticks)" from the report's median at ATM±2.
+- F&O margin rates (M26.5 / OPS-3, trading day, 09:30–15:15 IST): `make algod ARGS="margin-sample"` (≈ 110 read-only
+  margin-calculator calls + 2 option chains; < 1 min). It writes `data/reference/margins/fno/<date>.json` and prints, per
+  underlying, futures and naked-short rates for NRML and MIS ("MIS = NRML" or "MIS differs") and the hedged structures
+  (Dhan's basket margin vs the engine's strike-gap figure). From then on backtests, gates and paper deployments use the
+  latest sample for NIFTY/BANKNIFTY (a run's own margin values still win; Settings → F&O shows the sample). Re-run after
+  an NSE/SEBI margin change. Needs the cached F&O master (F3 → sync instruments).
 
 ## Going live (first time, and for every new strategy)
 

@@ -146,7 +146,7 @@ def build_config(spec: GateSpec, settings: Settings, capital: Decimal,
                                        "security_id": _signal_security_id(spec)}], "fno": spec.fno}
     config = bt.validate_request(body, enforce_limits=False)
     if config.get("fno") and fno_defaults:
-        config["fno"] = bt.resolve_fno(config["fno"], fno_defaults)
+        config["fno"] = bt.resolve_fno(config["fno"], fno_defaults, settings.data_dir)
     return config, symbols
 
 

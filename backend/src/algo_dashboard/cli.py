@@ -28,6 +28,8 @@ Commands:
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
+  margin-sample          F&O margin rates from Dhan's margin calculator (futures, naked + hedged shorts, NRML and MIS)
+                         -> data/reference/margins/fno/<date>.json; backtests, gates and paper use the latest
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -966,6 +968,42 @@ def cmd_fut_continuous(args, settings: Settings) -> None:
           f"{len(g['missing'])} missing sessions, longest gap {g['max_gap']}. Series: {path}; report: {saved}")
 
 
+def cmd_margin_sample(args, settings: Settings) -> None:
+    """M26.5 / OPS-3: read-only margin-calculator calls for each underlying; the dated snapshot overrides Settings' F&O
+    margins in backtests, gates and paper deployments (a run's own values still win)."""
+    from .clock import RealClock
+    from .data.calendar import NSECalendar
+    from .data.fno_margin_sample import run_margin_sample, summary_lines
+    from .data.instruments import INDEX_SEEDS, InstrumentMaster
+    from .execution.fno_live import prepare_master
+
+    now = RealClock().now_ist()
+    window = NSECalendar().session_window(now.date())
+    in_session = window is not None and window[0] <= now.time() <= window[1]
+    if not in_session:
+        msg = f"{now:%Y-%m-%d %H:%M} IST is outside market hours: margins would be priced off the last traded prices"
+        if not args.force:
+            sys.exit(msg + " (use --force to sample anyway)")
+        logger.warning(msg)
+    unknown = [u for u in args.underlying if u.upper() not in INDEX_SEEDS]
+    if unknown:
+        sys.exit(f"margin-sample covers index underlyings only ({', '.join(INDEX_SEEDS)}); not: {', '.join(unknown)}")
+    try:
+        master = prepare_master(InstrumentMaster(settings.data_dir / "instruments")._load("NSE_FNO"))
+    except FileNotFoundError:
+        sys.exit("No cached NSE_FNO instrument master - sync instruments (F3, or `algod instruments`) first")
+    try:
+        path, body = run_margin_sample(
+            _client(settings), master, settings.data_dir, now.date(), args.underlying,
+            index_ids={u: s.security_id for u, s in INDEX_SEEDS.items()}, sampled_at=now.isoformat(), in_session=in_session,
+            wings=args.wings, deltas=args.deltas)
+    except ValueError as exc:
+        sys.exit(f"margin-sample failed: {exc}")
+    for line in summary_lines(body):
+        print(line)
+    print(f"saved: {path}")
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1412,6 +1450,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None)
     p.add_argument("--roll-days", type=int, default=3, help="roll this many sessions before expiry, at the close")
     p.set_defaults(func=cmd_fut_continuous)
+
+    p = sub.add_parser("margin-sample", help="F&O margin rates from Dhan's margin calculator -> dated snapshot (trading day)")
+    p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
+    p.add_argument("--wings", nargs="+", type=int, default=[2, 3, 4, 6, 8], help="hedge wing widths in strike steps")
+    p.add_argument("--deltas", nargs="+", type=float, default=[0.15, 0.20, 0.25], help="|delta| of condor / put-spread shorts")
+    p.add_argument("--force", action="store_true", help="sample even outside market hours")
+    p.set_defaults(func=cmd_margin_sample)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])

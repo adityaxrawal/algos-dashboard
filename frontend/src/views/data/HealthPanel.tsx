@@ -60,6 +60,7 @@ function storeUnit(d: DatasetHealth): string {
 }
 
 function storeCountLabel(d: DatasetHealth): string {
+  if (d.days_left !== undefined) return `${fmtNum(d.rows ?? 0, 0)} holidays in ${(d.last_date ?? "").slice(0, 4)} · after that every weekday counts as a session`;
   if (d.last_diff !== undefined) {
     const rows = d.rows === null ? "" : `${fmtNum(d.rows, 0)} scrips`;
     const diff = d.last_diff ? `last change: ${fmtNum(d.last_diff.leverage, 0)} leverage, ${fmtNum(d.last_diff.surveillance, 0)} list rows` : "no earlier snapshot";

@@ -273,6 +273,10 @@ ALL_NSE_HOLIDAYS: dict[date, str] = {
     **NSE_HOLIDAYS_2026,
 }
 
+# Last day covered by an official NSE holiday circular. After it every weekday counts as a session (no guessing);
+# data health turns amber 30 days before and red after (M32.10). Raise it with the next year's circular.
+OFFICIAL_THROUGH = date(2026, 12, 31)
+
 # Special sessions (DR sessions, Budget weekend sessions, Muhurat Trading)
 DEFAULT_SPECIAL_SESSIONS: dict[date, tuple[time, time, str]] = {
     date(2021, 11, 4): (time(18, 15), time(19, 15), "Muhurat Trading 2021 (time unverified: before Dhan's 5-year minute history)"),
@@ -306,7 +310,9 @@ class NSECalendar:
         self,
         holidays: dict[date, str] | None = None,
         special_sessions: dict[date, tuple[time, time, str]] | None = None,
+        official_through: date | None = None,
     ) -> None:
+        self.official_through: date = official_through or OFFICIAL_THROUGH
         self.holidays: dict[date, str] = dict(ALL_NSE_HOLIDAYS)
         if holidays:
             self.holidays.update(holidays)
@@ -325,7 +331,8 @@ class NSECalendar:
         for k, v in (raw.get("special_sessions") or {}).items():
             o_str, c_str = v["open"], v["close"]
             special[date.fromisoformat(k)] = (time.fromisoformat(o_str), time.fromisoformat(c_str), str(v.get("label", "Special")))
-        return cls(holidays=holidays, special_sessions=special)
+        through = raw.get("official_through")
+        return cls(holidays=holidays, special_sessions=special, official_through=date.fromisoformat(through) if through else None)
 
     def session_info(self, d: date) -> SessionInfo:
         if d in self.special_sessions:

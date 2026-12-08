@@ -69,7 +69,22 @@ def calendar_slice(days: int = 120) -> dict[str, Any]:
 
 
 def get_settings(db) -> dict[str, Any]:
-    return {"settings": Settings.load().masked_summary(), "defaults": get_defaults(db), "calendar": calendar_slice()}
+    settings = Settings.load()
+    return {"settings": settings.masked_summary(), "defaults": get_defaults(db), "calendar": calendar_slice(),
+            "fno_margin_sample": fno_margin_sample_summary(settings.data_dir)}
+
+
+def fno_margin_sample_summary(data_dir: Any) -> dict[str, Any] | None:
+    """M26.5: the latest Dhan F&O margin sample, read-only (it overrides the F&O margin defaults per underlying)."""
+    from ..data.fno_margin_sample import latest_sample
+
+    s = latest_sample(data_dir)
+    if s is None:
+        return None
+    return {"date": s["date"], "sampled_at": s.get("sampled_at"), "in_session": s.get("in_session"),
+            "underlyings": {ul: {"rates": v.get("rates"), "mis_equals_nrml": v.get("mis_equals_nrml"), "spot": v.get("spot"),
+                                 "lot_size": v.get("lot_size"), "expiry": v.get("expiry")}
+                            for ul, v in (s.get("underlyings") or {}).items()}}
 
 
 def put_settings(db, body: dict[str, Any]) -> dict[str, Any]:
@@ -188,9 +203,10 @@ def sleeve_stop_pct(db, sleeve: str) -> float:
     return float(get_defaults(db)["capital"][f"{sleeve}_stop_pct"])
 
 
-def gate_settings_snapshot(db) -> tuple[dict[str, Any], str]:
+def gate_settings_snapshot(db, data_dir: Any = None) -> tuple[dict[str, Any], str]:
     """M29.3: everything a §6.2 gate run takes from Settings (capital split and stops, F&O margin/spread/exit rules,
-    the intraday leverage cap, slippage) plus the cost model rates, and its hash; stored with each batch."""
+    the intraday leverage cap, slippage) plus the cost model rates, and its hash; stored with each batch. M26.5: also
+    the latest Dhan F&O margin sample's date and rates (they override Settings' margins)."""
     import dataclasses
     import hashlib
     import json
@@ -199,6 +215,11 @@ def gate_settings_snapshot(db) -> tuple[dict[str, Any], str]:
 
     d = get_defaults(db)
     snap = {k: d[k] for k in ("capital", "fno", "margins", "default_slippage_bps")}
+    from ..data.fno_margin_sample import latest_sample
+
+    sample = latest_sample(data_dir if data_dir is not None else Settings.load().data_dir)
+    snap["fno_margin_sample"] = None if sample is None else {
+        "date": sample["date"], "rates": {ul: v.get("rates") for ul, v in (sample.get("underlyings") or {}).items()}}
     snap["cost_model"] = {k: (str(v) if not isinstance(v, (int, float, str, bool)) else v)
                           for k, v in dataclasses.asdict(CostModel()).items()}
     digest = hashlib.sha256(json.dumps(snap, sort_keys=True, default=str).encode()).hexdigest()[:16]

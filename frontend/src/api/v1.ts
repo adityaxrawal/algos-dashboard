@@ -323,6 +323,8 @@ export interface DatasetHealth {
   symbols?: number; behind?: number; newest_date?: string | null; first_date?: string | null;
   /** Margin sheet only: changes in the newest snapshot vs the one before (null = first snapshot / no report). */
   last_diff?: { leverage: number; surveillance: number } | null;
+  /** Holiday calendar only: days until the official NSE list ends (negative once past). */
+  days_left?: number;
 }
 export interface NightlyStep { name: string; rc: number; seconds: number }
 export interface NightlyCard {
@@ -577,6 +579,14 @@ interface SettingsResp {
     updated_at: string | null;
   };
   calendar: { timezone: string; upcoming_holidays: { date: string; name: string }[] };
+  /** M26.5: latest `algod margin-sample` snapshot; overrides the F&O margin defaults per underlying. */
+  fno_margin_sample: FnoMarginSample | null;
+}
+type ProductRates = { MARGIN: number; INTRADAY: number };
+export interface FnoMarginSample {
+  date: string; sampled_at: string | null; in_session: boolean | null;
+  underlyings: Record<string, { rates: { futures: ProductRates; short_option: ProductRates }; mis_equals_nrml: { futures: boolean; short_option: boolean };
+    spot: number; lot_size: number; expiry: string }>;
 }
 
 export interface CostModelResp {

@@ -1434,7 +1434,7 @@ class TradingLoop:
                         and inst.instrument_type.upper().startswith("OPT") and pos.avg_price > 0:
                     spot = self.prices.get(inst.underlying)
                     if spot and spot > 0:
-                        rates[sym] = self.chain.cfg.short_option_margin_pct * spot / pos.avg_price
+                        rates[sym] = self.chain.cfg.rates.short(inst.underlying, pos.product) * spot / pos.avg_price
         return rates
 
     def _option_margin(self, intent: OrderIntent, inst: Instrument, price: float, record: bool = True) -> tuple[float, str | None]:
@@ -1447,6 +1447,14 @@ class TradingLoop:
                     if record:
                         self._margin_override[intent.symbol] = float(lev)  # adds and the exit use the entry's rate
                     return float(lev), None
+            if self.chain is not None and inst.instrument_type.upper().startswith("FUT") \
+                    and (inst.underlying or "").upper() in self.chain.cfg.rates.futures:
+                prev = self.portfolio.positions.get(intent.symbol)
+                if prev is None or not prev.is_open:  # M26.5: the opening product's rate; adds and the exit reuse it
+                    rate = self.chain.cfg.rates.future(inst.underlying, intent.product)
+                    if record:
+                        self._margin_override[intent.symbol] = rate
+                    return rate, None
             return self._margin_override.get(intent.symbol, inst.margin_pct), None
         prev = self.portfolio.positions.get(intent.symbol)
         prev_qty = prev.quantity if prev is not None else 0
@@ -1460,7 +1468,7 @@ class TradingLoop:
         spot = self.prices.get(inst.underlying)
         if not spot or spot <= 0 or price <= 0:
             return inst.margin_pct, f"cannot size margin for a short {intent.symbol}: no live price for {inst.underlying or 'the underlying'}"
-        rate = self.chain.cfg.short_option_margin_pct * float(spot) / price
+        rate = self.chain.cfg.rates.short(inst.underlying, intent.product) * float(spot) / price
         if prev_qty == 0 and record:
             self._margin_override[intent.symbol] = rate
         return rate, None

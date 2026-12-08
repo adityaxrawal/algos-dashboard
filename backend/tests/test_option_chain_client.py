@@ -36,7 +36,9 @@ def test_expiries_and_chain_are_parsed_into_plain_data():
         chain = c.option_chain("13", "IDX_I", EXPIRY)
     assert chain["spot"] == 25812.4
     leg = chain["strikes"][25800.0]["CE"]
-    assert leg == {"security_id": "42528", "last_price": 140.2, "oi": 6234500.0, "iv": 13.7, "volume": 112345000.0, "bid": 140.1, "ask": 140.3}
+    assert leg == {"security_id": "42528", "last_price": 140.2, "oi": 6234500.0, "iv": 13.7, "volume": 112345000.0, "bid": 140.1, "ask": 140.3,
+                   "delta": 0.52}  # M26.5: greeks.delta picks condor / put-spread shorts in `algod margin-sample`
+    assert chain["strikes"][25800.0]["PE"]["delta"] is None  # no greeks sent -> None, not 0
     assert set(chain["strikes"][25800.0]) == {"CE", "PE"} and chain["strikes"][25900.0]["CE"]["iv"] is None  # missing numbers stay None
 
 

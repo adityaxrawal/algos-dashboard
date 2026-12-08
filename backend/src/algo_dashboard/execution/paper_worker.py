@@ -186,7 +186,7 @@ class PaperWorker:
         from ..services.app_settings import get_defaults
         from .fno_live import LiveChainManager, LiveFnoConfig
 
-        cfg = LiveFnoConfig.from_dict(self.d["fno"], get_defaults(self.db)["fno"])
+        cfg = LiveFnoConfig.from_dict(self.d["fno"], get_defaults(self.db)["fno"], data_dir=self._data_dir())
         return LiveChainManager(cfg, self._load_fno_master(), feed=feed)
 
     # ---- lifecycle ----------------------------------------------------------
