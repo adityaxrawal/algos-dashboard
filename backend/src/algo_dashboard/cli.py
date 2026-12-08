@@ -25,6 +25,7 @@ Commands:
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
   fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
+  fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -753,6 +754,47 @@ def cmd_fno_coverage(args, settings: Settings) -> None:
     print(f"report: {path}")
 
 
+def cmd_fut_continuous(args, settings: Settings) -> None:
+    """M25.5: stitch NSE's daily index-future rows into one near-month series; writes data/futures/ and a gap report."""
+    import pandas as pd
+
+    from .data.calendar import NSECalendar
+    from .data.continuous import (
+        build_continuous_futures,
+        continuous_gaps,
+        contracts_from_fo_bhavcopy,
+    )
+    from .data.fo_reference_check import load_index_fo
+
+    u = args.underlying.upper()
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    parts = []
+    for year in range(start.year, end.year + 1):  # a year at a time: the files are mostly option rows
+        f = load_index_fo(archive, max(start, date(year, 1, 1)), min(end, date(year, 12, 31)))
+        if not f.empty:
+            parts.append(f[(f["instrument"] == "FUTIDX") & (f["symbol"] == u)])
+    frame = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+    contracts = contracts_from_fo_bhavcopy(frame, u)
+    if not contracts:
+        sys.exit(f"No {u} index-future rows stored for {start}..{end}: run nse-fetch fo_bhavcopy_legacy / fo_bhavcopy first")
+    cal = NSECalendar()
+    res = build_continuous_futures(contracts, roll_days_before_expiry=args.roll_days, calendar=cal)
+    out = settings.data_dir / "futures"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{u}_near_continuous_1d.parquet"
+    res.bars.to_parquet(path)
+    first, last = res.bars.index.min().date(), res.bars.index.max().date()
+    report = {"underlying": u, "from": first.isoformat(), "to": last.isoformat(), "bars": len(res.bars),
+              "contracts": len(contracts), "roll_days_before_expiry": args.roll_days, "rolls": len(res.rolls),
+              "gaps": continuous_gaps(res.bars, first, last, cal), "file": str(path),
+              "roll_dates": [{"date": r.roll_date.isoformat(), "from": r.from_contract, "to": r.to_contract} for r in res.rolls]}
+    saved = _save_report(settings, f"fut-continuous-{u}", report)
+    g = report["gaps"]
+    print(f"{u} near-month future {first}..{last}: {len(res.bars):,} bars, {len(res.rolls)} rolls; "
+          f"{len(g['missing'])} missing sessions, longest gap {g['max_gap']}. Series: {path}; report: {saved}")
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1150,6 +1192,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=int, default=1)
     p.add_argument("--probes", default=None, help="probe JSON (default: strategies/_shared/coverage_probes.json)")
     p.set_defaults(func=cmd_fno_coverage)
+
+    p = sub.add_parser("fut-continuous", help="continuous near-month index future from NSE F&O bhavcopies + gap check")
+    p.add_argument("--underlying", default="NIFTY")
+    p.add_argument("--from", dest="from_", default="2011-01-01")
+    p.add_argument("--to", default=None)
+    p.add_argument("--roll-days", type=int, default=3, help="roll this many sessions before expiry, at the close")
+    p.set_defaults(func=cmd_fut_continuous)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])

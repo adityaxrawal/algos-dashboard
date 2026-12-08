@@ -161,7 +161,10 @@ data-nse:
 	  $(ALGOD) nse-fetch bhavcopy --from 2019-10-01 --to $(TODAY); \
 	  $(ALGOD) nse-fetch delivery_mto --from 2002-01-01 --to $(TODAY); \
 	  $(ALGOD) nse-fetch fo_ban --from 2008-01-01 --to $(TOMORROW); \
-	  $(ALGOD) nse-fetch bhavcopy_legacy --from 1995-01-01 --to 2024-07-05' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) nse-fetch bhavcopy_legacy --from 1995-01-01 --to 2024-07-05; \
+	  $(ALGOD) nse-fetch fo_bhavcopy_legacy --from 2011-01-01 --to 2024-07-05; \
+	  $(ALGOD) nse-fetch fo_bhavcopy --from 2024-07-08 --to $(TODAY); \
+	  $(ALGOD) fut-continuous --underlying NIFTY' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-dhan:
