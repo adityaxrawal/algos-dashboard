@@ -45,8 +45,10 @@ def _signal_security_id(spec: GateSpec) -> str:
     return ""
 
 
-def build_config(spec: GateSpec, settings: Settings, capital: Decimal) -> tuple[dict[str, Any], list[str]]:
-    """Validated backtest config for the spec, and the symbols whose bars the run loads from the store."""
+def build_config(spec: GateSpec, settings: Settings, capital: Decimal,
+                 fno_defaults: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """Validated backtest config for the spec, and the symbols whose bars the run loads from the store. F&O fields the
+    spec leaves unset (margins, expiry exits, spread ticks) take `fno_defaults` (Settings), as a dashboard run does."""
     from . import backtest as bt
     from .universes import load_point_in_time
 
@@ -62,7 +64,10 @@ def build_config(spec: GateSpec, settings: Settings, capital: Decimal) -> tuple[
         symbols = [sym]
         body = {**common, "symbols": [{"symbol": sym, "segment": "IDX_I", "instrument": "INDEX",
                                        "security_id": _signal_security_id(spec)}], "fno": spec.fno}
-    return bt.validate_request(body, enforce_limits=False), symbols
+    config = bt.validate_request(body, enforce_limits=False)
+    if config.get("fno") and fno_defaults:
+        config["fno"] = bt.resolve_fno(config["fno"], fno_defaults)
+    return config, symbols
 
 
 def _limits(job: GateJob, db: Database) -> tuple[Decimal, float, float]:
@@ -114,7 +119,7 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
     spec = job.spec
     db = Database(settings.data_dir / "algo.db")
     capital, dd_limit, sleeve_stop = _limits(job, db)
-    config, symbols = build_config(spec, settings, capital)
+    config, symbols = build_config(spec, settings, capital, fno_defaults=app_settings.get_defaults(db)["fno"])
     print(f"loading {len(symbols)} symbol(s){' + F&O contracts' if spec.sleeve == 'fno' else ''}…", file=sys.stderr)
     timeline_symbol = (spec.signal_symbol or "").upper() if spec.sleeve == "fno" else None
     try:

@@ -4,6 +4,7 @@ the signal index's 5-min bars as the timeline, capital from the Settings F&O sle
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,17 @@ def test_fno_config_comes_from_the_spec(toy):
     assert symbols == ["TESTIDX"] and cfg["fno"]["underlyings"][0]["symbol"] == "TESTIDX"
     assert cfg["symbols"][0]["segment"] == "IDX_I" and cfg["symbols"][0]["security_id"] == "13"
     assert cfg["initial_capital"] == "250000" and cfg["timeframe"] == "5m"
+
+
+def test_fno_margins_and_exit_rules_come_from_settings_when_the_spec_leaves_them_out(toy):
+    # L08 crashed: a gate config kept futures_margin_pct None (no Settings fill), and options gates lost the spread ticks
+    defaults = app_settings.get_defaults(toy["db"])["fno"]
+    cfg, _ = build_config(_spec(), toy["settings"], Decimal(250000), fno_defaults=defaults)
+    for k in ("short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks"):
+        assert cfg["fno"][k] == defaults[k], k
+    fno = {**SPEC["fno"], "option_spread_ticks": 4}
+    cfg, _ = build_config(_spec(fno=fno), toy["settings"], Decimal(250000), fno_defaults=defaults)
+    assert cfg["fno"]["option_spread_ticks"] == 4 and cfg["fno"]["futures_margin_pct"] == defaults["futures_margin_pct"]
 
 
 def test_fno_gate_runs_end_to_end_on_the_fake_cache(toy, tmp_path):
