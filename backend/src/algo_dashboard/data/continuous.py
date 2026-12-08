@@ -127,7 +127,9 @@ def contracts_from_fo_bhavcopy(frame: pd.DataFrame, underlying: str, instrument:
 
     if frame.empty:
         return []
-    rows = frame[(frame["symbol"] == underlying.upper()) & (frame["instrument"] == instrument)]
+    rows = frame[(frame["symbol"] == underlying.upper()) & (frame["instrument"] == instrument)].copy()
+    if "ttl_trading_vol" in rows:  # UDiFF rows: TtlTradgVol is the contract count (traded value / (vol x close) = lot)
+        rows["contracts"] = rows["contracts"].fillna(rows["ttl_trading_vol"])
     rows = rows[(rows["contracts"].fillna(0) > 0) & (rows["open"].fillna(0) > 0) & (rows["close"].fillna(0) > 0)]
     out = []
     for expiry, grp in rows.groupby("expiry"):

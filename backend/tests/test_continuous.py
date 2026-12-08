@@ -60,3 +60,14 @@ def test_gap_check_lists_missing_sessions():
     res = build_continuous_futures(contracts_from_fo_bhavcopy(_chain(drop_day=date(2019, 2, 12)), "NIFTY"))
     gaps = continuous_gaps(res.bars, date(2019, 1, 1), date(2019, 3, 22), CAL)
     assert gaps["missing"] == ["2019-02-12"] and gaps["max_gap"] == 1
+
+
+def test_udiff_rows_use_their_traded_volume_as_the_contract_count():
+    """UDiFF files (2024-07-08 on) leave `contracts` blank; TtlTradgVol is the contract count (value / (vol x close) = lot)."""
+    frame = _chain()
+    frame["ttl_trading_vol"] = frame["contracts"]
+    frame["contracts"] = float("nan")
+    contracts = contracts_from_fo_bhavcopy(frame, "NIFTY")
+    assert [c.expiry for c in contracts] == EXPIRIES
+    assert contracts[0].bars["volume"].iloc[0] == 1000.0
+    assert contracts[2].bars.index.min().date() == date(2019, 2, 1)

@@ -387,7 +387,8 @@ def parse_fo_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
 
 def parse_fo_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
     """UDiFF F&O bhavcopy (2024-07-08 on). Expiry is FininstrmActlXpryDt (NSE's actual expiry); lot size is
-    NewBrdLotQty. TtlTradgVol / TtlTrfVal are kept as published (their units are not interpreted here)."""
+    NewBrdLotQty. TtlTradgVol / TtlTrfVal are kept as published: checked on NIFTY futures 2024-25, TtlTradgVol is a contract count
+    and TtlTrfVal rupees (TtlTrfVal / (TtlTradgVol x close) = lot size)."""
     text = _text(_unzip_single(raw, "F&O bhavcopy"))
     reader = csv.DictReader(io.StringIO(text))
     fields = [f.strip() for f in reader.fieldnames or []]
