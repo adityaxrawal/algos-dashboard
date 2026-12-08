@@ -303,6 +303,8 @@ Branch `feat/m27-library-foundations`. No strategy logic here — only reusable 
 
 ### M28 — Strategy library: 10 plugins + 10 preregs
 
+**Status 2026-12-08: steps a–e done for all 10, step f drafted (awaiting your review), step g after approval.** Plugin ids: `idx-orb`, `idx-pdhl`, `idx-supertrend`, `idx-bb-rsi`, `idx-gap`, `opt-straddle`, `opt-weekly-credit`, `fut-trend`, `stk-orb`, `stk-vwap-rev`. Additions made on the way: `fno.futures_source` `bhavcopy` (L08: every contract from the NSE F&O bhavcopies), gate-spec `per_underlying` + `strategy-test --underlying` (Q3), L05 `min_stop_atr` (off unless the prereg sets it), coverage probes name their plugin. Review decisions R1–R8 are listed in `docs/research/prereg/README.md`. Golden tests use synthetic hand-checkable fixtures (step d said real data; R8).
+
 Branch `feat/m28-strategy-library`. Order: L07, L06 (option selling, highest prior evidence), L01–L05, L08, L09, L10.
 **Gate:** all 10 preregs are written first and approved by you in one review; no plugin is run on research data
 before its prereg is approved and committed (golden tests use short fixture windows only).

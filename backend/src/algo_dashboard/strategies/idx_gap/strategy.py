@@ -15,6 +15,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from ...backtest.indicators import atr
 from .._shared.index_signal_option import IndexSignalOption, Signal, contract_data
 from .._shared.option_params import IndexOptionParams
 from .._shared.session_levels import gap_pct, prev_day_levels
@@ -26,6 +27,7 @@ class IdxGapParams(IndexOptionParams):
     gap_min: float = Field(0.5, ge=0.1, le=3.0, description="Minimum |gap|, percent (grid 0.3/0.5/0.75)")
     mode: Literal["fade", "follow"] = Field("fade", description="Trade against the gap (fade) or with it (follow)")
     exit_time: Literal["11:00", "15:15"] = Field("15:15", description="Time exit (grid 11:00/15:15)")
+    min_stop_atr: float = Field(0.0, ge=0.0, le=3.0, description="Least stop distance in ATR(14) of 5-min bars; 0 = off (prereg decides)")
 
 
 class IdxGap(IndexSignalOption):
@@ -51,6 +53,10 @@ class IdxGap(IndexSignalOption):
         close, prev_close = float(bar["close"]), prev[2]
         up = (g > 0) == (self.p.mode == "follow")
         stop = float(bar["low"]) if up else float(bar["high"])
+        if self.p.min_stop_atr > 0:  # a tiny first bar would size the trade huge: keep the stop at least k x ATR away
+            a = float(atr(idx.iloc[-200:], 14).iloc[-1])
+            far = close - self.p.min_stop_atr * a if up else close + self.p.min_stop_atr * a
+            stop = min(stop, far) if up else max(stop, far)
         risk = abs(close - stop)
         if risk <= 0:
             return None

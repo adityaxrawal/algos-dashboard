@@ -7,4 +7,4 @@ from pydantic import BaseModel, Field
 
 class IndexOptionParams(BaseModel):
     moneyness: int = Field(1, ge=0, le=3, description="Strikes in the money from ATM (fixed at 1 in the library)")
-    risk_pct: float = Field(1.0, gt=0, le=2.0, description="Risk per trade, % of equity at entry (fixed at 1 %)")
+    risk_pct: float = Field(1.0, gt=0, le=5.0, description="Risk per trade, % of equity at entry (prereg decides: 1 % or the ₹9,000 per-position cap = 3.6 % of the F&O sleeve)")

@@ -91,3 +91,21 @@ def test_pdhl_takes_only_the_first_signal_of_the_day():
     day2 = bars[bars.index.date == date(2025, 3, 18)]
     t = trade_rows(run(IdxPdhl(), pd.concat([bars[bars.index.date == date(2025, 3, 17)], day2]), offsets=10))
     assert len(t) == 1
+
+
+def test_gap_min_stop_atr_widens_a_tiny_first_bar_stop_and_shrinks_the_size():
+    tiny = gap_bars((22200, 22201, 22199, 22200), [(22200, 22205, 22195, 22200)])  # +0.91 % gap, 2-point first bar
+    sig = {}
+
+    class Spy(IdxGap):
+        def entry_signal(self, ctx, underlying, idx, day):
+            s = super().entry_signal(ctx, underlying, idx, day)
+            if s is not None:
+                sig[self.p.min_stop_atr] = s
+            return s
+
+    off = run(Spy(), tiny, offsets=10)
+    on = trade_rows(run(Spy(min_stop_atr=1.0), tiny, offsets=10))
+    assert abs(sig[1.0].stop - 22200) > abs(sig[0.0].stop - 22200) == 1  # fade (short) stop: first bar high 22201
+    assert trade_rows(off) == [] and off.skipped_trades["rejected_margin"] == 1  # 2-point stop -> size beyond the cash
+    assert len(on) == 1
