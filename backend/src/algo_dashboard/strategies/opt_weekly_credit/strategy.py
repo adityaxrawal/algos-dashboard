@@ -26,6 +26,7 @@ from ...data.calendar import NSECalendar
 from ...data.fno_reference import parse_contract_symbol
 from ...paths import REPO_ROOT
 from ...types import ProductType, Segment
+from .._shared.clock import StepClock
 from .._shared.structures import (
     Leg,
     close_intents,
@@ -79,8 +80,7 @@ class OptWeeklyCredit(Strategy):
         self.cal = NSECalendar()
         self.event_dates: set[date] = _load_events(self.events_path) if self.p.skip_events else set()
         self.state: dict[str, dict[str, Any]] = {}
-        self._prev_now: pd.Timestamp | None = None
-        self._clock: pd.Timedelta | None = None
+        self.clock = StepClock()
 
     @staticmethod
     def contract_data(seed: int = 1):
@@ -89,20 +89,14 @@ class OptWeeklyCredit(Strategy):
         days = [d.date() for d in pd.bdate_range("2025-03-17", periods=6)]
         return index_with_chain(days, seed=seed, offsets=12)
 
-    def _tick(self, now: pd.Timestamp) -> None:
-        prev, self._prev_now = self._prev_now, now
-        if prev is not None and prev.date() == now.date() and now > prev:
-            gap = now - prev
-            self._clock = gap if self._clock is None else min(self._clock, gap)
-
     def _step(self) -> pd.Timedelta:
-        return self._clock or pd.Timedelta(minutes=1)
+        return self.clock.get()
 
     def sessions_before(self, day: date, expiry: date) -> int:
         return len(self.cal.trading_days_between(day, expiry)) - 1
 
     def on_bar(self, ctx) -> list:
-        self._tick(ctx.now)
+        self.clock.tick(ctx.now)
         out: list = []
         if ctx.contracts is None:
             return out
@@ -177,7 +171,7 @@ class OptWeeklyCredit(Strategy):
         why = None
         if st.get("closing"):
             why = st["closing"]
-        elif self.sessions_before(today, exp) <= 1 and ctx.now + self._step() >= _at(ctx.now, EXIT) or today >= exp:
+        elif today >= exp or (self.sessions_before(today, exp) <= 1 and ctx.now + self._step() >= _at(ctx.now, EXIT)):
             why = "15:15 on the session before expiry"
         else:
             prices = [last_price(ctx, leg.symbol) for leg in legs]

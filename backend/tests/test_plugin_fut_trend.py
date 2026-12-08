@@ -42,3 +42,11 @@ def test_reversal_is_one_order_in_the_same_contract():
     # the last two rows: the short closed and the long opened at the same fill (one 150-unit order)
     assert rows[-2]["exit_ts"] == rows[-1]["entry_ts"] and rows[-2]["side"] == "SELL" and rows[-1]["side"] == "BUY"
     assert rows[-2]["symbol"] == rows[-1]["symbol"]
+
+
+def test_after_a_stop_it_stays_flat_until_a_fresh_cross():
+    # rise, a dip that hits the 1 x ATR stop but stays above the EMA (no cross), then a new rise: no re-entry
+    closes = [22000.0] * 6 + [22100.0 + 100 * i for i in range(10)] + [22750.0, 23100.0, 23300.0, 23500.0, 23700.0]
+    rows = trade_rows(_run(closes, atr_mult=1.0))
+    assert len(rows) == 1 and rows[0]["side"] == "BUY"
+    assert rows[0]["exit_ts"] < "2025-01-27"  # stopped after the dip, not held to the end of data

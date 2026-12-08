@@ -47,8 +47,8 @@ def test_golden_trades():
 
 
 def test_a_move_that_keeps_going_is_stopped():
-    res = _run(CRASH)
-    assert res.trades["reason"].str.startswith("stop: z").tolist() == [True]
+    t = _run(CRASH).trades  # z: 10:45 -3.46 (entry), 10:50 -3.94 <= -(2 + 1.5) -> stop, out at the 10:55 open
+    assert t["reason"].tolist() == ["stop: z -3.94"] and str(t["exit_ts"].iloc[0]) == "2025-01-07 10:55:00+05:30"
 
 
 @pytest.mark.parametrize("start", [3, 90, 140])

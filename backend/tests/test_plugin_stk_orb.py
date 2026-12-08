@@ -59,3 +59,11 @@ def test_needs_fourteen_prior_sessions():
     insts = {"STKA": Instrument("1", "STKA", Segment.NSE_EQ, "EQUITY")}
     short = pd.concat([_day(d, []) for d in PRIOR[1:]] + [_day(DAY, A_TODAY, fill=A_FILL)])
     assert trade_rows(BacktestEngine(insts, ZERO, starting_capital=1_000_000).run(StkOrb(top_n=1), {"STKA": short})) == []
+
+
+def test_needs_fourteen_prior_opening_ranges_even_with_fourteen_daily_bars():
+    # the first prior session has no 09:15 bar: 14 daily bars (ATR ok) but only 13 opening ranges -> no candidate
+    insts = {"STKA": Instrument("1", "STKA", Segment.NSE_EQ, "EQUITY")}
+    first = _day(PRIOR[0], []).iloc[1:]
+    frame = pd.concat([first] + [_day(d, []) for d in PRIOR[1:]] + [_day(DAY, A_TODAY, fill=A_FILL)])
+    assert trade_rows(BacktestEngine(insts, ZERO, starting_capital=1_000_000).run(StkOrb(top_n=1), {"STKA": frame})) == []

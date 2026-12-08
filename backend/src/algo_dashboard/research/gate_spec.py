@@ -59,6 +59,16 @@ class GateSpec(BaseModel):
     per_underlying: dict[str, dict[str, Any]] | None = None
     underlying: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _default_signal(cls, raw: Any) -> Any:
+        """A single-underlying F&O spec's signal is that underlying unless it names another index."""
+        if isinstance(raw, dict) and raw.get("sleeve") == "fno" and not raw.get("signal_symbol"):
+            uls = (raw.get("fno") or {}).get("underlyings") or []
+            if len(uls) == 1 and isinstance(uls[0], dict) and uls[0].get("symbol"):
+                raw = {**raw, "signal_symbol": str(uls[0]["symbol"]).strip().upper()}
+        return raw
+
     @field_validator("grid")
     @classmethod
     def _grid(cls, v: dict[str, list[Any]]) -> dict[str, list[Any]]:
@@ -110,8 +120,6 @@ class GateSpec(BaseModel):
             uls = [u["symbol"] for u in self.fno.get("underlyings", [])]
             if len(uls) > 1 and self.signal_symbol:
                 raise _field("signal_symbol", "with several underlyings each run's signal is its own underlying; leave it out")
-            if len(uls) == 1 and not self.signal_symbol:
-                object.__setattr__(self, "signal_symbol", uls[0])
             for u, over in (self.per_underlying or {}).items():
                 if u.upper() not in uls:
                     raise _field("per_underlying", f"{u!r} is not one of the fno underlyings {', '.join(uls)}")

@@ -20,6 +20,7 @@ import pandas as pd
 from pydantic import BaseModel, Field
 
 from ...types import ProductType, Segment
+from .._shared.clock import StepClock
 from .._shared.session_levels import bar_length
 from .._shared.structures import (
     Leg,
@@ -61,8 +62,7 @@ class OptStraddle(Strategy):
     def __init__(self, **params: Any) -> None:
         self.p = OptStraddleParams(**params)
         self.state: dict[str, dict[str, Any]] = {}
-        self._prev_now: pd.Timestamp | None = None
-        self._clock: pd.Timedelta | None = None
+        self.clock = StepClock()
 
     @staticmethod
     def contract_data(seed: int = 1):
@@ -74,24 +74,16 @@ class OptStraddle(Strategy):
         return index_with_chain(days, seed=seed, offsets=12)
 
     def _step(self, ctx, symbol: str | None = None) -> pd.Timedelta:
-        """The run's clock step (finest bar), learnt from consecutive `ctx.now` within a day; else the contract's bars."""
-        if self._clock is not None:
-            return self._clock
+        """The run's clock step; before two bars of a day are seen, the contract's own bar length."""
         frame = ctx.history.get(symbol) if symbol else None
-        return (bar_length(frame) if frame is not None else None) or pd.Timedelta(minutes=1)
-
-    def _tick(self, now: pd.Timestamp) -> None:
-        prev, self._prev_now = self._prev_now, now
-        if prev is not None and prev.date() == now.date() and now > prev:
-            gap = now - prev
-            self._clock = gap if self._clock is None else min(self._clock, gap)
+        return self.clock.get(bar_length(frame) if frame is not None else None)
 
     def _sides(self, st) -> dict[str, list[Leg]]:
         return {side: [Leg(v["short"], -1), Leg(v["wing"], 1)] for side, v in st["sides"].items()}
 
     def on_bar(self, ctx) -> list:
         out: list = []
-        self._tick(ctx.now)
+        self.clock.tick(ctx.now)
         if ctx.contracts is None:
             return out
         for u in sorted(s for s, i in ctx.instruments.items() if i.segment == Segment.IDX_I):
