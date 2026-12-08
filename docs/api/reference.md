@@ -542,6 +542,26 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
 | EVT-03 | POST `/api/v1/data/events/parse` | Validate pasted CSV (`date,label` or `date,type,label,source`) and return the rows; writes nothing | `{csv}` → `{items[]}` | `INVALID_PARAMS` (400) | Sync |
 | FNO-08 | POST `/api/v1/fno/reference/sync-from-dhan` | cross-check lot sizes + expiry weekdays with the cached Dhan NSE_FNO master; writes **verified rows effective today only** (history stays unverified); returns `{as_of, lot_sizes:{confirmed,changed,added,unchanged,conflicts}, expiry_rules:{confirmed,changed,unchanged,insufficient}}` | — | `PRECONDITION_FAILED` (master not synced) | Sync |
 
+## Strategy library and gate batches (`LIB-*`, M29)
+
+The library joins every strategy plugin with its approved prereg (`docs/research/prereg/registry.json`), the research
+ledger and promotion state. A **gate batch** runs the §6.2 gate (`algod strategy-test`) for chosen strategies as one
+background job: one run per strategy and per F&O underlying of its gate-spec, one at a time, each on half the CPU cores.
+A prereg/underlying whose ledger already holds a §6.2 gate row is **refused** (one gate run per prereg). The batch stores
+the Settings it ran with (capital split and stops, F&O margins/spread/exit rules, leverage cap, slippage, cost model) and
+their hash; each run stores its verdict, checks, metrics, prereg hash, plugin version, data hash and git commit. The
+ledger and the report file remain the research record.
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| LIB-01 | GET `/api/v1/library` | the catalog | — → `{items:[{strategy_id, name, version, summary, params_schema, prereg, trials, gate:{status, latest}, promotion, stage}]}` (`stage`: draft → registered → gate failed / gate passed → promotable; hold-out spent; plugin missing) | — | Sync |
+| LIB-02 | GET `/api/v1/library/batches` | latest batches (`?limit`, ≤ 100) | — → `{items:[batch]}` | — | Sync |
+| LIB-03 | POST `/api/v1/library/batches` | queue a gate batch; header `Idempotency-Key` | `{strategy_ids:[…]}` → `202 {batch_id, job_id, status, settings, settings_hash, runs:[{id, strategy_id, prereg, underlying, status, verdict, …}]}` | `INVALID_PARAMS` (no key, unknown plugin, no approved prereg, bad gate-spec), `CONFLICT` (key reused with another body) | Async (job `gate_batch`) |
+| LIB-04 | GET `/api/v1/library/batches/{id}` | a batch and its runs (summary) | — → batch; run `status`: queued · running · done · refused · failed · cancelled | `NOT_FOUND` | Sync |
+| LIB-05 | POST `/api/v1/library/batches/{id}/cancel` | stop between grid points; finished runs stay | — → batch | `NOT_FOUND` | Sync |
+| LIB-06 | POST `/api/v1/library/batches/{id}/resume` | re-queue a cancelled or interrupted batch; finished runs are skipped; header `Idempotency-Key` | — → `202` batch | `NOT_FOUND`, `INVALID_PARAMS` (no key) | Async |
+| LIB-07 | GET `/api/v1/library/runs/{id}` | one gate run | — → `{…run, checks:{name:{value, passed}}, metrics:{selected, trials, missing_symbols, folds, grid, oos_equity:[[date, ₹]]}, report_markdown}` (`report_markdown` null when the file is missing or outside the research reports folder) | `NOT_FOUND` | Sync |
+
 ## Strategy scaffold and reports (`STR-10`, `RPT-*`)
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |

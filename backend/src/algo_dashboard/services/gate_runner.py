@@ -7,6 +7,7 @@ and record every grid point in the ledger plus a report. Generic: no strategy is
 from __future__ import annotations
 
 import json
+import math
 import sys
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -111,6 +112,32 @@ def _ledger_base(spec: GateSpec, capital: Decimal, spec_hash: str | None) -> dic
     return base
 
 
+def _jsonable(row: dict[str, Any]) -> dict[str, Any]:
+    out = {}
+    for k, v in row.items():
+        if hasattr(v, "isoformat"):
+            v = v.isoformat()
+        elif isinstance(v, float):
+            v = None if math.isnan(v) else round(v, 6)
+        out[k] = v
+    return out
+
+
+def equity_points(returns, capital: float, max_points: int = 500) -> list[list[Any]]:
+    """The stitched out-of-sample equity as [[date, rupees]] (one point per day, thinned to at most `max_points`)."""
+    import pandas as pd
+
+    if returns is None or len(returns) == 0:
+        return []
+    eq = capital * (1.0 + returns.astype(float)).cumprod()
+    daily = eq.groupby(pd.DatetimeIndex(eq.index).date).last()
+    step = max(1, -(-len(daily) // max_points))
+    picked = daily.iloc[::step]
+    if picked.index[-1] != daily.index[-1]:
+        picked = pd.concat([picked, daily.iloc[-1:]])
+    return [[d.isoformat(), round(float(v), 2)] for d, v in picked.items()]
+
+
 def data_hash(data: dict[str, Any]) -> str:
     """Fingerprint of the bars a gate ran on: per symbol its length, first and last stamp and last close."""
     import hashlib
@@ -189,8 +216,12 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
         scope = f"Universe `{spec.universe}` ({len(symbols)} members over the window, {len(missing)} without bars)"
     else:
         uls = ", ".join(u["symbol"] for u in spec.fno["underlyings"])
-        scope = (f"F&O sleeve: {uls} {spec.fno['expiry_kind']} options, ATM±{spec.fno['offsets']}, "
-                 f"{spec.fno['interval']}-min contracts; signal and timeline from {timeline_symbol} {spec.timeframe}")
+        parts = []
+        if spec.fno.get("options", True):
+            parts.append(f"{spec.fno['expiry_kind']} options, ATM±{spec.fno['offsets']}, {spec.fno['interval']}-min contracts")
+        if spec.fno.get("futures"):
+            parts.append(f"futures ({spec.fno.get('futures_source') or 'dhan'})")
+        scope = f"F&O sleeve: {uls} {' + '.join(parts)}; signal and timeline from {timeline_symbol} {spec.timeframe}"
     head = [f"# {job.prereg}: {spec.strategy} — requirements §6.2", "",
             (f"- {scope}, {window}, capital ₹{capital} ({'Settings ' + spec.sleeve + ' sleeve' if job.capital is None else 'given'}), "
              f"benchmark {spec.benchmark or 'none'}, slippage {spec.slippage_bps} bps"),
@@ -205,4 +236,6 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
     return {"verdict": report.verdict, "selected": report.selected, "trials": report.n_trials,
             "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4), "passed": c.passed}
                        for k, c in report.checks.items()},
-            "missing_symbols": len(missing), "report": str(path), "data_hash": data_hash(runner.data)}
+            "missing_symbols": len(missing), "report": str(path), "data_hash": data_hash(runner.data),
+            "folds": [_jsonable(f) for f in report.folds], "grid": [_jsonable(g) for g in report.grid_results],
+            "oos_equity": equity_points(report.oos_returns, float(capital))}

@@ -26,6 +26,7 @@ from ..research.ledger import ResearchLedger
 from . import app_settings
 
 RUNNABLE = ("queued", "running", "cancelled")  # what a (re)run of a batch picks up; done/refused/failed stay
+METRIC_KEYS = ("selected", "trials", "missing_symbols", "folds", "grid", "oos_equity")
 
 
 def _now() -> str:
@@ -163,7 +164,7 @@ def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int
             log(f"{label}: failed: {exc}")
             continue
         _update(db, r["id"], status="done", verdict=out.get("verdict"), checks=json.dumps(out.get("checks"), default=str),
-                metrics=json.dumps({k: out.get(k) for k in ("selected", "trials", "missing_symbols")}, default=str),
+                metrics=json.dumps({k: out.get(k) for k in METRIC_KEYS}, default=str),
                 prereg_hash=digest, plugin_version=getattr(plugin, "version", None), data_hash=out.get("data_hash"),
                 git_commit=commit, report_path=out.get("report"), finished_at=_now())
         log(f"{label}: {out.get('verdict')}")
@@ -171,3 +172,88 @@ def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int
         final = [r["status"] for r in conn.execute("SELECT status FROM gate_runs WHERE batch_id = ?", (batch_id,))]
     _set_batch(db, batch_id, status="done", finished_at=_now())
     return {k: final.count(k) for k in ("done", "failed", "refused")}
+
+
+# ---- the job around run_batch: start, cancel, resume, read (API and CLI) ---------------------------------------------
+
+def _row(conn, sql: str, args: tuple) -> dict[str, Any] | None:
+    r = conn.execute(sql, args).fetchone()
+    return dict(r) if r is not None else None
+
+
+def _not_found(what: str) -> AppError:
+    return AppError(f"{what} not found", error_code="NOT_FOUND", http_status=404)
+
+
+SUMMARY = ("id", "strategy_id", "prereg", "underlying", "status", "verdict", "started_at", "finished_at", "error", "report_path")
+
+
+def get_batch(db, batch_id: int) -> dict[str, Any]:
+    with db.connection() as conn:
+        b = _row(conn, "SELECT * FROM gate_batches WHERE id = ?", (batch_id,))
+        if b is None:
+            raise _not_found(f"gate batch {batch_id}")
+        runs = [{k: r[k] for k in SUMMARY} for r in conn.execute(
+            "SELECT * FROM gate_runs WHERE batch_id = ? ORDER BY id", (batch_id,))]
+    b["strategy_ids"] = json.loads(b["strategy_ids"])
+    b["settings"] = json.loads(b.pop("settings_json"))
+    return {**b, "batch_id": b["id"], "runs": runs}
+
+
+def list_batches(db, limit: int = 20) -> list[dict[str, Any]]:
+    with db.connection() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM gate_batches ORDER BY id DESC LIMIT ?", (limit,))]
+    return [get_batch(db, i) for i in ids]
+
+
+def get_run(db, run_id: int, research_dir: Path) -> dict[str, Any]:
+    with db.connection() as conn:
+        r = _row(conn, "SELECT * FROM gate_runs WHERE id = ?", (run_id,))
+    if r is None:
+        raise _not_found(f"gate run {run_id}")
+    for k in ("checks", "metrics"):
+        r[k] = json.loads(r[k]) if r[k] else None
+    r["report_markdown"] = _report_text(r["report_path"], research_dir)
+    return r
+
+
+def _report_text(path: str | None, research_dir: Path) -> str | None:
+    """The report file, only when it lies under the research reports folder (the path is data, not trusted)."""
+    if not path:
+        return None
+    base = (Path(research_dir) / "reports").resolve()
+    p = Path(path)
+    p = (p if p.is_absolute() else REPO_ROOT / p).resolve()
+    if not p.is_relative_to(base) or not p.is_file():
+        return None
+    return p.read_text(encoding="utf-8")
+
+
+def submit(db, research_dir: Path, batch_id: int, jobs_runner) -> dict[str, Any]:
+    """Queue the batch's job (a new batch, or a resume of a cancelled one) and record its job id."""
+    rec = jobs_runner.submit("gate_batch", lambda log: run_batch(log, db=db, research_dir=research_dir, batch_id=batch_id),
+                             dedupe_key=f"gate_batch:{batch_id}", params={"batch_id": batch_id})
+    _set_batch(db, batch_id, job_id=rec["job_id"])
+    return {**get_batch(db, batch_id), "job_id": rec["job_id"]}
+
+
+def start_batch(db, research_dir: Path, strategy_ids: list[str], jobs_runner, *, requested_by: str) -> dict[str, Any]:
+    return submit(db, research_dir, create_batch(db, research_dir, strategy_ids, requested_by=requested_by), jobs_runner)
+
+
+def resume_batch(db, research_dir: Path, batch_id: int, jobs_runner) -> dict[str, Any]:
+    b = get_batch(db, batch_id)
+    if b["status"] in ("queued", "running"):
+        return b
+    return submit(db, research_dir, batch_id, jobs_runner)
+
+
+def cancel_batch(db, batch_id: int, jobs_runner) -> dict[str, Any]:
+    """Ask the job to stop between grid points; a batch whose job is gone (restart) is marked cancelled at once."""
+    b = get_batch(db, batch_id)
+    if b["status"] not in ("queued", "running"):
+        return b
+    job = jobs_runner.request_cancel(b["job_id"]) if b["job_id"] else None
+    if job is None or job["status"] == "cancelled":
+        _set_batch(db, batch_id, status="cancelled", finished_at=_now())
+    return get_batch(db, batch_id)
