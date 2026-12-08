@@ -723,7 +723,13 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
                           "hours_at_4_5_per_s": round(len(todo) / 4.5 / 3600, 1),
                           "runs_needed": -(-len(todo) // args.max_requests) if todo else 0}, indent=2))
         return
-    res = run_backfill(_client(settings), ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
+    client = _client(settings)
+    if args.rate is not None:
+        try:
+            client.rate_limiter.throttle("data", args.rate)
+        except ValueError as exc:
+            sys.exit(str(exc))
+    res = run_backfill(client, ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
                        start=start, end=end, offsets=args.offsets, interval=args.interval, max_requests=args.max_requests,
                        retry_missing=args.retry_missing)
     if res.stopped in ("auth", "upstream"):
@@ -1181,6 +1187,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=int, default=1, help="bar minutes")
     p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared by every run that day")
     p.add_argument("--retry-missing", action="store_true", help="ask again for series Dhan answered empty before")
+    p.add_argument("--rate", type=float, default=None,
+                   help="data requests per second (default Dhan's 5 less 10%%); e.g. 2.5 while the dashboard runs in market hours")
     p.add_argument("--dry-run", action="store_true", help="count the requests still needed; fetch nothing")
     p.set_defaults(func=cmd_fno_backfill)
 

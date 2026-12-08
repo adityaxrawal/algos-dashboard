@@ -137,7 +137,7 @@ data-help:
 	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
 	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
 	@echo "make data-fno         NSE F&O bhavcopies; expiry rules, lot sizes, settlement vs NSE (M19) ~10 min"
-	@echo "make data-fno-backfill UL=NIFTY  1-min options, every session, ATM±10, CE+PE (M25)    ~5 h/run"
+	@echo "make data-fno-backfill UL=NIFTY  1-min options, every session, ATM±10, CE+PE (M25)    ~5 h/run; RATE=2.5 in market hours"
 	@echo "                      95,000 requests a day; one underlying a night; re-run to resume"
 	@echo "make data-everything  data-nse, data-dhan, data-releases one after another, then data-check"
 
@@ -220,7 +220,7 @@ UL ?= NIFTY
 data-fno-backfill:
 	@mkdir -p data/logs
 	$(ALGOD) fno-backfill --underlying $(UL) --dry-run
-	$(AWAKE) $(ALGOD) fno-backfill --underlying $(UL) 2>&1 | tee -a $(LOG)
+	$(AWAKE) $(ALGOD) fno-backfill --underlying $(UL) $(if $(RATE),--rate $(RATE)) 2>&1 | tee -a $(LOG)
 	@echo "log: $(LOG); per-run summaries: data/logs/fno-backfill-$(UL)-*.json"
 
 data-everything: data-nse data-dhan data-releases data-check

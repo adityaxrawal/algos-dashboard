@@ -171,10 +171,12 @@ def test_cli_runs_a_three_day_range_against_the_fake_dhan(tmp_path, monkeypatch,
 
     settings = Settings(dhan_client_id="1000000001", dhan_access_token="fake-jwt-token", data_dir=tmp_path)
     base = {"underlying": "nifty", "from_": "2024-12-04", "to": "2024-12-06", "offsets": 1, "interval": 1,
-            "max_requests": 1_000, "retry_missing": False}
+            "max_requests": 1_000, "retry_missing": False, "rate": None}
     cli.cmd_fno_backfill(argparse.Namespace(**base, dry_run=True), settings)
     est = json.loads(capsys.readouterr().out)
     assert est["requests"] == 18 and est["sessions"] == 3 and est["runs_needed"] == 1
+    with pytest.raises(SystemExit, match="rate must be"):  # never faster than Dhan's 5 req/s
+        cli.cmd_fno_backfill(argparse.Namespace(**{**base, "rate": 9.0}, dry_run=False), settings)
     with FakeDhanServer() as srv:
         monkeypatch.setattr(cli, "_client", lambda s: DhanClient("1000000001", "fake-jwt-token", base_url=srv.v2_url,
                                                                  rate_limiter=DhanRateLimiter(enabled=False)))

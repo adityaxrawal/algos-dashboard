@@ -62,6 +62,16 @@ class DhanRateLimiter:
             for cat, (rate, cap, dcap) in self.CATEGORY_LIMITS.items()
         }
 
+    def throttle(self, category: str, rate_per_sec: float) -> None:
+        """Run `category` at `rate_per_sec` (0 < rate <= Dhan's published rate) with a burst of 1: for a bulk job that
+        shares the account's limit with another running process (the dashboard during market hours)."""
+        published = self.CATEGORY_LIMITS[category][0]
+        if not 0 < rate_per_sec <= published:
+            raise ValueError(f"{category} rate must be in (0, {published:g}] req/s, got {rate_per_sec:g}")
+        with self._lock:
+            b = self._buckets[category]
+            b.rate_per_sec, b.capacity, b.tokens = rate_per_sec, 1.0, min(b.tokens, 1.0)
+
     def acquire(self, category: str = "data") -> None:
         if not self.enabled:
             return
