@@ -257,3 +257,11 @@ def cancel_batch(db, batch_id: int, jobs_runner) -> dict[str, Any]:
     if job is None or job["status"] == "cancelled":
         _set_batch(db, batch_id, status="cancelled", finished_at=_now())
     return get_batch(db, batch_id)
+
+
+def mark_interrupted(db, batch_id: int) -> None:
+    """A foreground run stopped by Ctrl-C: its running row and the batch become cancelled (resumable)."""
+    with db.transaction() as conn:
+        conn.execute("UPDATE gate_runs SET status = 'cancelled', finished_at = ? WHERE batch_id = ? AND status = 'running'",
+                     (_now(), batch_id))
+        conn.execute("UPDATE gate_batches SET status = 'cancelled', finished_at = ? WHERE id = ?", (_now(), batch_id))
