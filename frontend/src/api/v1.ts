@@ -321,6 +321,8 @@ export interface DatasetHealth {
   errors: number; error_sample: string; rows: number | null; status: HealthStatus;
   /** Dhan bar stores only: symbols stored, how many are behind the expected date, newest/first bar date. */
   symbols?: number; behind?: number; newest_date?: string | null; first_date?: string | null;
+  /** Margin sheet only: changes in the newest snapshot vs the one before (null = first snapshot / no report). */
+  last_diff?: { leverage: number; surveillance: number } | null;
 }
 export interface NightlyStep { name: string; rc: number; seconds: number }
 export interface NightlyCard {
@@ -570,6 +572,7 @@ interface SettingsResp {
     default_slippage_bps: number;
     session: { entry_start: string; entry_end: string; square_off: string };
     fno: { short_option_margin_pct: number; futures_margin_pct: number; expiry_exit_days: number; index_expiry_exit_days: number; option_spread_ticks: number };
+    margins: { sheet_id: string; equity_intraday_leverage_cap: number };
     updated_at: string | null;
   };
   calendar: { timezone: string; upcoming_holidays: { date: string; name: string }[] };

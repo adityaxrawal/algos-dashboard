@@ -1,0 +1,12 @@
+,,,,
+,,,,
+,,,,
+,Important Note:,,,
+,"All systems in Dhan (Web & App), Options Trader (App), TradingView (tv.dhan.co) and APIs (dhanhq.com) are all real-time.",,,
+,"Quickest way to check for Margin, Leverage and Risk controls is in the app or web. We update this sheet multiple times to reflect near live status.",,,
+,,,,
+Sr.,Symbol,Scrip Name,ISIN,ASM Stage
+1,A2ZINFRA,A2Z Infra Engineering Limited,INE619I01012,LTASM - I (13)
+2,AAATECH,AAA Technologies Limited,INE0D0U01013,LTASM - I (13)
+3,AAATECH,Aaa Technologies Limited,INE0D0U01013,LTASM - I (13)
+4,AAREYDRUGS,Aarey Drugs & Pharmaceuticals Limited,INE198H01019,LTASM - I (13)

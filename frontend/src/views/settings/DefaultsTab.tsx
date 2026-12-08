@@ -4,6 +4,7 @@ import { formatError } from "../../api/errors";
 import { v1 } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { useTerminalStore } from "../../store/terminalStore";
+import { MarginsPanel } from "./MarginsPanel";
 
 function EnvironmentPanel({ st }: { st: Record<string, unknown> }) {
   const dhanText = st.dhan_credentials_configured ? `configured (${String(st.dhan_client_id_masked)})` : "missing";
@@ -92,6 +93,7 @@ export function DefaultsTab() {
           sess={sess} setSess={setSess} savePending={save.isPending} onSave={() => save.mutate()}
         />
       </div>
+      <MarginsPanel />
       {st && <EnvironmentPanel st={st} />}
     </div>
   );

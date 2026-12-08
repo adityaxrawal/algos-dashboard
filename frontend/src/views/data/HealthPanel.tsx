@@ -60,6 +60,11 @@ function storeUnit(d: DatasetHealth): string {
 }
 
 function storeCountLabel(d: DatasetHealth): string {
+  if (d.last_diff !== undefined) {
+    const rows = d.rows === null ? "" : `${fmtNum(d.rows, 0)} scrips`;
+    const diff = d.last_diff ? `last change: ${fmtNum(d.last_diff.leverage, 0)} leverage, ${fmtNum(d.last_diff.surveillance, 0)} list rows` : "no earlier snapshot";
+    return [rows, diff].filter(Boolean).join(" · ");
+  }
   if (d.symbols !== undefined) {
     const behind = d.behind ? ` · ${fmtNum(d.behind, 0)} behind` : "";
     return `${fmtNum(d.symbols, 0)} symbols${behind}`;

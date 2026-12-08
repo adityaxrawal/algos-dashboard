@@ -26,6 +26,7 @@ Commands:
   fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
+  margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -736,6 +737,39 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
         sys.exit(2)
 
 
+def _margin_fetcher():
+    from .data.broker_margins import HttpFetcher
+
+    return HttpFetcher()
+
+
+def cmd_margins_import(args, settings: Settings) -> None:
+    """M26.1: import Dhan's public margin sheet (id from Settings > Margins unless --sheet-id) and print the diff."""
+    from .data.broker_margins import MarginSheetError, import_margin_sheet
+    from .db import Database
+    from .services.app_settings import get_defaults
+
+    db = Database(settings.data_dir / "algo.db")
+    sheet_id = args.sheet_id or get_defaults(db)["margins"]["sheet_id"]
+    try:
+        res = import_margin_sheet(_margin_fetcher(), sheet_id, settings.data_dir, db=db)
+    except MarginSheetError as exc:
+        sys.exit(f"margins-import failed: {exc}")
+    report = {"day": res.day, "previous": res.previous, "leverage_rows": res.leverage_rows,
+              "surveillance_rows": res.surveillance_rows, "path": res.path, "diff": res.diff}
+    saved = _save_report(settings, "margins-import", report)
+    print(res.summary())
+    for part in ("leverage", "surveillance"):
+        d = res.diff.get(part)
+        if d:
+            for kind in ("added", "removed", "changed"):
+                for item in d[kind][:20]:
+                    print(f"  {part} {kind}: {item}")
+                if len(d[kind]) > 20:
+                    print(f"  {part} {kind}: ... {len(d[kind]) - 20} more")
+    print(f"report: {saved}")
+
+
 def cmd_fno_coverage(args, settings: Settings) -> None:
     """M25.4: what the option cache can price, per session and per probe; read by the gate (M27.7)."""
     from .clock import RealClock
@@ -1191,6 +1225,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="data requests per second (default Dhan's 5 less 10%%); e.g. 2.5 while the dashboard runs in market hours")
     p.add_argument("--dry-run", action="store_true", help="count the requests still needed; fetch nothing")
     p.set_defaults(func=cmd_fno_backfill)
+
+    p = sub.add_parser("margins-import", help="Dhan's margin sheet: leverage + surveillance lists, dated snapshot + diff")
+    p.add_argument("--sheet-id", default=None, help="default: Settings > Margins > sheet_id")
+    p.set_defaults(func=cmd_margins_import)
 
     p = sub.add_parser("fno-coverage", help="option cache coverage per session and per grid-point probe")
     p.add_argument("--underlying", required=True)

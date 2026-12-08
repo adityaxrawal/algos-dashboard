@@ -1,0 +1,12 @@
+,,,,
+,,,,
+,,,,
+,Important Note:,,,
+,"All systems in Dhan (Web & App), Options Trader (App), TradingView (tv.dhan.co) and APIs (dhanhq.com) are all real-time.",,,
+,"Quickest way to check for Margin, Leverage and Risk controls is in the app or web. We update this sheet multiple times to reflect near live status.",,,
+,,,,
+Sr.,Symbol,Scrip Name,ISIN,ESM Stage
+1,ABMINTLLTD,ABM International Limited,INE251C01025,II
+2,AGASTYAEN,Agastya Energy and Infrastructure Limited,INE753W01010,II
+3,APSISAERO,Apsis Aerocom Limited,INE1OOJ01011,II
+4,BAFNAPH,Bafna Pharmaceuticals Limited,INE878I01022,II

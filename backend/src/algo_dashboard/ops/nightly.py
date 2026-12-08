@@ -62,6 +62,7 @@ def build_steps(algod: str, today: date, stocks: list[str]) -> list[Step]:
         Step("dhan stocks 5m", hist(stocks, eq, ["--timeframe", "5m"]), needs_stocks=True),
         Step("nse-prices", [algod, "nse-prices"]),
         Step("constituents-scan", [algod, "constituents-scan", "--from", month_ago, "--to", today.isoformat()]),
+        Step("margins-import", [algod, "margins-import"]),  # M26.6: Dhan's leverage + surveillance sheet
     ]
 
 

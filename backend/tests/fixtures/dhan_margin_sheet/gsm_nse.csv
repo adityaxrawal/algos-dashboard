@@ -1,0 +1,12 @@
+,,,,
+,,,,
+,,,,
+,Important Note:,,,
+,"All systems in Dhan (Web & App), Options Trader (App), TradingView (tv.dhan.co) and APIs (dhanhq.com) are all real-time.",,,
+,"Quickest way to check for Margin, Leverage and Risk controls is in the app or web. We update this sheet multiple times to reflect near live status.",,,
+,,,,
+Sr.,Symbol,Scrip Name,ISIN,GSM Stage
+1,AGSTRA,AGS Transact Technologies Limited,INE583L01014,IBC - Receipt & GSM 0 (62)
+2,ANKITMETAL,Ankit Metal & Power Limited,INE106I01010,IBC I & GSM 0 (58)
+3,AQYLON,Aqylon Nexus Limited,INE416A01051,LTASM I & GSM 0 (50)
+4,ASIANTNE,Asian Tea & Exports Limited,INE822B01017,GSM - 0 (99)

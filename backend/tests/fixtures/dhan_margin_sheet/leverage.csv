@@ -1,0 +1,19 @@
+,,,,,,,
+,,,,,,,
+,,,,,,,
+,Important Note:,,,,,,
+,"All systems in Dhan (Web & App), Options Trader (App), TradingView (tv.dhan.co) and APIs (dhanhq.com) are all real-time.",,,,,,
+,"Quickest way to check for Margin, Leverage and Risk controls is in the app or web. We update this sheet multiple times to reflect near live status.",,,,,,
+,,,,,,,
+S.No,Scrip Name,ISIN No,Intraday ,MTF,T+5,,
+1,ARE&M,INE885A01032,5 x,3.35x,-,1,"Market Orders, Limit Order and Trigger Orders"
+2,FACT,INE188A01015,5 x,2.86x,-,2,Iceberg Orders: Place large orders on Dhan and instantly slice them in 100 legs to get time priority for Execution
+3,GODREJCP,INE102D01028,5 x,4.52x,-,3,Basket Orders: Build a basket of scrips and execute them as once. Execute Option Strategies via Basket
+4,SCHAEFFLER,INE513A01022,5 x,3.33x,-,4,Webhook Orders: Automate your trading with TradingView without writing a single line of code
+5,ORICONENT,INE730A01022,1 x,1.67x,-,5,Forever Orders: Create orders and trigger them a your will (also know was GTT or Good Till Trigger)
+6,SBINIFTY50,INF200KA1FS1,5 x,5x,-,6,"Draft Orders: Save your orders for right opportinuties, execute at will."
+10,CONFIPET,INE552D01024,2 x,2x,-,,
+12,NGLFINE,INE887E01022,2 x,1.67x,-,,Special Features for Traders
+4494,KAYA,INE587G01015,-,-,1 x,,
+4497,DPSCLTD,INE360C01024,-,-,1 x,,
+9,FEDERALBNK,INE171A01029,5 x,4.55x,-,9,SIPs on Stocks & ETF: For long term investors on Dhan

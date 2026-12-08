@@ -151,13 +151,31 @@ def normalise_universe(raw: Any) -> dict[str, Any]:
 def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
     """The engine universe for a run, or None when neither a stored universe nor a liquidity rule is requested."""
     u = config.get("universe") or {}
-    if not (u.get("name") or u.get("min_adv_inr") or u.get("min_price")):
-        return None
-    from ..data.liquidity import LiquidUniverse
-    from .universes import load_point_in_time
+    inner = None
+    if u.get("name") or u.get("min_adv_inr") or u.get("min_price"):
+        from ..data.liquidity import LiquidUniverse
+        from .universes import load_point_in_time
 
-    base = load_point_in_time(data_dir, u["name"]) if u.get("name") else None
-    return LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
+        base = load_point_in_time(data_dir, u["name"]) if u.get("name") else None
+        inner = LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
+    snaps = _surveillance_snapshots(config, data_dir)
+    if not snaps:
+        return inner
+    from .margins import SurveillanceUniverse
+
+    return SurveillanceUniverse(inner, list(data), snaps)  # M26.4: listed stocks dropped from their snapshot's date
+
+
+def _surveillance_snapshots(config: dict[str, Any], data_dir) -> list:
+    """Surveillance-list snapshots dated within the run (none before the first margins-import)."""
+    from pathlib import Path
+
+    from .margins import surveillance_snapshots
+
+    db_path = Path(data_dir) / "algo.db"
+    if not config.get("to") or not db_path.exists():
+        return []
+    return surveillance_snapshots(Database(db_path), until=date.fromisoformat(str(config["to"])[:10]))
 
 
 def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> dict[str, Any]:
@@ -531,6 +549,33 @@ class RunInputs:
     settlement_closes: dict[str, dict[date, float]] = field(default_factory=dict)
 
 
+def resolve_intraday_margin(config: dict[str, Any], db: Database) -> str | None:
+    """M26.3: record in `config["intraday_margin"]` the intraday margin rate of every NSE equity symbol of the run
+    (latest margin-sheet snapshot, Settings cap) unless the config already carries them (a reproduction); return the
+    run warning that says which snapshot and cap were used. None when the run has no equity symbols."""
+    from .app_settings import get_defaults
+    from .margins import IntradayMargins, intraday_margin_rates
+
+    syms = [s["symbol"] for s in config.get("symbols") or [] if s.get("segment", "NSE_EQ") == "NSE_EQ"]
+    if not syms:
+        return None
+    rec = config.get("intraday_margin")
+    if rec is None:
+        cap = float(get_defaults(db)["margins"]["equity_intraday_leverage_cap"])
+        got = intraday_margin_rates(db, syms, cap)
+        config["intraday_margin"] = got.as_config()
+        return got.warning()
+    day = rec.get("snapshot_date")
+    return IntradayMargins(rates=rec.get("rates") or {}, snapshot_date=date.fromisoformat(day) if day else None,
+                           cap=float(rec.get("cap") or 1.0),
+                           missing=[s for s in syms if s not in (rec.get("rates") or {})]).warning()
+
+
+def _engine_margin_kwargs(config: dict[str, Any]) -> dict[str, Any]:
+    rec = config.get("intraday_margin") or {}
+    return {"intraday_margin": rec["rates"]} if rec.get("rates") else {}
+
+
 def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) -> RunInputs:
     """Equity bars + (optionally) on-demand F&O contracts, with the instruments and data warnings for a run."""
     from ..data.fno_data import FnoDataService
@@ -539,6 +584,9 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
     data = load_run_data(config, settings, db) if config["symbols"] else {}
     instruments = _instruments_for(config) if config["symbols"] else {}
     warnings: list[str] = []
+    lev_warning = resolve_intraday_margin(config, db)
+    if lev_warning:
+        warnings.append(lev_warning)
     settlement: dict[str, dict[date, float]] = {}
     fno = config.get("fno") or {}
     if fno:
@@ -669,6 +717,7 @@ def build_engine(config: dict[str, Any], instruments: dict[str, Instrument], cos
         fill_model=FillModel.from_dict(config.get("fill_model")),
         settlement_closes=settlement_closes,
         **_fno_engine_kwargs(config.get("fno") or {}),
+        **_engine_margin_kwargs(config),
     )
 
 

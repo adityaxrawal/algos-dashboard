@@ -61,6 +61,9 @@ class RiskManager:
     ban_symbols: set[str] = field(default_factory=set)
     # per-date F&O ban lookup (e.g. FnOBanList.load_for_date) — consulted for derivatives
     ban_loader: Callable[[date], set[str]] | None = None
+    # M26.4: day -> {symbol: "EXCH LIST stage"} of the exchange surveillance lists (services.margins.surveillance_on);
+    # a new entry in a listed stock (or a derivative on one) is refused with SURVEILLANCE_LIST; exits always pass
+    surveillance_loader: Callable[[date], dict[str, str]] | None = None
     circuit_breaker_tripped: bool = False
     # (intent, price, held_qty) -> reason|None; set by the worker for cross-deployment caps (execution/portfolio_guard.py)
     portfolio_check: Callable[[OrderIntent, float, int], str | None] | None = None
@@ -128,6 +131,15 @@ class RiskManager:
                         logger.debug("F&O ban list unavailable for %s", wall_dt.date(), exc_info=True)
                 if intent.symbol.upper() in banned or (underlying and underlying.upper() in banned):
                     return f"{intent.symbol} is in NSE F&O ban list"
+            if self.surveillance_loader is not None:
+                try:
+                    listed = self.surveillance_loader(wall_dt.date()) or {}
+                except Exception:
+                    logger.warning("surveillance lists unavailable for %s", wall_dt.date(), exc_info=True)
+                    listed = {}
+                for name in (intent.symbol, underlying):
+                    if name and name.upper() in listed:
+                        return f"SURVEILLANCE_LIST: {name.upper()} is on {listed[name.upper()]} - new entries refused"
             expiry = getattr(instrument, "expiry", None)
             if itype in ("FUTSTK", "OPTSTK") and expiry is not None:
                 days_to_exp = _trading_days_between(wall_dt.date(), expiry, calendar=calendar)
