@@ -205,3 +205,28 @@ def test_bhavcopy_futures_source_is_validated_and_loads_every_contract(fno_env, 
     out = bt.bhavcopy_futures(fno_env["settings"], fno_env["db"], "TESTIDX", "FUTIDX", date(2024, 12, 1), date(2025, 3, 31))
     assert sorted(out.frames) == ["TESTIDX-FUT-24APR2025", "TESTIDX-FUT-27MAR2025"]
     assert len(out.frames["TESTIDX-FUT-24APR2025"].index.unique()) == 2  # the next month trades beside the near month
+
+
+def test_m26_5_a_dhan_sample_overrides_settings_and_is_recorded_and_named(fno_env):
+    """M26.5: latest Dhan sample > Settings for the run's underlying; the config records the rates (reproducible),
+    the warning names the sample, and a resubmitted config keeps them."""
+    from datetime import date
+
+    from algo_dashboard.data.fno_margin_sample import write_sample
+
+    s = fno_env["settings"]
+    plain = bt.run_backtest(lambda *_: None, _body(run_id="bt-m1"))
+    m = bt.load_manifest(s.data_dir, plain["run_id"])
+    assert m["config"]["fno"]["margin_rates"]["source"] == {"TESTIDX": "settings"}
+    assert any("TESTIDX: Settings" in w and "algod margin-sample" in w for w in m["warnings"])
+    rates = {"futures": {"MARGIN": 0.11, "INTRADAY": 0.11}, "short_option": {"MARGIN": 0.9, "INTRADAY": 0.9}}
+    write_sample(s.data_dir, date(2026, 12, 10), {"underlyings": {"TESTIDX": {"rates": rates}}})
+    sampled = bt.run_backtest(lambda *_: None, _body(run_id="bt-m2"))
+    m2 = bt.load_manifest(s.data_dir, sampled["run_id"])
+    assert m2["config"]["fno"]["margin_rates"]["short_option"]["TESTIDX"]["MARGIN"] == 0.9
+    assert any("TESTIDX: Dhan sample 2026-12-10" in w for w in m2["warnings"])
+    assert sampled["config_hash"] != plain["config_hash"]
+    # 90 % of the index per short is more than the account: the same short that filled before is refused
+    assert m2["skipped_trades"].get("rejected_margin", 0) >= 1
+    again = bt.validate_request({**_body(), "fno": m2["config"]["fno"]})
+    assert again["fno"]["margin_rates"] == m2["config"]["fno"]["margin_rates"]

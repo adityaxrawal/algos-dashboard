@@ -64,7 +64,7 @@ def _parse_date(value: str, field: str) -> date:
 INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
 _FNO_KEYS = {"underlyings", "options", "futures", "expiry_kind", "expiry_code", "offsets", "types", "interval", "allow_shorts",
              "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks",
-             "futures_source"}
+             "futures_source", "margin_rates"}
 
 
 def _fno_bad(msg: str) -> AppError:
@@ -117,15 +117,39 @@ def normalise_fno(raw: Any) -> dict[str, Any]:
     fut_src = str(raw.get("futures_source") or "dhan")
     if fut_src not in ("dhan", "bhavcopy"):
         raise _fno_bad("futures_source must be dhan (Dhan's near-month daily) or bhavcopy (every NSE contract, 2011 on)")
-    return {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
-            "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
-            **margins, **exits, "option_spread_ticks": spread, "futures_source": fut_src}
+    out = {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
+           "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
+           **margins, **exits, "option_spread_ticks": spread, "futures_source": fut_src}
+    if raw.get("margin_rates") is not None:  # M26.5: rates recorded by an earlier run (a reproduction keeps them)
+        out["margin_rates"] = _normalise_margin_rates(raw["margin_rates"], [u["symbol"] for u in uls])
+    return out
 
 
-def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
-    """Fill the unset margin/exit fields from Settings so the run's config (and hash) records the EFFECTIVE values."""
+def _normalise_margin_rates(rec: Any, underlyings: list[str]) -> dict[str, Any]:
+    from ..data.fno_margin_sample import PRODUCTS
+
+    try:
+        out = {"source": {str(k).upper(): str(v) for k, v in dict(rec.get("source") or {}).items()},
+               "sample_date": rec.get("sample_date"),
+               **{kind: {str(ul).upper(): {p: float(v[p]) for p in PRODUCTS} for ul, v in dict(rec[kind]).items()}
+                  for kind in ("futures", "short_option")}}
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise _fno_bad("fno.margin_rates must hold futures and short_option rates per underlying for MARGIN and INTRADAY") from exc
+    rates = [r for kind in ("futures", "short_option") for v in out[kind].values() for r in v.values()]
+    if any(not 0 < r <= 1 for r in rates) or set(underlyings) - set(out["futures"]) or set(underlyings) - set(out["short_option"]):
+        raise _fno_bad("fno.margin_rates: every underlying needs rates, each a fraction in (0, 1]")
+    return out
+
+
+def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any], data_dir: Any = None) -> dict[str, Any]:
+    """Fill the unset margin/exit fields from Settings so the run's config (and hash) records the EFFECTIVE values.
+    With `data_dir`, first record per-underlying margin rates (M26.5: run value > latest Dhan sample > Settings)."""
     if not fno:
         return fno
+    if data_dir is not None:
+        from ..data.fno_margin_sample import resolve_margin_rates
+
+        fno = resolve_margin_rates(fno, defaults, data_dir)
     return {**fno, **{k: (defaults[k] if fno.get(k) is None else fno[k]) for k in defaults}}
 
 
@@ -599,11 +623,18 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
     settlement: dict[str, dict[date, float]] = {}
     fno = config.get("fno") or {}
     if fno:
+        from ..data.fno_margin_sample import FnoMarginRates, margin_rates_warning
+
+        rates = FnoMarginRates.from_fno(fno)
+        rate_warning = margin_rates_warning(fno)
+        if rate_warning:
+            warnings.append(rate_warning)
         ref = FnoReference(db)
         svc = FnoDataService(make_dhan_client(settings), settings.data_dir, ref, futures_margin=fno["futures_margin_pct"])
         start, end = date.fromisoformat(config["from"]), date.fromisoformat(config["to"])
         for u in fno["underlyings"]:
             idx = u["kind"] == "index"
+            svc.futures_margin = rates.future(u["symbol"], "MARGIN")  # sizing sees the NRML rate; fills use the product's
             parts = []
             if fno["options"]:
                 parts.append(svc.option_contracts(
@@ -704,7 +735,7 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
     if config["fno"]:
         from .app_settings import get_defaults
 
-        config["fno"] = resolve_fno(config["fno"], get_defaults(db)["fno"])  # the run records the EFFECTIVE margins
+        config["fno"] = resolve_fno(config["fno"], get_defaults(db)["fno"], settings.data_dir)  # the run records the EFFECTIVE margins
 
     log("Loading bars…", 10)
     store = BarStore(settings.data_dir)
@@ -764,11 +795,18 @@ def _fno_engine_kwargs(fno: dict[str, Any]) -> dict[str, Any]:
     return {
         "allow_short_options": bool(fno.get("allow_shorts", True)),
         "short_option_margin_pct": float(fno.get("short_option_margin_pct") or 0.15),
+        **({"fno_margin": _fno_margin_rates(fno)} if fno.get("margin_rates") else {}),
         "expiry_exit_days": int(fno.get("expiry_exit_days") if fno.get("expiry_exit_days") is not None else 1),
         "index_expiry_exit_days": int(fno.get("index_expiry_exit_days") or 0),
         # None only for an fno block recorded before M19 (no resolved value): keep that run's % slippage
         "option_spread_ticks": None if fno.get("option_spread_ticks") is None else float(fno["option_spread_ticks"]),
     }
+
+
+def _fno_margin_rates(fno: dict[str, Any]):
+    from ..data.fno_margin_sample import FnoMarginRates
+
+    return FnoMarginRates.from_fno(fno)
 
 
 def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=(), settlement_closes=None):

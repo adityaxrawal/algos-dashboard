@@ -237,7 +237,7 @@ Both steps require `Idempotency-Key`.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| SET-01 | GET `/api/v1/settings` | sanitized settings (secrets masked or absent) + defaults + calendar slice | — → `SettingsResponse` | — | Sync |
+| SET-01 | GET `/api/v1/settings` | sanitized settings (secrets masked or absent) + defaults + calendar slice + `fno_margin_sample` (latest Dhan F&O margin sample: date, per-underlying rates by product, or null; M26.5) | — → `SettingsResponse` | — | Sync |
 | SET-02 | PUT `/api/v1/settings` | update defaults (timezone display, capital, session defaults) | `SettingsRequest` → `SettingsResponse` | `INVALID_PARAMS` | Sync |
 | SET-03 | GET `/api/v1/settings/cost-model` | per-segment charge schedule | — → `CostModelResponse` | — | Sync |
 | SET-04 | PUT `/api/v1/settings/cost-model/{segment}` | update one segment's charges | `CostSegmentRequest` → `CostSegment` | `INVALID_PARAMS` | Sync |

@@ -360,7 +360,7 @@ def run_research(log, params: dict[str, Any]) -> dict[str, Any]:
     if config["fno"]:
         from .app_settings import get_defaults
 
-        config["fno"] = bt.resolve_fno(config["fno"], get_defaults(db)["fno"])
+        config["fno"] = bt.resolve_fno(config["fno"], get_defaults(db)["fno"], settings.data_dir)
     inputs = bt.load_run_inputs(config, settings, db)
     data = inputs.data
     timeline = sorted(set().union(*[set(df.index) for df in data.values()]))

@@ -17,12 +17,13 @@ import logging
 from dataclasses import dataclass, field, replace
 from datetime import date, time, timedelta
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
 
 from ..accounting import apply_fill_accounting, mark_to_market_equity
+from ..data.fno_margin_sample import FnoMarginRates
 from ..data.fno_reference import parse_contract_symbol
 from ..sizing import SizingConfig, compute_qty
 from ..types import (
@@ -223,12 +224,16 @@ class BacktestEngine:
         settlement_closes: dict[str, dict[date, float]] | None = None,
         option_spread_ticks: float | None = None,
         intraday_margin: dict[str, float] | None = None,
+        fno_margin: FnoMarginRates | None = None,
     ) -> None:
         # M26.3: symbol -> margin rate of an INTRADAY (MIS) equity entry = 1 / min(Dhan sheet leverage, Settings cap);
         # CNC and symbols not in the map stay at the instrument's margin_pct (1.0 = cash)
         self.intraday_margin = {k: float(v) for k, v in (intraday_margin or {}).items()}
         self.allow_short_options = allow_short_options
         self.short_option_margin_pct = float(short_option_margin_pct)
+        # M26.5: per-underlying rates by product (MIS for INTRADAY, NRML otherwise); without them every underlying uses
+        # `short_option_margin_pct` and futures keep their instrument's margin_pct
+        self.fno_margin = fno_margin or FnoMarginRates(default_short_option=self.short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
         self.index_expiry_exit_days = int(index_expiry_exit_days)
         # underlying -> {expiry date -> NSE official closing index value} (QS-DATA-07); index F&O settles against it
@@ -622,10 +627,12 @@ class BacktestEngine:
                 return self._margin_override[sym], False
             spot = self._spot_at(sym, ts)
             if spot and price > 0:
-                return self._short_option_unit_margin(sym, intent.quantity, spot) / price, prev_qty == 0
+                return self._short_option_unit_margin(sym, intent.quantity, spot, product=intent.product) / price, prev_qty == 0
             return inst.margin_pct, prev_qty == 0
         if prev_qty == 0 and not inst.is_deriv and intent.product == ProductType.INTRADAY and sym in self.intraday_margin:
             return self.intraday_margin[sym], False  # kept in _margin_override while the position is open
+        if prev_qty == 0 and inst.instrument_type.upper().startswith("FUT") and (inst.underlying or "").upper() in self.fno_margin.futures:
+            return self.fno_margin.future(inst.underlying, intent.product), False  # kept in _margin_override while open
         return self._margin_override.get(sym, inst.margin_pct), False
 
     def _hedge_for(self, sym: str, short_qty: int, skip_long: str | None = None, long_qty_change: int = 0) -> tuple[int, float]:
@@ -648,10 +655,11 @@ class BacktestEngine:
                 other_shorts += -qty
         return max(0, min(short_qty, longs - other_shorts)), width
 
-    def _short_option_unit_margin(self, sym: str, short_qty: int, spot: float, **book_change) -> float:
-        """Margin per unit of a short option: `short_option_margin_pct` x spot for the naked part; for the part covered by a
-        long option (entered FIRST) the spread's worst case, the strike gap, if that is smaller."""
-        naked = self.short_option_margin_pct * spot
+    def _short_option_unit_margin(self, sym: str, short_qty: int, spot: float, product: Any = "MARGIN", **book_change) -> float:
+        """Margin per unit of a short option: the underlying's naked rate for `product` (M26.5) x spot for the naked part;
+        for the part covered by a long option (entered FIRST) the spread's worst case, the strike gap, if that is smaller."""
+        info = parse_contract_symbol(sym) or {}
+        naked = self.fno_margin.short(str(info.get("underlying") or ""), product) * spot
         if short_qty <= 0:
             return naked
         covered, width = self._hedge_for(sym, short_qty, **book_change)
@@ -667,7 +675,8 @@ class BacktestEngine:
             spot = self._spot_at(other, ts)
             if not spot:
                 continue
-            rate = self._short_option_unit_margin(other, -p.quantity, spot, skip_long=long_sym, long_qty_change=qty_change) / p.avg_price
+            rate = self._short_option_unit_margin(other, -p.quantity, spot, product=p.product, skip_long=long_sym,
+                                                  long_qty_change=qty_change) / p.avg_price
             if rate > self._margin_override[other] + 1e-12:
                 out[other] = rate
         return out
@@ -1307,8 +1316,8 @@ class BacktestEngine:
                 self._note_short_option_entry(sym, inst, margin_rate)
                 if self._hedge_for(sym, qty)[0]:
                     self._bump_skip("hedged_short_option_entries", ts)
-            if prev_qty == 0 and not inst.is_deriv and margin_rate != inst.margin_pct:
-                self._margin_override[sym] = margin_rate  # intraday leverage: adds and the exit use the entry's rate
+            if prev_qty == 0 and not opens_short_option and margin_rate != inst.margin_pct:
+                self._margin_override[sym] = margin_rate  # intraday leverage / futures by product: adds and the exit use the entry's rate
             if prev_qty == 0:
                 self._hold_bars[sym] = 0
                 self._hold_last_date.pop(sym, None)

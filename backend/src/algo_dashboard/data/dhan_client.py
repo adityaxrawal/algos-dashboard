@@ -574,7 +574,7 @@ class DhanClient:
         return [str(d) for d in data] if isinstance(data, list) else []
 
     def option_chain(self, underlying_scrip: str, underlying_seg: str, expiry: str) -> dict[str, Any]:
-        """One expiry's chain as plain data: `{spot, strikes: {strike: {CE|PE: {security_id, last_price, oi, iv, volume, bid, ask}}}}`.
+        """One expiry's chain as plain data: `{spot, strikes: {strike: {CE|PE: {security_id, last_price, oi, iv, volume, bid, ask, delta}}}}`.
         Dhan allows ONE unique request per 3 s (the shared limiter's `optionchain` bucket enforces it)."""
         body = self._request("POST", "/optionchain",
                              {"UnderlyingScrip": int(underlying_scrip), "UnderlyingSeg": underlying_seg, "Expiry": expiry}, category="optionchain")
@@ -594,6 +594,7 @@ class DhanClient:
                     "security_id": str(int(leg["security_id"])), "last_price": _num(leg.get("last_price")), "oi": _num(leg.get("oi")),
                     "iv": _num(leg.get("implied_volatility")), "volume": _num(leg.get("volume")),
                     "bid": _num(leg.get("top_bid_price")), "ask": _num(leg.get("top_ask_price")),
+                    "delta": _num((leg.get("greeks") or {}).get("delta")),
                 }
             if row:
                 strikes[strike] = row

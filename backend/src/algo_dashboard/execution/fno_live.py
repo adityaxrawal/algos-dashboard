@@ -19,6 +19,7 @@ from typing import Any
 
 import pandas as pd
 
+from ..data.fno_margin_sample import FnoMarginRates, resolve_margin_rates
 from ..data.fno_reference import (
     format_future_symbol,
     format_option_symbol,
@@ -58,11 +59,15 @@ class LiveFnoConfig:
     futures_margin_pct: float = 0.12
     expiry_exit_days: int = 1
     index_expiry_exit_days: int = 0
+    # M26.5: per-underlying rates by product (deployment value > latest Dhan sample > Settings), as a backtest resolves them
+    rates: FnoMarginRates = field(default_factory=FnoMarginRates)
 
     @classmethod
-    def from_dict(cls, fno: dict[str, Any], defaults: dict[str, Any] | None = None) -> LiveFnoConfig:
-        """From a normalised `fno` block (services.backtest.normalise_fno); unset margins/exit days fall back to the F8 defaults."""
+    def from_dict(cls, fno: dict[str, Any], defaults: dict[str, Any] | None = None, data_dir: Any = None) -> LiveFnoConfig:
+        """From a normalised `fno` block (services.backtest.normalise_fno); unset margins/exit days fall back to the F8 defaults.
+        With `data_dir`, margin rates per underlying come from the latest Dhan sample where the block sets none (M26.5)."""
         d = defaults or {}
+        fno = resolve_margin_rates(fno, d, data_dir) if data_dir is not None else fno
 
         def pick(key: str, fallback: float) -> float:
             v = fno.get(key)
@@ -76,6 +81,8 @@ class LiveFnoConfig:
             allow_shorts=bool(fno.get("allow_shorts", True)),
             short_option_margin_pct=pick("short_option_margin_pct", 0.15), futures_margin_pct=pick("futures_margin_pct", 0.12),
             expiry_exit_days=int(pick("expiry_exit_days", 1)), index_expiry_exit_days=int(pick("index_expiry_exit_days", 0)),
+            rates=FnoMarginRates.from_fno({**fno, "short_option_margin_pct": pick("short_option_margin_pct", 0.15),
+                                           "futures_margin_pct": pick("futures_margin_pct", 0.12)}),
         )
 
 
@@ -203,7 +210,7 @@ class LiveChainManager:
                                 self._meta[sym] = _Meta(u, info["expiry"], float(info["strike"]), info["option_type"])
             if self.cfg.futures:
                 fut_expiries = select_expiries(rows[rows["instrument"].str.startswith("FUT")], "monthly", self.cfg.n_expiries, today)
-                for sym, inst in build_future_contracts(rows, u.symbol, fut_expiries, self.cfg.futures_margin_pct).items():
+                for sym, inst in build_future_contracts(rows, u.symbol, fut_expiries, self.cfg.rates.future(u.symbol, "MARGIN")).items():
                     if sym not in self.contracts:
                         new[sym] = inst
         self.contracts.update(new)

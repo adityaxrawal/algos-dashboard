@@ -579,6 +579,14 @@ interface SettingsResp {
     updated_at: string | null;
   };
   calendar: { timezone: string; upcoming_holidays: { date: string; name: string }[] };
+  /** M26.5: latest `algod margin-sample` snapshot; overrides the F&O margin defaults per underlying. */
+  fno_margin_sample: FnoMarginSample | null;
+}
+type ProductRates = { MARGIN: number; INTRADAY: number };
+export interface FnoMarginSample {
+  date: string; sampled_at: string | null; in_session: boolean | null;
+  underlyings: Record<string, { rates: { futures: ProductRates; short_option: ProductRates }; mis_equals_nrml: { futures: boolean; short_option: boolean };
+    spot: number; lot_size: number; expiry: string }>;
 }
 
 export interface CostModelResp {
