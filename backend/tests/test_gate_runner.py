@@ -98,6 +98,8 @@ def test_fno_gate_runs_end_to_end_on_the_fake_cache(toy, tmp_path):
                             toy["settings"])
     assert out["trials"] == 2 and out["verdict"] in ("FAIL", "NOT TESTABLE YET", "PASS")
     assert out["missing_symbols"] == 0
+    assert len(out["checks"]) == 11 and out["checks"]["data_coverage"]["passed"] is True  # no probe for the toy
+    assert out["checks"]["min_trades"]["passed"] is False  # a 4-week toy cannot make 80 trades
     rows = ResearchLedger(research / "ledger.md").rows("toy-fno")
     assert len(rows) == 3 and all('"signal_symbol": "TESTIDX"' in r["config"] for r in rows)
     report = Path(out["report"]).read_text(encoding="utf-8")
@@ -120,3 +122,26 @@ def test_a_missing_signal_index_is_a_clear_error(toy, tmp_path):
     spec = _spec(signal_symbol="OTHERIDX")
     with pytest.raises(ValueError, match="signal index OTHERIDX"):
         run_strategy_gate(GateJob(prereg="x", spec=spec, research_dir=tmp_path, workers=1), toy["settings"])
+
+
+def test_coverage_inputs_read_the_latest_report_per_underlying(tmp_path):
+    from algo_dashboard.services.gate_runner import coverage_inputs
+
+    probes = tmp_path / "probes.json"
+    probe = {"id": "toy w=4", "strategy": "toy-index-call", "grid_points": ["threshold=5.0"], "entry": {"time": "09:20"},
+             "exit": {"time": "15:15"}, "legs": [{"type": "CE", "offset": 0}]}
+    probes.write_text(json.dumps({"probes": [probe]}))
+    spec = _spec()
+    cov = coverage_inputs(spec, tmp_path, probes)
+    assert cov.reports == [] and cov.missing_reports == ["TESTIDX"]  # probes exist, report does not: not testable
+    (tmp_path / "reports").mkdir()
+    for day, pct in (("2026-12-01", 99.0), ("2026-12-08", 50.0)):
+        (tmp_path / "reports" / f"fno-coverage-TESTIDX-{day}.json").write_text(json.dumps(
+            {"underlying": "TESTIDX", "probes": [{**probe, "covered_pct": pct}]}))
+    cov = coverage_inputs(spec, tmp_path, probes)
+    assert cov.missing_reports == [] and cov.reports[0]["probes"][0]["covered_pct"] == 50.0  # the latest one
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"probes": [{**probe, "strategy": "someone-else"}]}))
+    (tmp_path / "reports" / "fno-coverage-TESTIDX-2026-12-08.json").unlink()
+    (tmp_path / "reports" / "fno-coverage-TESTIDX-2026-12-01.json").unlink()
+    assert coverage_inputs(spec, tmp_path, other).missing_reports == []  # no probe of this strategy: nothing missing

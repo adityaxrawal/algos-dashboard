@@ -72,6 +72,23 @@ def _limits(job: GateJob, db: Database) -> tuple[Decimal, float, float]:
     return capital, dd, stop
 
 
+def coverage_inputs(spec: GateSpec, data_dir: Path, probes_path: Path | None = None):
+    """CoverageInputs for an F&O spec: the latest `fno-coverage-<UL>-<date>.json` per underlying; an underlying lacks a
+    report only when the probe file has probes for this strategy (otherwise there is nothing to look up)."""
+    from ..data.fno_coverage import DEFAULT_PROBES, load_probes
+    from ..research.strategy_gate import CoverageInputs
+
+    probes = [p for p in load_probes(probes_path or DEFAULT_PROBES) if p.strategy == spec.strategy]
+    reports, missing = [], []
+    for u in (spec.fno or {}).get("underlyings", []):
+        found = sorted((Path(data_dir) / "reports").glob(f"fno-coverage-{u['symbol']}-*.json"))
+        if found:
+            reports.append(json.loads(found[-1].read_text(encoding="utf-8")))
+        elif probes:
+            missing.append(u["symbol"])
+    return CoverageInputs(strategy=spec.strategy, reports=reports, fixed=dict(spec.fixed_params), missing_reports=missing)
+
+
 def _ledger_base(spec: GateSpec, capital: Decimal, spec_hash: str | None) -> dict[str, Any]:
     # equity rows keep the M20 shape so an unchanged run hashes as before (the trial count depends on it)
     base: dict[str, Any] = {"strategy": spec.strategy, "universe": spec.universe, "from": str(spec.from_), "to": str(spec.to),
@@ -122,8 +139,10 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
         report = run_gate(runner.run, spec.grid, runner.timeline, capital=runner.capital, folds=spec.folds,
                           train_ratio=spec.train_ratio, purge_bars=spec.purge_bars,
                           prior_trials=prior + job.prior_trials, dd_limit_pct=dd_limit,
-                          min_bets=spec.min_bets if spec.min_bets is not None else int(spec.min_trades or 0),
-                          bet_days=spec.bet_days, run_many=run_many, stress=stress)
+                          min_bets=spec.min_bets if spec.min_bets is not None else 0,
+                          bet_days=spec.bet_days, run_many=run_many, stress=stress, sleeve=spec.sleeve,
+                          min_trades=spec.min_trades,
+                          coverage=coverage_inputs(spec, settings.data_dir) if spec.sleeve == "fno" else None)
 
     window = f"{spec.from_}..{spec.to}"
     base = _ledger_base(spec, capital, job.spec_hash)
@@ -133,8 +152,10 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
                       "trial")
     ledger.record(job.prereg, {**base, "params": report.selected},
                   f"§6.2 gate: {spec.folds}-fold walk-forward, selected = folds' mode", window,
-                  "; ".join(f"{k} {'pass' if c.passed else ('n/t' if c.passed is None else 'FAIL')}"
-                            for k, c in report.checks.items()), report.verdict.lower())
+                  "; ".join([f"{k} {'pass' if c.passed else ('n/t' if c.passed is None else 'FAIL')}"
+                             for k, c in report.checks.items()]
+                            + ([f"refused {len(report.refused)} grid point(s) for data coverage"] if report.refused else [])),
+                  report.verdict.lower())
     n = len({r["config"] for r in ledger.rows(job.prereg)})
     path = research / "reports" / f"{job.prereg}-strategy-{spec.strategy}-{n:03d}.md"
     path.parent.mkdir(parents=True, exist_ok=True)

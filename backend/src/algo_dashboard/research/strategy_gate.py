@@ -19,6 +19,17 @@ Checks, in the order of the ``quant-validation-gate`` skill:
 - **Stress replay** (QS-RISK-06, ``research/stress.py``) — named days, the data's largest gap opens and ±5/±10 % gap
   shocks must not breach the sleeve stop; not testable when no stress inputs are given or no named day is in the window.
 
+F&O sleeve (``sleeve="fno"``, M27.7) — "enough bets" is replaced by three checks (11 in all):
+
+- **Minimum trades** — the selected point's full-window trade count ≥ ``min_trades`` (80 in requirements §6.2).
+- **Post-regime** — the selected point is net positive from ``regime_start`` (2024-10-01, SEBI's new F&O rules: weekly
+  expiries cut to one index per exchange, bigger lots, upfront premium) to the end of the window; not testable when the
+  window ends before it.
+- **Data coverage** (pre-check, from the ``algod fno-coverage`` reports, M25.4) — a grid point whose legs the option
+  cache covers on < 95 % of its entries is refused: not run, not a trial, listed in the report. Probes are matched to
+  the strategy by its id and to grid points by value; not testable when the strategy has probes but an underlying has no
+  report yet.
+
 Sharpe = annualised, net of costs, in excess of the platform risk-free proxy (as everywhere else in research).
 """
 
@@ -29,6 +40,7 @@ import math
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -51,6 +63,8 @@ MAX_PBO = 0.2
 COST_STRESS = 2.0
 MAX_PLATEAU_CHANGE = 0.30
 MIN_POSITIVE_SUBPERIODS = 2
+MIN_COVERAGE_PCT = 95.0
+REGIME_START = date(2024, 10, 1)  # SEBI's F&O measures (circular of 2024-10-01) take effect from late 2024
 
 
 @dataclass
@@ -80,6 +94,7 @@ class GateReport:
     folds: list[dict[str, Any]]
     oos_returns: pd.Series = field(repr=False)
     stress: Any = None  # research.stress.StressReport when stress inputs were given
+    refused: list[dict[str, Any]] = field(default_factory=list)  # grid points the coverage pre-check did not run
 
     def to_markdown(self) -> str:
         def fmt(v):
@@ -104,12 +119,85 @@ class GateReport:
         for g in self.grid_results:
             out.append(f"| `{g['params']}` | {fmt(g['sharpe'])} | {fmt(g['return_pct'])} | {fmt(g['max_dd_pct'])} | "
                        f"{g['trades']} |")
+        if self.refused:
+            out += ["", "## Refused grid points (data coverage, not run, not trials)", "", "| params | reason |", "|---|---|"]
+            out += [f"| `{r['params']}` | {r['reason']} |" for r in self.refused]
         if self.stress is not None:
             out += ["", self.stress.to_markdown().rstrip("\n")]
         return "\n".join(out) + "\n"
 
 
 Runner = Callable[..., RunOutcome]
+
+
+@dataclass
+class CoverageInputs:
+    """The run's coverage reports (`algod fno-coverage`, one per underlying) and what the pre-check needs to read them."""
+
+    strategy: str
+    reports: list[dict[str, Any]]
+    fixed: dict[str, Any] = field(default_factory=dict)  # fixed params also name a probe's grid point
+    missing_reports: list[str] = field(default_factory=list)  # underlyings whose report does not exist yet
+    threshold_pct: float = MIN_COVERAGE_PCT
+
+
+def _same(a: Any, b: str) -> bool:
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return str(a).lower() == b.lower()
+
+
+def _matches(point: dict[str, Any], spelled: str) -> bool:
+    pairs = [x.split("=", 1) for x in spelled.split() if "=" in x]
+    return bool(pairs) and all(k in point and _same(point[k], v) for k, v in pairs)
+
+
+def coverage_precheck(combos: list[dict[str, Any]], cov: CoverageInputs | None) -> tuple[list[dict[str, Any]], Check | None]:
+    """(refused points with reasons, the data_coverage check). None check = no coverage inputs at all (equity runs)."""
+    if cov is None:
+        return [], None
+    probes = [(r.get("underlying", "?"), p) for r in cov.reports for p in r.get("probes", []) if p.get("strategy") == cov.strategy]
+    refused: list[dict[str, Any]] = []
+    worst: float | None = None
+    for point in combos:
+        full = {**cov.fixed, **point}
+        for ul, p in probes:
+            if not any(_matches(full, g) for g in p.get("grid_points", [])):
+                continue
+            pct = p.get("covered_pct")
+            worst = pct if pct is not None and (worst is None or pct < worst) else worst
+            if pct is None or pct < cov.threshold_pct:
+                why = "no entries measured" if pct is None else f"coverage {pct:.1f} % < {cov.threshold_pct:g} %"
+                refused.append({"params": point, "reason": f"{why} ({ul}, probe {p.get('id')})"})
+                break
+    thr = f"≥ {cov.threshold_pct:g} % per grid point"
+    if cov.missing_reports:
+        uls = ", ".join(cov.missing_reports)
+        return refused, Check("Data coverage of the grid's option legs (pre-check)", "—", thr, None,
+                              f"no coverage report for {uls}: run `algod fno-coverage --underlying {cov.missing_reports[0]}`")
+    if not probes:
+        return refused, Check("Data coverage of the grid's option legs (pre-check)", "—", thr, True,
+                              f"no coverage probe for {cov.strategy}: legs are priced only while inside the fetched window; "
+                              "a missing strike is a skipped trade (see the run's skip reasons)")
+    note = f"refused {len(refused)} of {len(combos)} grid points" if refused else f"all {len(combos)} grid points covered"
+    return refused, Check("Data coverage of the grid's option legs (pre-check)", worst if worst is not None else "—", thr,
+                          True, note)
+
+
+def _post_regime(o: RunOutcome, capital: float, start: date) -> tuple[float | None, str]:
+    eq = o.equity
+    if not len(eq):
+        return None, "no equity"
+    at = pd.Timestamp(start)
+    if eq.index.tz is not None:
+        at = at.tz_localize(eq.index.tz)
+    post = eq[eq.index >= at]
+    if post.empty:
+        return None, f"window ends before {start}"
+    pre = eq[eq.index < at]
+    base = float(pre.iloc[-1]) if len(pre) else capital
+    return float(post.iloc[-1]) / base - 1.0, f"{post.index[0].date()} → {post.index[-1].date()}"
 
 
 def _sharpe(r: pd.Series) -> float:
@@ -155,6 +243,10 @@ def run_gate(
     bet_days: int = 21,
     run_many: Callable[[list[tuple]], list[RunOutcome]] | None = None,
     stress: Any = None,
+    sleeve: str = "equity",
+    min_trades: int | None = None,
+    regime_start: date | None = None,
+    coverage: CoverageInputs | None = None,
 ) -> GateReport:
     """``run_many`` evaluates a batch of ``(params, start, end, trade_start, cost_mult)`` calls (e.g. in a process
     pool, in order); by default the calls go to ``run`` one by one. ``stress`` (``research.stress.StressInputs``) turns
@@ -164,6 +256,13 @@ def run_gate(
     names = list(grid)
     combos = [dict(zip(names, vals, strict=True)) for vals in itertools.product(*(grid[k] for k in names))]
     key = lambda p: tuple(p[k] for k in names)
+    n_points = len(combos)
+    refused, coverage_check = coverage_precheck(combos, coverage)
+    if refused:
+        gone = {key(r["params"]) for r in refused}
+        combos = [p for p in combos if key(p) not in gone]
+        if not combos:
+            raise ValueError(f"every grid point ({n_points}) is below {MIN_COVERAGE_PCT:g} % data coverage; nothing to run")
 
     # 1. every grid point on the full research window (the trials)
     full = batch([(p, None, None, None, 1.0) for p in combos])
@@ -215,7 +314,7 @@ def run_gate(
     stressed = run(selected, None, None, None, cost_mult=COST_STRESS)
     ret_2x = _total_return(stressed, capital)
     changes = [abs(by_key[key(nb)][1] - sel_sharpe) / abs(sel_sharpe) if sel_sharpe else math.inf
-               for nb in _neighbours(grid, selected)]
+               for nb in _neighbours(grid, selected) if key(nb) in by_key]  # refused neighbours were not run
     worst_change = max(changes) if changes else math.nan
     r = sel_out.returns
     parts = np.array_split(np.arange(len(r)), 3)
@@ -246,6 +345,19 @@ def run_gate(
         "stress_replay": Check("Stress replay (QS-RISK-06)", "—", "no sleeve-stop breach", None,
                                "no stress inputs given"),
     }
+    if sleeve == "fno":
+        del checks["bets"]
+        n_tr = len(sel_out.trades)
+        need = int(min_trades or 0)
+        checks["min_trades"] = Check("Trades (selected, full window)", n_tr, f"≥ {need}", n_tr >= need)
+        start = regime_start or REGIME_START
+        post_ret, span = _post_regime(sel_out, capital, start)
+        checks["post_regime"] = Check(f"Net return after the F&O regime change ({start})",
+                                      post_ret * 100 if post_ret is not None else "—", "> 0 %",
+                                      None if post_ret is None else post_ret > 0, span)
+        checks["data_coverage"] = coverage_check or Check("Data coverage of the grid's option legs (pre-check)", "—",
+                                                          f"≥ {MIN_COVERAGE_PCT:g} % per grid point", None,
+                                                          "no coverage inputs given")
     stress_report = None
     if stress is not None:
         from .stress import stress_replay
@@ -258,4 +370,5 @@ def run_gate(
     results = [c.passed for c in checks.values()]
     verdict = "FAIL" if any(p is False for p in results) else ("NOT TESTABLE YET" if None in results else "PASS")
     best_full = {"params": combos[best_i], "sharpe": sharpes[best_i]}
-    return GateReport(checks, verdict, n_trials, selected, best_full, grid_results, fold_rows, stitched, stress_report)
+    return GateReport(checks, verdict, n_trials, selected, best_full, grid_results, fold_rows, stitched, stress_report,
+                      refused)
