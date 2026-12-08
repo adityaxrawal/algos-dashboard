@@ -201,7 +201,7 @@ data-universe:
 data-check:
 	@mkdir -p data/reports
 	bash -c '\
-	  for ds in bhavcopy bhavcopy_legacy delivery_mto fo_ban participant_oi index_close; do \
+	  for ds in bhavcopy bhavcopy_legacy delivery_mto fo_ban participant_oi index_close fo_bhavcopy_legacy fo_bhavcopy; do \
 	    $(ALGOD) nse-report $$ds --from 1995-01-01 --to $(TODAY); done; \
 	  echo "== holidays derived from the NSE archive"; \
 	  $(ALGOD) nse-holidays --from 2001-01-01 --to $(TODAY); \
@@ -212,8 +212,9 @@ data-check:
 
 data-fno:
 	@mkdir -p data/reports data/logs
-	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY)' 2>&1 | tee -a $(LOG)
+	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-coverage --underlying NIFTY; 	  $(ALGOD) fno-coverage --underlying BANKNIFTY' 2>&1 | tee -a $(LOG)
 	@echo "reports: data/reports/fo-reference-check-$(TODAY).json (settled.nse_only / rules_only / settled_lots.mismatches must be empty)"
+	@echo "         data/reports/fno-coverage-<UL>-$(TODAY).json (series written >= 99 %; probes below 95 % listed)"
 
 UL ?= NIFTY
 data-fno-backfill:
