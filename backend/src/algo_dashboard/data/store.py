@@ -56,6 +56,9 @@ def _atomic_write_parquet(frame: pd.DataFrame, path: Path) -> None:
             tmp_path.unlink(missing_ok=True)
 
 
+atomic_write_parquet = _atomic_write_parquet  # for other caches (data/fno): a killed write never leaves a half file
+
+
 class BarStore:
     def __init__(self, root: str | Path = "data") -> None:
         self.root = Path(root)

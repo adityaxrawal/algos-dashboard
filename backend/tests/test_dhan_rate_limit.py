@@ -78,3 +78,52 @@ def test_throttle_slows_one_category_below_dhans_rate():
         lim.throttle("data", 0)
     with pytest.raises(ValueError):
         lim.throttle("data", 6.0)  # never above Dhan's published rate
+
+
+def test_throttle_holds_across_threads_sharing_one_limiter():
+    """bars-backfill --workers: several threads share one limiter; together they never beat the throttled rate."""
+    import itertools
+    import threading
+
+    lim = DhanRateLimiter()
+    lim.throttle("data", 5.0)  # burst of 1, then 5/s: 12 calls need at least 11 / 5 = 2.2 s
+    stamps: list[float] = []
+    stamps_lock = threading.Lock()
+
+    def worker():
+        for _ in range(3):
+            lim.acquire("data")
+            with stamps_lock:
+                stamps.append(time.monotonic())
+
+    t0 = time.monotonic()
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(stamps) == 12 and time.monotonic() - t0 >= 2.1
+    stamps.sort()
+    assert all(b - a >= 0.15 for a, b in itertools.pairwise(stamps))  # never two at once (5/s = 0.2 s apart, less jitter)
+
+
+def test_intraday_history_limit_is_measured_from_the_clients_ist_clock():
+    """Dhan serves 5 years of minute bars: the clamp must use the injected clock (IST), not the host's date.today()."""
+    from datetime import UTC, datetime
+
+    from algo_dashboard.clock import ReplayClock
+    from algo_dashboard.data.dhan_client import DhanClient
+
+    client = DhanClient("1", "t", clock=ReplayClock(datetime(2030, 1, 14, 20, 0, tzinfo=UTC)))  # 15 Jan 01:30 IST
+    sent = []
+
+    class Resp:
+        status_code, text = 200, "{}"
+
+        @staticmethod
+        def json():
+            return {"open": [], "high": [], "low": [], "close": [], "volume": [], "timestamp": []}
+
+    client.session.request = lambda method, url, json=None, timeout=None: (sent.append(json), Resp())[1]
+    client.intraday_minute("13", "IDX_I", "INDEX", "2000-01-01", "2025-02-01", interval=5)
+    assert sent[0]["fromDate"] == "2025-01-15 09:00:00"

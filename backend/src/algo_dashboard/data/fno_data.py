@@ -33,6 +33,7 @@ from .fno_reference import (
     parse_contract_symbol,
 )
 from .quality import ist_index_from_epoch
+from .store import atomic_write_parquet
 
 logger = logging.getLogger(__name__)
 FUTURES_MARGIN_DEFAULT = 0.12
@@ -133,7 +134,7 @@ class FnoDataService:
         )
         leg = (body.get("data") or {}).get("ce" if opt_type == "CE" else "pe")
         df = _leg_frame(leg) if isinstance(leg, dict) and leg.get("timestamp") else pd.DataFrame(columns=_COLS)
-        df.to_parquet(path)  # genuine empties are cached too; API errors raise before this line and are not
+        atomic_write_parquet(df, path)  # genuine empties are cached too; API errors raise before this line and are not
         return df
 
     def _in_session(self, df: pd.DataFrame | None, day: date) -> pd.DataFrame | None:

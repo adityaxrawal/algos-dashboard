@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -185,3 +186,93 @@ def test_cli_runs_a_three_day_range_against_the_fake_dhan(tmp_path, monkeypatch,
     assert len(list((tmp_path / "fno").glob("NIFTY_WEEK1_*_1m.parquet"))) == 18
     cli.cmd_fno_backfill(argparse.Namespace(**base, dry_run=True), settings)
     assert json.loads(capsys.readouterr().out)["requests"] == 0
+
+
+# ---- hardening (2026-12-09): rate limits, interrupted writes, the shared budget, one bulk fetch at a time ----------
+
+
+def _rate_limited() -> DhanAPIError:
+    """What DhanClient raises once its own short retries on a 429 (DH-904) are used up."""
+    inner = DhanAPIError("HTTP 429: DH-904", error_code="DHAN_RATE_LIMIT", http_status=429, retryable=True)
+    return DhanAPIError(f"request to /charts/rollingoption failed after retries: {inner}", error_code="DHAN_UNAVAILABLE",
+                        http_status=502, retryable=True, cause=inner)
+
+
+class RateLimitedRolling(FakeRolling):
+    """Answers the first `n` calls with a 429, then serves normally."""
+
+    def __init__(self, n: int) -> None:
+        super().__init__()
+        self.left = n
+
+    def rolling_option(self, *a, **k):
+        if self.left:
+            self.left -= 1
+            self.calls.append(("429",))
+            raise _rate_limited()
+        return super().rolling_option(*a, **k)
+
+
+def _sleeping(clock):
+    clock.slept = []
+    clock.sleep = lambda s: (clock.slept.append(s), clock.advance(timedelta(seconds=s)))
+    return clock
+
+
+def test_a_rate_limit_waits_and_asks_for_the_same_series_again_instead_of_counting_a_failure(env):
+    _, _, clock = env
+    _sleeping(clock)
+    res = _run(env, RateLimitedRolling(2))
+    assert clock.slept == [60, 120]
+    assert res.failed == 0 and res.written == 18 and res.stopped is None
+
+
+def test_a_rate_limit_that_outlasts_every_wait_stops_the_run_and_says_where_to_resume(env):
+    _, _, clock = env
+    _sleeping(clock)
+    res = _run(env, RateLimitedRolling(100))
+    assert res.stopped == "rate-limit" and res.resume_from == START and res.written == 0 and res.empty == 0
+    assert clock.slept == [60, 120, 240, 300, 300, 300]
+
+
+def test_an_interrupted_write_leaves_no_file_so_the_series_is_fetched_again(env, monkeypatch):
+    """A half-written parquet under the final name would count as fetched forever and crash the backtest reading it."""
+    data_dir, _, _ = env
+    real = pd.DataFrame.to_parquet
+
+    def dies_mid_write(self, path, *a, **k):
+        Path(path).write_bytes(b"PAR1 half a file")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", dies_mid_write)
+    with pytest.raises(OSError):
+        _run(env, FakeRolling())
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", real)
+    assert not list((data_dir / "fno").glob("NIFTY_*.parquet"))
+    again = FakeRolling()
+    assert _run(env, again).written == 18
+
+
+def test_the_daily_budget_adds_up_requests_from_two_runs_open_at_once(env):
+    """Two processes (fno-backfill and bars-backfill) each hold a RequestBudget: neither may overwrite the other's count."""
+    from algo_dashboard.data.fno_backfill import RequestBudget
+
+    data_dir, _, clock = env
+    a, b = RequestBudget(data_dir / "logs", clock), RequestBudget(data_dir / "logs", clock)
+    a.add(5)
+    b.add(3)
+    a.add(1)
+    assert RequestBudget(data_dir / "logs", clock).used() == 9
+
+
+def test_only_one_bulk_fetch_runs_at_a_time(env):
+    """Two bulk fetches at once would add up to more than Dhan's 5 requests a second and trip its 429 cooldown."""
+    from algo_dashboard.data.fno_backfill import BulkFetchBusy, bulk_fetch_lock
+
+    data_dir, _, _ = env
+    with bulk_fetch_lock(data_dir / "logs", "fno-backfill NIFTY"):
+        with pytest.raises(BulkFetchBusy, match="fno-backfill NIFTY"), bulk_fetch_lock(data_dir / "logs", "bars-backfill"):
+            pass
+        with pytest.raises(BulkFetchBusy):
+            _run(env, FakeRolling())
+    assert _run(env, FakeRolling()).written == 18  # released when the first one ends

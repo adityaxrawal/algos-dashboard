@@ -52,6 +52,23 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
 - NSE archives, after 22:00 IST on trading days (1 request/s; re-runs skip stored days):
   `algod nse-fetch bhavcopy fo_ban participant_oi index_close --from <last run>`; check with
   `algod nse-report <dataset> --from ...`. Back-fill from 2021-01-01 takes ~25 min per dataset.
+- Intraday bars of a point-in-time universe: `algod bars-backfill --universe nifty500-pit --timeframe 5m --dry-run`
+  (stocks and requests left), then the same without `--dry-run`. Resumable: a stock on disk to the last session is
+  skipped, a part-fetched one gets only its tail. A Dhan 429 pauses every worker 60 s, doubling to 5 min, and retries;
+  a stock that keeps failing is skipped and listed in `data/logs/bars-backfill-<tf>-<stamp>.json`; it stops on an
+  expired token, 5 failed stocks in a row, or the daily request cap it shares with `fno-backfill`. Defaults
+  `--workers 3 --rate 2.5`. Members Dhan no longer lists (delisted, renamed) are printed and left out.
+  `make data-bars-backfill` runs the dry run and then the fetch.
+- **One bulk Dhan fetch at a time (enforced since 2026-12-09).** `fno-backfill`, `bars-backfill` and `fetch-history`
+  take `data/logs/dhan-bulk-fetch.lock`; a second one exits at once naming the one running (each process limits only
+  its own rate, so two together exceed Dhan's 5 req/s and start its 429 cooldown). The OS releases the lock if the
+  process dies. The per-day request count in `data/logs/fno-backfill-budget.json` is shared and re-read on every add.
+- `fno-backfill` now waits out a Dhan 429 the same way (60 s doubling to 5 min, ~22 min in all) and asks for the same
+  series again; if the 429s outlast that it stops (`rate-limit`, exit 2) and prints where to resume. Option files are
+  written atomically, so a run killed mid-write never leaves a half file that would count as fetched.
+- `fetch-history` with many symbols skips a symbol that errors, carries on, and exits non-zero at the end listing the
+  failed ones (re-run to retry them); an expired token stops it at once. `make data-*` targets run every step even if
+  one fails and then exit non-zero (pipefail now works on macOS's Make 3.81, which ignored `.SHELLFLAGS`).
 - India VIX: `algod fetch-history --symbols INDIAVIX --security-id 21 --segment IDX_I --instrument INDEX --from 2010-01-04`.
 - Constituents: `algod constituents-snapshot nifty500` after each index rebalance (and monthly), then
   `algod constituents-extract`, `algod constituents-apply nifty500` and

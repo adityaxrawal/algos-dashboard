@@ -24,6 +24,7 @@ Commands:
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
   fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
+  bars-backfill          Bulk-fetch intraday bars of a point-in-time universe into data/<tf>; resumable, rides out rate limits
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
@@ -95,56 +96,73 @@ def _symbol_specs(args) -> list[tuple[str, str]]:
 
 
 def cmd_fetch_history(args, settings: Settings) -> None:
+    """Daily or intraday bars for each symbol. One failing symbol is logged and skipped (the rest carry on) and the
+    command exits non-zero at the end; an auth error stops at once. Holds the bulk-fetch lock."""
+    from .clock import RealClock
+    from .data.dhan_client import DhanAPIError, DhanAuthError
+    from .data.fno_backfill import BulkFetchBusy, bulk_fetch_lock
+
+    tf = getattr(args, "timeframe", "daily") or "daily"
+    if tf != "daily" and not (tf.endswith("m") and tf[:-1].isdigit()):
+        sys.exit(f"invalid timeframe {tf!r}; expected 'daily' or '1m'|'5m'|'15m'|'25m'|'60m'")
+    specs = _symbol_specs(args)
     client = _client(settings)
     store = BarStore(settings.data_dir)
-    to = args.to or date.today().isoformat()
-    from_ = args.from_
-    tf = getattr(args, "timeframe", "daily") or "daily"
-    oi = bool(getattr(args, "oi", False))
-    for symbol, security_id in _symbol_specs(args):
-        if tf == "daily":
-            def daily(start: str, security_id: str = security_id):
-                return client.historical_daily(security_id=security_id, exchange_segment=args.segment,
-                                               instrument=args.instrument, from_date=start, to_date=to, oi=oi)
+    to = args.to or RealClock().today_ist().isoformat()
+    failed: list[str] = []
+    try:
+        with bulk_fetch_lock(settings.data_dir / "logs", f"fetch-history {tf}"):
+            for symbol, security_id in specs:
+                try:
+                    _fetch_one_history(client, store, args, symbol, security_id, tf, to)
+                except DhanAuthError as exc:
+                    sys.exit(f"fetch-history: Dhan rejected the token ({exc}); renew it, then run the same command again")
+                except DhanAPIError as exc:
+                    logger.error("fetch-history %s (%s) failed: %s", symbol, tf, exc)
+                    failed.append(symbol)
+    except BulkFetchBusy as exc:
+        sys.exit(f"fetch-history: {exc}")
+    if failed:
+        sys.exit(f"fetch-history: {len(failed)} of {len(specs)} symbol(s) failed ({', '.join(failed[:20])}"
+                 f"{' ...' if len(failed) > 20 else ''}); the rest were saved. Run the same command again to retry them.")
 
-            frame = daily(from_)
-            if frame.empty:
-                logger.warning("no daily bars for %s", symbol)
-                continue
-            stored = store.load(symbol, "daily")
-            if stored is not None and not stored.empty and stored.index[0] < frame.index[0]:
-                # A short window tops up the stored history; it must never replace it. Dhan adjusts its whole
-                # daily series for splits/bonuses, so if the overlapping days changed, fetch everything again.
-                both = stored["close"].align(frame["close"], join="inner")
-                if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
-                    full = daily(stored.index[0].date().isoformat())
-                    if not full.empty:
-                        store.save(symbol, full, "daily", source="dhan")
-                        logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
-                        continue
-                merged = store.append(symbol, frame, "daily", source="dhan")
-                logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
-                continue
-            store.save(symbol, frame, "daily", source="dhan")
-            logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
-        else:
-            if not (tf.endswith("m") and tf[:-1].isdigit()):
-                sys.exit(f"invalid timeframe {tf!r}; expected 'daily' or '1m'|'5m'|'15m'|'25m'|'60m'")
-            interval = int(tf[:-1])
-            frame = client.intraday_minute(
-                security_id=security_id,
-                exchange_segment=args.segment,
-                instrument=args.instrument,
-                from_date=from_,
-                to_date=to,
-                interval=interval,
-                oi=oi,
-            )
-            if frame.empty:
-                logger.warning("no %s bars for %s", tf, symbol)
-                continue
-            merged = store.append(symbol, frame, tf, source="dhan")
-            logger.info("saved %s (%s): fetched %d bars, store total %d bars", symbol, tf, len(frame), len(merged))
+
+def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: str, tf: str, to: str) -> None:
+    from_ = args.from_
+    oi = bool(getattr(args, "oi", False))
+    if tf == "daily":
+        def daily(start: str):
+            return client.historical_daily(security_id=security_id, exchange_segment=args.segment,
+                                           instrument=args.instrument, from_date=start, to_date=to, oi=oi)
+
+        frame = daily(from_)
+        if frame.empty:
+            logger.warning("no daily bars for %s", symbol)
+            return
+        stored = store.load(symbol, "daily")
+        if stored is not None and not stored.empty and stored.index[0] < frame.index[0]:
+            # A short window tops up the stored history; it must never replace it. Dhan adjusts its whole
+            # daily series for splits/bonuses, so if the overlapping days changed, fetch everything again.
+            both = stored["close"].align(frame["close"], join="inner")
+            if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
+                full = daily(stored.index[0].date().isoformat())
+                if not full.empty:
+                    store.save(symbol, full, "daily", source="dhan")
+                    logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
+                    return
+            merged = store.append(symbol, frame, "daily", source="dhan")
+            logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
+            return
+        store.save(symbol, frame, "daily", source="dhan")
+        logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
+        return
+    frame = client.intraday_minute(security_id=security_id, exchange_segment=args.segment, instrument=args.instrument,
+                                   from_date=from_, to_date=to, interval=int(tf[:-1]), oi=oi)
+    if frame.empty:
+        logger.warning("no %s bars for %s", tf, symbol)
+        return
+    merged = store.append(symbol, frame, tf, source="dhan")
+    logger.info("saved %s (%s): fetched %d bars, store total %d bars", symbol, tf, len(frame), len(merged))
 
 
 def cmd_collect_bars(args, settings: Settings) -> None:
@@ -785,9 +803,67 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
             client.rate_limiter.throttle("data", args.rate)
         except ValueError as exc:
             sys.exit(str(exc))
-    res = run_backfill(client, ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
-                       start=start, end=end, offsets=args.offsets, interval=args.interval, max_requests=args.max_requests,
-                       retry_missing=args.retry_missing)
+    from .data.fno_backfill import BulkFetchBusy
+
+    try:
+        res = run_backfill(client, ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
+                           start=start, end=end, offsets=args.offsets, interval=args.interval,
+                           max_requests=args.max_requests, retry_missing=args.retry_missing)
+    except BulkFetchBusy as exc:
+        sys.exit(f"fno-backfill: {exc}")
+    if res.stopped in ("auth", "upstream", "rate-limit"):
+        sys.exit(2)
+
+
+def cmd_bars_backfill(args, settings: Settings) -> None:
+    """Every member of a point-in-time universe, intraday bars into the BarStore. Safe to re-run: skips what is on disk."""
+    from .clock import RealClock
+    from .data.bars_backfill import (
+        INTERVALS,
+        chunks,
+        plan_jobs,
+        run_bars_backfill,
+        universe_targets,
+    )
+    from .data.calendar import NSECalendar
+    from .data.dhan_client import INTRADAY_MAX_HISTORY_YEARS
+
+    if args.timeframe not in INTERVALS:
+        sys.exit(f"--timeframe must be one of {', '.join(INTERVALS)}")
+    today = RealClock().today_ist()
+    oldest = today.replace(year=today.year - INTRADAY_MAX_HISTORY_YEARS, day=min(today.day, 28)) + timedelta(days=1)
+    start = max(date.fromisoformat(args.from_), oldest) if args.from_ else oldest  # Dhan serves 5 years of minute bars
+    end = date.fromisoformat(args.to) if args.to else NSECalendar().prev_trading_day(today)  # today's session is not over
+    try:
+        targets, unresolved = universe_targets(settings.data_dir, args.universe, start, end)
+    except (FileNotFoundError, ValueError) as exc:
+        sys.exit(f"bars-backfill: {exc}")
+    store = BarStore(settings.data_dir)
+    if args.dry_run:
+        jobs, skipped = plan_jobs(store, targets, args.timeframe, start, end)
+        requests = sum(len(chunks(j.start, j.end)) for j in jobs)
+        rate = args.rate or 4.5
+        print(json.dumps({"universe": args.universe, "timeframe": args.timeframe, "from": start.isoformat(),
+                          "to": end.isoformat(), "members": len(targets) + len(unresolved), "stocks_to_fetch": len(jobs),
+                          "already_on_disk": skipped, "requests": requests,
+                          "minutes_at_rate": round(requests / rate / 60, 1), "unresolved": unresolved}, indent=2))
+        return
+    client = _client(settings)
+    if args.rate is not None:
+        try:
+            client.rate_limiter.throttle("data", args.rate)
+        except ValueError as exc:
+            sys.exit(str(exc))
+    if unresolved:
+        print(f"{len(unresolved)} member(s) have no single Dhan id and are left out (see the report): "
+              f"{', '.join(sorted(unresolved)[:15])}{' ...' if len(unresolved) > 15 else ''}")
+    from .data.fno_backfill import BulkFetchBusy
+
+    try:
+        res = run_bars_backfill(client, store, settings.data_dir, targets, timeframe=args.timeframe, start=start,
+                                end=end, workers=args.workers, max_requests=args.max_requests)
+    except BulkFetchBusy as exc:
+        sys.exit(f"bars-backfill: {exc}")
     if res.stopped in ("auth", "upstream"):
         sys.exit(2)
 
@@ -1304,6 +1380,18 @@ def build_parser() -> argparse.ArgumentParser:
                    help="data requests per second (default Dhan's 5 less 10%%); e.g. 2.5 while the dashboard runs in market hours")
     p.add_argument("--dry-run", action="store_true", help="count the requests still needed; fetch nothing")
     p.set_defaults(func=cmd_fno_backfill)
+
+    p = sub.add_parser("bars-backfill", help="bulk-fetch intraday bars of a point-in-time universe (resumable, rides out rate limits)")
+    p.add_argument("--universe", required=True, help="point-in-time universe name, e.g. nifty500-pit")
+    p.add_argument("--timeframe", default="5m", help="1m | 5m | 15m | 25m | 60m")
+    p.add_argument("--from", dest="from_", default=None, help="default: Dhan's oldest (5 years back)")
+    p.add_argument("--to", default=None, help="default: the last completed session")
+    p.add_argument("--workers", type=int, default=3, help="stocks fetched at once (requests in flight)")
+    p.add_argument("--rate", type=float, default=2.5,
+                   help="data requests per second across all workers (Dhan publishes 5; 2.5 has stayed clear of its 429s)")
+    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared with fno-backfill")
+    p.add_argument("--dry-run", action="store_true", help="count the stocks and requests still needed; fetch nothing")
+    p.set_defaults(func=cmd_bars_backfill)
 
     p = sub.add_parser("margins-import", help="Dhan's margin sheet: leverage + surveillance lists, dated snapshot + diff")
     p.add_argument("--sheet-id", default=None, help="default: Settings > Margins > sheet_id")

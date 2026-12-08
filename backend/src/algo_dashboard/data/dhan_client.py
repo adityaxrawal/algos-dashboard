@@ -264,8 +264,8 @@ class DhanClient:
         if end_d < start_d:
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
 
-        # DhanHQ v2.2+ serves up to 5 years of minute candles from today.
-        today = date.today()
+        # DhanHQ v2.2+ serves up to 5 years of minute candles from today (IST, from the injected clock).
+        today = self.clock.today_ist()
         try:
             min_allowed = today.replace(year=today.year - INTRADAY_MAX_HISTORY_YEARS)
         except ValueError:
