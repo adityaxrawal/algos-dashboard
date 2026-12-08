@@ -225,6 +225,7 @@ class PaperWorker:
                 mode=self._mode,
                 poll_seconds=self.poll_seconds,
                 sizing=self.d.get("sizing") or None,
+                bar_intervals=self.d.get("bar_intervals") or None,  # M27.1: e.g. {"NIFTY": 5} with 1-min contracts
                 intraday_margin=lev.rates if lev is not None else None,
                 **self._session_cfg(),
             ),

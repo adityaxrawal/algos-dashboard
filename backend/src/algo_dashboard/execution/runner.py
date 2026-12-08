@@ -75,6 +75,9 @@ class LoopConfig:
     reconcile_interval_s: float = 15.0  # continuous periodic broker position/order sync
     enable_protective_stops: bool = False  # exchange-side SL / SL-L placement after fills
     sizing: dict | None = None             # SizingConfig.to_dict(): what ctx.size() returns (UI-selected)
+    # M27.1: symbol -> bar minutes for symbols built at another interval than bar_interval_min (e.g. an index signal at
+    # 5 while contracts trade at 1); each bar is handed to the strategy only once its own interval has elapsed
+    bar_intervals: dict | None = None
     # M26.3: symbol -> margin rate of an INTRADAY equity entry (1 / min(Dhan sheet leverage, Settings cap)); None = cash
     intraday_margin: dict | None = None
 
@@ -140,6 +143,27 @@ class LiveBarBuilder:
         if state is None or slot is None:
             return
         self.completed.append((symbol, pd.Series(state, name=slot)))
+
+
+class MultiBarBuilder:
+    """LiveBarBuilder per bar interval (M27.1); same interface. Symbols not in `intervals` use `default_min`."""
+
+    def __init__(self, default_min: int, intervals: dict[str, int] | None = None) -> None:
+        self.intervals = {k: int(v) for k, v in (intervals or {}).items()}
+        self._builders = {m: LiveBarBuilder(m) for m in {int(default_min), *self.intervals.values()}}
+        self.default_min = int(default_min)
+
+    def interval_for(self, symbol: str) -> int:
+        return self.intervals.get(symbol, self.default_min)
+
+    def update(self, symbol: str, ts: pd.Timestamp, ltp: float, volume_delta: float | None = None) -> None:
+        self._builders[self.interval_for(symbol)].update(symbol, ts, ltp, volume_delta)
+
+    def flush_due(self, now_ts: pd.Timestamp) -> list[tuple[str, pd.Series]]:
+        return [x for b in self._builders.values() for x in b.flush_due(now_ts)]
+
+    def flush_open_bars(self) -> list[tuple[str, pd.Series]]:
+        return [x for b in self._builders.values() for x in b.flush_open_bars()]
 
 
 @dataclass
@@ -244,7 +268,7 @@ class TradingLoop:
         self.daily_history: dict[str, pd.DataFrame] = {}
         self.benchmark_history: dict[str, pd.DataFrame] = {}
         self.prices: dict[str, float] = {}
-        self.bars = LiveBarBuilder(self.cfg.bar_interval_min)
+        self.bars = MultiBarBuilder(self.cfg.bar_interval_min, self.cfg.bar_intervals)
         self._daily_state: dict[str, dict] = {}
         self._daily_date: date | None = None
         self._daily_eval_done: date | None = None
@@ -318,7 +342,7 @@ class TradingLoop:
             if self.cfg.timeframe == "daily" and hasattr(self.feed, "daily_history"):
                 frame = self.feed.daily_history(sym, from_date, to_date)
             else:
-                frame = self.feed.history(sym, self.cfg.bar_interval_min, from_date, to_date)
+                frame = self.feed.history(sym, self.bars.interval_for(sym), from_date, to_date)
             if frame is not None and not frame.empty:
                 # CR-07/CR-11: validate + dedupe on ingestion; do NOT also seed
                 # the bar builder (that used to replay these bars a second time).
@@ -635,6 +659,14 @@ class TradingLoop:
         # Pass the completed bar's open timestamp as ctx.now so strategy time
         # gates (e.g. 09:25 < 09:30 for S1 OR) match BacktestEngine bar-for-bar.
         bar_ts = max(bar.name for _, bar in fresh_drained)
+        if self.cfg.bar_intervals:  # M27.1 mixed intervals: the decision step is the last completed slot of the finest clock
+            step = pd.Timedelta(minutes=min(self.bars.default_min, *self.bars.intervals.values()))
+            now_slot = pd.Timestamp(now_ts)
+            if now_slot.tzinfo is None and bar_ts.tzinfo is not None:
+                now_slot = now_slot.tz_localize(bar_ts.tzinfo)
+            elif now_slot.tzinfo is not None and bar_ts.tzinfo is None:
+                now_slot = now_slot.tz_localize(None)
+            bar_ts = max(bar_ts, now_slot.floor(step) - step)
         if self.calendar is not None and not self.calendar.is_trading_day(bar_ts.date()):
             self._write_heartbeat("holiday")
             return

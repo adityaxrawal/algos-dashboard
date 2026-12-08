@@ -65,6 +65,28 @@ class PendingOrder:
     group_size: int = 0  # legs in this order's leg group when it was queued (0 = not a leg)
 
 
+_DAY_NS = 86_400 * 10**9
+
+
+def _visibility_shifts(data: dict[str, pd.DataFrame]) -> dict[str, int]:
+    """{symbol: ns to delay its bars} when intraday series of different bar lengths share a run (M27.1): a bar of
+    length D on a clock of finest length F is complete at the step stamped stamp + D - F. {} for a single timeframe."""
+    lengths: dict[str, int] = {}
+    for sym, df in data.items():
+        if len(df) < 2:
+            continue
+        i8 = df.index.as_unit("ns").asi8 if getattr(df.index, "unit", "ns") != "ns" else df.index.asi8
+        d = np.diff(i8)
+        d = d[(d > 0) & (d < _DAY_NS)]
+        if len(d):  # the most common gap: an illiquid 1-min contract with missing minutes is still a 1-min series
+            vals, counts = np.unique(d, return_counts=True)
+            lengths[sym] = int(vals[np.argmax(counts)])
+    if len(set(lengths.values())) < 2:
+        return {}
+    finest = min(lengths.values())
+    return {sym: n - finest for sym, n in lengths.items() if n > finest}
+
+
 def _bump_day(skip_log: dict[str, dict[str, int]], ts, reason: str, count: int = 1) -> None:
     """Attribute a skip to its calendar day (A6-i per-day skip log)."""
     day = ts.strftime("%Y-%m-%d") if hasattr(ts, "strftime") else str(ts)[:10]
@@ -272,7 +294,11 @@ class BacktestEngine:
             if sym not in self.instruments:
                 raise KeyError(f"{sym} missing from instruments map")
         self._data = data
-        timeline = sorted(set().union(*[set(df.index) for df in data.values()]))
+        # M27.1: mixed intraday timeframes step on the finest clock; a coarser series is exposed bar by bar only once
+        # the bar has closed (stamp + its length - the finest length), and is a signal only (never "present" for fills)
+        shifts = _visibility_shifts(data)
+        timeline = sorted(set().union(*[set(df.index + pd.Timedelta(shifts[sym], "ns") if sym in shifts else df.index)
+                                        for sym, df in data.items()]))
         if not timeline:
             empty = pd.Series(dtype="float64", name="equity")
             trades_df = pd.DataFrame(self.trades)
@@ -294,7 +320,7 @@ class BacktestEngine:
         views: dict[str, pd.DataFrame] = {sym: df.iloc[:0] for sym, df in data.items()}
         empty_views: dict[str, pd.DataFrame] = {sym: df.iloc[:0] for sym, df in data.items()}
         sym_ts_i8: dict[str, np.ndarray] = {
-            sym: (df.index.asi8 if getattr(df.index, "unit", "ns") == "ns" else df.index.as_unit("ns").asi8)
+            sym: (df.index.asi8 if getattr(df.index, "unit", "ns") == "ns" else df.index.as_unit("ns").asi8) + shifts.get(sym, 0)
             for sym, df in data.items()
         }
         sym_closes: dict[str, np.ndarray] = {sym: df["close"].to_numpy(dtype=float) for sym, df in data.items()}
@@ -363,7 +389,7 @@ class BacktestEngine:
                     cursors[sym] = new_pos
                     views[sym] = df.iloc[:new_pos]
                     last_prices[sym] = float(sym_closes[sym][new_pos - 1])
-                    if int(ts_arr[new_pos - 1]) == ts_i8:
+                    if int(ts_arr[new_pos - 1]) == ts_i8 and sym not in shifts:
                         present_bars[sym] = new_pos - 1
             self._last_prices = last_prices
 
