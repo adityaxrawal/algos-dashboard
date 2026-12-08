@@ -1,0 +1,173 @@
+"""M29.2: a batch of §6.2 gate runs as one background job.
+
+A batch names approved strategies (bound to a prereg in `registry.json`); it holds one `gate_runs` row per strategy and
+underlying its gate-spec covers (owner Q3: each F&O underlying is its own gate run). The job runs the rows one at a
+time, each gate on its own process pool; it stops between grid points when cancelled, and a re-run of the same batch
+skips what already finished. A prereg/underlying whose ledger already holds a §6.2 gate row is refused: one gate run
+per prereg (a re-run needs a new prereg). The ledger and report file stay the research record; these rows drive the
+job, the API and the library screen. Generic: no strategy is named here.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from ..errors import AppError
+from ..paths import REPO_ROOT
+from ..research.binding import GATE_MARK, Registry
+from ..research.gate_spec import GateSpecError, load_prereg
+from ..research.ledger import ResearchLedger
+from . import app_settings
+
+RUNNABLE = ("queued", "running", "cancelled")  # what a (re)run of a batch picks up; done/refused/failed stay
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def default_workers(cores: int | None = None) -> int:
+    """Owner Q7: a gate's pool takes at most half the CPU cores (batches may run beside deployments)."""
+    return max(1, (cores if cores is not None else (os.cpu_count() or 2)) // 2)
+
+
+def _bad(msg: str) -> AppError:
+    return AppError(msg, error_code="INVALID_PARAMS", http_status=400)
+
+
+def plan_runs(research_dir: Path, strategy_ids: list[str]) -> list[tuple[str, str, str]]:
+    """(strategy, prereg, underlying) rows for a batch; '' = the spec's only underlying or an equity universe."""
+    from ..strategies import registry
+
+    registry.discover()
+    reg = Registry.load(Path(research_dir) / "prereg" / "registry.json")
+    if not strategy_ids:
+        raise _bad("a batch needs at least one strategy")
+    out: list[tuple[str, str, str]] = []
+    for sid in dict.fromkeys(strategy_ids):
+        if registry.get(sid) is None:
+            raise _bad(f"{sid}: no such strategy plugin")
+        b = reg.binding(sid)
+        if b is None:
+            raise _bad(f"{sid}: no approved prereg in registry.json")
+        try:
+            spec, _ = load_prereg(research_dir, b.prereg)
+        except GateSpecError as exc:
+            raise _bad(f"{sid}: {exc}") from exc
+        uls = spec.underlyings()
+        out += [(sid, b.prereg, u) for u in uls] if len(uls) > 1 else [(sid, b.prereg, "")]
+    return out
+
+
+def create_batch(db, research_dir: Path, strategy_ids: list[str], *, requested_by: str) -> int:
+    rows = plan_runs(research_dir, strategy_ids)  # validates everything before writing
+    snap, digest = app_settings.gate_settings_snapshot(db)
+    with db.transaction() as conn:
+        cur = conn.execute(
+            "INSERT INTO gate_batches (created_at, requested_by, strategy_ids, settings_json, settings_hash, status) "
+            "VALUES (?, ?, ?, ?, ?, 'queued')",
+            (_now(), requested_by, json.dumps(list(dict.fromkeys(strategy_ids))), json.dumps(snap, sort_keys=True), digest))
+        bid = int(cur.lastrowid)
+        conn.executemany("INSERT INTO gate_runs (batch_id, strategy_id, prereg, underlying, status) VALUES (?, ?, ?, ?, 'queued')",
+                         [(bid, sid, pid, u) for sid, pid, u in rows])
+    return bid
+
+
+def already_gated(ledger: ResearchLedger, prereg: str, underlying: str) -> bool:
+    """True when the ledger holds a §6.2 gate verdict row for this prereg (and underlying, for a per-underlying run)."""
+    for r in ledger.rows(prereg):
+        if not r["what_changed"].startswith(GATE_MARK):
+            continue
+        try:
+            cfg = json.loads(r["config"].split(" ", 1)[1])
+        except (IndexError, json.JSONDecodeError):
+            cfg = {}
+        if (cfg.get("underlying") or "") == underlying:
+            return True
+    return False
+
+
+def _git_commit() -> str | None:
+    try:
+        return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
+                              timeout=5, check=True).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _update(db, run_id: int, **cols: Any) -> None:
+    keys = ", ".join(f"{k} = ?" for k in cols)
+    with db.transaction() as conn:
+        conn.execute(f"UPDATE gate_runs SET {keys} WHERE id = ?", (*cols.values(), run_id))
+
+
+def _set_batch(db, batch_id: int, **cols: Any) -> None:
+    keys = ", ".join(f"{k} = ?" for k in cols)
+    with db.transaction() as conn:
+        conn.execute(f"UPDATE gate_batches SET {keys} WHERE id = ?", (*cols.values(), batch_id))
+
+
+def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int, settings=None,
+              gate_fn: Callable | None = None, workers: int | None = None) -> dict[str, int]:
+    """The job body: gate each runnable row in order. Raises `jobs.JobCancelled` when cancelled (rows left runnable)."""
+    from .. import jobs
+    from ..strategies import registry
+    from .gate_runner import GateJob, run_strategy_gate
+
+    gate = gate_fn or run_strategy_gate
+    research = Path(research_dir)
+    ledger = ResearchLedger(research / "ledger.md")
+    with db.connection() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM gate_runs WHERE batch_id = ? ORDER BY id", (batch_id,))]
+    if not rows:
+        raise _bad(f"no gate batch {batch_id}")
+    _set_batch(db, batch_id, status="running", finished_at=None, error=None)
+    commit = _git_commit()
+    todo = [r for r in rows if r["status"] in RUNNABLE]
+    for i, r in enumerate(todo):
+        label = f"{r['strategy_id']}{' ' + r['underlying'] if r['underlying'] else ''}"
+        try:
+            jobs.check_cancelled()
+        except jobs.JobCancelled:
+            _set_batch(db, batch_id, status="cancelled", finished_at=_now())
+            raise
+        if already_gated(ledger, r["prereg"], r["underlying"]):
+            _update(db, r["id"], status="refused", finished_at=_now(),
+                    error=f"{r['prereg']}{' ' + r['underlying'] if r['underlying'] else ''} already has a §6.2 gate row "
+                          "in the ledger: one gate run per prereg (a re-run needs a new prereg)")
+            log(f"{label}: refused (already gated)")
+            continue
+        log(f"{label}: gate {i + 1}/{len(todo)}", int(5 + 90 * i / max(len(todo), 1)))
+        _update(db, r["id"], status="running", started_at=_now(), finished_at=None, error=None)
+        try:
+            spec, digest = load_prereg(research, r["prereg"])
+            spec = spec.for_underlying(r["underlying"] or None)
+            plugin = registry.get(r["strategy_id"])
+            job = GateJob(prereg=r["prereg"], spec=spec, research_dir=research, spec_hash=digest,
+                          workers=workers or default_workers(), what_changed=f"batch {batch_id}",
+                          cancel_check=jobs.check_cancelled)
+            out = gate(job, settings)
+        except jobs.JobCancelled:
+            _update(db, r["id"], status="cancelled", finished_at=_now())
+            _set_batch(db, batch_id, status="cancelled", finished_at=_now())
+            log(f"{label}: cancelled")
+            raise
+        except Exception as exc:  # noqa: BLE001 - one strategy's failure is recorded; the batch carries on
+            _update(db, r["id"], status="failed", finished_at=_now(), error=str(exc)[:2000])
+            log(f"{label}: failed: {exc}")
+            continue
+        _update(db, r["id"], status="done", verdict=out.get("verdict"), checks=json.dumps(out.get("checks"), default=str),
+                metrics=json.dumps({k: out.get(k) for k in ("selected", "trials", "missing_symbols")}, default=str),
+                prereg_hash=digest, plugin_version=getattr(plugin, "version", None), data_hash=out.get("data_hash"),
+                git_commit=commit, report_path=out.get("report"), finished_at=_now())
+        log(f"{label}: {out.get('verdict')}")
+    with db.connection() as conn:
+        final = [r["status"] for r in conn.execute("SELECT status FROM gate_runs WHERE batch_id = ?", (batch_id,))]
+    _set_batch(db, batch_id, status="done", finished_at=_now())
+    return {k: final.count(k) for k in ("done", "failed", "refused")}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -36,6 +37,8 @@ class GateJob:
     prior_trials: int = 0
     workers: int = 4
     what_changed: str = ""
+    # M29.2: called before each batch of grid-point runs; a batch job passes `jobs.check_cancelled` (raises to stop)
+    cancel_check: Callable[[], None] = lambda: None
 
 
 def _signal_security_id(spec: GateSpec) -> str:
@@ -108,6 +111,20 @@ def _ledger_base(spec: GateSpec, capital: Decimal, spec_hash: str | None) -> dic
     return base
 
 
+def data_hash(data: dict[str, Any]) -> str:
+    """Fingerprint of the bars a gate ran on: per symbol its length, first and last stamp and last close."""
+    import hashlib
+
+    parts = []
+    for sym in sorted(data):
+        f = data[sym]
+        if f is None or len(f) == 0:
+            parts.append(f"{sym}:0")
+            continue
+        parts.append(f"{sym}:{len(f)}:{f.index[0]}:{f.index[-1]}:{float(f['close'].iloc[-1]):.6f}")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
 def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[str, Any]:
     """Run the gate for `job`; returns the summary the CLI prints (verdict, checks, trials, report path)."""
     from ..research.ledger import ResearchLedger
@@ -135,6 +152,7 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
                if job.workers > 1 else nullcontext(None))
     with pool_cm as pool:
         def run_many(calls):
+            job.cancel_check()
             print(f"  {len(calls)} runs…", file=sys.stderr)
             return list(pool.map(st.pool_run, calls)) if pool is not None else [runner.run(*c) for c in calls]
 
@@ -187,4 +205,4 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
     return {"verdict": report.verdict, "selected": report.selected, "trials": report.n_trials,
             "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4), "passed": c.passed}
                        for k, c in report.checks.items()},
-            "missing_symbols": len(missing), "report": str(path)}
+            "missing_symbols": len(missing), "report": str(path), "data_hash": data_hash(runner.data)}

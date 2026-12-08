@@ -186,3 +186,20 @@ def sleeve_stop_pct(db, sleeve: str) -> float:
     if sleeve not in SLEEVES:
         raise _bad(f"sleeve must be one of {', '.join(SLEEVES)}")
     return float(get_defaults(db)["capital"][f"{sleeve}_stop_pct"])
+
+
+def gate_settings_snapshot(db) -> tuple[dict[str, Any], str]:
+    """M29.3: everything a §6.2 gate run takes from Settings (capital split and stops, F&O margin/spread/exit rules,
+    the intraday leverage cap, slippage) plus the cost model rates, and its hash; stored with each batch."""
+    import dataclasses
+    import hashlib
+    import json
+
+    from ..backtest.costs import CostModel
+
+    d = get_defaults(db)
+    snap = {k: d[k] for k in ("capital", "fno", "margins", "default_slippage_bps")}
+    snap["cost_model"] = {k: (str(v) if not isinstance(v, (int, float, str, bool)) else v)
+                          for k, v in dataclasses.asdict(CostModel()).items()}
+    digest = hashlib.sha256(json.dumps(snap, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return snap, digest
