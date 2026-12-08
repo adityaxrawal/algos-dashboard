@@ -323,6 +323,8 @@ export interface DatasetHealth {
   symbols?: number; behind?: number; newest_date?: string | null; first_date?: string | null;
   /** Margin sheet only: changes in the newest snapshot vs the one before (null = first snapshot / no report). */
   last_diff?: { leverage: number; surveillance: number } | null;
+  /** Holiday calendar only: days until the official NSE list ends (negative once past). */
+  days_left?: number;
 }
 export interface NightlyStep { name: string; rc: number; seconds: number }
 export interface NightlyCard {

@@ -105,7 +105,8 @@ def test_dataset_with_no_data_is_missing_not_red(tmp_path):
         tmp_path, Database(tmp_path / "algo.db"), CAL, NOW, home=tmp_path / "home"
     )
     assert _ds(h, "participant_oi")["status"] == "missing"
-    assert h["summary"]["status"] == "green"
+    # Missing never turns red; the only warning at NOW is the holiday list ending 2026-12-31 (M32.10).
+    assert h["summary"]["red"] == [] and h["summary"]["amber"] == ["calendar"]
 
 
 def test_unmonitored_datasets_never_turn_the_summary_red(tmp_path):

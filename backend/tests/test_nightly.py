@@ -95,6 +95,10 @@ def test_data_health_cli_exits_zero_when_nothing_is_red_and_one_when_something_i
     from algo_dashboard.db import Database
 
     monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    # Runs on the real clock: keep the holiday-list horizon (M32.10, own tests) out of this exit-code check.
+    from datetime import date
+
+    monkeypatch.setattr("algo_dashboard.data.calendar.OFFICIAL_THROUGH", date(9999, 12, 31))
     cli.main(["data-health"])  # empty store: everything "missing", nothing red
     assert "summary: green" in capsys.readouterr().out
     db = Database(tmp_path / "algo.db")

@@ -31,6 +31,11 @@ describe("topBarHealth", () => {
       label: "DATA 1 DAY BEHIND",
     });
   });
+  it("names the holiday calendar instead of a lag when only it warns", () => {
+    expect(topBarHealth(health([], ["calendar"]))).toMatchObject({ tone: "amber", label: "CALENDAR ENDS SOON" });
+    expect(topBarHealth(health(["calendar"]))).toMatchObject({ tone: "amber", label: "CALENDAR ENDED" });
+    expect(topBarHealth(health([], ["calendar", "dhan_daily"])).label).toBe("DATA 1 DAY BEHIND");
+  });
   it("is muted while the data is unavailable", () => {
     expect(topBarHealth(undefined).tone).toBe("muted");
   });
@@ -46,6 +51,9 @@ describe("row helpers", () => {
       "3 trading days behind",
     );
     expect(lagText({ lag_days: null, status: "missing" })).toBe("—");
+    expect(lagText({ lag_days: null, status: "amber", days_left: 22 })).toBe("ends in 22 days");
+    expect(lagText({ lag_days: null, status: "amber", days_left: 1 })).toBe("ends in 1 day");
+    expect(lagText({ lag_days: null, status: "red", days_left: -2 })).toBe("ended 2 days ago");
   });
   it("statusTone", () => {
     expect([

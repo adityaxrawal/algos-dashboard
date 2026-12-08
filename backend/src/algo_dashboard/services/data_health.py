@@ -255,6 +255,20 @@ def _margins(root: Path, cal: NSECalendar, now: datetime) -> dict[str, Any]:
     return out
 
 
+CALENDAR_SPEC = _Spec("calendar", "NSE holiday calendar (official circulars)", "Reference", True)
+CALENDAR_WARN_DAYS = 30
+
+
+def _calendar(cal: NSECalendar, now: datetime) -> dict[str, Any]:
+    """M32.10: days left in the official holiday list; amber within 30 days, red once past (weekday-only after it)."""
+    out = _base(CALENDAR_SPEC, None)
+    left = (cal.official_through - now.astimezone(IST).date()).days
+    out.update(last_date=cal.official_through.isoformat(), days_left=left,
+               rows=sum(1 for d in cal.holidays if d.year == cal.official_through.year),
+               status="red" if left < 0 else "amber" if left <= CALENDAR_WARN_DAYS else "green")
+    return out
+
+
 def _next_run(now: datetime) -> str:
     d = now.astimezone(IST)
     cand = datetime.combine(d.date(), NIGHTLY_AT, tzinfo=IST)
@@ -302,7 +316,7 @@ def compute(
     root = Path(data_dir)
     datasets = [_dhan_dataset(root, tf, spec, cal, now) for tf, spec in DHAN_SPECS]
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
-    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now)]
+    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _calendar(cal, now)]
     nightly = _nightly(root, now, home or Path.home())
     red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
     amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]

@@ -4,13 +4,22 @@ import type { DataHealth, DatasetHealth } from "../api/v1";
 export function topBarHealth(h: DataHealth | undefined): { tone: "pos" | "amber" | "muted"; label: string; title: string } {
   if (!h) return { tone: "muted", label: "DATA —", title: "Data health unavailable" };
   const { red, amber } = h.summary;
+  if (red.length === 1 && red[0] === "calendar" && amber.length === 0)
+    return { tone: "amber", label: "CALENDAR ENDED", title: "The official NSE holiday list has ended: add the new year's circular" };
+  if (red.length === 0 && amber.length === 1 && amber[0] === "calendar")
+    return { tone: "amber", label: "CALENDAR ENDS SOON", title: "The official NSE holiday list ends within 30 days: add the next year's circular" };
   if (red.length > 0) return { tone: "amber", label: `DATA ${red.length} STALE`, title: `Stale or failed: ${red.join(", ")}` };
   if (amber.length > 0) return { tone: "amber", label: "DATA 1 DAY BEHIND", title: `Slightly behind: ${amber.join(", ")}` };
   return { tone: "pos", label: "DATA OK", title: "Every monitored dataset has the latest trading day" };
 }
 
 /** "3 days behind", "current", "—" for a dataset row. */
-export function lagText(d: Pick<DatasetHealth, "lag_days" | "status">): string {
+export function lagText(d: Pick<DatasetHealth, "lag_days" | "status" | "days_left">): string {
+  if (d.days_left !== undefined) {
+    const n = Math.abs(d.days_left);
+    const days = `${n} day${n === 1 ? "" : "s"}`;
+    return d.days_left >= 0 ? `ends in ${days}` : `ended ${days} ago`;
+  }
   if (d.lag_days === null) return "—";
   if (d.lag_days === 0) return "current";
   return `${d.lag_days} trading day${d.lag_days === 1 ? "" : "s"} behind`;
