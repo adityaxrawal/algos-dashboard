@@ -107,11 +107,14 @@ def test_invalid_fno_blocks_are_rejected(bad):
 
 
 def test_timeframe_must_match_the_fno_data_that_exists():
+    assert bt.validate_request(_body(timeframe="15m"))["fno"]["interval"] == 5  # 15m signal, 5m contracts (M28)
+    assert bt.validate_request(_body(timeframe="5m", fno={**FNO, "interval": 1}))["timeframe"] == "5m"
     ok_fut = bt.validate_request(_body(timeframe="daily", fno={**FNO, "options": False, "futures": True}))
     assert ok_fut["fno"]["futures"] is True and ok_fut["fno"]["options"] is False
     for kw, why in [
         ({"timeframe": "daily"}, "options need an intraday timeframe"),
-        ({"timeframe": "15m"}, "timeframe must equal the option interval"),
+        ({"timeframe": "1m"}, "timeframe finer than the option interval"),
+        ({"timeframe": "25m", "fno": {**FNO, "interval": 15}}, "timeframe not a multiple of the option interval"),
         ({"timeframe": "5m", "fno": {**FNO, "options": False, "futures": True}}, "futures are daily only"),
         ({"timeframe": "daily", "fno": {**FNO, "futures": True}}, "options and futures cannot share a run"),
     ]:

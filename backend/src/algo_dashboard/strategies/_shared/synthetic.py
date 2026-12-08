@@ -1,0 +1,94 @@
+"""Synthetic index + option chain for plugin contract and golden tests (M28). Never used on research data.
+
+The chain looks like Dhan's rolling-option cache: contracts are fixed-strike symbols that have a bar only while their
+strike is inside ATM ± `offsets` at that bar, and every bar carries `spot`, `iv` and `strike`. Premiums are Black-Scholes
+(zero rate) at the bar's index open/high/low/close, so a hand check needs only the index path and the formula.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+
+import numpy as np
+import pandas as pd
+
+from ...backtest.options_model import bs_price
+from ...data.fno_reference import format_option_symbol
+from ...types import Instrument, Segment
+
+IST = "Asia/Kolkata"
+_CLOSE = time(15, 30)
+
+
+def index_bars(days: list[date] | pd.DatetimeIndex, closes: list[list[float]] | None = None, *, minutes: int = 5,
+               bars_per_day: int = 75, start: float = 22_000.0, seed: int = 0, vol: float = 0.0012,
+               overnight_gap: float = 0.0) -> pd.DataFrame:
+    """Index OHLC bars from 09:15, one list of closes per day (open = previous close, high/low = +/- 0.02 %) or a seeded
+    random walk. Volume 0, as Dhan's index bars."""
+    rng = np.random.default_rng(seed)
+    rows, stamps, last = [], [], start
+    for i, d in enumerate(pd.DatetimeIndex(days).date if not isinstance(days, list) else days):
+        if i and overnight_gap and closes is None:
+            last *= float(np.exp(rng.normal(0, overnight_gap)))  # the day opens away from yesterday's close
+        day_closes = closes[i] if closes is not None else list(last * np.exp(np.cumsum(rng.normal(0, vol, bars_per_day))))
+        for j, c in enumerate(day_closes):
+            o = last
+            rows.append((o, max(o, c) * 1.0002, min(o, c) * 0.9998, c, 0.0))
+            stamps.append(pd.Timestamp(datetime.combine(d, time(9, 15)) + timedelta(minutes=minutes * j), tz=IST))
+            last = c
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"], index=pd.DatetimeIndex(stamps))
+
+
+def weekly_expiry(d: date, weekday: int = 3) -> date:
+    return d + timedelta(days=(weekday - d.weekday()) % 7)
+
+
+def _years(ts: pd.Timestamp, expiry: date) -> float:
+    end = pd.Timestamp(datetime.combine(expiry, _CLOSE), tz=IST)
+    return max((end - ts).total_seconds() / (365 * 86_400), 1e-6)
+
+
+def option_chain(index: pd.DataFrame, underlying: str = "NIFTY", *, step: int = 50, offsets: int = 10, lot: int = 75,
+                 iv: float = 14.0, expiry_weekday: int = 3, expiries_ahead: int = 2,
+                 premium_round: float = 0.05) -> tuple[dict[str, Instrument], dict[str, pd.DataFrame]]:
+    """Instruments and bars of every CE/PE strike within ATM ± offsets at each index bar, for the next `expiries_ahead`
+    weekly expiries on or after each day."""
+    rows: dict[str, list] = {}
+    meta: dict[str, tuple[date, float, str]] = {}
+    sigma = iv / 100.0
+    for ts, bar in index.iterrows():
+        first = weekly_expiry(ts.date(), expiry_weekday)
+        exps = [first + timedelta(days=7 * k) for k in range(expiries_ahead)]
+        atm = round(bar["close"] / step) * step
+        for e in exps:
+            t = _years(ts, e)
+            for k in range(-offsets, offsets + 1):
+                strike = float(atm + k * step)
+                for typ in ("CE", "PE"):
+                    px = {c: bs_price(float(bar[c]), strike, t, 0.0, sigma, typ) for c in ("open", "high", "low", "close")}
+                    o, c = px["open"], px["close"]
+                    hi, lo = max(px.values()), min(px.values())
+                    r = lambda v: max(round(round(v / premium_round) * premium_round, 2), premium_round)
+                    sym = format_option_symbol(underlying, e, strike, typ)
+                    meta[sym] = (e, strike, typ)
+                    rows.setdefault(sym, []).append((ts, r(o), r(hi), r(lo), r(c), 1000.0, 10_000.0, iv, float(bar["close"]), strike))
+    insts, frames = {}, {}
+    for sym, rs in rows.items():
+        e, _, _ = meta[sym]
+        insts[sym] = Instrument("", sym, Segment.NSE_FNO, "OPTIDX", lot_size=lot, underlying=underlying.upper(), expiry=e)
+        df = pd.DataFrame(rs, columns=["ts", "open", "high", "low", "close", "volume", "oi", "iv", "spot", "strike"]).set_index("ts")
+        df.index.name = "timestamp"
+        frames[sym] = df
+    return insts, frames
+
+
+def index_instrument(underlying: str = "NIFTY", security_id: str = "13") -> Instrument:
+    return Instrument(security_id, underlying.upper(), Segment.IDX_I, "INDEX", lot_size=1)
+
+
+def index_with_chain(days: list[date], closes: list[list[float]] | None = None, *, underlying: str = "NIFTY", seed: int = 0,
+                     overnight_gap: float = 0.0, **chain_kw) -> tuple[dict[str, Instrument], dict[str, pd.DataFrame]]:
+    """The index (signal) plus its option chain, ready for BacktestEngine(instruments).run(strategy, data)."""
+    idx = index_bars(days, closes, seed=seed, overnight_gap=overnight_gap)
+    insts, frames = option_chain(idx, underlying, **chain_kw)
+    return {underlying.upper(): index_instrument(underlying), **insts}, {underlying.upper(): idx, **frames}

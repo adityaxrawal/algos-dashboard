@@ -313,8 +313,13 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
             raise _fno_bad("run options and futures separately: expired options are intraday, expired futures are daily only")
         if fno["futures"] and timeframe != "daily":
             raise _fno_bad("expired futures are available as daily bars only - set the timeframe to daily")
-        if fno["options"] and timeframe != f"{fno['interval']}m":
-            raise _fno_bad(f"timeframe {timeframe!r} does not match the option interval ({fno['interval']}m) - expired options are intraday")
+        if fno["options"]:
+            # M28: the timeframe is the signal symbols' bars; option contracts may be finer when it divides evenly (e.g. 5m
+            # index signal, 1m contracts) - the engine shows each coarser bar only once it has closed (M27.1)
+            tf_min = int(timeframe[:-1]) if timeframe.endswith("m") and timeframe[:-1].isdigit() else None
+            if tf_min is None or tf_min < fno["interval"] or tf_min % fno["interval"]:
+                raise _fno_bad(f"timeframe {timeframe!r} must be the option interval ({fno['interval']}m) or a multiple of it "
+                               "- expired options are intraday")
 
     return {
         "strategy_id": strategy_id,
