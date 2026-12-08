@@ -211,6 +211,7 @@ class PaperWorker:
         limits.entry_start, limits.entry_end, limits.square_off = sess["entry_start"], sess["entry_end"], sess["square_off"]
         risk = RiskManager(limits=limits, clock=self._clock)
         risk.portfolio_check = build_portfolio_check(self.db, self.d)  # cross-deployment concentration cap (None = no cap)
+        risk.surveillance_loader = self._surveillance_loader()  # M26.4: refuse new entries in ASM/GSM/ESM/SMS stocks
         broker = self._make_broker(capital, instruments)
         lev = self._intraday_margins(instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
@@ -244,6 +245,21 @@ class PaperWorker:
             logger.info("%s", lev.warning().replace("applied to the whole period - the sheet has no history", "used for sizing"))
         self._thread = threading.Thread(target=self._run, daemon=True, name=name)
         self._thread.start()
+
+    def _surveillance_loader(self):
+        """day -> {symbol: why}: the margin sheet's lists for that day (cached per day) plus Dhan's master ASM/GSM flag."""
+        from ..services.margins import master_surveillance_flags, surveillance_on
+
+        master = master_surveillance_flags(self._data_dir())
+        cache: dict[Any, dict[str, str]] = {}
+
+        def load(day):
+            if day not in cache:
+                cache.clear()
+                cache[day] = {**master, **surveillance_on(self.db, day)}
+            return cache[day]
+
+        return load
 
     def _intraday_margins(self, instruments: dict[str, Any]):
         """M26.3: intraday equity margin per symbol from the latest margin-sheet snapshot and the Settings cap."""

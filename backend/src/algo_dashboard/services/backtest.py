@@ -151,13 +151,31 @@ def normalise_universe(raw: Any) -> dict[str, Any]:
 def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
     """The engine universe for a run, or None when neither a stored universe nor a liquidity rule is requested."""
     u = config.get("universe") or {}
-    if not (u.get("name") or u.get("min_adv_inr") or u.get("min_price")):
-        return None
-    from ..data.liquidity import LiquidUniverse
-    from .universes import load_point_in_time
+    inner = None
+    if u.get("name") or u.get("min_adv_inr") or u.get("min_price"):
+        from ..data.liquidity import LiquidUniverse
+        from .universes import load_point_in_time
 
-    base = load_point_in_time(data_dir, u["name"]) if u.get("name") else None
-    return LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
+        base = load_point_in_time(data_dir, u["name"]) if u.get("name") else None
+        inner = LiquidUniverse(data, base, u.get("min_adv_inr", 0.0), u.get("min_price", 0.0), u.get("adv_window", 20))
+    snaps = _surveillance_snapshots(config, data_dir)
+    if not snaps:
+        return inner
+    from .margins import SurveillanceUniverse
+
+    return SurveillanceUniverse(inner, list(data), snaps)  # M26.4: listed stocks dropped from their snapshot's date
+
+
+def _surveillance_snapshots(config: dict[str, Any], data_dir) -> list:
+    """Surveillance-list snapshots dated within the run (none before the first margins-import)."""
+    from pathlib import Path
+
+    from .margins import surveillance_snapshots
+
+    db_path = Path(data_dir) / "algo.db"
+    if not config.get("to") or not db_path.exists():
+        return []
+    return surveillance_snapshots(Database(db_path), until=date.fromisoformat(str(config["to"])[:10]))
 
 
 def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> dict[str, Any]:
