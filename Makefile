@@ -113,7 +113,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 export PYTHONUNBUFFERED := 1
 
-.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-fno data-everything
+.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-fno data-fno-backfill data-everything
 
 ALGOD := .venv/bin/algod
 TODAY := $(shell date +%F)
@@ -137,6 +137,8 @@ data-help:
 	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
 	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
 	@echo "make data-fno         NSE F&O bhavcopies; expiry rules, lot sizes, settlement vs NSE (M19) ~10 min"
+	@echo "make data-fno-backfill UL=NIFTY  1-min options, every session, ATM±10, CE+PE (M25)    ~5 h/run"
+	@echo "                      95,000 requests a day; one underlying a night; re-run to resume"
 	@echo "make data-everything  data-nse, data-dhan, data-releases one after another, then data-check"
 
 data-update:
@@ -205,5 +207,12 @@ data-fno:
 	@mkdir -p data/reports data/logs
 	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY)' 2>&1 | tee -a $(LOG)
 	@echo "reports: data/reports/fo-reference-check-$(TODAY).json (settled.nse_only / rules_only / settled_lots.mismatches must be empty)"
+
+UL ?= NIFTY
+data-fno-backfill:
+	@mkdir -p data/logs
+	$(ALGOD) fno-backfill --underlying $(UL) --dry-run
+	$(AWAKE) $(ALGOD) fno-backfill --underlying $(UL) 2>&1 | tee -a $(LOG)
+	@echo "log: $(LOG); per-run summaries: data/logs/fno-backfill-$(UL)-*.json"
 
 data-everything: data-nse data-dhan data-releases data-check

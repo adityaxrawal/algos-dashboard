@@ -23,6 +23,7 @@ Commands:
   index-close-check      Compare Dhan's daily index close with NSE's official close
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
+  fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -698,6 +699,35 @@ def cmd_fno_expiry_check(args, settings: Settings) -> None:
     print(json.dumps(report, indent=2, default=str))
 
 
+def cmd_fno_backfill(args, settings: Settings) -> None:
+    """M25.2: every session x offset x type for one underlying, into the cache backtests read. Safe to re-run."""
+    from .clock import RealClock
+    from .data.fno_backfill import pending_requests, run_backfill
+    from .data.fno_reference import FnoReference
+    from .data.instruments import INDEX_SEEDS
+    from .db import Database
+
+    u = args.underlying.upper()
+    if u not in INDEX_SEEDS:
+        sys.exit(f"{u} is not a known index ({', '.join(INDEX_SEEDS)})")
+    ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())  # options of today are not expired yet
+    if args.dry_run:
+        todo = pending_requests(ref, settings.data_dir / "fno", u, start, end, args.offsets, args.interval, args.retry_missing)
+        days = sorted({r.day for r in todo})
+        print(json.dumps({"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "requests": len(todo),
+                          "sessions": len(days), "first": days[0].isoformat() if days else None,
+                          "hours_at_4_5_per_s": round(len(todo) / 4.5 / 3600, 1),
+                          "runs_needed": -(-len(todo) // args.max_requests) if todo else 0}, indent=2))
+        return
+    res = run_backfill(_client(settings), ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
+                       start=start, end=end, offsets=args.offsets, interval=args.interval, max_requests=args.max_requests,
+                       retry_missing=args.retry_missing)
+    if res.stopped in ("auth", "upstream"):
+        sys.exit(2)
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1075,6 +1105,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=int, default=1, help="bar minutes")
     p.add_argument("--full", action="store_true", help="list every expiry, not just those with findings")
     p.set_defaults(func=cmd_fno_expiry_check)
+
+    p = sub.add_parser("fno-backfill", help="bulk-fetch 1-min index option series into data/fno (resumable, capped per day)")
+    p.add_argument("--underlying", required=True, help="NIFTY or BANKNIFTY")
+    p.add_argument("--from", dest="from_", default="2021-12-01")
+    p.add_argument("--to", default=None, help="default: the last completed session")
+    p.add_argument("--offsets", type=int, default=10, help="strike offsets each side of ATM (Dhan: up to 10 for near expiry)")
+    p.add_argument("--interval", type=int, default=1, help="bar minutes")
+    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared by every run that day")
+    p.add_argument("--retry-missing", action="store_true", help="ask again for series Dhan answered empty before")
+    p.add_argument("--dry-run", action="store_true", help="count the requests still needed; fetch nothing")
+    p.set_defaults(func=cmd_fno_backfill)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
