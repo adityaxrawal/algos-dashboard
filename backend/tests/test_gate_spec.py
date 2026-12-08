@@ -68,7 +68,6 @@ def test_invalid_equity_spec_names_the_field(change, field):
     ({"min_trades": None}, "min_trades"),
     ({"universe": "nifty500-pit"}, "universe"),        # an F&O run has no stock universe
     ({"fno": {"underlyings": [], "interval": 5}}, "fno"),
-    ({"signal_symbol": None}, "signal_symbol"),
 ])
 def test_invalid_fno_spec_names_the_field(change, field):
     with pytest.raises(GateSpecError) as e:
@@ -102,3 +101,44 @@ def test_load_prereg_reads_the_file(tmp_path):
     assert spec.strategy == "toy-momentum" and digest == prereg_hash(_doc(EQUITY))
     with pytest.raises(GateSpecError, match="no pre-registration"):
         load_prereg(tmp_path, "missing")
+
+
+TWO_UL = {
+    **{k: v for k, v in FNO.items() if k != "signal_symbol"},
+    "fno": {**FNO["fno"], "underlyings": [{"symbol": "NIFTY", "security_id": "13"}, {"symbol": "BANKNIFTY", "security_id": "25"}]},
+    "fixed_params": {"skip_monthly_expiry_day": True},
+    "per_underlying": {"NIFTY": {"fixed_params": {"skip_monthly_expiry_day": False}}, "BANKNIFTY": {"min_trades": 60}},
+}
+
+
+def test_two_underlyings_run_one_at_a_time_with_their_overrides():
+    spec = parse_prereg(_doc(TWO_UL))
+    with pytest.raises(GateSpecError, match="NIFTY, BANKNIFTY"):
+        spec.for_underlying(None)
+    n = spec.for_underlying("nifty")
+    assert n.signal_symbol == "NIFTY" and [u["symbol"] for u in n.fno["underlyings"]] == ["NIFTY"]
+    assert n.fixed_params == {"skip_monthly_expiry_day": False} and n.min_trades == 80 and n.underlying == "NIFTY"
+    b = spec.for_underlying("BANKNIFTY")
+    assert b.fixed_params == {"skip_monthly_expiry_day": True} and b.min_trades == 60 and b.signal_symbol == "BANKNIFTY"
+    with pytest.raises(GateSpecError, match="FINNIFTY"):
+        spec.for_underlying("FINNIFTY")
+
+
+def test_single_underlying_needs_no_selection_and_equity_refuses_one():
+    one = parse_prereg(_doc(FNO))
+    assert one.for_underlying(None) == one and one.for_underlying("NIFTY").underlying == "NIFTY"
+    assert parse_prereg(_doc({k: v for k, v in FNO.items() if k != "signal_symbol"})).signal_symbol == "NIFTY"
+    with pytest.raises(GateSpecError, match="equity"):
+        parse_prereg(_doc(EQUITY)).for_underlying("NIFTY")
+
+
+@pytest.mark.parametrize(("change", "field"), [
+    ({"per_underlying": {"FINNIFTY": {}}}, "per_underlying"),               # not one of the fno underlyings
+    ({"per_underlying": {"NIFTY": {"grid": {"x": [1]}}}}, "per_underlying"),  # only fixed_params / min_trades
+    ({"per_underlying": {"NIFTY": {"fixed_params": {"n": 1}}}, "grid": {"n": [1, 2]}}, "per_underlying"),  # grid key
+    ({"signal_symbol": "NIFTY"}, "signal_symbol"),                          # two underlyings: each is its own signal
+    ({"underlying": "NIFTY"}, "underlying"),                                # set by a run, never in the prereg
+])
+def test_invalid_per_underlying_names_the_field(change, field):
+    with pytest.raises(GateSpecError, match=f"^gate-spec {field}"):
+        parse_prereg(_doc({**TWO_UL, **change}))
