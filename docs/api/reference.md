@@ -547,7 +547,9 @@ expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin
 The library joins every strategy plugin with its approved prereg (`docs/research/prereg/registry.json`), the research
 ledger and promotion state. A **gate batch** runs the §6.2 gate (`algod strategy-test`) for chosen strategies as one
 background job: one run per strategy and per F&O underlying of its gate-spec, one at a time, each on half the CPU cores.
-A prereg/underlying whose ledger already holds a §6.2 gate row is **refused** (one gate run per prereg). The batch stores
+A prereg/underlying whose ledger already holds a §6.2 gate row is **refused** (one gate run per prereg), and so is a
+run whose data is not on disk (no option coverage report for the underlying, no signal bars, or under 90 % of the
+equity universe with bars) — checked before the gate, so missing data never spends the prereg's gate row. The batch stores
 the Settings it ran with (capital split and stops, F&O margins/spread/exit rules, leverage cap, slippage, cost model) and
 their hash; each run stores its verdict, checks, metrics, prereg hash, plugin version, data hash and git commit. The
 ledger and the report file remain the research record.
@@ -560,6 +562,7 @@ ledger and the report file remain the research record.
 | LIB-04 | GET `/api/v1/library/batches/{id}` | a batch and its runs (summary) | — → batch; run `status`: queued · running · done · refused · failed · cancelled | `NOT_FOUND` | Sync |
 | LIB-05 | POST `/api/v1/library/batches/{id}/cancel` | stop between grid points; finished runs stay | — → batch | `NOT_FOUND` | Sync |
 | LIB-06 | POST `/api/v1/library/batches/{id}/resume` | re-queue a cancelled or interrupted batch; finished runs are skipped; header `Idempotency-Key` | — → `202` batch | `NOT_FOUND`, `INVALID_PARAMS` (no key) | Async |
+| LIB-08 | GET `/api/v1/library/estimate` | before a batch: `?strategy_ids=a,b` | — → `{items:[{strategy_id, prereg, underlying, grid_points, engine_runs, full_window_runs, est_seconds, data_gap}]}` (`est_seconds` null until the strategy has a finished run to calibrate from; a run with a `data_gap` is refused when the batch runs, before the gate writes to the ledger) | `INVALID_PARAMS` | Sync |
 | LIB-07 | GET `/api/v1/library/runs/{id}` | one gate run | — → `{…run, checks:{name:{value, passed}}, metrics:{selected, trials, missing_symbols, folds, grid, oos_equity:[[date, ₹]]}, report_markdown}` (`report_markdown` null when the file is missing or outside the research reports folder) | `NOT_FOUND` | Sync |
 
 ## Strategy scaffold and reports (`STR-10`, `RPT-*`)

@@ -19,6 +19,7 @@ PREREG = REPO_ROOT / "docs" / "research" / "prereg"
 
 @pytest.fixture()
 def lab(tmp_path, monkeypatch):
+    monkeypatch.setattr("algo_dashboard.services.gate_batch.data_gaps", lambda spec, settings: None)
     research = tmp_path / "research"
     (research / "prereg").mkdir(parents=True)
     for pid in ("idx-orb", "stk-vwap-rev"):
@@ -92,3 +93,11 @@ def test_ctrl_c_leaves_the_batch_cancelled_and_resumable(lab, monkeypatch):
     with lab["db"].connection() as conn:
         assert conn.execute("SELECT status FROM gate_runs").fetchone()[0] == "cancelled"
         assert conn.execute("SELECT status FROM gate_batches").fetchone()[0] == "cancelled"
+
+
+def test_estimate_prints_and_runs_nothing(lab, capsys):
+    cli.main(["library", "run", "idx-orb", "--estimate", "--research-dir", str(lab["research"])])
+    out = capsys.readouterr().out
+    assert lab["calls"] == [] and "engine runs" in out and "no calibration yet" in out and "batch" not in out
+    with lab["db"].connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM gate_batches").fetchone()[0] == 0

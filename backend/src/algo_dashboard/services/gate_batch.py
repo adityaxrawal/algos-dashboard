@@ -144,11 +144,21 @@ def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int
                           "in the ledger: one gate run per prereg (a re-run needs a new prereg)")
             log(f"{label}: refused (already gated)")
             continue
-        log(f"{label}: gate {i + 1}/{len(todo)}", int(5 + 90 * i / max(len(todo), 1)))
-        _update(db, r["id"], status="running", started_at=_now(), finished_at=None, error=None)
         try:
             spec, digest = load_prereg(research, r["prereg"])
             spec = spec.for_underlying(r["underlying"] or None)
+            gap = data_gaps(spec, settings)
+        except Exception as exc:  # noqa: BLE001 - a spec that no longer loads fails its run only
+            _update(db, r["id"], status="failed", finished_at=_now(), error=str(exc)[:2000])
+            log(f"{label}: failed: {exc}")
+            continue
+        if gap:
+            _update(db, r["id"], status="refused", finished_at=_now(), error=f"data missing, gate not run: {gap}")
+            log(f"{label}: refused (data missing: {gap})")
+            continue
+        log(f"{label}: gate {i + 1}/{len(todo)}", int(5 + 90 * i / max(len(todo), 1)))
+        _update(db, r["id"], status="running", started_at=_now(), finished_at=None, error=None)
+        try:
             plugin = registry.get(r["strategy_id"])
             job = GateJob(prereg=r["prereg"], spec=spec, research_dir=research, spec_hash=digest,
                           workers=workers or default_workers(), what_changed=f"batch {batch_id}",
@@ -164,7 +174,8 @@ def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int
             log(f"{label}: failed: {exc}")
             continue
         _update(db, r["id"], status="done", verdict=out.get("verdict"), checks=json.dumps(out.get("checks"), default=str),
-                metrics=json.dumps({k: out.get(k) for k in METRIC_KEYS}, default=str),
+                metrics=json.dumps({**{k: out.get(k) for k in METRIC_KEYS},
+                                    "full_window_runs": estimate_runs(spec)["full_window_runs"]}, default=str),
                 prereg_hash=digest, plugin_version=getattr(plugin, "version", None), data_hash=out.get("data_hash"),
                 git_commit=commit, report_path=out.get("report"), finished_at=_now())
         log(f"{label}: {out.get('verdict')}")
@@ -265,3 +276,90 @@ def mark_interrupted(db, batch_id: int) -> None:
         conn.execute("UPDATE gate_runs SET status = 'cancelled', finished_at = ? WHERE batch_id = ? AND status = 'running'",
                      (_now(), batch_id))
         conn.execute("UPDATE gate_batches SET status = 'cancelled', finished_at = ? WHERE id = ?", (_now(), batch_id))
+
+
+# ---- M29.6: compute estimate and data pre-check ----------------------------------------------------------------------
+
+EQUITY_MIN_COVERAGE = 0.90  # share of the universe's members over the window that must have bars
+
+
+def estimate_runs(spec) -> dict[str, Any]:
+    """Engine runs one gate makes (full grid; per fold the grid on its training span plus the chosen point on train+test;
+    the 2x-cost run; the QS-RISK-06 shocks) and their total length in full-window runs."""
+    import pandas as pd
+
+    from ..research.stress import SHOCKS
+    from ..research.walkforward import walk_forward_windows
+
+    g = 1
+    for values in spec.grid.values():
+        g *= len(values)
+    n = max(len(pd.bdate_range(spec.from_, spec.to)), 2)
+    wins = walk_forward_windows(n, spec.folds, spec.train_ratio, "rolling", spec.purge_bars)
+    train = sum(w.train_end - w.train_start + 1 for w in wins) / n
+    test = sum(min(w.test_end, n - 1) - w.train_start + 1 for w in wins) / n
+    return {"grid_points": g, "engine_runs": g + len(wins) * g + len(wins) + 1 + len(SHOCKS),
+            "full_window_runs": round(g + g * train + test + 1 + len(SHOCKS), 6)}
+
+
+def seconds_per_full_run(db, strategy_id: str) -> float | None:
+    """Calibration from the latest finished gate runs of this strategy: wall seconds / full-window runs."""
+    with db.connection() as conn:
+        rows = conn.execute("SELECT started_at, finished_at, metrics FROM gate_runs WHERE strategy_id = ? AND status = 'done' "
+                            "AND started_at IS NOT NULL ORDER BY id DESC LIMIT 5", (strategy_id,)).fetchall()
+    rates = []
+    for started, finished, metrics in rows:
+        units = (json.loads(metrics) if metrics else {}).get("full_window_runs")
+        if not units:
+            continue
+        secs = (datetime.fromisoformat(finished.replace("Z", "+00:00")) - datetime.fromisoformat(started.replace("Z", "+00:00")))
+        rates.append(secs.total_seconds() / float(units))
+    return sum(rates) / len(rates) if rates else None
+
+
+def data_gaps(spec, settings) -> str | None:
+    """Why this gate cannot run on the data on disk, or None. Checked before the gate so a missing input never costs the
+    prereg its one gate row: an options gate needs `algod fno-coverage` for its underlying, every gate needs the signal or
+    universe bars of its timeframe."""
+    from ..config import Settings
+    from ..data.store import BarStore
+    from .universes import load_point_in_time
+
+    settings = settings or Settings.load()
+    store = BarStore(settings.data_dir)
+    if spec.sleeve == "fno":
+        fno = spec.fno or {}
+        if fno.get("options", True):
+            reports = Path(settings.data_dir) / "reports"
+            missing = [u["symbol"] for u in fno.get("underlyings", [])
+                       if not any(reports.glob(f"fno-coverage-{u['symbol']}-*.json"))]
+            if missing:
+                return (f"no option coverage report for {', '.join(missing)} "
+                        f"(run `algod fno-coverage --underlying {missing[0]}` after its back-fill)")
+        sym = (spec.signal_symbol or "").upper()
+        if sym and not Path(store._path(sym, spec.timeframe)).exists():
+            return f"no {spec.timeframe} bars for {sym}"
+        return None
+    try:
+        members = sorted(set(load_point_in_time(settings.data_dir, spec.universe).members_over(spec.from_, spec.to)))
+    except Exception as exc:  # noqa: BLE001 - a missing universe file is a data gap
+        return f"universe {spec.universe}: {exc}"
+    have = sum(1 for m in members if Path(store._path(m, spec.timeframe)).exists())
+    if not members or have / len(members) < EQUITY_MIN_COVERAGE:
+        return f"{spec.timeframe} bars for {have} of {len(members)} {spec.universe} members (need {EQUITY_MIN_COVERAGE:.0%})"
+    return None
+
+
+def estimate_batch(db, research_dir: Path, strategy_ids: list[str], settings) -> list[dict[str, Any]]:
+    """Per planned run: engine runs, full-window runs, estimated seconds (None until the strategy has run once) and the
+    data gap that would refuse it."""
+    out = []
+    for sid, pid, ul in plan_runs(research_dir, strategy_ids):
+        spec, _ = load_prereg(research_dir, pid)
+        spec = spec.for_underlying(ul or None)
+        est = estimate_runs(spec)
+        rate = seconds_per_full_run(db, sid)
+        out.append({"strategy_id": sid, "prereg": pid, "underlying": ul, **est,
+                    "est_seconds": None if rate is None else round(rate * est["full_window_runs"], 1),
+                    "data_gap": data_gaps(spec, settings)})
+    return out

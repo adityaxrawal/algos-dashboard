@@ -490,6 +490,13 @@ def cmd_library(args, settings: Settings) -> None:
         if bool(args.strategies) == bool(args.all_approved):
             raise SystemExit("give strategy ids or --all-approved (not both)")
         ids = args.strategies or sorted(Registry.load(research / "prereg" / "registry.json").bindings)
+        est = gate_batch.estimate_batch(db, research, ids, settings)
+        for e in est:
+            when = "no calibration yet" if e["est_seconds"] is None else f"~{e['est_seconds'] / 60:.0f} min"
+            print(f"  {e['strategy_id']:<18} {e['underlying'] or '-':<10} {e['engine_runs']:>4} engine runs "
+                  f"({e['full_window_runs']:.1f} full-window), {when}" + (f"; REFUSED: {e['data_gap']}" if e["data_gap"] else ""))
+        if args.estimate:
+            return
         bid = gate_batch.create_batch(db, research, ids, requested_by="cli")
     print(f"batch {bid}: running one gate at a time (Ctrl-C stops; resume with `algod library run --resume {bid}`)")
     try:
@@ -1247,6 +1254,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("strategies", nargs="*", help="strategy ids (each needs an approved prereg in registry.json)")
     q.add_argument("--all-approved", action="store_true", help="every strategy bound in registry.json")
     q.add_argument("--resume", type=int, default=None, metavar="BATCH_ID", help="continue a cancelled/interrupted batch")
+    q.add_argument("--estimate", action="store_true", help="print the engine runs, time and data gaps per run; run nothing")
     q.add_argument("--workers", type=int, default=None, help="processes per gate; default half the CPU cores")
     q.add_argument("--research-dir", default="docs/research")
     q.set_defaults(func=cmd_library)

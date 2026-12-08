@@ -5507,6 +5507,48 @@
         "summary": "Resume Batch"
       }
     },
+    "/api/v1/library/estimate": {
+      "get": {
+        "description": "LIB-08 — before a batch: engine runs, full-window runs, estimated seconds and any data gap per planned run.",
+        "operationId": "get_estimate_api_v1_library_estimate_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "strategy_ids",
+            "required": true,
+            "schema": {
+              "title": "Strategy Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Estimate Api V1 Library Estimate Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Estimate"
+      }
+    },
     "/api/v1/library/runs/{run_id}": {
       "get": {
         "description": "LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity and the report markdown.",

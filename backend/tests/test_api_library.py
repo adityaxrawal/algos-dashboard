@@ -58,6 +58,7 @@ class _Client:
 
 @pytest.fixture()
 def lab(tmp_path, monkeypatch):
+    monkeypatch.setattr("algo_dashboard.services.gate_batch.data_gaps", lambda spec, settings: None)
     research = tmp_path / "research"
     (research / "prereg").mkdir(parents=True)
     for pid in ("idx-orb", "stk-vwap-rev"):
@@ -170,3 +171,10 @@ def test_report_path_outside_the_research_dir_is_not_served(lab, tmp_path):
     with db().transaction() as conn:
         conn.execute("UPDATE gate_runs SET report_path = ? WHERE id = ?", (str(Path("/etc/hosts")), b["runs"][0]["id"]))
     assert lab.get(f"/api/v1/library/runs/{b['runs'][0]['id']}").json()["report_markdown"] is None
+
+
+def test_estimate_lists_each_planned_run(lab):
+    items = lab.get("/api/v1/library/estimate?strategy_ids=idx-orb,stk-vwap-rev").json()["items"]
+    assert [(i["strategy_id"], i["underlying"]) for i in items] == [("idx-orb", "NIFTY"), ("idx-orb", "BANKNIFTY"),
+                                                                     ("stk-vwap-rev", "")]
+    assert all(i["engine_runs"] > i["grid_points"] and i["est_seconds"] is None for i in items)

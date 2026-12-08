@@ -26,6 +26,15 @@ def get_library() -> dict[str, Any]:
     return {"items": library_catalog(db(), research_dir=research_dir())}
 
 
+@router.get("/library/estimate")
+def get_estimate(strategy_ids: str) -> dict[str, Any]:
+    """LIB-08 — before a batch: engine runs, full-window runs, estimated seconds and any data gap per planned run."""
+    from ..config import Settings
+
+    ids = [s.strip() for s in strategy_ids.split(",") if s.strip()]
+    return {"items": gate_batch.estimate_batch(db(), research_dir(), ids, Settings.load())}
+
+
 @router.get("/library/batches")
 def list_batches(limit: int = 20) -> dict[str, Any]:
     """LIB-02 — the latest gate batches with their runs."""

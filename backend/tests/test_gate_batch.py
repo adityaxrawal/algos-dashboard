@@ -22,7 +22,8 @@ REPO_PREREG = Path(__file__).resolve().parents[2] / "docs" / "research" / "prere
 
 
 @pytest.fixture()
-def lab(tmp_path):
+def lab(tmp_path, monkeypatch):
+    monkeypatch.setattr(gate_batch, "data_gaps", lambda spec, settings: None)  # data checks: test_gate_estimate
     research = tmp_path / "research"
     (research / "prereg").mkdir(parents=True)
     for pid in ("idx-orb", "stk-vwap-rev"):
