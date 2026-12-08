@@ -20,7 +20,7 @@ TYPES = ("budget", "rbi_policy", "fomc", "election", "other")
 COLUMNS = ("date", "type", "label", "source")
 MAX_ROWS = 2000
 USED_BY = [
-    "Event-aware strategies skip these dates (data/events.py `load_events`); the planned F&O credit-spread gate (M22) is the first user.",
+    "Event-aware strategies skip these dates (data/events.py `load_events`); the first user will be the library's weekly credit spread (L07) skip rule, read strictly by `load_event_calendar` (plan M25.7).",
     "Nothing consumes the file yet, so editing it changes no running strategy today.",
 ]
 
