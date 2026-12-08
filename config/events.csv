@@ -1,51 +1,154 @@
-date,label
-2024-02-01,Interim Union Budget
-2024-02-08,RBI Policy
-2024-04-05,RBI Policy
-2024-06-04,Lok Sabha Election Results
-2024-06-07,RBI Policy
-2024-07-23,Union Budget
-2024-08-08,RBI Policy
-2024-09-18,FOMC
-2024-10-09,RBI Policy
-2024-11-07,FOMC
-2024-12-06,RBI Policy
-2024-12-18,FOMC
-2025-01-29,FOMC
-2025-02-01,Union Budget
-2025-02-07,RBI Policy
-2025-03-19,FOMC
-2025-04-09,RBI Policy
-2025-05-07,FOMC
-2025-06-06,RBI Policy
-2025-06-18,FOMC
-2025-07-30,FOMC
-2025-08-06,RBI Policy
-2025-09-17,FOMC
-2025-10-08,RBI Policy
-2025-10-29,FOMC
-2025-12-05,RBI Policy
-2025-12-10,FOMC
-2026-02-01,Union Budget
-2026-02-06,RBI Policy
-2026-03-18,FOMC
-2026-04-08,RBI Policy
-2026-04-29,FOMC
-2026-06-05,RBI Policy
-2026-06-17,FOMC
-2026-07-29,FOMC
-2026-08-05,RBI Policy
-2026-09-16,FOMC
-2026-10-07,RBI Policy
-2026-10-28,FOMC
-2026-12-04,RBI Policy
-2026-12-09,FOMC
-2027-01-27,FOMC
-2027-02-01,Union Budget
-2027-02-05,RBI Policy
-2027-03-17,FOMC
-2027-04-28,FOMC
-2027-06-09,FOMC
-2027-07-28,FOMC
-2027-09-15,FOMC
-2027-11-17,FOMC
+date,type,label,source
+2011-01-25,rbi_policy,RBI policy review,https://rbi.org.in/scripts/BS_ViewBulletin.aspx?Id=11922
+2011-02-28,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2011-03-17,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2011-05-03,rbi_policy,RBI policy review,https://rbidocs.rbi.org.in/rdocs/Notification/PDFs/APS030511F.pdf
+2011-06-16,rbi_policy,RBI policy review,https://www.rbi.org.in/scripts/BS_ViewBulletin.aspx?Id=12346
+2011-07-26,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2011-09-16,rbi_policy,RBI policy review,https://www.rbi.org.in/scripts/BS_ViewBulletin.aspx?Id=12597
+2011-10-25,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2011-12-16,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2012-01-24,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2012-03-15,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2012-03-16,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2012-04-17,rbi_policy,RBI policy review,https://rbidocs.rbi.org.in/rdocs/notification/PDFs/AP0417FMPSL12QSSAA.pdf
+2012-06-18,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2012-07-31,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2012-09-17,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2012-10-30,rbi_policy,RBI policy review,https://rbidocs.rbi.org.in/rdocs/notification/PDFs/PSQ1030121694377F08.pdf
+2012-12-18,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=27783
+2013-01-29,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-02-28,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2013-03-19,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-05-03,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-06-17,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-07-30,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-09-20,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-10-29,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2013-12-18,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2014-01-28,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2014-02-17,budget,Interim Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2014-04-01,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=30911
+2014-05-16,election,Lok Sabha Election Results,https://www.eci.gov.in/statistical-reports
+2014-06-03,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=31329
+2014-07-10,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2014-08-05,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=31773
+2014-09-30,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2014-12-02,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2015-01-15,rbi_policy,RBI policy (off-cycle),https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=33012
+2015-02-03,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2015-02-28,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2015-03-04,rbi_policy,RBI policy (off-cycle),https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=33372
+2015-04-07,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=33628
+2015-06-02,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=34073
+2015-08-04,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2015-09-29,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=35087
+2015-12-01,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2016-02-02,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=36124
+2016-02-29,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2016-04-05,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2016-06-07,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2016-08-09,rbi_policy,RBI policy review,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2016-10-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2016-12-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2017-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2017-02-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2017-04-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2017-06-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2017-08-02,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2017-10-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2017-12-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2018-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2018-02-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2018-04-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2018-06-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2018-08-01,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2018-10-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2018-12-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2019-02-01,budget,Interim Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2019-02-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2019-04-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2019-05-23,election,Lok Sabha Election Results,https://www.eci.gov.in/statistical-reports
+2019-06-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2019-07-05,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2019-08-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2019-10-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2019-12-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2020-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2020-02-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2020-03-27,rbi_policy,RBI policy (off-cycle),https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2020-05-22,rbi_policy,RBI policy (off-cycle),https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2020-08-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2020-10-09,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2020-12-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2021-02-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-04-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-06-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-08-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-10-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-12-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2022-02-10,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-04-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-05-04,rbi_policy,RBI policy (off-cycle),https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-06-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-08-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-09-30,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-12-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2023-02-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-04-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-06-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-08-10,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-10-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-12-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-02-01,budget,Interim Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2024-02-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-04-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-06-04,election,Lok Sabha Election Results,https://www.eci.gov.in/statistical-reports
+2024-06-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-07-23,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2024-08-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-09-18,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2024-10-09,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-11-07,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2024-12-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2024-12-18,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-01-29,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2025-02-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2025-03-19,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-04-09,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2025-05-07,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-06-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2025-06-18,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-07-30,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-08-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2025-09-17,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-10-01,rbi_policy,RBI MPC decision,https://rbidocs.rbi.org.in/rdocs/PressRelease/PDFs/PR1216AA76708ADDD44FCFB57ABA32DC5BBEE0.PDF
+2025-10-29,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2025-12-05,rbi_policy,RBI MPC decision,https://rbidocs.rbi.org.in/rdocs/PressRelease/PDFs/PR16331051154700094ACFB40DE08AE141531C.PDF
+2025-12-10,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2026-02-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2026-03-18,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-04-08,rbi_policy,RBI MPC decision,https://rbidocs.rbi.org.in/rdocs/PressRelease/PDFs/PR36179ED854C2504530A4E69A95E76CF144.PDF
+2026-04-29,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-06-05,rbi_policy,RBI MPC decision,https://rbidocs.rbi.org.in/rdocs/PressRelease/PDFs/PR3855508EB4A59FF46F9B57BBA200AA250B8.PDF
+2026-06-17,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-07-29,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-08-05,rbi_policy,RBI MPC decision,https://rbidocs.rbi.org.in/rdocs/PressRelease/PDFs/PR80907599DE5FD164918A49085C9D6270116.PDF
+2026-09-16,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-10-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2026-10-28,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2026-12-04,rbi_policy,RBI MPC decision,https://www.rbi.org.in/scripts/FS_Overview.aspx?fn=2752
+2026-12-09,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-01-27,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-02-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/scripts/FS_Overview.aspx?fn=2752
+2027-03-17,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-04-28,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-06-09,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-07-28,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-09-15,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+2027-11-17,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm

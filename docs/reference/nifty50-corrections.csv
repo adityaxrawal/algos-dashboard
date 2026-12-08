@@ -1,0 +1,19 @@
+op,effective_date,symbol,action,source,note
+drop,2020-03-27,SHREECEM,add,ind_prs18022020.pdf,superseded: NSE moved the YESBANK->SHREECEM swap to 2020-03-19 (ind_prs16032020)
+drop,2020-03-27,YESBANK,remove,ind_prs18022020.pdf,superseded: NSE moved the YESBANK->SHREECEM swap to 2020-03-19 (ind_prs16032020)
+add,2011-03-25,SUZLON,remove,ind_prs10022011.pdf,release lists company names only; symbol by hand
+add,2011-03-25,GRASIM,add,ind_prs10022011.pdf,release lists company names only; symbol by hand
+add,2012-04-27,RCOM,remove,ind_prs14032012.pdf,symbol table below the name table (effective April 27 2012)
+add,2012-04-27,RPOWER,remove,ind_prs14032012.pdf,symbol table below the name table
+add,2012-04-27,ASIANPAINT,add,ind_prs14032012.pdf,symbol table below the name table
+add,2012-04-27,BANKBARODA,add,ind_prs14032012.pdf,symbol table below the name table
+add,2012-09-28,SAIL,remove,ind_prs16082012.pdf,symbol table below the name table
+add,2012-09-28,STER,remove,ind_prs16082012.pdf,symbol table below the name table
+add,2012-09-28,LUPIN,add,ind_prs16082012.pdf,symbol table below the name table
+add,2012-09-28,ULTRACEMCO,add,ind_prs16082012.pdf,symbol table below the name table
+add,2013-09-27,RELINFRA,remove,ind_prs27082013.pdf,symbol table below the name table
+add,2013-09-27,WIPRO,add,ind_prs27082013.pdf,Wipro's return after its 2013-04-01 exclusion (resolves that conflict)
+add,2014-03-28,JPASSOCIAT,remove,ind_prs27022014.pdf,symbol table below the name table
+add,2014-03-28,RANBAXY,remove,ind_prs27022014.pdf,symbol table below the name table
+add,2014-03-28,TECHM,add,ind_prs27022014.pdf,symbol table below the name table
+add,2014-03-28,MCDOWELL-N,add,ind_prs27022014.pdf,release prints MCDOWELL (truncated); NSE symbol was MCDOWELL-N (as in ind_prs20082014)

@@ -355,6 +355,9 @@ def _fo_row(instrument: str, symbol: str, expiry: date, strike: float, option_ty
             "strike": strike if instrument == "OPTIDX" else float("nan"), "option_type": option_type if instrument == "OPTIDX" else "", **vals}
 
 
+_LEGACY_FO_DATES = ("%d-%b-%Y", "%d-%b-%y")  # 2012-05-14 was published with two-digit years
+
+
 def parse_fo_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
     """Old F&O bhavcopy ``foDDMONYYYYbhav.csv.zip`` (to 2024-07-05). No lot size; CONTRACTS is the contract count and
     VAL_INLAKH the traded value in lakh (for futures: contracts x lot x price)."""
@@ -366,14 +369,16 @@ def parse_fo_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
     records = []
     for rec in reader:
         rec = {(k or "").strip(): (v or "").strip() for k, v in rec.items()}
-        _require_date(_parse_day(rec["TIMESTAMP"], ("%d-%b-%Y",)), trade_date, "legacy F&O bhavcopy")
+        if not rec["INSTRUMENT"] or rec["INSTRUMENT"].startswith("*"):  # footer lines such as "*Updated"
+            continue
+        _require_date(_parse_day(rec["TIMESTAMP"], _LEGACY_FO_DATES), trade_date, "legacy F&O bhavcopy")
         inst = _FO_INDEX_TYPES.get(rec["INSTRUMENT"])
         if inst is None:
             continue
         vals = {"open": _num(rec["OPEN"]), "high": _num(rec["HIGH"]), "low": _num(rec["LOW"]), "close": _num(rec["CLOSE"]),
                 "settle": _num(rec["SETTLE_PR"]), "oi": _num(rec["OPEN_INT"]), "contracts": _num(rec["CONTRACTS"]),
                 "value_lakh": _num(rec["VAL_INLAKH"]), "lot_size": float("nan"), "underlying_price": float("nan")}
-        records.append(_fo_row(inst, rec["SYMBOL"], _parse_day(rec["EXPIRY_DT"], ("%d-%b-%Y",)), _num(rec["STRIKE_PR"]),
+        records.append(_fo_row(inst, rec["SYMBOL"], _parse_day(rec["EXPIRY_DT"], _LEGACY_FO_DATES), _num(rec["STRIKE_PR"]),
                                rec["OPTION_TYP"], vals))
     if not records:
         raise ParseError("legacy F&O bhavcopy has no index derivative rows")
@@ -382,7 +387,8 @@ def parse_fo_bhavcopy_legacy(raw: bytes, trade_date: date) -> pd.DataFrame:
 
 def parse_fo_bhavcopy(raw: bytes, trade_date: date) -> pd.DataFrame:
     """UDiFF F&O bhavcopy (2024-07-08 on). Expiry is FininstrmActlXpryDt (NSE's actual expiry); lot size is
-    NewBrdLotQty. TtlTradgVol / TtlTrfVal are kept as published (their units are not interpreted here)."""
+    NewBrdLotQty. TtlTradgVol / TtlTrfVal are kept as published: checked on NIFTY futures 2024-25, TtlTradgVol is a contract count
+    and TtlTrfVal rupees (TtlTrfVal / (TtlTradgVol x close) = lot size)."""
     text = _text(_unzip_single(raw, "F&O bhavcopy"))
     reader = csv.DictReader(io.StringIO(text))
     fields = [f.strip() for f in reader.fieldnames or []]

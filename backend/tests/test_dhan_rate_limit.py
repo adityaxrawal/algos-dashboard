@@ -64,3 +64,17 @@ def test_dh904_triggers_backoff_and_recovers():
         with pytest.raises(DhanAPIError) as ei:
             client.profile()
         assert ei.value.retryable is True
+
+
+def test_throttle_slows_one_category_below_dhans_rate():
+    """fno-backfill --rate: share the 5 req/s data limit with a running dashboard (429s seen at 09:15 on 2026-12-08)."""
+    lim = DhanRateLimiter()
+    lim.throttle("data", 4.0)  # burst of 1, then 4/s: 3 calls need about 0.5 s
+    t0 = time.monotonic()
+    for _ in range(3):
+        lim.acquire("data")
+    assert time.monotonic() - t0 >= 0.45
+    with pytest.raises(ValueError):
+        lim.throttle("data", 0)
+    with pytest.raises(ValueError):
+        lim.throttle("data", 6.0)  # never above Dhan's published rate

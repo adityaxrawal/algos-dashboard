@@ -23,6 +23,9 @@ Commands:
   index-close-check      Compare Dhan's daily index close with NSE's official close
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
+  fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
+  fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
+  fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -698,6 +701,106 @@ def cmd_fno_expiry_check(args, settings: Settings) -> None:
     print(json.dumps(report, indent=2, default=str))
 
 
+def cmd_fno_backfill(args, settings: Settings) -> None:
+    """M25.2: every session x offset x type for one underlying, into the cache backtests read. Safe to re-run."""
+    from .clock import RealClock
+    from .data.fno_backfill import pending_requests, run_backfill
+    from .data.fno_reference import FnoReference
+    from .data.instruments import INDEX_SEEDS
+    from .db import Database
+
+    u = args.underlying.upper()
+    if u not in INDEX_SEEDS:
+        sys.exit(f"{u} is not a known index ({', '.join(INDEX_SEEDS)})")
+    ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())  # options of today are not expired yet
+    if args.dry_run:
+        todo = pending_requests(ref, settings.data_dir / "fno", u, start, end, args.offsets, args.interval, args.retry_missing)
+        days = sorted({r.day for r in todo})
+        print(json.dumps({"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "requests": len(todo),
+                          "sessions": len(days), "first": days[0].isoformat() if days else None,
+                          "hours_at_4_5_per_s": round(len(todo) / 4.5 / 3600, 1),
+                          "runs_needed": -(-len(todo) // args.max_requests) if todo else 0}, indent=2))
+        return
+    client = _client(settings)
+    if args.rate is not None:
+        try:
+            client.rate_limiter.throttle("data", args.rate)
+        except ValueError as exc:
+            sys.exit(str(exc))
+    res = run_backfill(client, ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
+                       start=start, end=end, offsets=args.offsets, interval=args.interval, max_requests=args.max_requests,
+                       retry_missing=args.retry_missing)
+    if res.stopped in ("auth", "upstream"):
+        sys.exit(2)
+
+
+def cmd_fno_coverage(args, settings: Settings) -> None:
+    """M25.4: what the option cache can price, per session and per probe; read by the gate (M27.7)."""
+    from .clock import RealClock
+    from .data.fno_coverage import DEFAULT_PROBES, coverage_report, load_probes
+    from .data.fno_reference import FnoReference
+    from .db import Database
+
+    u = args.underlying.upper()
+    ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())
+    report = coverage_report(settings.data_dir / "fno", ref, u, start, end, offsets=args.offsets, interval=args.interval,
+                             probes=load_probes(args.probes or DEFAULT_PROBES))
+    path = _save_report(settings, f"fno-coverage-{u}", report)
+    s = report["sessions"]
+    print(f"{u} {start}..{end}: {s['written']:,}/{s['expected']:,} series written ({s['written_pct']}%), "
+          f"{s['empty']:,} empty at Dhan, {s['not_fetched']:,} not fetched; {s['incomplete_count']} incomplete sessions")
+    for r in report["probes"]:
+        flag = "  BELOW" if r["id"] in report["below_threshold"] else ""
+        print(f"  {r['id']:<52} covered {r['covered']:>5}/{r['entries']:<5} {r['covered_pct']}%  "
+              f"priceable {r['priceable_pct']}%{flag}")
+    print(f"report: {path}")
+
+
+def cmd_fut_continuous(args, settings: Settings) -> None:
+    """M25.5: stitch NSE's daily index-future rows into one near-month series; writes data/futures/ and a gap report."""
+    import pandas as pd
+
+    from .data.calendar import NSECalendar
+    from .data.continuous import (
+        build_continuous_futures,
+        continuous_gaps,
+        contracts_from_fo_bhavcopy,
+    )
+    from .data.fo_reference_check import load_index_fo
+
+    u = args.underlying.upper()
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    parts = []
+    for year in range(start.year, end.year + 1):  # a year at a time: the files are mostly option rows
+        f = load_index_fo(archive, max(start, date(year, 1, 1)), min(end, date(year, 12, 31)))
+        if not f.empty:
+            parts.append(f[(f["instrument"] == "FUTIDX") & (f["symbol"] == u)])
+    frame = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+    contracts = contracts_from_fo_bhavcopy(frame, u)
+    if not contracts:
+        sys.exit(f"No {u} index-future rows stored for {start}..{end}: run nse-fetch fo_bhavcopy_legacy / fo_bhavcopy first")
+    cal = NSECalendar()
+    res = build_continuous_futures(contracts, roll_days_before_expiry=args.roll_days, calendar=cal)
+    out = settings.data_dir / "futures"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{u}_near_continuous_1d.parquet"
+    res.bars.to_parquet(path)
+    first, last = res.bars.index.min().date(), res.bars.index.max().date()
+    report = {"underlying": u, "from": first.isoformat(), "to": last.isoformat(), "bars": len(res.bars),
+              "contracts": len(contracts), "roll_days_before_expiry": args.roll_days, "rolls": len(res.rolls),
+              "gaps": continuous_gaps(res.bars, first, last, cal), "file": str(path),
+              "roll_dates": [{"date": r.roll_date.isoformat(), "from": r.from_contract, "to": r.to_contract} for r in res.rolls]}
+    saved = _save_report(settings, f"fut-continuous-{u}", report)
+    g = report["gaps"]
+    print(f"{u} near-month future {first}..{last}: {len(res.bars):,} bars, {len(res.rolls)} rolls; "
+          f"{len(g['missing'])} missing sessions, longest gap {g['max_gap']}. Series: {path}; report: {saved}")
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1075,6 +1178,35 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=int, default=1, help="bar minutes")
     p.add_argument("--full", action="store_true", help="list every expiry, not just those with findings")
     p.set_defaults(func=cmd_fno_expiry_check)
+
+    p = sub.add_parser("fno-backfill", help="bulk-fetch 1-min index option series into data/fno (resumable, capped per day)")
+    p.add_argument("--underlying", required=True, help="NIFTY or BANKNIFTY")
+    p.add_argument("--from", dest="from_", default="2021-12-01")
+    p.add_argument("--to", default=None, help="default: the last completed session")
+    p.add_argument("--offsets", type=int, default=10, help="strike offsets each side of ATM (Dhan: up to 10 for near expiry)")
+    p.add_argument("--interval", type=int, default=1, help="bar minutes")
+    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared by every run that day")
+    p.add_argument("--retry-missing", action="store_true", help="ask again for series Dhan answered empty before")
+    p.add_argument("--rate", type=float, default=None,
+                   help="data requests per second (default Dhan's 5 less 10%%); e.g. 2.5 while the dashboard runs in market hours")
+    p.add_argument("--dry-run", action="store_true", help="count the requests still needed; fetch nothing")
+    p.set_defaults(func=cmd_fno_backfill)
+
+    p = sub.add_parser("fno-coverage", help="option cache coverage per session and per grid-point probe")
+    p.add_argument("--underlying", required=True)
+    p.add_argument("--from", dest="from_", default="2021-12-01")
+    p.add_argument("--to", default=None, help="default: the last completed session")
+    p.add_argument("--offsets", type=int, default=10)
+    p.add_argument("--interval", type=int, default=1)
+    p.add_argument("--probes", default=None, help="probe JSON (default: strategies/_shared/coverage_probes.json)")
+    p.set_defaults(func=cmd_fno_coverage)
+
+    p = sub.add_parser("fut-continuous", help="continuous near-month index future from NSE F&O bhavcopies + gap check")
+    p.add_argument("--underlying", default="NIFTY")
+    p.add_argument("--from", dest="from_", default="2011-01-01")
+    p.add_argument("--to", default=None)
+    p.add_argument("--roll-days", type=int, default=3, help="roll this many sessions before expiry, at the close")
+    p.set_defaults(func=cmd_fut_continuous)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])

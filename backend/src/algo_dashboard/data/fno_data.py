@@ -14,7 +14,9 @@ near-month DAILY series (the intraday endpoint takes no expiry code), so futures
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -61,6 +63,45 @@ def label(offset: int, option_type: str) -> str:
     return f"{_strike_arg(offset)}/{option_type}"
 
 
+def cache_key(underlying: str, expiry_flag: str, expiry_code: int, offset: int, opt_type: str, day: date, interval: int) -> str:
+    """File name of one day's relative-strike series in `data/fno/` (shared by backtests and the M25 back-fill)."""
+    return f"{underlying}_{expiry_flag}{expiry_code}_{'m' if offset < 0 else 'p'}{abs(offset)}_{opt_type}_{day}_{interval}m.parquet"
+
+
+class MissingLedger:
+    """Series Dhan answered EMPTY (not errors), so no one asks again: `data/fno/_missing.json`, key -> {reason, on}.
+
+    The back-fill records here instead of writing an empty file, so the coverage report can tell "absent at Dhan" from
+    "not fetched yet"; `FnoDataService` reads it before calling Dhan. Writes are atomic (tmp file + rename)."""
+
+    NAME = "_missing.json"
+
+    def __init__(self, cache_dir: str | Path) -> None:
+        self.path = Path(cache_dir) / self.NAME
+        self._entries: dict[str, dict[str, str]] | None = None
+
+    @property
+    def entries(self) -> dict[str, dict[str, str]]:
+        if self._entries is None:
+            self._entries = json.loads(self.path.read_text()) if self.path.exists() else {}
+        return self._entries
+
+    def has(self, key: str) -> bool:
+        return key in self.entries
+
+    def add(self, key: str, reason: str, on: str) -> None:
+        self.entries[key] = {"reason": reason, "on": on}
+
+    def discard(self, key: str) -> None:
+        self.entries.pop(key, None)
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.entries, indent=0, sort_keys=True))
+        os.replace(tmp, self.path)
+
+
 def _leg_frame(leg: dict[str, Any]) -> pd.DataFrame:
     df = pd.DataFrame({c: pd.to_numeric(pd.Series(leg.get(c, [])), errors="coerce") for c in _COLS})
     df["volume"], df["oi"] = df["volume"].fillna(0.0), df["oi"].fillna(0.0)
@@ -74,14 +115,17 @@ class FnoDataService:
         self.client, self.ref, self.futures_margin = client, ref, futures_margin
         self.cache = Path(cache_dir) / "fno"
         self.cache.mkdir(parents=True, exist_ok=True)
+        self.missing = MissingLedger(self.cache)
 
     # ---- options ----------------------------------------------------------------------------------------------
 
     def _day_series(self, p: dict[str, Any], day: date, offset: int, opt_type: str) -> pd.DataFrame | None:
-        key = f"{p['underlying']}_{p['expiry_flag']}{p['expiry_code']}_{'m' if offset < 0 else 'p'}{abs(offset)}_{opt_type}_{day}_{p['interval']}m.parquet"
+        key = cache_key(p["underlying"], p["expiry_flag"], p["expiry_code"], offset, opt_type, day, p["interval"])
         path = self.cache / key
         if path.exists():
             return pd.read_parquet(path)
+        if self.missing.has(key):  # the back-fill already learned Dhan has nothing here
+            return pd.DataFrame(columns=_COLS)
         body = self.client.rolling_option(
             security_id=p["security_id"], exchange_segment=p["segment"], instrument=p["instrument"], from_date=day.isoformat(),
             to_date=day.isoformat(), interval=p["interval"], expiry_flag=p["expiry_flag"], expiry_code=p["expiry_code"],

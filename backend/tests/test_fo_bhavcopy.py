@@ -87,3 +87,20 @@ def test_settled_lots_are_checked_exactly_when_published_and_within_tolerance_wh
     got = check_settled_lots(frame, "NIFTY", lots.get)
     assert (got["checked"], got["published"], got["derived"]) == (3, 2, 1)
     assert got["mismatches"] == [{"expiry": "2025-02-27", "stored": 65, "published": 75}]
+
+
+def test_legacy_file_with_two_digit_years_parses():
+    """NSE's file for 2012-05-14 printed '14-May-12' / '31-May-12' instead of four-digit years (M25.5 fetch)."""
+    import io
+    import zipfile
+
+    csv_text = (
+        "INSTRUMENT,SYMBOL,EXPIRY_DT,STRIKE_PR,OPTION_TYP,OPEN,HIGH,LOW,CLOSE,SETTLE_PR,CONTRACTS,VAL_INLAKH,OPEN_INT,CHG_IN_OI,TIMESTAMP,\n"
+        "FUTIDX,NIFTY,31-May-12,0,XX,4950,4960,4900,4910,4910,100,1000,5000,10,14-May-12,\n"
+        "\n*Updated\n"  # the same file ends with a blank line and a footer
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("fo14MAY2012bhav.csv", csv_text)
+    df = parse_fo_bhavcopy_legacy(buf.getvalue(), date(2012, 5, 14))
+    assert df.iloc[0]["expiry"] == pd.Timestamp("2012-05-31")
