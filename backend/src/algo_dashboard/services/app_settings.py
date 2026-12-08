@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -21,7 +22,12 @@ DEFAULTS: dict[str, Any] = {
     # option_spread_ticks: full bid-ask spread of an option in ticks; a backtest fill pays half of it (QS-STR-08)
     "fno": {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0,
             "option_spread_ticks": 2},
+    # M26: Dhan's public margin sheet (leverage + ASM/GSM/ESM/SMS lists) and the cap on equity intraday leverage used in
+    # backtest and live sizing: margin = 1 / min(sheet leverage, cap). Dhan's sheet allows up to 5x.
+    "margins": {"sheet_id": "1zqhM3geRNW_ZzEx62y0W5U2ZlaXxG-NDn0V8sJk5TQ4", "equity_intraday_leverage_cap": 2.0},
 }
+_SHEET_ID = re.compile(r"^[A-Za-z0-9_-]{10,100}$")
+MAX_INTRADAY_LEVERAGE = 5.0
 
 
 def _hhmm(value: Any, field: str) -> str:
@@ -36,9 +42,10 @@ def _hhmm(value: Any, field: str) -> str:
 
 def get_defaults(db) -> dict[str, Any]:
     stored, updated_at = kv_get(db, KEY)
-    merged = {**DEFAULTS, **{k: v for k, v in stored.items() if k not in ("session", "fno")}}
+    merged = {**DEFAULTS, **{k: v for k, v in stored.items() if k not in ("session", "fno", "margins")}}
     merged["session"] = {**DEFAULTS["session"], **(stored.get("session") or {})}
     merged["fno"] = {**DEFAULTS["fno"], **(stored.get("fno") or {})}
+    merged["margins"] = {**DEFAULTS["margins"], **(stored.get("margins") or {})}
     merged["updated_at"] = updated_at
     return merged
 
@@ -111,5 +118,20 @@ def put_settings(db, body: dict[str, Any]) -> dict[str, Any]:
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 100:
             raise AppError("option_spread_ticks must be a whole number of ticks, 0-100", error_code="INVALID_PARAMS", http_status=400)
         cur["fno"] = merged_f
+    if "margins" in body:
+        m = body["margins"]
+        if not isinstance(m, dict) or set(m) - set(DEFAULTS["margins"]):
+            raise AppError(f"margins accepts {', '.join(DEFAULTS['margins'])}", error_code="INVALID_PARAMS", http_status=400)
+        merged_m = {**cur["margins"], **m}
+        sid = str(merged_m["sheet_id"]).strip()
+        if not _SHEET_ID.match(sid):
+            raise AppError("sheet_id must be a Google Sheets id (letters, digits, - and _)", error_code="INVALID_PARAMS", http_status=400)
+        merged_m["sheet_id"] = sid
+        v = merged_m["equity_intraday_leverage_cap"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 1 <= float(v) <= MAX_INTRADAY_LEVERAGE:
+            raise AppError(f"equity_intraday_leverage_cap must be within [1, {MAX_INTRADAY_LEVERAGE:g}]",
+                           error_code="INVALID_PARAMS", http_status=400)
+        merged_m["equity_intraday_leverage_cap"] = float(v)
+        cur["margins"] = merged_m
     kv_put(db, KEY, cur)
     return get_settings(db)
