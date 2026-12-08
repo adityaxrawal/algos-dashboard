@@ -1,0 +1,641 @@
+{
+ "_comment": "M25.4 coverage probes for the option-selling library drafts (plan \u00a76 L06, L07). Each probe = the legs one or more grid points hold, entry to exit; read by `algod fno-coverage`. Edit with the prereg (M28).",
+ "probes": [
+  {
+   "id": "L06 wing_steps=4",
+   "grid_points": [
+    "sl_pct=0.25 wing_steps=4",
+    "sl_pct=0.40 wing_steps=4",
+    "sl_pct=0.50 wing_steps=4"
+   ],
+   "entry": {
+    "time": "09:20"
+   },
+   "exit": {
+    "time": "15:15"
+   },
+   "skip_expiry_day": [
+    "MONTH"
+   ],
+   "legs": [
+    {
+     "type": "CE",
+     "offset": 0
+    },
+    {
+     "type": "PE",
+     "offset": 0
+    },
+    {
+     "type": "CE",
+     "offset": 4
+    },
+    {
+     "type": "PE",
+     "offset": -4
+    }
+   ]
+  },
+  {
+   "id": "L06 wing_steps=6",
+   "grid_points": [
+    "sl_pct=0.25 wing_steps=6",
+    "sl_pct=0.40 wing_steps=6",
+    "sl_pct=0.50 wing_steps=6"
+   ],
+   "entry": {
+    "time": "09:20"
+   },
+   "exit": {
+    "time": "15:15"
+   },
+   "skip_expiry_day": [
+    "MONTH"
+   ],
+   "legs": [
+    {
+     "type": "CE",
+     "offset": 0
+    },
+    {
+     "type": "PE",
+     "offset": 0
+    },
+    {
+     "type": "CE",
+     "offset": 6
+    },
+    {
+     "type": "PE",
+     "offset": -6
+    }
+   ]
+  },
+  {
+   "id": "L06 wing_steps=8",
+   "grid_points": [
+    "sl_pct=0.25 wing_steps=8",
+    "sl_pct=0.40 wing_steps=8",
+    "sl_pct=0.50 wing_steps=8"
+   ],
+   "entry": {
+    "time": "09:20"
+   },
+   "exit": {
+    "time": "15:15"
+   },
+   "skip_expiry_day": [
+    "MONTH"
+   ],
+   "legs": [
+    {
+     "type": "CE",
+     "offset": 0
+    },
+    {
+     "type": "PE",
+     "offset": 0
+    },
+    {
+     "type": "CE",
+     "offset": 8
+    },
+    {
+     "type": "PE",
+     "offset": -8
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.15 wing_steps=2",
+   "grid_points": [
+    "structure=condor short_delta=0.15 wing_steps=2"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.15
+    },
+    {
+     "type": "CE",
+     "delta": 0.15,
+     "wing": 2
+    },
+    {
+     "type": "PE",
+     "delta": 0.15
+    },
+    {
+     "type": "PE",
+     "delta": 0.15,
+     "wing": 2
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.15 wing_steps=3",
+   "grid_points": [
+    "structure=condor short_delta=0.15 wing_steps=3"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.15
+    },
+    {
+     "type": "CE",
+     "delta": 0.15,
+     "wing": 3
+    },
+    {
+     "type": "PE",
+     "delta": 0.15
+    },
+    {
+     "type": "PE",
+     "delta": 0.15,
+     "wing": 3
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.15 wing_steps=4",
+   "grid_points": [
+    "structure=condor short_delta=0.15 wing_steps=4"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.15
+    },
+    {
+     "type": "CE",
+     "delta": 0.15,
+     "wing": 4
+    },
+    {
+     "type": "PE",
+     "delta": 0.15
+    },
+    {
+     "type": "PE",
+     "delta": 0.15,
+     "wing": 4
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.20 wing_steps=2",
+   "grid_points": [
+    "structure=condor short_delta=0.20 wing_steps=2"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.2
+    },
+    {
+     "type": "CE",
+     "delta": 0.2,
+     "wing": 2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2,
+     "wing": 2
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.20 wing_steps=3",
+   "grid_points": [
+    "structure=condor short_delta=0.20 wing_steps=3"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.2
+    },
+    {
+     "type": "CE",
+     "delta": 0.2,
+     "wing": 3
+    },
+    {
+     "type": "PE",
+     "delta": 0.2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2,
+     "wing": 3
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.20 wing_steps=4",
+   "grid_points": [
+    "structure=condor short_delta=0.20 wing_steps=4"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.2
+    },
+    {
+     "type": "CE",
+     "delta": 0.2,
+     "wing": 4
+    },
+    {
+     "type": "PE",
+     "delta": 0.2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2,
+     "wing": 4
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.25 wing_steps=2",
+   "grid_points": [
+    "structure=condor short_delta=0.25 wing_steps=2"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.25
+    },
+    {
+     "type": "CE",
+     "delta": 0.25,
+     "wing": 2
+    },
+    {
+     "type": "PE",
+     "delta": 0.25
+    },
+    {
+     "type": "PE",
+     "delta": 0.25,
+     "wing": 2
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.25 wing_steps=3",
+   "grid_points": [
+    "structure=condor short_delta=0.25 wing_steps=3"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.25
+    },
+    {
+     "type": "CE",
+     "delta": 0.25,
+     "wing": 3
+    },
+    {
+     "type": "PE",
+     "delta": 0.25
+    },
+    {
+     "type": "PE",
+     "delta": 0.25,
+     "wing": 3
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=condor short_delta=0.25 wing_steps=4",
+   "grid_points": [
+    "structure=condor short_delta=0.25 wing_steps=4"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "CE",
+     "delta": 0.25
+    },
+    {
+     "type": "CE",
+     "delta": 0.25,
+     "wing": 4
+    },
+    {
+     "type": "PE",
+     "delta": 0.25
+    },
+    {
+     "type": "PE",
+     "delta": 0.25,
+     "wing": 4
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.15 wing_steps=2",
+   "grid_points": [
+    "structure=put_spread short_delta=0.15 wing_steps=2"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.15
+    },
+    {
+     "type": "PE",
+     "delta": 0.15,
+     "wing": 2
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.15 wing_steps=3",
+   "grid_points": [
+    "structure=put_spread short_delta=0.15 wing_steps=3"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.15
+    },
+    {
+     "type": "PE",
+     "delta": 0.15,
+     "wing": 3
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.15 wing_steps=4",
+   "grid_points": [
+    "structure=put_spread short_delta=0.15 wing_steps=4"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.15
+    },
+    {
+     "type": "PE",
+     "delta": 0.15,
+     "wing": 4
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.20 wing_steps=2",
+   "grid_points": [
+    "structure=put_spread short_delta=0.20 wing_steps=2"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2,
+     "wing": 2
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.20 wing_steps=3",
+   "grid_points": [
+    "structure=put_spread short_delta=0.20 wing_steps=3"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2,
+     "wing": 3
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.20 wing_steps=4",
+   "grid_points": [
+    "structure=put_spread short_delta=0.20 wing_steps=4"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.2
+    },
+    {
+     "type": "PE",
+     "delta": 0.2,
+     "wing": 4
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.25 wing_steps=2",
+   "grid_points": [
+    "structure=put_spread short_delta=0.25 wing_steps=2"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.25
+    },
+    {
+     "type": "PE",
+     "delta": 0.25,
+     "wing": 2
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.25 wing_steps=3",
+   "grid_points": [
+    "structure=put_spread short_delta=0.25 wing_steps=3"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.25
+    },
+    {
+     "type": "PE",
+     "delta": 0.25,
+     "wing": 3
+    }
+   ]
+  },
+  {
+   "id": "L07 structure=put_spread short_delta=0.25 wing_steps=4",
+   "grid_points": [
+    "structure=put_spread short_delta=0.25 wing_steps=4"
+   ],
+   "entry": {
+    "time": "15:00",
+    "sessions_before_expiry": 3
+   },
+   "exit": {
+    "time": "15:15",
+    "sessions_before_expiry": 1
+   },
+   "legs": [
+    {
+     "type": "PE",
+     "delta": 0.25
+    },
+    {
+     "type": "PE",
+     "delta": 0.25,
+     "wing": 4
+    }
+   ]
+  }
+ ]
+}

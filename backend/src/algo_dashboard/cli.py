@@ -24,6 +24,7 @@ Commands:
   fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
   fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
+  fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
   db-init         Initialize/migrate SQLite WAL database
   preflight       Verify Dhan token, static IP, kill-switch, and live readiness
@@ -728,6 +729,30 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
         sys.exit(2)
 
 
+def cmd_fno_coverage(args, settings: Settings) -> None:
+    """M25.4: what the option cache can price, per session and per probe; read by the gate (M27.7)."""
+    from .clock import RealClock
+    from .data.fno_coverage import DEFAULT_PROBES, coverage_report, load_probes
+    from .data.fno_reference import FnoReference
+    from .db import Database
+
+    u = args.underlying.upper()
+    ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())
+    report = coverage_report(settings.data_dir / "fno", ref, u, start, end, offsets=args.offsets, interval=args.interval,
+                             probes=load_probes(args.probes or DEFAULT_PROBES))
+    path = _save_report(settings, f"fno-coverage-{u}", report)
+    s = report["sessions"]
+    print(f"{u} {start}..{end}: {s['written']:,}/{s['expected']:,} series written ({s['written_pct']}%), "
+          f"{s['empty']:,} empty at Dhan, {s['not_fetched']:,} not fetched; {s['incomplete_count']} incomplete sessions")
+    for r in report["probes"]:
+        flag = "  BELOW" if r["id"] in report["below_threshold"] else ""
+        print(f"  {r['id']:<52} covered {r['covered']:>5}/{r['entries']:<5} {r['covered_pct']}%  "
+              f"priceable {r['priceable_pct']}%{flag}")
+    print(f"report: {path}")
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1116,6 +1141,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--retry-missing", action="store_true", help="ask again for series Dhan answered empty before")
     p.add_argument("--dry-run", action="store_true", help="count the requests still needed; fetch nothing")
     p.set_defaults(func=cmd_fno_backfill)
+
+    p = sub.add_parser("fno-coverage", help="option cache coverage per session and per grid-point probe")
+    p.add_argument("--underlying", required=True)
+    p.add_argument("--from", dest="from_", default="2021-12-01")
+    p.add_argument("--to", default=None, help="default: the last completed session")
+    p.add_argument("--offsets", type=int, default=10)
+    p.add_argument("--interval", type=int, default=1)
+    p.add_argument("--probes", default=None, help="probe JSON (default: strategies/_shared/coverage_probes.json)")
+    p.set_defaults(func=cmd_fno_coverage)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
