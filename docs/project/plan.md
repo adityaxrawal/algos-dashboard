@@ -1,6 +1,7 @@
 # PLAN — strategy library → batch gate → funnel → live
 
 Status: **approved by the owner 2026-12-08** (§10 answered), written 2026-12-08 on `dev`. M25 in progress (see its table).
+**M32 (data platform) added 2026-12-09** — scope answered by the owner (§2); build starts after the owner reviews the M32 block.
 This file replaces `roadmap.md` (milestones M0–M21, kept in §12) and `docs/research/plan-fno-credit-spread.md` (old M22,
 now strategy L07 in §6). What is built and verified stays in [status](status.md). Pass/fail rules stay in
 [quant system requirements](quant-system-requirements.md) §6, **unchanged**.
@@ -50,7 +51,7 @@ at minimum size. Not one bet at a time (old M22), and not a data-mined list of l
 **1.2 Rules from CLAUDE.md that bind every task.** Failing test first; `make verify` green before each commit;
 `make verify-all` before merge. No strategy code or strategy ids outside `backend/src/algo_dashboard/strategies/`
 (the library screen reads plugin metadata, never names a strategy). Every order through `execution/risk.py`. Money as
-`Decimal`/decimal strings. UTC stored, IST shown, time from `clock.py`. Migrations append-only (next free: **v24**).
+`Decimal`/decimal strings. UTC stored, IST shown, time from `clock.py`. Migrations append-only (next free: **v28**; M32 plans v28–v30).
 Secrets only via `config.mask`. One milestone at a time, one branch per milestone (`feat/mNN-<slug>` off `dev`).
 
 **1.3 Why the library is gated, not ranked.** A strategy marketplace sample (200 mined NIFTY option-buying
@@ -80,6 +81,8 @@ in the ledger, and the table shows the §6.2 verdict, not a "best CAGR" sort.
 | 2026-12-08 | §10 answers: Q1 trials **per prereg + library-wide total shown**; Q2 §6 drafts **accepted, each prereg reviewed in M28**; Q3 L01–L07 **also on BANKNIFTY, as separate gate runs**; Q4 L08 **tested anyway** (now fits the sleeve, next row); Q5 L06 **trades NIFTY weekly expiry day (0-DTE allowed)**; Q6 Dhan token **renewed by hand + health alert**; Q7 batches **may run beside deployments, pool capped at half the CPU cores** | owner |
 | 2026-12-08 | **F&O sleeve raised to ₹2.5 L by adding capital**: live account ₹6 L = equity ₹3 L / F&O ₹2.5 L / cash ₹0.5 L (≈ 50/42/8); stops: account 15 % = ₹90,000, F&O sleeve 20 % = ₹50,000, F&O max loss per position 1.5 % = ₹9,000, daily loss 2 % = ₹12,000. Paper stays ₹10 L. Supersedes D1's 60/30/10 | owner; requirements §5 |
 | 2026-12-08 | M25.7: the sourced event calendar lives in the **existing tracked `config/events.csv`** (date,type,label,source; edited in Settings), not a new gitignored `data/reference/events.csv` — one calendar, in git. `NSECalendar` gained the 2011–2020 holidays (derived from NSE's own bhavcopy gaps) so pre-2021 session counts are right | Claude, during M25 (recorded for review) |
+| 2026-12-09 | **M32 data platform** (owner answers): live capture of **NIFTY 500 + indices**; live 1-min bars are **provisional and replaced by Dhan's official bars after the close** (no raw tick archive); sync runs **on backend start + after the close while running** (not a background service); **foundation fixes first, inside M32**; keep **daily + 5-min + 1-min for NIFTY 500 and indices** current — any other timeframe is downloaded when a strategy needs it; **F&O cache extended after the close if Dhan serves the current week** (else after expiry); UI = **top-bar chip + F6 Data Health panel**; expired token → **wait and resume on renewal** | owner |
+| 2026-12-09 | **Work order for everything left except the Dhan download runs** (M25.3/M25.8, running in the owner's terminal): M26.5 (code; the run is OPS-3) → M30 → M31 → M23 → M32 phases 1–4 (all against the fake Dhan; M32.0 probe, M32.4 legacy freeze and M32.28 soak are run by the owner). The 2027 NSE holidays (from M32.10) go in first, because the calendar ends 2026-12-31. One commit per task, each milestone merged into `dev` locally once `make verify-all` is green; nothing pushed | owner |
 | 2026-12-08 | Margin: Dhan's leverage sheet imported by **CLI + nightly**; equity intraday leverage **capped in Settings** (default 2×); F&O margin = **today's rates sampled from Dhan's margin API**, applied to all history; **ASM/GSM/ESM/SMS stocks excluded and refused** | owner |
 
 ---
@@ -164,6 +167,7 @@ in the ledger, and the table shows the §6.2 verdict, not a "best CAGR" sort.
 | **M30** | Library screen (frontend) | M29 | M–L | — |
 | **M31** | Funnel: hold-out run → paper → promotion → live minimum | M29–M30, OPS-1, OPS-5 | M build | 20+ trading days per strategy |
 | **M23** | Monitoring: edge decay, sleeve reports, intervention reasons | M31 first paper deployment | M | — |
+| **M32** | Data platform: foundation → auto-sync → live capture → UI | M25 fetches finished (M25.3, M25.8: the budget change lowers their cap); OPS-4 superseded by M32.18 | L (4 phases) | 1 trading day (M32.0) + 5 trading days soak (M32.28) |
 | **OPS** | Operations track (§8) | various | — | trading days |
 
 ```
@@ -171,6 +175,7 @@ M24 ─┬─► M25 (fetch runs overnight) ────────────
      ├─► M26 ───────────────────────────────────────┤
      └─► M27 ─► M28 (preregs approved by you) ─► M29 ─► M30 ─► M31 ─► M23
 OPS-2 (option spreads) and OPS-3 (F&O margin sample) need one trading day; do them before M29 runs.
+M25 fetches ─► M32 (independent of M28–M31; can run beside M30)
 ```
 
 M25, M26 and M27 can overlap (the fetch runs in the background while M26/M27 are built); everything else is serial.
@@ -375,6 +380,166 @@ Branch `feat/m31-funnel`.
 | M23.2 | **Sleeve and strategy sections in reports** (QS-MON-04) | `services/reports.py` | daily/weekly email shows per-sleeve P&L, DD vs stop, per-strategy band position |
 | M23.3 | **Intervention reasons** (QS-MON-05): every manual pause/stop/size change needs a reason, stored in the journal | `api_v1/deployments.py`, journal | UI asks for a reason; audit shows it |
 
+### M32 — Data platform: foundation → auto-sync → live capture → UI
+
+Branch `feat/m32-data-platform` (one PR per phase into it is fine; the milestone merges to `dev` once). Added
+2026-12-09 from the data-layer review; owner answers in §2. **Not started — build after the owner reviews this block.**
+
+**Goal.** The store is always current without a manual fetch: on backend start the app fills every gap since the
+last stored bar; during market hours it streams NIFTY 500 + indices and builds 1-min bars the UI shows live; after
+the close it replaces those with Dhan's official bars. Backtests read official bars only (provisional bars opt-in),
+pinned and hashed so a run is reproducible. Foundation fixes come first so automatic writes never overwrite history.
+
+**Why foundation first (findings of the 2026-12-09 review).** Dhan daily/5-min bars have no raw copy and
+`algod nse-prices` repairs overwrite them in place (`cli.py` ≈ line 607); Dhan re-adjusts history on every fetch;
+`data_version_hash` hashes only count / first / last / Σclose / Σvolume (`backtest/repro.py:40`); money is REAL in
+`orders`/`fills`/`positions`/`trades`/`drawdown_breakers` (CLAUDE.md rule 7); timestamps are TEXT in two formats
+(`isoformat()` and `%SZ`, compared as strings); the Dhan rate limiter is **per process** with an **in-memory** daily
+count (a CLI backfill + the dashboard together can exceed 5 req/s — the likely cause of the 2026-12-08 429 cooldown);
+there is no single-instance guard; `candle_coverage` and `instruments` are empty while the files/CSV hold the data;
+`data/calendar.py` has **no 2027 holidays** (runs out in 22 days); `data-model.md` stops at v19, the code is at v27.
+
+**Design.**
+```
+                 ┌──────────────── backend process (owner of all sync + capture) ────────────────┐
+ Dhan REST ◄──── │ DhanBudget (shared, cross-process: data/state/dhan_budget.db)                  │ ◄── CLI bulk
+ (5 req/s,       │   lanes: interactive ≥ 1.5 req/s reserved · background ≤ 3 req/s · daily       │     fetches use
+  100k/day)      │   allotments · shared 429 cooldown · orders category stays in-process          │     the same budget
+                 │                                                                               │
+                 │ SyncService (leader lease) ── planner ──► sync_tasks (durable queue, leases)   │
+                 │     catch-up on start · EOD official sync · mid-session gap fill · rebase      │
+                 │        │ fetch                                                                │
+                 │        ▼                                                                      │
+                 │  raw/dhan/…  (immutable, append-only, sha256)  ──build──►  curated bars        │
+                 │                                              (data/<tf>/<SYM>.parquet, as today)│
+ Dhan WS  ─────► │ LiveCapture (1 connection, Quote mode, ≤ 510 instr.) ─► 1-min bar builder ─►   │
+ (5k instr/conn, │     data/state/live.db (provisional bars, separate SQLite file)                │
+  5 conn/user)   │ RT-01 `market` + `system` channels (≤ 1 delta/s) ─► top-bar chip, F6 panel     │
+                 └───────────────────────────────────────────────────────────────────────────────┘
+ Precedence when reading a minute: official (EOD/catch-up) > intraday-API fetch of a completed minute > live WS bar.
+ Trading (paper/live) keeps its own REST quote feed in this milestone — capture never sits on the order path.
+```
+
+**Request and storage budget** (Dhan data API: 5 req/s, 100,000/day; intraday ≤ 90 days per request).
+
+| Work | Requests | Time at 3 req/s |
+|---|---|---|
+| Daily catch-up after ≤ 90 days away: daily ≤ 2,400 + 5-min ≈ 1,400 + 1-min ≈ 520 + F&O 2 × 42 | ≈ 4,400 | ≈ 25 min |
+| Mid-session start, gap fill of today's 1-min for the live universe | ≤ 520 | ≈ 3 min |
+| Rebase one symbol after a corporate action (1-min 21 + 5-min 21 + daily 1) | 43 | 15 s |
+| One-time 1-min seed, NIFTY 500 + indices, 5 years (`algod bars-backfill`, **run by you**) | ≈ 10,900 | ≈ 1 h |
+
+Daily allotments: sync 15,000 · interactive reserve 2,000 · bulk CLI ≤ 83,000 (M25's default 95,000 must drop).
+Disk: 1-min history ≈ 2.2 GB (≈ 5 × the 5-min per-symbol size); raw growth ≈ 15–20 MB/trading day (≈ 4–5 GB/year,
+immutable, backed up incrementally); `live.db` ≈ 200k rows/day, kept 10 trading days.
+
+#### Phase 0 — Dhan facts (needs a trading day; you run the probe)
+
+| Task | What / why | Where | How | Tests | Done when |
+|---|---|---|---|---|---|
+| M32.0 | **Probe command** for the facts the design rests on | new `algod dhan-probe` (`cli.py` → `data/dhan_probe.py`) | read-only calls, ≤ 300 requests, writes `data/reports/dhan-probe-<date>.json`: **V1** WS connect + subscribe 510 instruments in batches of 100, record 805/429 behaviour; **V2** Quote/Index packet layout and the `LTT` epoch convention (IST-as-UTC?) vs `ist_index_from_epoch`; **V3** does the intraday API return today's completed minutes during the session, and with what lag; **V4** when today's 1-min/5-min/daily bars stop changing (fetch at 15:35, 16:00, 16:30, 18:00 and next 08:30, diff); **V5** does the rolling-options endpoint serve the current unexpired week the same day; **V6** 1-min history depth; **V7** does the feed send every trade or snapshots | unit tests on the packet parser with recorded binary fixtures; fake Dhan | you run it on one trading day; results + chosen defaults (EOD time, gap-fill on/off, F&O same-day or after-expiry) written to `docs/reference/dhan-integration.md`; this plan's defaults updated; the report contains no token (masked) |
+
+#### Phase 1 — Foundation (makes automatic writes safe)
+
+| Task | What / why | Where | How | Tests | Done when |
+|---|---|---|---|---|---|
+| M32.1 | **One owner of data paths** | new `data/layout.py` (`DataLayout`) | every bar, raw, live, state and report path comes from it; existing curated paths **unchanged on disk** (`data/<tf>/<SYM>.parquet`, `data/fno/…`) so nothing moves under a running fetch; new zones `data/raw/`, `data/state/` | `test_data_layout.py`; a lint test forbids building `data/<zone>` paths outside `layout.py` for the zones in scope (allow-list of legacy sites that only shrinks) | BarStore, ingest, bars/fno backfill, nightly, sync use it |
+| M32.2 | **Shared Dhan budget** (fixes the per-process limiter) | new `data/dhan_budget.py`; `data/rate_limiter.py` delegates the `data`/`marketfeed`/`optionchain` categories to it; `orders` stays in-process | token bucket + per-IST-day counters in `data/state/dhan_budget.db` (`BEGIN IMMEDIATE`, ≈ 1 ms); lanes (interactive / background) and daily allotments (table above); a DH-904/429 anywhere writes `cooldown_until` that every process honours; counts survive restarts | multi-process test (3 processes hammering) never exceeds 4.5 req/s or the allotment; cooldown seen by a second process; restart keeps the day count; order path latency unchanged | CLI bulk fetches and the server share it; `bulk_fetch_lock` no longer needed for rate safety (kept only where a dataset needs one writer) |
+| M32.3 | **Raw layer for Dhan bars** | `data/raw_store.py`; `DataLayout.raw(...)` | every Dhan bar response is written **before** anything else as `data/raw/dhan/bars_<tf>/fetch_date=<IST date>/part-<run_id>-<n>.parquet` (symbol, security_id, ts, OHLCV, OI, `fetched_at`, `request_id`); files are immutable; a manifest row per file (sha256, rows) | write-then-crash test: restart rebuilds curated from raw; a raw file is never rewritten | all Dhan bar writers go through it |
+| M32.4 | **Legacy snapshot** of today's curated bars as raw generation 0 | `algod data-freeze-legacy` | copies `data/daily`, `data/5m` into `data/raw/legacy/…` with `source=legacy_snapshot` (≈ 1.4 GB, honest label: already-repaired mix); **you run it** | copy verified by sha256 manifest | report written; curated files untouched |
+| M32.5 | **Curated build from raw, no in-place repair** | `data/curate.py`; `cli.py` `nse-prices` path | curated series = latest rebase fetch + later increments (later `fetched_at` wins per timestamp) + deterministic repairs (`nse_prices.repair_dhan`) → atomic write; `as_of=T` rebuild uses raw rows with `fetched_at ≤ T` | rebuild twice → identical bytes; repair output never touches raw; `as_of` rebuild reproduces an older file | `nse-prices` no longer calls `store.save` on Dhan series directly |
+| M32.6 | **Series catalog** (replaces the stale `candle_coverage`; old table kept, no longer written) | migration **v28**: `bar_series(security_id, symbol, segment, tf, source, first_ts, last_official_ts, generation, content_hash, last_checked_at, state)`, `sync_tasks(...)`, `sync_runs(...)` | keyed by `security_id` + tf (renames keep history); `generation` bumps on every curated rewrite | fresh + upgrade-from-v27 + copy-of-real-DB tests | catalog filled from the files by `algod data-catalog --rebuild` |
+| M32.7 | **Content hash v2 + pinned reads** | `backtest/repro.py`, `services/backtest.py::load_run_data` | hash = sha256 over `pd.util.hash_pandas_object` of every column incl. index, per symbol; run summary stores per-symbol hash + generation + `hash_version: 2`; loader re-reads a symbol whose generation changed during the load; `to` defaults to the last official session; `include_provisional` (default false; **gate runs force false**) | an O/H/L change changes the hash; a rebase during load is detected; old v1 runs still verify against v1 | summary shows `hash_version 2` |
+| M32.8 | **Money as decimal strings** | migration **v29** (table rebuild with a Python pre-step, like `_repair_before_23`) for REAL money columns in `orders`, `fills`, `positions`, `trades`, `drawdown_breakers`; readers/writers (`execution/db_journal.py`, `services/orders.py`, `drawdown_breaker.py`, …) | REAL → `str(Decimal(repr(x)))`; code reads `Decimal` | upgrade test with seeded REAL rows (no value drift beyond the original float); API contract tests unchanged | no REAL money column left (schema test) |
+| M32.9 | **One timestamp format** | `clock.py` `utc_iso()` = fixed-width `YYYY-MM-DDTHH:MM:SS.ffffffZ` (lexicographic = time order); migration **v30** normalises existing TEXT timestamps in an **explicit column list** (date-only columns such as `session_date`, `trade_date`, `snapshot_date` untouched); ~60 `datetime.now(` sites → `clock` | grep test: no `datetime.now(` / `%SZ` outside `clock.py`; range-query boundary test with mixed old rows | all writes use it |
+| M32.10 | **Small foundation fixes** | `db/migrations.py`, `data/calendar.py`, `ops/backup.py`, docs | migration runner splits with `sqlite3.complete_statement` (a `;` inside a seed note no longer breaks it); **NSE 2027 holidays from NSE's circular** + data-health warning when the calendar ends within 30 days; backup copies new immutable `raw/` files incrementally; `data-model.md` and `overview.md` brought to v30 | runner test with `;` in a string literal; calendar test; backup test | — |
+
+#### Phase 2 — Auto-sync (catch-up on start, official bars after close)
+
+| Task | What / why | Where | How | Tests | Done when |
+|---|---|---|---|---|---|
+| M32.11 | **Single-instance guard + sync leader lease** | `api.py` lifespan; `db/repository.py` `run_locks` (lease exists) | backend takes `flock(data/state/server.lock)`; a second backend on the same data dir refuses to start with a clear message; the sync leader lease (30 s TTL, heartbeat) lets `algod data-sync --once` run only when no server holds it | two-server test; killed server → lease expires → CLI takes over | — |
+| M32.12 | **Planner** | new `services/data_sync.py` | from `bar_series` + calendar: per series, gap = (last official bar, last official session]; **last official session** = today if now ≥ EOD-ready time (V4, default 16:15 IST) else previous trading day; every fetch re-reads the last stored session as an **overlap**; priority: deployed symbols → indices → live universe 1-min/5-min → daily → rest; series whose source is not Dhan (NSE-built delisted names) are skipped (refreshed by `nse-prices`); new full-history backfills capped per day (setting, default 50 series) so a first start never silently spends the day's budget | FakeClock table tests: start before open / mid-session / 15:45 / 20:00 / after a 3-day weekend / after 100 days away / on a holiday | planner output is a deterministic task list |
+| M32.13 | **Durable task queue + worker** | `sync_tasks` (unique on `(series, window_end)`), worker thread in the server | leased tasks (owner, expiry); idempotent (re-running a done window is a no-op); raw first → curate → catalog in that order, so a crash at any point resumes; per-request retry, 5 failures in a row → circuit open 5 min (network), not task failure; token errors → state `waiting_token` | crash injected after each step; duplicate planner runs create no duplicate tasks | restart mid-sync resumes without refetching done windows |
+| M32.14 | **Overlap check: revision vs adjustment** | `data/curate.py` | compare the overlap session: constant OHLC ratio ≠ 1 across the overlap → **corporate action / re-adjustment** → queue a **rebase** (full refetch, new generation, event logged); differences only in the last session and not a constant ratio → **late revision** → replace; tolerance 1 tick / 0.01 % | fixtures: split, bonus, late volume revision, Dhan break (from `nse_prices` cases) | rebases visible in the sync log and F6 |
+| M32.15 | **EOD official sync + live replacement** | `services/data_sync.py` scheduler | "due and not done" semantics (persisted `last_eod_date`), so a Mac asleep at 16:15 runs it on wake; runs only after live capture has flushed its last bar; writes official bars, then marks that day's `live.db` bars `superseded` and stores live-vs-official agreement stats; a symbol whose official fetch fails keeps its provisional bars (flagged) and is retried by the next catch-up | FakeClock: sleep across 16:15; failure leaves provisional + retry | — |
+| M32.16 | **F&O day extension** (if V5 allows; else after expiry) | `data/fno_backfill.py` reused by the sync | NIFTY + BANKNIFTY ATM±10 × CE/PE for the session just closed, same cache layout and `_missing.json` | fake client; budget respected | — |
+| M32.17 | **Token and settings reactions** | `services/broker.py::store_credentials` emits `credentials_changed`; settings key `data_sync` (enabled, eod_ready_time, background rate, allotments, live universe slug, timeframes, backfill cap) | expired/invalid token → `waiting_token` (red banner), resumes within 60 s of a new token, no retry storm; settings changes apply at the next scheduler tick | tests for both | no strategy ids anywhere in sync code (existing check script) |
+| M32.18 | **One code path for nightly and manual fetches** | `ops/nightly.py`, `services/ingest.py`, `algod data-sync --once` | nightly's Dhan steps become `data-sync --once` (no-op with a note when the server holds the lease); the existing UI ingest job enqueues high-priority sync tasks instead of writing bars itself | nightly test; ingest API contract unchanged | — |
+
+#### Phase 3 — Live capture (market hours)
+
+| Task | What / why | Where | How | Tests | Done when |
+|---|---|---|---|---|---|
+| M32.19 | **Fake Dhan WebSocket** | `testing/fake_dhan.py` | binary Quote/Index/Prev-close/Market-status/Disconnect packets, scripted drops, 805/807, ping/pong, 429 on > 10 connects/min | — | used by every Phase 3 test |
+| M32.20 | **Feed client** | new `data/dhan_feed.py` (own thread + asyncio loop, never the API loop) | 1 connection; subscribe in batches of 100; Quote mode for stocks, Index packets for indices; answers pings; reconnect with jittered backoff from 6 s (≤ 10 attempts/min across the account); 805 → back off 5 min + alert; 807/808/809 → `waiting_token`; detects silent death (no packet + no ping for 30 s, or a wall-clock jump after sleep) | fake WS: drop, sleep jump, 805, token expiry mid-session | — |
+| M32.21 | **1-min bar builder** | new `data/live_bars.py` | bucket by exchange `LTT` (V2), not receive time; session window from `NSECalendar` (incl. special sessions) and Market-status packets; ignore pre-open/post-close trades, subscription snapshots with `LTT` before the session, zero-filled reference packets; volume = Δ cumulative day volume, baseline per (re)connect; first bar after a reconnect flagged `gap_before` (volume unreliable); no bar for a minute without trades (as official data); finalise minute *m* when exchange time ≥ *m* + 60 s + 3 s; later ticks for *m* counted, not applied | property tests on random tick streams; hand-checked minute fixtures; reconnect volume test | — |
+| M32.22 | **Provisional store** | `data/state/live.db` (own versioned schema, append-only migrations) | one transaction per minute (≤ 520 rows); columns incl. `source` (`ws`, `intraday_fetch`), flags, `superseded`; read API merges curated + live by the precedence rule; retention 10 trading days | write/read under concurrent load; precedence test | — |
+| M32.23 | **Start mid-session / after a drop** | `services/data_sync.py` | if V3 allows: fetch today's completed minutes for the live universe from the intraday API (`source=intraday_fetch`) to cover 09:15 → now and any reconnect gap; else the gap stays visible until EOD | FakeClock start at 11:00; drop 10:30–10:40 | — |
+| M32.24 | **Daily universe refresh** | scheduler 08:45 IST | live list = point-in-time NIFTY 500 members for today + indices, mapped by `security_id` from the refreshed instrument master; diff subscribe/unsubscribe; a new member gets a backfill task; renames update `bar_series.symbol` without losing history | rebalance-day fixture; rename fixture | — |
+
+#### Phase 4 — API and UI
+
+| Task | What / why | Where | How | Tests | Done when |
+|---|---|---|---|---|---|
+| M32.25 | **API** | new `api_v1/data_sync.py`; `docs/api/reference.md`; `openapi.json` | `GET /data/sync` (state, progress, budget used/left, cooldown, last EOD, live connected/instruments/last bar); `POST /data/sync/run`, `/pause`, `/resume` (Idempotency-Key); `GET /data/sync/tasks?state=failed`; `POST /data/sync/tasks/{id}/retry`; `GET /data/live/bars?symbol&from` (provisional + official merged, flagged) | `test_api_data_sync.py`; reference/OpenAPI contract tests | — |
+| M32.26 | **Real-time updates without flooding** | `api_v1/realtime.py` | sync progress on `system`, live summary on `market`, each throttled to ≤ 1 delta/s, so market deltas can never push order/position deltas out of the 2,000-frame resume ring | ring test: an hour of market traffic leaves order deltas resumable | — |
+| M32.27 | **Top-bar chip + F6 panel** | `frontend/src/components/terminal/`, `views/` data health | chip `SYNC 1,204/3,812 · LIVE 509/510 · 10:42` (states: syncing, current, waiting token, budget exhausted, cooldown, error); F6 panel: per-dataset progress, last official bar, provisional days, rebases, failed tasks with Retry, Pause/Resume, live-vs-official agreement; chart views mark provisional bars | Vitest (states), Playwright on the fake stack, accessibility tests | `make verify-all` |
+
+#### Phase 5 — Proof on real days
+
+| Task | What | Done when |
+|---|---|---|
+| M32.28 | **Soak: 5 trading days** with the app running (you) | every day: catch-up done before 09:15, live capture ≥ 99 % of official minutes present for the live universe, close within 1 tick on ≥ 99 % of minutes, EOD replacement done, no 429 cooldown, no budget overrun; numbers recorded in status |
+| M32.29 | **Docs** | runbook (start, token, sync states, what to do on each alert), `data-model.md`, `overview.md`, CHANGELOG |
+
+**Race conditions and edge cases — each one has a mechanism, a task and a test.**
+
+| # | Scenario | Handling | Task |
+|---|---|---|---|
+| E1 | Sync, a CLI bulk fetch and backtest/gate worker processes (on-demand F&O cache fills) call Dhan together | every `data` call in every process goes through the shared budget; together ≤ 4.5 req/s and inside allotments | M32.2 |
+| E2 | Dhan answers 429 in one process | shared `cooldown_until`; every process waits | M32.2 |
+| E3 | Restart resets the daily request count | counts persisted per IST day | M32.2 |
+| E4 | Two backends on one data dir | `server.lock`; the second refuses to start | M32.11 |
+| E5 | Server down, nightly runs | leader lease free → `data-sync --once` runs; else no-op | M32.11, M32.18 |
+| E6 | Crash between fetch and write | raw first, curated rebuilt from raw, catalog last; tasks leased and idempotent | M32.3, M32.13 |
+| E7 | Backtest reads while the sync rewrites a symbol | atomic replace + generation check, re-read that symbol | M32.7 |
+| E8 | Backtest wants today | `to` defaults to last official session; provisional only by opt-in, never in gate runs | M32.7 |
+| E9 | Corporate action re-adjusts Dhan history | overlap ratio check → rebase, new generation, logged | M32.14 |
+| E10 | Dhan revises the last session's bars | replace that session only | M32.14 |
+| E11 | App started mid-session | intraday-API gap fill (if V3) + live capture from now | M32.23 |
+| E12 | App started at 15:45 / 20:00 / after 100 days | planner's last-official-session rule; ≤ 90 days = 1 request per series | M32.12 |
+| E13 | Mac asleep at the EOD time | "due and not done" runs on wake | M32.15 |
+| E14 | Mac sleeps during the session | wall-clock jump detection → reconnect + gap fill | M32.20, M32.23 |
+| E15 | Token expires at start or mid-session | `waiting_token`, banner, resume on renewal; gap filled after | M32.17, M32.20 |
+| E16 | Network down | per-request retry, circuit open 5 min, tasks not failed | M32.13 |
+| E17 | WS 805 / > 10 connects per minute | backoff from 6 s, 805 → 5 min + alert | M32.20 |
+| E18 | Ticks before 09:15, after 15:30, subscription snapshots, zero packets | ignored by session window and `LTT` | M32.21 |
+| E19 | Volume across a reconnect | baseline reset, first bar flagged `gap_before` | M32.21 |
+| E20 | Late tick for a finished minute | counted, not applied (bar is provisional anyway) | M32.21 |
+| E21 | Mac clock drift | bars bucketed and finalised on exchange time (`LTT`) | M32.21 |
+| E22 | Illiquid minute with no trades | no bar, as in official data | M32.21 |
+| E23 | Official EOD fetch fails for a symbol | provisional kept and flagged; retried next catch-up | M32.15 |
+| E24 | EOD runs while capture still flushing | EOD waits for capture's final flush | M32.15 |
+| E25 | Holiday, unscheduled closure, special/Muhurat session | calendar + Market-status packets; empty weekday confirmed against NIFTY → `no_session` | M32.12, M32.21 |
+| E26 | Calendar has no holidays for next year | 2027 list added; health warning 30 days before the end | M32.10 |
+| E27 | Index rebalance, new listing, rename | 08:45 refresh by `security_id`; backfill new member; rename keeps history | M32.24 |
+| E28 | NSE-built (delisted) series | skipped by the Dhan sync; `nse-prices` refreshes them | M32.12 |
+| E29 | First start with no 1-min history | per-day backfill cap; the 1-min seed is your `bars-backfill` command | M32.12 |
+| E30 | Daily allotment exhausted | state `budget_exhausted`, resumes after IST midnight; bulk CLI cannot take the sync's share | M32.2 |
+| E31 | Market deltas flood RT-01 | ≤ 1 delta/s per channel; order deltas stay resumable | M32.26 |
+| E32 | Disk nearly full | free-space check (≥ 2 GB) before each run; atomic writes fail safe; alert | M32.13 |
+| E33 | Bad bar from the API (high < low, negative volume) | `validate_ohlcv` → quarantined in the sync log, not written | M32.13 |
+| E34 | User changes sync settings mid-run | applied at the next scheduler tick | M32.17 |
+| E35 | Graceful shutdown during capture | lifespan flushes the open minute, releases leases | M32.11, M32.22 |
+| E36 | A repair (`nse-prices`) runs while the sync appends | repairs only produce curated output from raw under the series lock; raw is never rewritten | M32.5 |
+| E37 | Old rows in `%SZ` format compared with new fixed-width rows | v30 normalises the listed columns; boundary test with mixed rows | M32.9 |
+| E38 | Probe or sync error text includes the token | all reports and logs pass `config.mask` / `sanitize_text`; test greps the output for the token | M32.0, M32.13 |
+
+**Out of scope (later, recorded so it is not lost).** Moving paper/live trading onto the shared WS feed (after
+OPS-1); merging the 36k small F&O files into one partitioned dataset + DuckDB; repositories for the ≈ 35 modules with
+raw SQL; raw tick archive (decided against, §2).
+
 ---
 
 ## 8. Operations track (needs a trading day, the real broker, or you)
@@ -405,6 +570,10 @@ Branch `feat/m31-funnel`.
 | R8 | Dhan daily request cap (100k) | Fetch takes 2 days | `--max-requests`, resumable (M25.2) |
 | R9 | Compute: 18-point grid × 6 runs on 1-min options over 4 years | Long batch runs | Process pool, cached data, estimate first (M29.6), run overnight |
 | R10 | Margin sheet layout changes | Import fails | Header detection by names; fail loudly; keep last good snapshot |
+| R11 | Dhan facts differ from the design (WS limits, `LTT` epoch, same-day intraday/options availability, when EOD bars settle) | Live capture or gap fill wrong | M32.0 probe on a trading day before Phase 3; defaults set from its report |
+| R12 | Live 1-min bars disagree with official bars (snapshot feed, reconnects) | Misleading intraday view | Provisional only; replaced after the close; agreement measured daily (M32.15, M32.28) |
+| R13 | Automatic sync spends the Dhan budget needed for trading or bulk fetches | Throttled trading data or stalled backfills | Shared cross-process budget with lanes and daily allotments (M32.2) |
+| R14 | The raw layer becomes the only copy of data older than Dhan's 5-year window | Loss on disk failure | Incremental backup of immutable `raw/` files (M32.10) |
 
 ---
 

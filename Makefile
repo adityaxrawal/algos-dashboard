@@ -1,4 +1,4 @@
-.PHONY: help setup demo app app-dev api api-dev ui ui-test e2e db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
+.PHONY: help setup demo app app-dev api api-dev ui ui-test e2e algod db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -23,6 +23,9 @@ help:
 	@echo "  make verify-all   verify + frontend lint + build (before merging)"
 	@echo "  make ui-test      Frontend unit tests"
 	@echo "  make e2e          Browser tests (starts its own fake-broker stack)"
+	@echo "CLI"
+	@echo "  make algod ARGS=\"option-spreads --underlying NIFTY BANKNIFTY\""
+	@echo "                   Run any algod command from any shell (bash, zsh, Nushell) - no venv activation needed"
 	@echo "Market data"
 	@echo "  make data-help    List the data commands (update, nse, dhan, releases, universe, check)"
 
@@ -68,6 +71,11 @@ ui-test:
 e2e:
 	cd frontend && pnpm run test:e2e
 
+# Any algod command through the venv, so it works from any shell (Nushell has no activate script for a stdlib venv).
+# ARGS is word-split by bash: quote multi-word values inside it, e.g. ARGS='index-close-check --index "Nifty Bank"'.
+algod:
+	@.venv/bin/algod $(or $(ARGS),--help)
+
 # --- Database --------------------------------------------------------------------------------------------------------
 
 DB := data/algo.db
@@ -108,12 +116,14 @@ verify-all: verify ui-lint ui-build
 # --- Market data (docs/operations/commands.md) ------------------------------------------------------------------
 # Every command is safe to re-run: stored days are skipped, failed or missing days are retried.
 # Output is shown on screen and saved to data/logs/<command>-<date>.log. The Mac is kept awake while a command runs.
-# pipefail: a failed command still fails `make` even though its output goes through tee.
-SHELL := /bin/bash
+# Each target runs every step even if one fails (`trap ERR` notes it) and then exits non-zero, so a failed step
+# is never reported as success; pipefail keeps that exit code through tee.
+# macOS ships GNU Make 3.81, which ignores .SHELLFLAGS: pipefail goes in SHELL itself (newer makes read both).
+SHELL := /bin/bash -o pipefail
 .SHELLFLAGS := -o pipefail -c
 export PYTHONUNBUFFERED := 1
 
-.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-fno data-fno-backfill data-everything
+.PHONY: data-help data-update data-nse data-dhan data-releases data-universe data-check data-fno data-fno-backfill data-bars-backfill data-everything
 
 ALGOD := .venv/bin/algod
 TODAY := $(shell date +%F)
@@ -139,23 +149,24 @@ data-help:
 	@echo "make data-fno         NSE F&O bhavcopies; expiry rules, lot sizes, settlement vs NSE (M19) ~10 min"
 	@echo "make data-fno-backfill UL=NIFTY  1-min options, every session, ATM±10, CE+PE (M25)    ~5 h/run; RATE=2.5 in market hours"
 	@echo "                      95,000 requests a day; one underlying a night; re-run to resume"
+	@echo "make data-bars-backfill  5-min bars for every point-in-time NIFTY 500 member (L09/L10)       ~1-3 h; resumable"
 	@echo "make data-everything  data-nse, data-dhan, data-releases one after another, then data-check"
 
 data-update:
 	@mkdir -p data/logs
-	$(AWAKE) bash -c '\
+	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
 	  $(ALGOD) nse-fetch $(NSE_DAILY) --days 7; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from $(WEEK_AGO); \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from $(WEEK_AGO); \
 	  $(ALGOD) nse-prices; \
-	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY)' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY); exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-nse:
 	@mkdir -p data/logs
-	$(AWAKE) bash -c '\
+	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
 	  $(ALGOD) nse-fetch index_close --from 2012-06-01 --to $(TODAY); \
 	  $(ALGOD) nse-fetch participant_oi --from 2012-01-01 --to $(TODAY); \
 	  $(ALGOD) nse-fetch bhavcopy --from 2019-10-01 --to $(TODAY); \
@@ -164,17 +175,17 @@ data-nse:
 	  $(ALGOD) nse-fetch bhavcopy_legacy --from 1995-01-01 --to 2024-07-05; \
 	  $(ALGOD) nse-fetch fo_bhavcopy_legacy --from 2011-01-01 --to 2024-07-05; \
 	  $(ALGOD) nse-fetch fo_bhavcopy --from 2024-07-08 --to $(TODAY); \
-	  $(ALGOD) fut-continuous --underlying NIFTY' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) fut-continuous --underlying NIFTY; exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-dhan:
 	@mkdir -p data/logs
-	$(AWAKE) bash -c '\
+	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from 1990-01-01; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from 2000-01-01; \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from 1990-01-01; \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01; \
-	  $(ALGOD) nse-prices' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) nse-prices; exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 
 data-releases:
@@ -184,7 +195,7 @@ data-releases:
 
 data-universe:
 	@mkdir -p data/logs
-	bash -c '\
+	bash -c 'rc=0; trap "rc=1" ERR; \
 	  $(ALGOD) instruments --segment NSE_EQ; \
 	  $(ALGOD) constituents-snapshot nifty500; \
 	  $(ALGOD) dhan-ids nifty500 > /dev/null; \
@@ -196,23 +207,23 @@ data-universe:
 	  $(ALGOD) constituents-snapshot nifty50; \
 	  $(ALGOD) constituents-extract nifty50 --names "Nifty 50" "CNX Nifty" "S&P CNX Nifty"; \
 	  $(ALGOD) constituents-apply nifty50 && $(ALGOD) constituents-check nifty50 --file changes.csv; \
-	  $(ALGOD) constituents-build nifty50 --from 2011-03-01' 2>&1 | tee -a $(LOG)
+	  $(ALGOD) constituents-build nifty50 --from 2011-03-01; exit $$rc' 2>&1 | tee -a $(LOG)
 
 data-check:
 	@mkdir -p data/reports
-	bash -c '\
+	bash -c 'rc=0; trap "rc=1" ERR; \
 	  for ds in bhavcopy bhavcopy_legacy delivery_mto fo_ban participant_oi index_close fo_bhavcopy_legacy fo_bhavcopy; do \
 	    $(ALGOD) nse-report $$ds --from 1995-01-01 --to $(TODAY); done; \
 	  echo "== holidays derived from the NSE archive"; \
 	  $(ALGOD) nse-holidays --from 2001-01-01 --to $(TODAY); \
 	  $(ALGOD) index-close-check --symbol NIFTY --from 2012-06-01 --to $(TODAY); \
-	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY)' \
+	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY); exit $$rc' \
 	  2>&1 | tee data/reports/data-check-$(TODAY).txt
 	@echo "report: data/reports/data-check-$(TODAY).txt"
 
 data-fno:
 	@mkdir -p data/reports data/logs
-	$(AWAKE) bash -c '	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-coverage --underlying NIFTY; 	  $(ALGOD) fno-coverage --underlying BANKNIFTY' 2>&1 | tee -a $(LOG)
+	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; 	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-coverage --underlying NIFTY; 	  $(ALGOD) fno-coverage --underlying BANKNIFTY; exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "reports: data/reports/fo-reference-check-$(TODAY).json (settled.nse_only / rules_only / settled_lots.mismatches must be empty)"
 	@echo "         data/reports/fno-coverage-<UL>-$(TODAY).json (series written >= 99 %; probes below 95 % listed)"
 
@@ -222,5 +233,13 @@ data-fno-backfill:
 	$(ALGOD) fno-backfill --underlying $(UL) --dry-run
 	$(AWAKE) $(ALGOD) fno-backfill --underlying $(UL) $(if $(RATE),--rate $(RATE)) 2>&1 | tee -a $(LOG)
 	@echo "log: $(LOG); per-run summaries: data/logs/fno-backfill-$(UL)-*.json"
+
+UNIVERSE ?= nifty500-pit
+TF ?= 5m
+data-bars-backfill:
+	@mkdir -p data/logs
+	$(ALGOD) bars-backfill --universe $(UNIVERSE) --timeframe $(TF) --dry-run
+	$(AWAKE) $(ALGOD) bars-backfill --universe $(UNIVERSE) --timeframe $(TF) 2>&1 | tee -a $(LOG)
+	@echo "log: $(LOG); per-run summaries: data/logs/bars-backfill-$(TF)-*.json"
 
 data-everything: data-nse data-dhan data-releases data-check

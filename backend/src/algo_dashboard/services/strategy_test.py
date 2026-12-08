@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from ..backtest.costs import CostModel
@@ -33,6 +34,19 @@ def scaled_costs(model: CostModel, mult: float) -> CostModel:
                              and not isinstance(getattr(model, f.name), bool)})
 
 
+def union_timeline(frames: list[pd.DataFrame]) -> pd.DatetimeIndex:
+    """Every timestamp of every frame once, sorted, in the frames' timezone. Done on int64 nanoseconds: a Python set of
+    Timestamps for ~644 stocks x ~70k 5-min bars took ~8 GB and ~2 min per process."""
+    indexes = [df.index for df in frames if len(df.index)]
+    if not indexes:
+        return pd.DatetimeIndex([])
+    tz, unit = indexes[0].tz, indexes[0].unit
+    ns = np.unique(np.concatenate([ix.as_unit("ns").asi8 for ix in indexes]))  # asi8 is UTC for tz-aware indexes
+    out = pd.DatetimeIndex(ns.view("datetime64[ns]"))
+    out = out.tz_localize("UTC").tz_convert(tz) if tz is not None else out
+    return out.as_unit(unit)
+
+
 class StrategyRunner:
     def __init__(self, config: dict[str, Any], settings: Settings | None = None, timeline_symbol: str | None = None) -> None:
         registry.discover()
@@ -45,7 +59,7 @@ class StrategyRunner:
         self.capital = float(config["initial_capital"])
         # an F&O run walks forward on its signal index's bars, not the union of hundreds of contract series (M27.6)
         frames = [self.data[timeline_symbol]] if timeline_symbol in self.data else list(self.data.values())
-        self.timeline = pd.DatetimeIndex(sorted(set().union(*[set(df.index) for df in frames])))
+        self.timeline = union_timeline(frames)
 
     def run(self, params: dict[str, Any], start=None, end=None, trade_start=None, cost_mult: float = 1.0,
             shock: tuple[pd.Timestamp, float] | None = None) -> RunOutcome:

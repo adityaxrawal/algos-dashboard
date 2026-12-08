@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import subprocess
 import sys
+import time
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
@@ -24,6 +27,79 @@ from ..research.gate_spec import GateSpec
 from . import app_settings
 
 DD_SHARE_OF_STOP = 2.0 / 3.0  # requirements §6.2: max drawdown <= 2/3 of the sleeve's stop
+RAM_SHARE = 0.5      # every copy of the bars together stays within half the machine's RAM
+COPY_HEADROOM = 1.5  # a copy's budget over its measured size: the load's transient copies and the engine's working set
+
+
+def workers_for_memory(requested: int, copy_bytes: int, ram_bytes: int, *, share: float = RAM_SHARE,
+                       headroom: float = COPY_HEADROOM) -> int:
+    """Pool workers that fit: each worker loads its own copy of the bars and the parent keeps one, so `w` workers hold
+    `w + 1` copies. 1 = run in the parent, no pool (a pool of one worker only adds a second copy). The L09 gate (~644
+    stocks of 5-min bars) froze a 24 GB Mac with the parent and 6 workers each holding a copy."""
+    copies = int(share * ram_bytes // max(1, int(copy_bytes * headroom)))
+    workers = min(requested, copies - 1)
+    return workers if workers >= 2 else 1
+
+
+def total_ram_bytes() -> int:
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+    except (ValueError, OSError, AttributeError):
+        out = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=False).stdout
+        return int(out.strip() or 8 * 1024**3)
+
+
+def bars_bytes(data: dict[str, Any]) -> int:
+    """Measured memory of one process's loaded bars (frames and their indexes)."""
+    return int(sum(df.memory_usage(index=True, deep=True).sum() for df in data.values()))
+
+
+def peak_rss_bytes() -> int:
+    """This process's memory high-water mark. Its growth across the load is what one copy really costs: the bars plus
+    the runner's arrays and the load's transient frames (L09: 1.98 GB of bars, ~4 GB per worker)."""
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(peak if sys.platform == "darwin" else peak * 1024)  # macOS reports bytes, Linux KB
+
+
+def _dur(seconds: float) -> str:
+    h, m = divmod(max(1, round(seconds / 60)), 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+class Progress:
+    """One stderr line per finished engine run: the count against the gate's estimated total, the time since the gate
+    started and a rough time left (runs differ in length: training spans are shorter than the full window)."""
+
+    def __init__(self, total: int, *, out: Callable[[str], Any] | None = None,
+                 clock: Callable[[], float] = time.monotonic):
+        self.total, self.n, self.clock = total, 0, clock
+        self.out = out or (lambda line: print(line, file=sys.stderr, flush=True))
+        self.t0 = clock()
+
+    def done(self) -> None:
+        self.n += 1
+        elapsed = self.clock() - self.t0
+        count = f"{self.n}/{self.total}" if self.n <= self.total else str(self.n)
+        left = f" · ~{_dur(elapsed / self.n * (self.total - self.n))} left" if self.n < self.total else ""
+        self.out(f"    run {count} done · {_dur(elapsed)} elapsed{left}")
+
+
+def run_calls(fn: Callable[[tuple], Any], calls: list[tuple], pool, progress: Progress) -> list:
+    """Every call through `fn` (in the pool, or here one after another), results in call order; `progress` hears of
+    each run as it finishes."""
+    if pool is None:
+        out = []
+        for c in calls:
+            out.append(fn(c))
+            progress.done()
+        return out
+    futures = [pool.submit(fn, c) for c in calls]
+    for f in as_completed(futures):
+        f.result()
+        progress.done()
+    return [f.result() for f in futures]
 
 
 @dataclass
@@ -156,7 +232,7 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
     """Run the gate for `job`; returns the summary the CLI prints (verdict, checks, trials, report path)."""
     from ..research.ledger import ResearchLedger
     from ..research.strategy_gate import run_gate
-    from ..research.stress import StressInputs, largest_gaps
+    from ..research.stress import SHOCKS, StressInputs, largest_gaps
     from . import strategy_test as st
 
     settings = settings or Settings.load()
@@ -166,6 +242,7 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
     config, symbols = build_config(spec, settings, capital, fno_defaults=app_settings.get_defaults(db)["fno"])
     print(f"loading {len(symbols)} symbol(s){' + F&O contracts' if spec.sleeve == 'fno' else ''}…", file=sys.stderr)
     timeline_symbol = (spec.signal_symbol or "").upper() if spec.sleeve == "fno" else None
+    before = peak_rss_bytes()
     try:
         runner = st.StrategyRunner(config, settings, timeline_symbol=timeline_symbol)
     except AppError as exc:
@@ -175,20 +252,39 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
     if timeline_symbol and timeline_symbol in missing:
         raise ValueError(f"no {spec.timeframe} bars for the signal index {timeline_symbol} over {spec.from_}..{spec.to}")
     research = Path(job.research_dir)
-    pool_cm = (ProcessPoolExecutor(max_workers=job.workers, initializer=st.pool_init, initargs=(config, timeline_symbol))
-               if job.workers > 1 else nullcontext(None))
+    bars, ram = bars_bytes(runner.data), total_ram_bytes()
+    copy_bytes = max(bars, peak_rss_bytes() - before)
+    workers = workers_for_memory(job.workers, copy_bytes, ram)
+    how = f"{workers} worker(s)" if workers > 1 else "in this process (no pool)"
+    print(f"memory: {copy_bytes / 1024**3:.2f} GB per copy ({bars / 1024**3:.2f} GB of it bars), "
+          f"{ram / 1024**3:.0f} GB RAM -> {how}{f' of {job.workers} asked' if workers < job.workers else ''}",
+          file=sys.stderr)
+    grid_points = math.prod(len(v) for v in spec.grid.values())
+    # the grid; per fold the grid on its training span and the chosen point; the 2x-cost run; the shocks (at most)
+    progress = Progress(grid_points * (1 + spec.folds) + spec.folds + 1 + len(SHOCKS))
+
+    def counted(fn):
+        def run_one(*args, **kwargs):
+            out = fn(*args, **kwargs)
+            progress.done()
+            return out
+        return run_one
+
+    pool_cm = (ProcessPoolExecutor(max_workers=workers, initializer=st.pool_init, initargs=(config, timeline_symbol))
+               if workers > 1 else nullcontext(None))
     with pool_cm as pool:
         def run_many(calls):
             job.cancel_check()
-            print(f"  {len(calls)} runs…", file=sys.stderr)
-            return list(pool.map(st.pool_run, calls)) if pool is not None else [runner.run(*c) for c in calls]
+            print(f"  {len(calls)} runs…", file=sys.stderr, flush=True)
+            fn = st.pool_run if pool is not None else (lambda c: runner.run(*c))
+            return run_calls(fn, calls, pool, progress)
 
         ledger = ResearchLedger(research / "ledger.md")
         prior = ledger.trials(job.prereg)
         gap_data = {timeline_symbol: runner.data[timeline_symbol]} if timeline_symbol else runner.data
-        stress = StressInputs(shock_run=lambda p, shock: runner.run(p, None, None, None, 1.0, shock),
+        stress = StressInputs(shock_run=counted(lambda p, shock: runner.run(p, None, None, None, 1.0, shock)),
                               gaps=largest_gaps(gap_data), sleeve_stop_pct=sleeve_stop)
-        report = run_gate(runner.run, spec.grid, runner.timeline, capital=runner.capital, folds=spec.folds,
+        report = run_gate(counted(runner.run), spec.grid, runner.timeline, capital=runner.capital, folds=spec.folds,
                           train_ratio=spec.train_ratio, purge_bars=spec.purge_bars,
                           prior_trials=prior + job.prior_trials, dd_limit_pct=dd_limit,
                           min_bets=spec.min_bets if spec.min_bets is not None else 0,
