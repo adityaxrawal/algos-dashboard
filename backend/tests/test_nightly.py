@@ -33,7 +33,9 @@ def test_steps_mirror_the_evening_routine_and_include_dhan_bars():
     names = [s.name for s in build_steps("algod", TODAY, ["AAA:1", "BBB:2"])]
     assert names == [
         "nse-fetch", "dhan indices daily", "dhan indices 5m", "dhan stocks daily", "dhan stocks 5m", "nse-prices", "constituents-scan",
+        "margins-import",
     ]
+    assert build_steps("algod", TODAY, [])[-1].argv == ["algod", "margins-import"]
     nse = build_steps("algod", TODAY, [])[0].argv
     assert nse[:2] == ["algod", "nse-fetch"] and set(nse[2:-2]) == set(NIGHTLY_NSE_DATASETS) and nse[-2:] == ["--days", "7"]
     stocks = build_steps("algod", TODAY, ["AAA:1", "BBB:2"])[3].argv
@@ -45,7 +47,7 @@ def test_steps_mirror_the_evening_routine_and_include_dhan_bars():
 def test_run_writes_status_log_and_exit_code(tmp_path):
     r = FakeRunner()
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY)
-    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 7
+    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 8
     saved = json.loads((tmp_path / "logs" / "nightly-status.json").read_text())
     assert saved["state"] == "ok" and saved["log"] == "nightly-2026-12-04.log"
     assert "nse-fetch" in (tmp_path / "logs" / saved["log"]).read_text()
@@ -56,7 +58,7 @@ def test_a_failing_step_does_not_stop_the_rest_and_marks_the_run_failed(tmp_path
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY)
     assert st["state"] == "failed" and st["exit_code"] == 1
     assert [s["rc"] for s in st["steps"]].count(1) == 1
-    assert st["steps"][-1]["name"] == "constituents-scan"  # ran after the failure
+    assert st["steps"][-1]["name"] == "margins-import"  # ran after the failure
 
 
 def test_no_dhan_ids_means_the_stock_steps_fail_visibly(tmp_path):

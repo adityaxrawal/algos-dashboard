@@ -321,6 +321,8 @@ export interface DatasetHealth {
   errors: number; error_sample: string; rows: number | null; status: HealthStatus;
   /** Dhan bar stores only: symbols stored, how many are behind the expected date, newest/first bar date. */
   symbols?: number; behind?: number; newest_date?: string | null; first_date?: string | null;
+  /** Margin sheet only: changes in the newest snapshot vs the one before (null = first snapshot / no report). */
+  last_diff?: { leverage: number; surveillance: number } | null;
 }
 export interface NightlyStep { name: string; rc: number; seconds: number }
 export interface NightlyCard {

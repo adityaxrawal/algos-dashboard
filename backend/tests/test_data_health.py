@@ -240,3 +240,34 @@ def test_http_health_detail_and_report(env):
         ).json()
         assert d["dataset"] == "bhavcopy" and len(d["coverage"]) == 14
         assert requests.get(f"{base}/health/nope", timeout=5).status_code == 404
+
+
+# ---- M26.6: Dhan margin sheet ------------------------------------------------------------------------------------------
+
+
+def _margins(root, day: str, diff: dict | None = None) -> None:
+    folder = root / "reference" / "margins" / day
+    folder.mkdir(parents=True)
+    (folder / "leverage.parquet").write_bytes(b"x")
+    (folder / "surveillance.parquet").write_bytes(b"x")
+    if diff is not None:
+        (root / "reports").mkdir(exist_ok=True)
+        (root / "reports" / f"margins-import-{day}.json").write_text(json.dumps(
+            {"day": day, "previous": "2026-12-03", "leverage_rows": 4506, "surveillance_rows": 1460, "diff": diff}))
+
+
+def test_margin_snapshot_from_the_last_session_is_green_with_its_diff_size(tmp_path):
+    db = Database(tmp_path / "algo.db")
+    _margins(tmp_path, "2026-12-04", {"leverage": {"added": ["A"], "removed": [], "changed": [{"symbol": "B"}]},
+                                      "surveillance": {"added": ["NSE ASM C"], "removed": ["NSE GSM D"], "changed": []}})
+    m = _ds(dh.compute(tmp_path, db, CAL, NOW, home=tmp_path / "home"), "margins")
+    assert m["status"] == "green" and m["last_date"] == "2026-12-04" and m["monitored"] is True
+    assert m["rows"] == 4506 and m["last_diff"] == {"leverage": 2, "surveillance": 2}
+
+
+def test_a_stale_margin_snapshot_is_red_and_none_is_missing(tmp_path):
+    db = Database(tmp_path / "algo.db")
+    assert _ds(dh.compute(tmp_path, db, CAL, NOW, home=tmp_path / "home"), "margins")["status"] == "missing"
+    _margins(tmp_path, "2026-12-01")
+    m = _ds(dh.compute(tmp_path, db, CAL, NOW, home=tmp_path / "home"), "margins")
+    assert m["status"] == "red" and m["lag_days"] == 3 and m["last_diff"] is None

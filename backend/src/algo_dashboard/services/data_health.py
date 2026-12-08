@@ -207,6 +207,54 @@ def _fno_cache(root: Path) -> dict[str, Any]:
     return out
 
 
+MARGINS_SPEC = _Spec("margins", "Dhan margin sheet (leverage + ASM/GSM/ESM/SMS)", "Dhan", True)
+
+
+def _expected_nightly(cal: NSECalendar, now: datetime) -> date:
+    """The last trading day whose nightly run (22:00 IST) has started."""
+    local = now.astimezone(IST)
+    d = local.date()
+    for _ in range(14):
+        if cal.is_trading_day(d) and datetime.combine(d, NIGHTLY_AT, tzinfo=IST) <= local:
+            return d
+        d -= timedelta(days=1)
+    return d
+
+
+def _margins(root: Path, cal: NSECalendar, now: datetime) -> dict[str, Any]:
+    """M26.6: age of the newest margin-sheet snapshot (`algod margins-import`, nightly) and the size of its diff."""
+    expected = _expected_nightly(cal, now)
+    out = _base(MARGINS_SPEC, expected)
+    out["last_diff"] = None
+    folder = root / "reference" / "margins"
+    days = []
+    if folder.exists():
+        for p in folder.iterdir():
+            try:
+                d = date.fromisoformat(p.name)
+            except ValueError:
+                continue
+            if (p / "leverage.parquet").exists() and (p / "surveillance.parquet").exists():
+                days.append(d)
+    if not days:
+        return out
+    last = max(days)
+    lag = _lag(cal, last, expected)
+    out.update(last_date=last.isoformat(), lag_days=lag, status=_status(lag, 0))
+    rep = root / "reports" / f"margins-import-{last.isoformat()}.json"
+    if rep.exists():
+        try:
+            body = json.loads(rep.read_text())
+            out["rows"] = body.get("leverage_rows")
+            diff = body.get("diff") or {}
+            if diff:
+                out["last_diff"] = {k: sum(len(diff.get(k, {}).get(x, [])) for x in ("added", "removed", "changed"))
+                                    for k in ("leverage", "surveillance")}
+        except (OSError, ValueError):
+            logger.warning("data health: unreadable %s", rep, exc_info=True)
+    return out
+
+
 def _next_run(now: datetime) -> str:
     d = now.astimezone(IST)
     cand = datetime.combine(d.date(), NIGHTLY_AT, tzinfo=IST)
@@ -254,7 +302,7 @@ def compute(
     root = Path(data_dir)
     datasets = [_dhan_dataset(root, tf, spec, cal, now) for tf, spec in DHAN_SPECS]
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
-    datasets += [_press_releases(root), _fno_cache(root)]
+    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now)]
     nightly = _nightly(root, now, home or Path.home())
     red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
     amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
