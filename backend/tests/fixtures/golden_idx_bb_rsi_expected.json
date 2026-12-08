@@ -1,0 +1,15 @@
+{
+ "_comment": "L04 idx-bb-rsi, defaults (bb_k 2, rsi_lo 30). 22 chop bars (+-5) then a drop. 11:10 bar: close 21905 < lower 21945.9 but RSI 34.9 >= 30 -> no trade. 11:15 bar: close 21865 < lower 21912.4 and RSI 29.13 < 30 -> long; ATR(14) 26.107 -> stop 21838.89; ATM 21850 -> 1 ITM CE 21800; delta 0.6106 x 26.107 = 15.94 -> 1 % x 10 L / (15.94 x 75) = 8.36 -> 8 lots = 600; fill 11:20. Index then flat at 21970: the 20-bar middle band falls to 21969.25 on the 12:05 bar (close 21970 >= mid) -> exit at 12:10.",
+ "trades": [
+  {
+   "symbol": "NIFTY-20MAR2025-21800-CE",
+   "side": "BUY",
+   "quantity": 600,
+   "entry_ts": "2025-03-18 11:20:00+05:30",
+   "exit_ts": "2025-03-18 12:10:00+05:30",
+   "entry_price": 130.15,
+   "exit_price": 202.1,
+   "net_pnl": 43170.0
+  }
+ ]
+}

@@ -145,3 +145,30 @@ def test_coverage_inputs_read_the_latest_report_per_underlying(tmp_path):
     (tmp_path / "reports" / "fno-coverage-TESTIDX-2026-12-08.json").unlink()
     (tmp_path / "reports" / "fno-coverage-TESTIDX-2026-12-01.json").unlink()
     assert coverage_inputs(spec, tmp_path, other).missing_reports == []  # no probe of this strategy: nothing missing
+
+
+def test_a_per_underlying_run_names_its_underlying_in_ledger_and_report(toy, tmp_path):
+    research = tmp_path / "research"
+    spec = _spec().for_underlying("TESTIDX")
+    out = run_strategy_gate(GateJob(prereg="toy-fno", spec=spec, research_dir=research, spec_hash="ab" * 32, workers=1),
+                            toy["settings"])
+    assert "-strategy-toy-index-call-TESTIDX-" in Path(out["report"]).name
+    assert all('"underlying": "TESTIDX"' in r["config"] for r in ResearchLedger(research / "ledger.md").rows("toy-fno"))
+
+
+def test_strategy_test_cli_chooses_the_underlying(toy, tmp_path, monkeypatch):
+    from algo_dashboard import cli
+
+    research = tmp_path / "research"
+    (research / "prereg").mkdir(parents=True)
+    two = {**{k: v for k, v in SPEC.items() if k != "signal_symbol"},
+           "fno": {**SPEC["fno"], "underlyings": [*SPEC["fno"]["underlyings"], {"symbol": "OTHERIDX", "security_id": "99"}]}}
+    (research / "prereg" / "toy-two.md").write_text(f"# toy\n\n```gate-spec\n{json.dumps(two)}\n```\n", encoding="utf-8")
+    seen = {}
+    monkeypatch.setattr("algo_dashboard.services.gate_runner.run_strategy_gate",
+                        lambda job, settings=None: seen.update(spec=job.spec) or {"verdict": "FAIL"})
+    base = ["strategy-test", "--prereg", "toy-two", "--research-dir", str(research), "--workers", "1"]
+    with pytest.raises(SystemExit, match="--underlying"):
+        cli.main(base)
+    cli.main([*base, "--underlying", "TESTIDX"])
+    assert seen["spec"].underlying == "TESTIDX" and seen["spec"].signal_symbol == "TESTIDX"

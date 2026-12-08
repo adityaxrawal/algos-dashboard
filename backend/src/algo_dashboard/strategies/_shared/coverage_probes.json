@@ -1,5 +1,5 @@
 {
- "_comment": "M25.4 coverage probes for the option-selling library drafts (plan \u00a76 L06, L07). Each probe = the legs one or more grid points hold, entry to exit; read by `algod fno-coverage`. Edit with the prereg (M28).",
+ "_comment": "M25.4 coverage probes for the option-selling library drafts (plan \u00a76 L06, L07). Each probe = the legs one or more grid points hold, entry to exit; read by `algod fno-coverage`. `strategy` = the plugin id the gate's data-coverage check matches (M28: opt-straddle, opt-weekly-credit). Edit with the prereg.",
  "probes": [
   {
    "id": "L06 wing_steps=4",
@@ -34,7 +34,8 @@
      "type": "PE",
      "offset": -4
     }
-   ]
+   ],
+   "strategy": "opt-straddle"
   },
   {
    "id": "L06 wing_steps=6",
@@ -69,7 +70,8 @@
      "type": "PE",
      "offset": -6
     }
-   ]
+   ],
+   "strategy": "opt-straddle"
   },
   {
    "id": "L06 wing_steps=8",
@@ -104,7 +106,8 @@
      "type": "PE",
      "offset": -8
     }
-   ]
+   ],
+   "strategy": "opt-straddle"
   },
   {
    "id": "L07 structure=condor short_delta=0.15 wing_steps=2",
@@ -138,7 +141,8 @@
      "delta": 0.15,
      "wing": 2
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.15 wing_steps=3",
@@ -172,7 +176,8 @@
      "delta": 0.15,
      "wing": 3
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.15 wing_steps=4",
@@ -206,7 +211,8 @@
      "delta": 0.15,
      "wing": 4
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.20 wing_steps=2",
@@ -240,7 +246,8 @@
      "delta": 0.2,
      "wing": 2
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.20 wing_steps=3",
@@ -274,7 +281,8 @@
      "delta": 0.2,
      "wing": 3
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.20 wing_steps=4",
@@ -308,7 +316,8 @@
      "delta": 0.2,
      "wing": 4
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.25 wing_steps=2",
@@ -342,7 +351,8 @@
      "delta": 0.25,
      "wing": 2
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.25 wing_steps=3",
@@ -376,7 +386,8 @@
      "delta": 0.25,
      "wing": 3
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=condor short_delta=0.25 wing_steps=4",
@@ -410,7 +421,8 @@
      "delta": 0.25,
      "wing": 4
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.15 wing_steps=2",
@@ -435,7 +447,8 @@
      "delta": 0.15,
      "wing": 2
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.15 wing_steps=3",
@@ -460,7 +473,8 @@
      "delta": 0.15,
      "wing": 3
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.15 wing_steps=4",
@@ -485,7 +499,8 @@
      "delta": 0.15,
      "wing": 4
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.20 wing_steps=2",
@@ -510,7 +525,8 @@
      "delta": 0.2,
      "wing": 2
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.20 wing_steps=3",
@@ -535,7 +551,8 @@
      "delta": 0.2,
      "wing": 3
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.20 wing_steps=4",
@@ -560,7 +577,8 @@
      "delta": 0.2,
      "wing": 4
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.25 wing_steps=2",
@@ -585,7 +603,8 @@
      "delta": 0.25,
      "wing": 2
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.25 wing_steps=3",
@@ -610,7 +629,8 @@
      "delta": 0.25,
      "wing": 3
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   },
   {
    "id": "L07 structure=put_spread short_delta=0.25 wing_steps=4",
@@ -635,7 +655,8 @@
      "delta": 0.25,
      "wing": 4
     }
-   ]
+   ],
+   "strategy": "opt-weekly-credit"
   }
  ]
 }

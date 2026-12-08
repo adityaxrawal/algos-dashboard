@@ -54,6 +54,20 @@ class GateSpec(BaseModel):
     capital_source: Literal["sleeve"]
     benchmark: str | None = None
     slippage_bps: float = Field(default=5.0, ge=0.0, le=100.0)
+    # M28: an F&O spec over several underlyings runs each as its own gate (owner Q3); per underlying it may override
+    # fixed_params and min_trades. `underlying` is set by `for_underlying`, never written in a prereg.
+    per_underlying: dict[str, dict[str, Any]] | None = None
+    underlying: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_signal(cls, raw: Any) -> Any:
+        """A single-underlying F&O spec's signal is that underlying unless it names another index."""
+        if isinstance(raw, dict) and raw.get("sleeve") == "fno" and not raw.get("signal_symbol"):
+            uls = (raw.get("fno") or {}).get("underlyings") or []
+            if len(uls) == 1 and isinstance(uls[0], dict) and uls[0].get("symbol"):
+                raw = {**raw, "signal_symbol": str(uls[0]["symbol"]).strip().upper()}
+        return raw
 
     @field_validator("grid")
     @classmethod
@@ -80,6 +94,8 @@ class GateSpec(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> GateSpec:
+        if self.underlying is not None:
+            raise _field("underlying", "is chosen per run (algod strategy-test --underlying), not written in the prereg")
         if not self.from_ < self.to:
             raise _field("from", f"{self.from_} must be before to {self.to}")
         if not self.to < self.holdout_start:
@@ -101,9 +117,46 @@ class GateSpec(BaseModel):
                 raise _field("universe", "an fno spec trades its fno underlyings, not a stock universe")
             if self.min_trades is None:
                 raise _field("min_trades", "an fno spec needs min_trades")
-            if not self.signal_symbol:
-                raise _field("signal_symbol", "an fno spec names the index whose bars drive the signal and the timeline")
+            uls = [u["symbol"] for u in self.fno.get("underlyings", [])]
+            if len(uls) > 1 and self.signal_symbol:
+                raise _field("signal_symbol", "with several underlyings each run's signal is its own underlying; leave it out")
+            for u, over in (self.per_underlying or {}).items():
+                if u.upper() not in uls:
+                    raise _field("per_underlying", f"{u!r} is not one of the fno underlyings {', '.join(uls)}")
+                extra = sorted(set(over) - {"fixed_params", "min_trades"})
+                if extra:
+                    raise _field("per_underlying", f"{u}: only fixed_params and min_trades may differ, not {extra[0]!r}")
+                clash = sorted(set(over.get("fixed_params") or {}) & set(self.grid))
+                if clash:
+                    raise _field("per_underlying", f"{u}: {clash[0]!r} is a grid parameter")
+        if self.per_underlying and self.sleeve != "fno":
+            raise _field("per_underlying", "only an fno spec has underlyings")
         return self
+
+    def underlyings(self) -> list[str]:
+        return [u["symbol"] for u in (self.fno or {}).get("underlyings", [])]
+
+    def for_underlying(self, underlying: str | None) -> GateSpec:
+        """The spec of one gate run: one underlying, its signal, its overrides. A spec with a single underlying needs no
+        choice; one with several refuses to run them together (owner Q3: separate gate runs)."""
+        if self.sleeve != "fno":
+            if underlying:
+                raise GateSpecError("an equity spec has no underlyings to choose from")
+            return self
+        uls = self.underlyings()
+        if underlying is None:
+            if len(uls) == 1:
+                return self
+            raise GateSpecError(f"the spec covers {', '.join(uls)}: run one at a time with --underlying")
+        u = underlying.upper()
+        if u not in uls:
+            raise GateSpecError(f"{u} is not in the spec's underlyings {', '.join(uls)}")
+        over = {k.upper(): v for k, v in (self.per_underlying or {}).items()}.get(u, {})
+        fno = {**self.fno, "underlyings": [x for x in self.fno["underlyings"] if x["symbol"] == u]}
+        return self.model_copy(update={
+            "fno": fno, "signal_symbol": self.signal_symbol or u, "underlying": u, "per_underlying": None,
+            "fixed_params": {**self.fixed_params, **(over.get("fixed_params") or {})},
+            "min_trades": over.get("min_trades", self.min_trades)})
 
 
 class _FieldError(ValueError):

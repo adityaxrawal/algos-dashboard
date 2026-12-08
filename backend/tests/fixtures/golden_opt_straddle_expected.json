@@ -1,0 +1,85 @@
+{
+ "_comment": "L06 opt-straddle, defaults (sl_pct 0.40, wing_steps 6, 1 % max loss), capital 10 L, zero costs, synthetic BS chain ATM+-12. Mon 17 Mar (first day of the run): the strategy has not yet seen two clock steps, so its 09:20 decision lands on the 09:20 bar and fills at 09:25; flat day -> all four legs closed at 15:15. Tue 18 Mar: index 22000 -> ATM 22000; at the 09:15 bar (5-min clock) it sells 22000 CE + PE and buys 22300 CE + 21700 PE (wings 6 x 50). Max loss of one lot at expiry = (300 - credit (96.70 + 96.70 - 12.90 - 12.25 = 168.25)) x 75 = 9,881.25 <= 1 % of 10 L -> 1 lot. Fills at the 09:20 open (96.60 / 96.60 / 12.85 / 12.25). CE stop = 96.60 x 1.40 = 135.24: the 09:45 close 123.40 is below, the 09:50 close 154.55 is above -> the CE side (short + wing) closes at the 09:55 open. The PE side runs to the 15:15 time exit.",
+ "trades": [
+  {
+   "symbol": "NIFTY-20MAR2025-22000-CE",
+   "side": "SELL",
+   "quantity": 75,
+   "entry_ts": "2025-03-17 09:25:00+05:30",
+   "exit_ts": "2025-03-17 15:15:00+05:30",
+   "entry_price": 116.0,
+   "exit_price": 111.6,
+   "net_pnl": 330.0
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-22000-PE",
+   "side": "SELL",
+   "quantity": 75,
+   "entry_ts": "2025-03-17 09:25:00+05:30",
+   "exit_ts": "2025-03-17 15:15:00+05:30",
+   "entry_price": 116.0,
+   "exit_price": 111.6,
+   "net_pnl": 330.0
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-22300-CE",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-03-17 09:25:00+05:30",
+   "exit_ts": "2025-03-17 15:15:00+05:30",
+   "entry_price": 23.25,
+   "exit_price": 20.7,
+   "net_pnl": -191.25
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-21700-PE",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-03-17 09:25:00+05:30",
+   "exit_ts": "2025-03-17 15:15:00+05:30",
+   "entry_price": 22.35,
+   "exit_price": 19.85,
+   "net_pnl": -187.5
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-22000-CE",
+   "side": "SELL",
+   "quantity": 75,
+   "entry_ts": "2025-03-18 09:20:00+05:30",
+   "exit_ts": "2025-03-18 09:55:00+05:30",
+   "entry_price": 96.6,
+   "exit_price": 154.45,
+   "net_pnl": -4338.75
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-22300-CE",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-03-18 09:20:00+05:30",
+   "exit_ts": "2025-03-18 09:55:00+05:30",
+   "entry_price": 12.85,
+   "exit_price": 28.05,
+   "net_pnl": 1140.0
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-22000-PE",
+   "side": "SELL",
+   "quantity": 75,
+   "entry_ts": "2025-03-18 09:20:00+05:30",
+   "exit_ts": "2025-03-18 15:15:00+05:30",
+   "entry_price": 96.6,
+   "exit_price": 35.4,
+   "net_pnl": 4590.0
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-21700-PE",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-03-18 09:20:00+05:30",
+   "exit_ts": "2025-03-18 15:15:00+05:30",
+   "entry_price": 12.25,
+   "exit_price": 2.05,
+   "net_pnl": -765.0
+  }
+ ]
+}

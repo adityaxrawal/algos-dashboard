@@ -1,0 +1,55 @@
+{
+ "_comment": "L08 fut-trend, ema_n 10, atr_n 3, atr_mult 1.5, roll 3 sessions, 1 lot (75), zero costs, capital 10 L. Synthetic daily index (open = previous close, high/low = +-0.2 %), monthly futures = index + 50 points (last-Thursday expiry). Decisions on a close fill at the next open (= that close + 50). Jan 15: first bar after warm-up (11 bars > 10), close 22500 > EMA 22214.99 -> long JAN fut, fill Jan 16 at 22550. Jan 27: 3 sessions to the Jan 30 expiry (28, 29, 30) -> roll to FEB at Jan 28's open 23350 (JAN +800 x 75 = 60,000). Best close 23400 (Jan 28). Feb 3: ATR 164.88 -> stop 23400 - 1.5 x 164.88 = 23152.68 >= close 23100 (EMA 23084.46, no cross) -> stop, fill Feb 4 at 23150 (-15,000). Blocked until a cross: Feb 4 close 23050 < EMA 23078.19 -> short FEB, fill Feb 5 at 23100. Feb 21: 3 sessions to Feb 27 (24, 25, 27; Feb 26 is an NSE holiday) -> roll to MAR at Feb 24's open 22550 (+550 x 75 = 41,250). Short stop never hit (Feb 21: 22200 + 1.5 x 220.99 = 22531.5 > 22500). Feb 24 close 22700 > EMA 22545.35 -> cross: one BUY of 150 in MAR at Feb 25's open 22750 closes the short (-15,000) and opens the long, closed at the end of data (Feb 26 close 22900 + 50).",
+ "trades": [
+  {
+   "symbol": "NIFTY-FUT-30JAN2025",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-01-16 00:00:00+05:30",
+   "exit_ts": "2025-01-28 00:00:00+05:30",
+   "entry_price": 22550.0,
+   "exit_price": 23350.0,
+   "net_pnl": 60000.0
+  },
+  {
+   "symbol": "NIFTY-FUT-27FEB2025",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-01-28 00:00:00+05:30",
+   "exit_ts": "2025-02-04 00:00:00+05:30",
+   "entry_price": 23350.0,
+   "exit_price": 23150.0,
+   "net_pnl": -15000.0
+  },
+  {
+   "symbol": "NIFTY-FUT-27FEB2025",
+   "side": "SELL",
+   "quantity": 75,
+   "entry_ts": "2025-02-05 00:00:00+05:30",
+   "exit_ts": "2025-02-24 00:00:00+05:30",
+   "entry_price": 23100.0,
+   "exit_price": 22550.0,
+   "net_pnl": 41250.0
+  },
+  {
+   "symbol": "NIFTY-FUT-27MAR2025",
+   "side": "SELL",
+   "quantity": 75,
+   "entry_ts": "2025-02-24 00:00:00+05:30",
+   "exit_ts": "2025-02-25 00:00:00+05:30",
+   "entry_price": 22550.0,
+   "exit_price": 22750.0,
+   "net_pnl": -15000.0
+  },
+  {
+   "symbol": "NIFTY-FUT-27MAR2025",
+   "side": "BUY",
+   "quantity": 75,
+   "entry_ts": "2025-02-25 00:00:00+05:30",
+   "exit_ts": "2025-02-26 00:00:00+05:30",
+   "entry_price": 22750.0,
+   "exit_price": 22950.0,
+   "net_pnl": 15000.0
+  }
+ ]
+}

@@ -27,6 +27,44 @@ Common to every M20 prereg unless the file says otherwise:
 | [eq-intraday-mom](eq-intraday-mom.md) | intraday | persistence of the intraday (open→close) return | approved 2026-12-05 · fail (net spread after a full MIS round trip) · code removed 2026-12-05 (last in `351639a`) |
 | [eq-sleeve](eq-sleeve.md) | per accepted signals | the sleeve strategy built on accepted signals | approved 2026-12-05 · **FAIL** §6.2 (OOS Sharpe 0.27, PBO 0.39, max DD 21.8 %) — closed |
 
+## M28 strategy library (approved by the owner 2026-12-08, R1–R8 as recommended)
+
+Plan §6 L01–L10. All ten carry a `gate-spec` and are bound in `registry.json` (approval commit); gates run once the data is in.
+Each plugin has a hand-checked golden run on a short synthetic fixture and passes the plugin contract test;
+`backend/tests/test_library_preregs.py` checks that every grid point of every spec constructs its plugin.
+
+| Prereg | Id | Sleeve | Grid points | Status |
+|---|---|---|---|---|
+| [idx-orb](idx-orb.md) | L01 | F&O, NIFTY + BANKNIFTY (one gate run each) | 9 × 2 | approved 2026-12-08 |
+| [idx-pdhl](idx-pdhl.md) | L02 | F&O, NIFTY + BANKNIFTY | 9 × 2 | approved 2026-12-08 |
+| [idx-supertrend](idx-supertrend.md) | L03 | F&O, NIFTY + BANKNIFTY | 9 × 2 | approved 2026-12-08 |
+| [idx-bb-rsi](idx-bb-rsi.md) | L04 | F&O, NIFTY + BANKNIFTY | 6 × 2 | approved 2026-12-08 |
+| [idx-gap](idx-gap.md) | L05 | F&O, NIFTY + BANKNIFTY | 12 × 2 | approved 2026-12-08 |
+| [opt-straddle](opt-straddle.md) | L06 | F&O, NIFTY + BANKNIFTY | 9 × 2 | approved 2026-12-08 |
+| [opt-weekly-credit](opt-weekly-credit.md) | L07 | F&O, NIFTY + BANKNIFTY | 18 × 2 | approved 2026-12-08 |
+| [fut-trend](fut-trend.md) | L08 | F&O, NIFTY futures (bhavcopy, 2011 →) | 9 | approved 2026-12-08 |
+| [stk-orb](stk-orb.md) | L09 | equity, `nifty500-pit`, MIS | 9 | approved 2026-12-08 |
+| [stk-vwap-rev](stk-vwap-rev.md) | L10 | equity, `nifty50-pit`, MIS | 9 | approved 2026-12-08 |
+
+Total 171 grid points (plan §6). A spec over two underlyings runs once per underlying:
+`algod strategy-test --prereg <id> --underlying NIFTY` (then `BANKNIFTY`); `per_underlying` may override
+`fixed_params` and `min_trades` (L06 uses it for `skip_monthly_expiry_day`).
+
+**Decisions taken at the review** (2026-12-08: every recommendation accepted; each prereg's last section has the detail):
+
+| # | Decision | Recommended (in the drafts) | Alternative |
+|---|---|---|---|
+| R1 | F&O risk per trade, L01–L07 | `risk_pct` 3.6 = ₹9,000, the per-position F&O max loss (1.5 % of ₹6 L) and QS-RISK-05 cap | 1 % (₹2,500): L06/L07 then never size to one lot; L01–L05 skip most signals |
+| R2 | L05 tiny first bar | `min_stop_atr` 0.5 (stop ≥ 0.5 × ATR(14) of 5-min bars) | 0 = plan §6 as written (a 2-point bar sizes beyond the cash) |
+| R3 | L06 NIFTY monthly expiry day | traded (every NIFTY expiry day, 0-DTE) | skipped like BANKNIFTY's |
+| R4 | L07 event calendar | add FOMC dates 2021-12 → 2023 before the run — **done** (17 decision dates, Fed historical calendars) | run as is, noted |
+| R5 | L08 risk | accept that one futures lot at a 2–4 × ATR stop risks far more than ₹9,000 (it is alone in the sleeve) | drop L08 |
+| R6 | Rule readings | L03 no reversal on the exit flip; L09 last entry 13:30; L10 1 % risk, one trade per stock per day | as the owner says |
+| R7 | Coverage probes for L01–L05 | none (a 1-ITM leg rarely leaves ATM ± 10 within a day; the check reads "no probe") | add probes first |
+| R8 | Golden fixtures | synthetic, hand-checkable data (plan step d said a short real-data fixture) | add a real-data smoke fixture after approval |
+
+
+
 ## Binding a strategy to its prereg (`registry.json`)
 
 When a **strategy** prereg is approved, add it to `registry.json` in this folder, in the same commit as the prereg:

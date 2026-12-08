@@ -1,0 +1,9 @@
+{
+  "_comment": "L01 idx-orb, defaults (or_min 15, r_target 2, 1 ITM, 1 % risk), capital 10 L, zero costs. Index bars in tests/test_plugin_idx_orb.py; chain = synthetic BS (IV 14 %, ATM+-10). Day 1 (Tue 18 Mar 2025): OR 09:15-09:30 = high 22050 / low 21980; the 09:30 bar closes 22070 > 22050 x 1.0005 = 22061.03 -> long; ATM 22050 so 1 ITM CE = 22000 (expiry Thu 20 Mar). Stop 21980 (risk 90), target 22070 + 2 x 90 = 22250. Size: delta 0.6158 x 90 = 55.42 < premium -> 1 % x 10 L / (55.42 x 75) = 2.41 -> 2 lots = 150. Fills at the 09:35 open. The 09:55 bar closes 22260 >= 22250 -> exit at the 10:00 open. Day 2 (Wed 19 Mar): OR = 22280 / 22210; 09:30 closes 22190 < 22210 x 0.9995 = 22198.9 -> short; ATM 22200 -> 1 ITM PE = 22250; stop 22280 (risk 90), target 22010 not reached; delta 0.6276 x 90 = 56.48 -> 1 % x 10.21 L / (56.48 x 75) = 2.41 -> 150; exit order at 15:10 fills at the 15:15 open. P&L = (exit - entry) x 150.",
+  "trades": [
+    {"symbol": "NIFTY-20MAR2025-22000-CE", "side": "BUY", "quantity": 150, "entry_ts": "2025-03-18 09:35:00+05:30",
+     "exit_ts": "2025-03-18 10:00:00+05:30", "entry_price": 135.55, "exit_price": 277.5, "net_pnl": 21292.5},
+    {"symbol": "NIFTY-20MAR2025-22250-PE", "side": "BUY", "quantity": 150, "entry_ts": "2025-03-19 09:35:00+05:30",
+     "exit_ts": "2025-03-19 15:15:00+05:30", "entry_price": 106.45, "exit_price": 119.9, "net_pnl": 2017.5}
+  ]
+}

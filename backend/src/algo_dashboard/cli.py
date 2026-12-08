@@ -438,6 +438,12 @@ def cmd_strategy_test(args, settings: Settings) -> None:
     if not (research / "prereg" / f"{args.prereg}.md").exists():
         raise SystemExit(f"no pre-registration {research / 'prereg' / (args.prereg + '.md')}: write and commit it first")
     spec, digest = _gate_spec_from(args, research)
+    from .research.gate_spec import GateSpecError
+
+    try:
+        spec = spec.for_underlying(args.underlying)  # M28: several underlyings = one gate run each (owner Q3)
+    except GateSpecError as exc:
+        raise SystemExit(f"{args.prereg}: {exc}") from exc
     job = GateJob(prereg=args.prereg, spec=spec, research_dir=research, spec_hash=digest,
                   capital=Decimal(args.capital) if args.capital is not None else None,
                   dd_limit_pct=args.dd_limit, sleeve_stop_pct=args.sleeve_stop, prior_trials=args.prior_trials,
@@ -1176,6 +1182,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="sleeve stop %% for the stress replay (QS-RISK-06); default the sleeve stop in Settings")
     p.add_argument("--min-bets", type=int, help="[spec] default 200")
     p.add_argument("--bet-days", type=int, help="[spec] trading days per position-period; default 21")
+    p.add_argument("--underlying", default=None,
+                   help="F&O spec over several underlyings: the one this gate run covers (each is its own run)")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--what-changed", default="", help="ledger note")
     p.add_argument("--research-dir", default="docs/research")

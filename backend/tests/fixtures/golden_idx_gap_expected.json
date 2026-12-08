@@ -1,0 +1,27 @@
+{
+ "_comment": "L05 idx-gap. Day 1 close 22000. Fade (defaults: gap_min 0.5 %, exit 15:15): day 2 opens 22200, gap +0.909 % -> fade = short; first bar 09:15 (H 22230, C 22160) closes at 09:20 -> PE; ATM 22150 -> 1 ITM PE 22200; stop = first-bar high 22230 (risk 70), target = previous close 22000; delta 0.5628 x 70 = 39.40 -> 3.38 -> 3 lots = 225; fill 09:20; 09:30 closes 21995 <= 22000 -> exit 09:35. Follow (mode follow): same gap -> long; first bar (L 22150, C 22220); ATM 22200 -> 1 ITM CE 22150; stop 22150 (risk 70), target 22220 + 2 x 70 = 22360; delta 0.5348 x 70 = 37.43 -> 3.56 -> 3 lots; fill 09:20; 09:30 closes 22365 -> exit 09:35. NOTE for the prereg: a first bar with a tiny range gives a tiny risk and a large size; a close far through the stop then loses several % (seen in development: 10-point risk, 22 lots, -4.6 %).",
+ "trades": [
+  {
+   "symbol": "NIFTY-20MAR2025-22200-PE",
+   "side": "BUY",
+   "quantity": 225,
+   "entry_ts": "2025-03-18 09:20:00+05:30",
+   "exit_ts": "2025-03-18 09:35:00+05:30",
+   "entry_price": 118.7,
+   "exit_price": 231.95,
+   "net_pnl": 25481.25
+  }
+ ],
+ "follow_trades": [
+  {
+   "symbol": "NIFTY-20MAR2025-22150-CE",
+   "side": "BUY",
+   "quantity": 225,
+   "entry_ts": "2025-03-18 09:20:00+05:30",
+   "exit_ts": "2025-03-18 09:35:00+05:30",
+   "entry_price": 136.4,
+   "exit_price": 240.5,
+   "net_pnl": 23422.5
+  }
+ ]
+}

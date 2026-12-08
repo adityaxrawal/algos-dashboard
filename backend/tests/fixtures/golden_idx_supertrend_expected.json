@@ -1,0 +1,15 @@
+{
+ "_comment": "L03 idx-supertrend with st_period 3, st_mult 1 (small numbers; the indicator itself is checked in test_indicators_library.py). Supertrend on 18 Mar bars: valid from 09:25 (up; the first valid bar is not a flip); flips down at 09:45 (close 22005 < lower band) -> long put; spot 22005, ATM 22000 -> 1 ITM PE 22050; stop = line 22065; size delta 0.5717 x 60 = 34.30 -> 1 % x 10 L / (34.30 x 75) = 3.89 -> 3 lots = 225; fill 09:50. Flips up at 10:00 (close 21985 > upper 21976.5) -> exit at 10:05; the exit flip does not open a call (one position at a time; the flip bar has passed).",
+ "trades": [
+  {
+   "symbol": "NIFTY-20MAR2025-22050-PE",
+   "side": "BUY",
+   "quantity": 225,
+   "entry_ts": "2025-03-18 09:50:00+05:30",
+   "exit_ts": "2025-03-18 10:05:00+05:30",
+   "entry_price": 120.45,
+   "exit_price": 132.0,
+   "net_pnl": 2598.75
+  }
+ ]
+}

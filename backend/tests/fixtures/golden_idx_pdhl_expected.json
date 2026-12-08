@@ -1,0 +1,25 @@
+{
+ "_comment": "L02 idx-pdhl, defaults (atr_mult 1.5, r_target 2), capital 10 L, zero costs; bars in tests/test_plugin_index_options.py. Day 1 (17 Mar): every bar 21980-22020 -> PDH 22020, PDL 21980, every TR 40 -> ATR(14) 40. Day 2: 09:30 bar (stamp 09:30, closes 09:35, inside 09:30-14:00) closes 22040 > 22020 -> long; its TR 50 -> ATR 40 + (50 - 40)/14 = 40.714; risk 1.5 x 40.714 = 61.07; stop 21978.93, target 22162.14; ATM 22050 -> 1 ITM CE 22000; size delta 0.5678 x 61.07 = 34.68 -> 1 % x 10 L / (34.68 x 75) = 3.84 -> 3 lots = 225; fill 09:35; 09:40 closes 22165 >= target -> exit 09:45. Day 3: PDL = day 2 low 21980; 09:30 closes 21970 < 21980 -> short; ATR decayed over day 2's flat afternoon to 18.68 -> risk 28.02, stop 21998.02; ATM 21950 -> 1 ITM PE 22000; delta 0.5645 x 28.02 = 15.82 -> 1 % x 10.19 L / (15.82 x 75) = 8.58 -> 8 lots = 600; 09:35 closes 22050 >= stop -> exit 09:40.",
+ "trades": [
+  {
+   "symbol": "NIFTY-20MAR2025-22000-CE",
+   "side": "BUY",
+   "quantity": 225,
+   "entry_ts": "2025-03-18 09:35:00+05:30",
+   "exit_ts": "2025-03-18 09:45:00+05:30",
+   "entry_price": 117.8,
+   "exit_price": 200.7,
+   "net_pnl": 18652.5
+  },
+  {
+   "symbol": "NIFTY-20MAR2025-22000-PE",
+   "side": "BUY",
+   "quantity": 600,
+   "entry_ts": "2025-03-19 09:35:00+05:30",
+   "exit_ts": "2025-03-19 09:40:00+05:30",
+   "entry_price": 87.75,
+   "exit_price": 49.55,
+   "net_pnl": -22920.0
+  }
+ ]
+}

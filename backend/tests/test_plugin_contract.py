@@ -39,23 +39,45 @@ def _bars(seed: int, n: int = 140) -> pd.DataFrame:
     return df
 
 
+def _data(pid: str, seed: int) -> tuple[dict, dict[str, pd.DataFrame]]:
+    """(instruments, data): a plugin that trades something else than one equity symbol (e.g. an index signal and its
+    option chain, M28) supplies its own synthetic `contract_data(seed)`; the first data key is the signal series."""
+    cls = registry.get(pid)
+    maker = getattr(cls, "contract_data", None)
+    if maker is not None:
+        return maker(seed)
+    return INST, {"SYN": _bars(seed, _n_bars(pid))}
+
+
+def _mutate_after(data: dict[str, pd.DataFrame], cut: pd.Timestamp) -> dict[str, pd.DataFrame]:
+    out = {}
+    for sym, df in data.items():
+        m = df.copy()
+        later = m.index > cut
+        cols = ["open", "high", "low", "close"]
+        m.loc[later, cols] = m.loc[later, cols].to_numpy() * 3.0 + 17.0
+        out[sym] = m
+    return out
+
+
 def _make(pid: str):
     cls = registry.get(pid)
     return cls(**cls.params_model().model_dump())  # defaults must always construct a working instance
 
 
-def _run(pid: str, df: pd.DataFrame):
+def _run(pid: str, insts: dict, data: dict[str, pd.DataFrame]):
     s = _make(pid)
     seen: list = []
     orig = s.on_bar
+    sig = next(iter(data))
 
     def spy(ctx):
-        seen.append((ctx.now, len(ctx.history["SYN"]), float(ctx.history["SYN"]["close"].iloc[-1])))
+        seen.append((ctx.now, len(ctx.history[sig]), float(ctx.history[sig]["close"].iloc[-1])))
         return orig(ctx)
 
     s.on_bar = spy  # type: ignore[method-assign]
-    eng = BacktestEngine(INST, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True)
-    return seen, eng.run(s, {"SYN": df}, benchmark=df)  # the same bars stand in for a benchmark
+    eng = BacktestEngine(insts, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True, allow_short_options=True)
+    return seen, eng.run(s, data, benchmark=data[sig])  # the signal bars stand in for a benchmark
 
 
 @pytest.mark.parametrize("pid", PLUGINS)
@@ -70,23 +92,24 @@ def test_params_model_and_metadata(pid):
 
 @pytest.mark.parametrize("pid", PLUGINS)
 def test_deterministic(pid):
-    df = _bars(1, _n_bars(pid))
-    _, a = _run(pid, df)
-    _, b = _run(pid, df)
+    insts, data = _data(pid, 1)
+    _, a = _run(pid, insts, data)
+    _, b = _run(pid, insts, data)
     pd.testing.assert_frame_equal(a.trades, b.trades)
     pd.testing.assert_series_equal(a.equity, b.equity)
 
 
 @pytest.mark.parametrize("pid", PLUGINS)
 def test_no_lookahead(pid):
-    df = _bars(2, _n_bars(pid))
-    k = len(df) - 50
-    mutated = df.copy()
-    mutated.iloc[k + 1 :, :4] = mutated.iloc[k + 1 :, :4].to_numpy() * 3.0 + 17.0
-    s1, r1 = _run(pid, df)
-    s2, r2 = _run(pid, mutated)
-    assert s1[: k + 1] == s2[: k + 1]
-    pd.testing.assert_series_equal(r1.equity.iloc[: k + 1], r2.equity.iloc[: k + 1])
+    insts, data = _data(pid, 2)
+    sig = data[next(iter(data))]
+    cut = sig.index[len(sig) - 50]
+    s1, r1 = _run(pid, insts, data)
+    s2, r2 = _run(pid, insts, _mutate_after(data, cut))
+    k = sum(1 for now, *_ in s1 if now <= cut)
+    assert k and s1[:k] == s2[:k]
+    e1, e2 = r1.equity[r1.equity.index <= cut], r2.equity[r2.equity.index <= cut]
+    pd.testing.assert_series_equal(e1, e2)
 
 
 @pytest.mark.parametrize("pid", PLUGINS)
@@ -108,16 +131,17 @@ def test_intents_are_valid(pid):
         return out
 
     s.on_bar = collect  # type: ignore[method-assign]
-    df = _bars(3, _n_bars(pid))
-    BacktestEngine(INST, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True).run(s, {"SYN": df},
-                                                                                                 benchmark=df)
-    lot = INST["SYN"].lot_size
+    insts, data = _data(pid, 3)
+    sig = next(iter(data))
+    BacktestEngine(insts, cost_model=ZERO, starting_capital=1_000_000.0, allow_overnight=True,
+                   allow_short_options=True).run(s, data, benchmark=data[sig])
     assert got, f"{pid} produced no intents on the contract data"
     for it in got:
-        assert isinstance(it.quantity, int) and it.quantity > 0 and it.quantity % lot == 0
-        assert it.symbol in INST
+        assert it.symbol in insts
+        inst = insts[it.symbol]
+        assert isinstance(it.quantity, int) and it.quantity > 0 and it.quantity % inst.lot_size == 0
         for px in (it.limit_price, it.stop_price):
-            assert px is None or (px > 0 and round(px / INST["SYN"].tick_size) * INST["SYN"].tick_size == pytest.approx(px, abs=1e-9))
+            assert px is None or (px > 0 and round(px / inst.tick_size) * inst.tick_size == pytest.approx(px, abs=1e-9))
 
 
 def test_json_fixtures_parse():

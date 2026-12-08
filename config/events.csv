@@ -88,21 +88,38 @@ date,type,label,source
 2021-08-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
 2021-10-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
 2021-12-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2021-12-15,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2021.htm
+2022-01-26,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2022-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
 2022-02-10,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-03-16,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2022-04-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-05-04,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2022-05-04,rbi_policy,RBI policy (off-cycle),https://www.rbi.org.in/Scripts/Annualpolicy.aspx
 2022-06-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-06-15,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
+2022-07-27,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2022-08-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-09-21,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2022-09-30,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-11-02,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2022-12-07,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2022-12-14,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2022.htm
 2023-02-01,budget,Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
+2023-02-01,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2023-02-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-03-22,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2023-04-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-05-03,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2023-06-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-06-14,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
+2023-07-26,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2023-08-10,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-09-20,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2023-10-06,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-11-01,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2023-12-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
+2023-12-13,fomc,FOMC,https://www.federalreserve.gov/monetarypolicy/fomchistorical2023.htm
 2024-02-01,budget,Interim Union Budget,https://www.indiabudget.gov.in/budget_archive/index.php
 2024-02-08,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx
 2024-04-05,rbi_policy,RBI MPC decision,https://www.rbi.org.in/Scripts/Annualpolicy.aspx

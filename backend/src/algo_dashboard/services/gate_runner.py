@@ -98,6 +98,8 @@ def _ledger_base(spec: GateSpec, capital: Decimal, spec_hash: str | None) -> dic
         base.update({"fno": spec.fno, "signal_symbol": spec.signal_symbol, "timeframe": spec.timeframe})
     if spec_hash:
         base["prereg_hash"] = spec_hash[:12]
+    if spec.underlying:
+        base["underlying"] = spec.underlying
     return base
 
 
@@ -157,7 +159,8 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
                             + ([f"refused {len(report.refused)} grid point(s) for data coverage"] if report.refused else [])),
                   report.verdict.lower())
     n = len({r["config"] for r in ledger.rows(job.prereg)})
-    path = research / "reports" / f"{job.prereg}-strategy-{spec.strategy}-{n:03d}.md"
+    tail = f"{spec.underlying}-" if spec.underlying else ""
+    path = research / "reports" / f"{job.prereg}-strategy-{spec.strategy}-{tail}{n:03d}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     if spec.sleeve == "equity":
         scope = f"Universe `{spec.universe}` ({len(symbols)} members over the window, {len(missing)} without bars)"
