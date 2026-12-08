@@ -1,0 +1,15 @@
+{
+ "_comment": "L09 stk-orb, or_min 5, top_n 1, risk 1 %, zero costs, capital 10 L, no MIS leverage (rate 1.0). Two stocks, 14 flat sessions (1-20 Jan 2025: every 5-min bar O=C=100, H=101, L=99, volume 1,000) -> daily TR = 2 every day, ATR(14) = 2.00, stop distance = 10 % = 0.20. 21 Jan: opening-range (09:15 bar) volume STKA 3,000 (relative 3.0, up candle 100 -> 100.4, OR 99.9-100.5), STKB 2,000 (relative 2.0, down candle). top_n 1 -> STKA only, long only. 09:15 close 100.40 is not above 100.50; 09:20 close 100.70 is -> buy at the 09:25 open 100.70. Size = min(1 % x 10 L / 0.20 = 50,000, 10 L / 1 / 100.70 = 9,930.5) = 9,930 (the margin cap binds). Stop = 100.70 - 0.20 = 100.50: 09:35 close 100.60 holds, 09:40 close 100.45 <= 100.50 -> sell at the 09:45 open 100.40: -0.30 x 9,930 = -2,979.",
+ "trades": [
+  {
+   "symbol": "STKA",
+   "side": "BUY",
+   "quantity": 9930,
+   "entry_ts": "2025-01-21 09:25:00+05:30",
+   "exit_ts": "2025-01-21 09:45:00+05:30",
+   "entry_price": 100.7,
+   "exit_price": 100.4,
+   "net_pnl": -2979.0
+  }
+ ]
+}

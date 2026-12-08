@@ -141,3 +141,35 @@ def futures_chain(index: pd.DataFrame, underlying: str = "NIFTY", *, lot: int = 
                                     margin_pct=margin_pct)
             frames[sym] = f
     return insts, frames
+
+
+def stock_bars(symbols: list[str], days: int = 22, *, seed: int = 0, start: str = "2025-01-01", base: float = 1000.0,
+               vol: float = 0.003, volume: float = 50_000.0, in_play: float = 4.0, drift: float = 0.0006,
+               overnight_gap: float = 0.004) -> tuple[dict[str, Instrument], dict[str, pd.DataFrame]]:
+    """5-min NSE_EQ stock bars (09:15-15:25) with volume: a seeded random walk per symbol. On each day one symbol is "in
+    play": its opening bars trade `in_play` x the usual volume and it trends (signed `drift` per bar) for the day."""
+    rng = np.random.default_rng(seed)
+    sessions = [d.date() for d in pd.bdate_range(start, periods=days)]
+    insts: dict[str, Instrument] = {}
+    frames: dict[str, pd.DataFrame] = {}
+    hot = {d: symbols[int(rng.integers(len(symbols)))] for d in sessions}
+    sign = {d: float(rng.choice([-1.0, 1.0])) for d in sessions}
+    for k, sym in enumerate(symbols):
+        last = base * (1 + 0.1 * k)
+        rows, stamps = [], []
+        for d in sessions:
+            last *= float(np.exp(rng.normal(0, overnight_gap)))
+            is_hot = hot[d] == sym
+            mu = sign[d] * drift if is_hot else 0.0
+            closes = last * np.exp(np.cumsum(rng.normal(mu, vol, 75)))
+            for j, c in enumerate(closes):
+                o = last
+                v = volume * float(rng.lognormal(0, 0.3)) * (in_play if is_hot and j < 6 else 1.0) * (2.0 if j == 0 else 1.0)
+                rows.append((o, max(o, c) * 1.0005, min(o, c) * 0.9995, float(c), round(v)))
+                stamps.append(pd.Timestamp(datetime.combine(d, time(9, 15)) + timedelta(minutes=5 * j), tz=IST))
+                last = float(c)
+        df = pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"], index=pd.DatetimeIndex(stamps))
+        df.index.name = "timestamp"
+        frames[sym] = df
+        insts[sym] = Instrument(str(100 + k), sym, Segment.NSE_EQ, "EQUITY")
+    return insts, frames

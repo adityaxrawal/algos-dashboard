@@ -1,0 +1,15 @@
+{
+ "_comment": "L10 stk-vwap-rev, defaults (z_entry 2, z_stop 1.5, window 20, max 5 open, risk 1 %), zero costs, capital 10 L, no MIS leverage. One stock; 6 Jan 2025: closes alternate 100.2 / 99.8 every 5 min (open = previous close, high/low = max/min of the two, volume 1,000), so |z| stays near 1. 7 Jan: the same until 10:40, then 99.0, 98.9, 99.3, 99.7, 100.1, flat 100. z from indicators.vwap_z (independent of the plugin's incremental copy, see the parity test): 10:45 close 99.00, VWAP 99.9684, z -3.4606 <= -2 -> long at the 10:50 open 99.00. Std = (99.00 - 99.9684) / -3.4606 = 0.27984; risk size = 1 % x 10 L / (1.5 x 0.27984) = 23,823, margin cap = 10 L / 5 / 99.00 = 2,020 -> 2,020 shares. 10:50 z -2.98 (> -3.5, no stop); 11:05 close 100.10 >= VWAP 99.871 -> sell at the 11:10 open 100.10: +1.10 x 2,020 = 2,222.",
+ "trades": [
+  {
+   "symbol": "STKA",
+   "side": "BUY",
+   "quantity": 2020,
+   "entry_ts": "2025-01-07 10:50:00+05:30",
+   "exit_ts": "2025-01-07 11:10:00+05:30",
+   "entry_price": 99.0,
+   "exit_price": 100.1,
+   "net_pnl": 2222.0
+  }
+ ]
+}
