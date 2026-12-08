@@ -192,7 +192,11 @@ data-universe:
 	  $(ALGOD) constituents-check nifty500; \
 	  if [ -f data/nse/constituents/nifty500/corrections.csv ]; then \
 	    $(ALGOD) constituents-apply nifty500 && $(ALGOD) constituents-check nifty500 --file changes.csv; \
-	  fi' 2>&1 | tee -a $(LOG)
+	  fi; \
+	  $(ALGOD) constituents-snapshot nifty50; \
+	  $(ALGOD) constituents-extract nifty50 --names "Nifty 50" "CNX Nifty" "S&P CNX Nifty"; \
+	  $(ALGOD) constituents-apply nifty50 && $(ALGOD) constituents-check nifty50 --file changes.csv; \
+	  $(ALGOD) constituents-build nifty50 --from 2011-03-01' 2>&1 | tee -a $(LOG)
 
 data-check:
 	@mkdir -p data/reports

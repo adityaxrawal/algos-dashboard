@@ -258,3 +258,32 @@ def test_cli_apply_writes_changes_from_draft_and_corrections(tmp_path, monkeypat
     ]
     assert out["changes"] == 3 and out["dropped"] == 1 and out["added"] == 1
     assert out["stale"] == ["drop 2020-01-01 GONE add: not in the draft", "add 2024-09-30 KEEP add: already in the draft"]
+
+
+def test_nifty50_dvr_period_holds_one_extra_member(tmp_path):
+    """M25.6: NSE added Tata Motors DVR to NIFTY 50 as a 51st security (2016-04-01) and removed it without a replacement
+    (2017-09-29); the replay must give 51 members in between and 50 either side."""
+    store = c.ConstituentStore(tmp_path)
+    base = [f"S{i:02d}" for i in range(50)]
+    store.save_snapshot("nifty50", date(2026, 6, 1), _list(*base))
+    store.save_changes("nifty50", pd.DataFrame([
+        {"effective_date": "2016-04-01", "symbol": "DVR", "action": "add", "source": "ind_prs22022016_2.pdf"},
+        {"effective_date": "2017-09-29", "symbol": "DVR", "action": "remove", "source": "ind_prs28082017.pdf"},
+    ]))
+    res = store.build_universe("nifty50", start=date(2015, 1, 1), end=date(2026, 6, 1))
+    f = res.frame
+
+    def members(d):
+        return int(((f["valid_from"] <= d) & (f["valid_to"] >= d)).sum())
+
+    assert (members(date(2016, 3, 31)), members(date(2016, 4, 1)), members(date(2017, 9, 28)), members(date(2017, 9, 29))) == (50, 51, 51, 50)
+    assert res.inferred == []
+
+
+def test_tracked_nifty50_corrections_are_well_formed():
+    path = Path(__file__).resolve().parents[2] / "docs" / "reference" / "nifty50-corrections.csv"
+    rows = pd.read_csv(path, dtype=str).fillna("")
+    assert list(rows.columns) == ["op", "effective_date", "symbol", "action", "source", "note"]
+    assert set(rows["op"]) <= {"add", "drop"} and set(rows["action"]) <= {"add", "remove"}
+    assert all(date.fromisoformat(d) for d in rows["effective_date"]) and all(rows["symbol"].str.match(r"^[A-Z0-9&-]+$"))
+    assert all(rows["source"].str.startswith("ind_prs")) and all(rows["note"] != "")
