@@ -152,3 +152,24 @@ def test_a_failing_gate_marks_its_run_failed_and_the_batch_carries_on(lab):
 
 def test_default_workers_are_half_the_cores():
     assert gate_batch.default_workers(12) == 6 and gate_batch.default_workers(1) == 1
+
+
+def test_only_one_batch_at_a_time_so_a_prereg_cannot_be_gated_twice(lab):
+    first = gate_batch.create_batch(lab["db"], lab["research"], ["stk-vwap-rev"], requested_by="test")
+    with pytest.raises(AppError, match=f"batch {first}") as exc:
+        gate_batch.create_batch(lab["db"], lab["research"], ["idx-orb"], requested_by="test")
+    assert exc.value.http_status == 409
+    gate_batch.run_batch(_log, db=lab["db"], research_dir=lab["research"], batch_id=first, gate_fn=FakeGate(lab["research"]))
+    gate_batch.create_batch(lab["db"], lab["research"], ["idx-orb"], requested_by="test")  # free again
+
+
+def test_boot_recovery_leaves_api_batches_resumable_and_cli_batches_alone(lab):
+    api = gate_batch.create_batch(lab["db"], lab["research"], ["stk-vwap-rev"], requested_by="api")
+    with lab["db"].transaction() as conn:
+        conn.execute("UPDATE gate_batches SET status = 'running'")
+        conn.execute("UPDATE gate_runs SET status = 'running'")
+    assert gate_batch.recover_interrupted(lab["db"]) == 1
+    assert _batch(lab["db"], api)["status"] == "cancelled" and _rows(lab["db"], api)[0]["status"] == "cancelled"
+    with lab["db"].transaction() as conn:
+        conn.execute("UPDATE gate_batches SET status = 'running', requested_by = 'cli'")
+    assert gate_batch.recover_interrupted(lab["db"]) == 0  # a foreground CLI run may still be alive

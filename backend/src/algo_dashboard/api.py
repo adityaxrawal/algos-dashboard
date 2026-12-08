@@ -70,6 +70,13 @@ async def _lifespan(_app: FastAPI):
             logger.warning("marked %d stale job(s) as failed after restart", stale)
     except Exception:
         logger.warning("stale-job recovery skipped", exc_info=True)
+    try:
+        from .services.gate_batch import recover_interrupted
+
+        if n := recover_interrupted(Database(_data_dir() / "algo.db")):
+            logger.warning("marked %d interrupted gate batch(es) cancelled after restart (resumable)", n)
+    except Exception:
+        logger.warning("gate-batch recovery skipped", exc_info=True)
 
     # Deployments: no worker survives a restart -> active rows become `stopped` (interrupted).
     try:

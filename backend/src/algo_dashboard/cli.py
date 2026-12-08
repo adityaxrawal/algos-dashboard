@@ -486,6 +486,7 @@ def cmd_library(args, settings: Settings) -> None:
             raise SystemExit("--resume takes no strategy ids")
         bid = args.resume
         gate_batch.get_batch(db, bid)
+        gate_batch.ensure_idle(db, except_id=bid)
     else:
         if bool(args.strategies) == bool(args.all_approved):
             raise SystemExit("give strategy ids or --all-approved (not both)")

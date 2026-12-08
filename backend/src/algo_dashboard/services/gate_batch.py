@@ -66,8 +66,36 @@ def plan_runs(research_dir: Path, strategy_ids: list[str]) -> list[tuple[str, st
     return out
 
 
+def ensure_idle(db, except_id: int | None = None) -> None:
+    """One batch at a time: two at once could both pass the ledger check and gate the same prereg twice (and would take
+    every core). A batch left `running` by a killed CLI process is cleared by resuming it."""
+    with db.connection() as conn:
+        row = conn.execute("SELECT id, requested_by FROM gate_batches WHERE status IN ('queued', 'running') AND id IS NOT ? "
+                           "ORDER BY id LIMIT 1", (except_id,)).fetchone()
+    if row is not None:
+        raise AppError(f"gate batch {row[0]} is still queued or running: one batch at a time (if its process is gone, "
+                       f"resume it with `algod library run --resume {row[0]}`)", error_code="CONFLICT", http_status=409,
+                       details={"batch_id": row[0]})
+
+
+def recover_interrupted(db) -> int:
+    """Boot recovery: an API batch left queued/running by a restart becomes cancelled (resumable). CLI batches are left
+    alone, since a foreground run may still be alive."""
+    now = _now()
+    with db.transaction() as conn:
+        ids = [r[0] for r in conn.execute(
+            "SELECT id FROM gate_batches WHERE status IN ('queued', 'running') AND requested_by = 'api'")]
+        for bid in ids:
+            conn.execute("UPDATE gate_runs SET status = 'cancelled', finished_at = ? WHERE batch_id = ? AND status = 'running'",
+                         (now, bid))
+            conn.execute("UPDATE gate_batches SET status = 'cancelled', finished_at = ?, error = 'interrupted by restart' "
+                         "WHERE id = ?", (now, bid))
+    return len(ids)
+
+
 def create_batch(db, research_dir: Path, strategy_ids: list[str], *, requested_by: str) -> int:
     rows = plan_runs(research_dir, strategy_ids)  # validates everything before writing
+    ensure_idle(db)
     snap, digest = app_settings.gate_settings_snapshot(db)
     with db.transaction() as conn:
         cur = conn.execute(
@@ -254,8 +282,9 @@ def start_batch(db, research_dir: Path, strategy_ids: list[str], jobs_runner, *,
 
 def resume_batch(db, research_dir: Path, batch_id: int, jobs_runner) -> dict[str, Any]:
     b = get_batch(db, batch_id)
-    if b["status"] in ("queued", "running"):
-        return b
+    if b["status"] in ("queued", "running") and b["requested_by"] == "api":
+        return b  # already in this server's queue
+    ensure_idle(db, except_id=batch_id)
     return submit(db, research_dir, batch_id, jobs_runner)
 
 
