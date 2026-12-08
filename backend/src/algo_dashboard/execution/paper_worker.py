@@ -212,6 +212,7 @@ class PaperWorker:
         risk = RiskManager(limits=limits, clock=self._clock)
         risk.portfolio_check = build_portfolio_check(self.db, self.d)  # cross-deployment concentration cap (None = no cap)
         broker = self._make_broker(capital, instruments)
+        lev = self._intraday_margins(instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(
             strategy,
@@ -223,6 +224,7 @@ class PaperWorker:
                 mode=self._mode,
                 poll_seconds=self.poll_seconds,
                 sizing=self.d.get("sizing") or None,
+                intraday_margin=lev.rates if lev is not None else None,
                 **self._session_cfg(),
             ),
             cost_model=CostModel(),
@@ -238,8 +240,20 @@ class PaperWorker:
         name = self._thread_name()
         self._log_handler = _ThreadLogHandler(name, self._logs)
         logging.getLogger("algo_dashboard").addHandler(self._log_handler)
+        if lev is not None:
+            logger.info("%s", lev.warning().replace("applied to the whole period - the sheet has no history", "used for sizing"))
         self._thread = threading.Thread(target=self._run, daemon=True, name=name)
         self._thread.start()
+
+    def _intraday_margins(self, instruments: dict[str, Any]):
+        """M26.3: intraday equity margin per symbol from the latest margin-sheet snapshot and the Settings cap."""
+        from ..services.app_settings import get_defaults
+        from ..services.margins import intraday_margin_rates
+
+        syms = [s for s, i in instruments.items() if not getattr(i, "is_deriv", False) and str(getattr(i.segment, "value", i.segment)) == "NSE_EQ"]
+        if not syms:
+            return None
+        return intraday_margin_rates(self.db, syms, float(get_defaults(self.db)["margins"]["equity_intraday_leverage_cap"]))
 
     def _session_cfg(self) -> dict[str, Any]:
         """entry_start / entry_end / square_off from SET-02 defaults overridden by the deployment's `session`."""

@@ -92,6 +92,8 @@ class Context:
     contracts: ContractBook | None = None  # option chain view; backtests with an F&O universe only
     # False when the live loop could not read the broker's positions: strategies must not size trades off `positions`
     positions_reliable: bool = True
+    # M26.3: margin rate of an INTRADAY (MIS) equity entry per symbol (see BacktestEngine.intraday_margin)
+    intraday_margin: dict[str, float] = field(default_factory=dict)
 
     def daily_vol(self, symbol: str, lookback: int = 20) -> float | None:
         """Std-dev of the last `lookback` daily close-to-close returns (None until enough history)."""
@@ -104,10 +106,12 @@ class Context:
         returns = np.diff(np.log(closes))
         return float(returns.std(ddof=1)) if len(returns) > 1 else None
 
-    def size(self, symbol: str, stop: float | None = None, price: float | None = None) -> int:
+    def size(self, symbol: str, stop: float | None = None, price: float | None = None,
+             product: ProductType = ProductType.INTRADAY) -> int:
         """Quantity for a new entry per the run's sizing config (UI-selected); 0 = cannot size.
 
-        Without a config this is one lot, the old fallback. `stop` is required by `risk_per_trade`.
+        Without a config this is one lot, the old fallback. `stop` is required by `risk_per_trade`. `product` picks the
+        margin: an INTRADAY equity entry uses the symbol's intraday leverage (M26.3), anything else the instrument's.
         """
         inst = self.instruments.get(symbol)
         lot = max(int((inst.lot_size if inst is not None else 1) or 1), 1)
@@ -121,10 +125,15 @@ class Context:
             equity=self.equity,
             cash=self.cash,
             lot_size=lot,
-            margin_rate=float((inst.margin_pct if inst is not None else 1.0) or 1.0),
+            margin_rate=self._entry_margin(symbol, inst, product),
             stop=stop,
             daily_vol=self.daily_vol(symbol, cfg.vol_lookback) if cfg.mode == "vol_target" else None,
         )
+
+    def _entry_margin(self, symbol: str, inst: Instrument | None, product: ProductType) -> float:
+        if inst is not None and not inst.is_deriv and product == ProductType.INTRADAY and symbol in self.intraday_margin:
+            return float(self.intraday_margin[symbol])
+        return float((inst.margin_pct if inst is not None else 1.0) or 1.0)
 
     def record_skip(self, reason: str, count: int = 1) -> None:
         self.diagnostics[reason] = self.diagnostics.get(reason, 0) + count
@@ -191,7 +200,11 @@ class BacktestEngine:
         index_expiry_exit_days: int = 0,
         settlement_closes: dict[str, dict[date, float]] | None = None,
         option_spread_ticks: float | None = None,
+        intraday_margin: dict[str, float] | None = None,
     ) -> None:
+        # M26.3: symbol -> margin rate of an INTRADAY (MIS) equity entry = 1 / min(Dhan sheet leverage, Settings cap);
+        # CNC and symbols not in the map stay at the instrument's margin_pct (1.0 = cash)
+        self.intraday_margin = {k: float(v) for k, v in (intraday_margin or {}).items()}
         self.allow_short_options = allow_short_options
         self.short_option_margin_pct = float(short_option_margin_pct)
         self.expiry_exit_days = int(expiry_exit_days)
@@ -585,6 +598,8 @@ class BacktestEngine:
             if spot and price > 0:
                 return self._short_option_unit_margin(sym, intent.quantity, spot) / price, prev_qty == 0
             return inst.margin_pct, prev_qty == 0
+        if prev_qty == 0 and not inst.is_deriv and intent.product == ProductType.INTRADAY and sym in self.intraday_margin:
+            return self.intraday_margin[sym], False  # kept in _margin_override while the position is open
         return self._margin_override.get(sym, inst.margin_pct), False
 
     def _hedge_for(self, sym: str, short_qty: int, skip_long: str | None = None, long_qty_change: int = 0) -> tuple[int, float]:
@@ -942,6 +957,7 @@ class BacktestEngine:
             skip_log=self._skip_log,
             sizing=self.sizing,
             contracts=ContractBook(self.instruments, seen, ts) if self._has_fno else None,
+            intraday_margin=self.intraday_margin,
         )
 
     def _bump_skip(self, reason: str, ts, count: int = 1) -> None:
@@ -1265,6 +1281,8 @@ class BacktestEngine:
                 self._note_short_option_entry(sym, inst, margin_rate)
                 if self._hedge_for(sym, qty)[0]:
                     self._bump_skip("hedged_short_option_entries", ts)
+            if prev_qty == 0 and not inst.is_deriv and margin_rate != inst.margin_pct:
+                self._margin_override[sym] = margin_rate  # intraday leverage: adds and the exit use the entry's rate
             if prev_qty == 0:
                 self._hold_bars[sym] = 0
                 self._hold_last_date.pop(sym, None)

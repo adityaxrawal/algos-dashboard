@@ -75,6 +75,8 @@ class LoopConfig:
     reconcile_interval_s: float = 15.0  # continuous periodic broker position/order sync
     enable_protective_stops: bool = False  # exchange-side SL / SL-L placement after fills
     sizing: dict | None = None             # SizingConfig.to_dict(): what ctx.size() returns (UI-selected)
+    # M26.3: symbol -> margin rate of an INTRADAY equity entry (1 / min(Dhan sheet leverage, Settings cap)); None = cash
+    intraday_margin: dict | None = None
 
 
 class LiveBarBuilder:
@@ -1387,6 +1389,11 @@ class TradingLoop:
         """Margin as a fraction of traded notional per symbol. A SHORT option ties up `short_option_margin_pct` of the UNDERLYING's value,
         expressed as a rate on its (small) premium; the rate is fixed when the position opens (same rule as the backtest engine)."""
         rates = {s: i.margin_pct for s, i in self.instruments.items()}
+        for sym, pos in self.portfolio.positions.items():  # a restart loses the override: intraday equity keeps its leverage
+            lev = (self.cfg.intraday_margin or {}).get(sym)
+            inst = self.instruments.get(sym)
+            if lev is not None and pos.is_open and inst is not None and not inst.is_deriv and pos.product == ProductType.INTRADAY:
+                rates[sym] = float(lev)
         rates.update(self._margin_override)
         if self.chain is not None:
             for sym, pos in self.portfolio.positions.items():  # a restart loses the override: rebuild it from the entry price
@@ -1401,6 +1408,13 @@ class TradingLoop:
     def _option_margin(self, intent: OrderIntent, inst: Instrument, price: float, record: bool = True) -> tuple[float, str | None]:
         """(margin rate to account this order at, rejection reason or None). `record=False` only checks."""
         if self.chain is None or not inst.instrument_type.upper().startswith("OPT"):
+            lev = (self.cfg.intraday_margin or {}).get(intent.symbol)
+            if lev is not None and not inst.is_deriv and intent.product == ProductType.INTRADAY:
+                prev = self.portfolio.positions.get(intent.symbol)
+                if prev is None or not prev.is_open:
+                    if record:
+                        self._margin_override[intent.symbol] = float(lev)  # adds and the exit use the entry's rate
+                    return float(lev), None
             return self._margin_override.get(intent.symbol, inst.margin_pct), None
         prev = self.portfolio.positions.get(intent.symbol)
         prev_qty = prev.quantity if prev is not None else 0
@@ -1456,5 +1470,6 @@ class TradingLoop:
             benchmark_history=self.benchmark_history,
             sizing=self._sizing,
             positions_reliable=self._positions_reliable,
+            intraday_margin=dict(self.cfg.intraday_margin or {}),
             contracts=ContractBook(self.instruments, self.history, pd.Timestamp(now_ts) if now_ts is not None else pd.Timestamp(self._clock())) if self.chain is not None else None,
         )
