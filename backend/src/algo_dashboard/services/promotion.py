@@ -50,11 +50,13 @@ def _stamp(p: Path) -> tuple[int, int] | None:
     return st.st_mtime_ns, st.st_size
 
 
-_HASH_CACHE: dict[tuple[str, str], tuple[tuple[Any, Any], tuple[bool, str | None]]] = {}
+_HASH_CACHE: dict[tuple[str, str], tuple[tuple[Any, Any], tuple[bool, frozenset[str]]]] = {}
 
 
-def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, str | None]:
-    """Return (has_prereg, passed_config_hash) from docs/research/prereg/registry.json + ledger.md.
+def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, frozenset[str]]:
+    """(has_prereg, the config hashes a paper deployment of it may carry to count as tested) from
+    docs/research/prereg/registry.json + ledger.md: the §6.2 pass row of each underlying whose own §6.3 hold-out run
+    passed (M31.3, owner 2026-12-09: paper only after the hold-out).
 
     Called once per deployment row on every list/get, so the answer is memoised on both files' mtimes."""
     root = repo_root or REPO_ROOT
@@ -70,33 +72,36 @@ def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple
     return out
 
 
-def _passed_config_hash(strategy_id: str, reg_path: Path, ledger_path: Path) -> tuple[bool, str | None]:
+def _passed_config_hash(strategy_id: str, reg_path: Path, ledger_path: Path) -> tuple[bool, frozenset[str]]:
     import json
 
+    from ..research.binding import GATE_MARK, row_underlying, underlying_states
+    from ..research.ledger import ResearchLedger
+
     if not reg_path.exists():
-        return False, None
+        return False, frozenset()
     try:
         reg = json.loads(reg_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False, None
+        return False, frozenset()
     entry = (reg.get("strategies") or {}).get(strategy_id)
     if not entry:
-        return False, None
+        return False, frozenset()
     prereg_id = entry.get("prereg")
     if not prereg_id or not ledger_path.exists():
-        return True, None
-    for line in ledger_path.read_text(encoding="utf-8").splitlines():
-        if not line.startswith("|") or line.startswith(("| date ", "|---")):
-            continue
-        cols = [c.strip() for c in line.strip("|").split("|")]
-        if len(cols) >= 8 and cols[1] == prereg_id and "6.2" in cols[2] and cols[7].lower() == "pass":
-            return True, cols[3]
-    return True, None
+        return True, frozenset()
+    ledger = ResearchLedger(ledger_path)
+    held = {k for k, st in underlying_states(ledger, prereg_id).items() if st["final"] == "pass"}
+    passes: dict[str, str] = {}  # underlying -> its latest §6.2 pass hash
+    for r in ledger.rows(prereg_id):
+        if r["run"] != "final" and r["what_changed"].startswith(GATE_MARK) and r["decision"] == "pass":
+            passes[row_underlying(r)] = r["config"].split(" ", 1)[0]
+    return True, frozenset(h for k, h in passes.items() if k in held)
 
 
 def session_counts(db, strategy_id: str, repo_root: Any = None) -> tuple[int, int]:
     """Return (qualifying_tested_sessions, untested_sessions)."""
-    has_prereg, expected_hash = passed_config_hash(strategy_id, repo_root)
+    has_prereg, expected = passed_config_hash(strategy_id, repo_root)
     with db.connection() as conn:
         rows = conn.execute(
             "SELECT ps.session_date, ps.first_seen, ps.last_seen, ps.errored, d.config_hash "
@@ -113,7 +118,7 @@ def session_counts(db, strategy_id: str, repo_root: Any = None) -> tuple[int, in
         b = datetime.strptime(r["last_seen"], "%Y-%m-%dT%H:%M:%SZ")
         if (b - a).total_seconds() / 60.0 < min_minutes():
             continue
-        if has_prereg and (not expected_hash or r["config_hash"] != expected_hash):
+        if has_prereg and r["config_hash"] not in expected:
             untested.add(r["session_date"])
         else:
             good.add(r["session_date"])

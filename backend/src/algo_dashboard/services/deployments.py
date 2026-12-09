@@ -114,8 +114,8 @@ class DeploymentService:
         row_keys = set(row.keys())
         src_run = row["source_run_id"] if "source_run_id" in row_keys else None
         cfg_hash = row["config_hash"] if "config_hash" in row_keys else None
-        has_prereg, expected_hash = passed_config_hash(row["strategy_id"])
-        tested = bool(cfg_hash and cfg_hash == expected_hash) if has_prereg else bool(src_run or cfg_hash)
+        has_prereg, expected = passed_config_hash(row["strategy_id"])
+        tested = bool(cfg_hash and cfg_hash in expected) if has_prereg else bool(src_run or cfg_hash)
         return {
             "deployment_id": row["deployment_id"],
             "strategy_id": row["strategy_id"],
@@ -251,7 +251,9 @@ class DeploymentService:
 
     # ---- DEP-01 -----------------------------------------------------------
 
-    def create(self, body: dict[str, Any]) -> dict[str, Any]:
+    def create(self, body: dict[str, Any], *, gate_hash: str | None = None) -> dict[str, Any]:
+        """DEP-01. `gate_hash`: only the gated path (M31.3, services/gated_paper.py) stamps a §6.2 config hash; a
+        `config_hash` in the body is ignored — the hash comes from the backtest run `source_run_id` names, or nowhere."""
         strategy_id = str(body.get("strategy_id") or "").strip()
         cls = strategy_registry.require(strategy_id)
         mode = str(body.get("mode") or "paper")
@@ -336,7 +338,7 @@ class DeploymentService:
             raise AppError("allow_overnight must be true or false", error_code="INVALID_PARAMS", http_status=400)
 
         source_run_id = str(body.get("source_run_id") or "").strip() or None
-        config_hash = str(body.get("config_hash") or "").strip() or None
+        config_hash = gate_hash
         deployment_id = f"dep-{uuid.uuid4().hex[:12]}"
         now = _now()
         with self.db.transaction() as conn:

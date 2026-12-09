@@ -34,6 +34,10 @@ def test_prc4_deployment_stores_source_run_and_config_hash(tmp_path):
     assert dep["source_run_id"] == "bt-1"
     assert dep["config_hash"] == "hash-abc"
     assert dep["tested"] is True
+    # M31.3 (owner 2026-12-09): a client-sent hash is never trusted — only the run it names, or the gated path
+    dep = svc.create({"strategy_id": "reference-sma", "mode": "paper", "params": {}, "instrument_ids": ["NSE_EQ:1333"],
+                      "capital": "100000", "config_hash": "a-gate-hash"})
+    assert dep["config_hash"] is None and dep["tested"] is False
 
 
 def test_prc4_promotion_gate_ignores_untested_config_sessions(tmp_path, monkeypatch):
@@ -46,16 +50,19 @@ def test_prc4_promotion_gate_ignores_untested_config_sessions(tmp_path, monkeypa
         "holdout_start": "2025-12-01",
         "strategies": {"strat-x": {"prereg": "prereg-x", "holdout_start": "2025-12-01"}},
     }))
-    (tmp_path / "docs" / "research" / "ledger.md").write_text(
-        "| date | prereg | run | config_hash | what_changed | window | result | decision |\n"
-        "|---|---|---|---|---|---|---|---|\n"
-        "| 2026-12-01 | prereg-x | §6.2 gate | good-hash | - | 2020..2025 | pass | pass |\n"
-    )
+    from algo_dashboard.research.ledger import ResearchLedger, config_hash
+
+    # the real ledger layout (M31.3): the §6.2 pass row, then its hold-out run passed
+    gate_cfg = {"strategy": "strat-x", "params": {"n": 1}}
+    led = ResearchLedger(tmp_path / "docs" / "research" / "ledger.md")
+    led.record("prereg-x", gate_cfg, "§6.2 gate: 5-fold walk-forward", "2020..2025", "r", "pass")
+    led.record("prereg-x", {**gate_cfg, "holdout_window": "w"}, "§6.3 hold-out run", "w", "r", "pass", final=True)
+    good = config_hash(gate_cfg)
     now = "2026-12-01T00:00:00Z"
     with db.transaction() as conn:
         conn.execute(
             "INSERT INTO deployments (deployment_id, strategy_id, mode, state, config_json, params_json, capital, source_run_id, config_hash, created_at, updated_at) "
-            "VALUES ('d-good', 'strat-x', 'paper', 'stopped', '{}', '{}', '100000', 'bt-1', 'good-hash', ?, ?)", (now, now)
+            "VALUES ('d-good', 'strat-x', 'paper', 'stopped', '{}', '{}', '100000', 'bt-1', ?, ?, ?)", (good, now, now)
         )
         conn.execute(
             "INSERT INTO deployments (deployment_id, strategy_id, mode, state, config_json, params_json, capital, source_run_id, config_hash, created_at, updated_at) "
@@ -96,16 +103,41 @@ def test_passed_config_hash_is_memoised_and_sees_file_changes(tmp_path, monkeypa
     pre.mkdir(parents=True)
     (pre / "registry.json").write_text(json.dumps({"strategies": {"s": {"prereg": "p1"}}}))
     ledger = tmp_path / "docs" / "research" / "ledger.md"
-    ledger.write_text("| date | prereg | run |\n|---|---|---|\n")
+    from algo_dashboard.research.ledger import ResearchLedger, config_hash
+
+    led = ResearchLedger(tmp_path / "docs" / "research" / "ledger.md")
+    led.record("p1", {"a": 0}, "a research run", "w", "r", "note")
     calls = []
     real = promotion._passed_config_hash
     monkeypatch.setattr(promotion, "_passed_config_hash", lambda *a: calls.append(a) or real(*a))
-    assert promotion.passed_config_hash("s", tmp_path) == (True, None)
-    assert promotion.passed_config_hash("s", tmp_path) == (True, None)
+    assert promotion.passed_config_hash("s", tmp_path) == (True, frozenset())
+    assert promotion.passed_config_hash("s", tmp_path) == (True, frozenset())
     assert len(calls) == 1
-    ledger.write_text(ledger.read_text() + "| 2026-12-01 | p1 | strategy-test §6.2 | abc123 | x | w | r | pass |\n")
-    assert promotion.passed_config_hash("s", tmp_path) == (True, "abc123")
-    assert len(calls) == 2
+    led.record("p1", {"a": 1}, "§6.2 gate: x", "w", "r", "pass")
+    assert promotion.passed_config_hash("s", tmp_path) == (True, frozenset())  # §6.2 alone: the hold-out comes first
+    led.record("p1", {"a": 1, "holdout_window": "w"}, "§6.3 hold-out run", "w", "r", "pass", final=True)
+    assert promotion.passed_config_hash("s", tmp_path) == (True, frozenset({config_hash({"a": 1})}))
+    assert len(calls) == 3
+    assert ledger.exists()
+
+
+def test_a_failed_hold_out_or_another_underlying_never_counts(tmp_path):
+    """M31.3: only the §6.2 pass hash of an underlying whose own hold-out run passed links a paper deployment."""
+    import json
+
+    from algo_dashboard.research.ledger import ResearchLedger, config_hash
+    from algo_dashboard.services import promotion
+
+    pre = tmp_path / "docs" / "research" / "prereg"
+    pre.mkdir(parents=True)
+    (pre / "registry.json").write_text(json.dumps({"strategies": {"s": {"prereg": "p2"}}}))
+    led = ResearchLedger(tmp_path / "docs" / "research" / "ledger.md")
+    nifty, bank = {"underlying": "NIFTY", "params": {"z": 1}}, {"underlying": "BANKNIFTY", "params": {"z": 2}}
+    led.record("p2", nifty, "§6.2 gate: x", "w", "r", "pass")
+    led.record("p2", bank, "§6.2 gate: x", "w", "r", "pass")
+    led.record("p2", {**nifty, "holdout_window": "w"}, "§6.3 hold-out run", "w", "r", "pass", final=True)
+    led.record("p2", {**bank, "holdout_window": "w"}, "§6.3 hold-out run", "w", "r", "fail", final=True)
+    assert promotion.passed_config_hash("s", tmp_path) == (True, frozenset({config_hash(nifty)}))
 
 
 def test_orders_bad_date_filter_is_a_400_not_a_500(tmp_path):
