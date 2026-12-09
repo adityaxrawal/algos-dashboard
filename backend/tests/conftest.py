@@ -46,6 +46,23 @@ def _research_sandbox() -> None:
 _research_sandbox()
 
 
+def _data_sandbox() -> None:
+    """Point ALGO_DATA_DIR at a throwaway dir for the session. Without it, a test that starts the API with default
+    settings made the lifespan create `backend/data/state/dhan_budget.db` (M32.2) in the working tree; tests that need
+    their own data dir still monkeypatch it."""
+    import atexit
+    import os
+    import shutil
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="algo-data-")
+    os.environ.setdefault("ALGO_DATA_DIR", tmp)
+    atexit.register(shutil.rmtree, tmp, True)
+
+
+_data_sandbox()
+
+
 @pytest.fixture(autouse=True)
 def _hermetic(monkeypatch):
     import smtplib
