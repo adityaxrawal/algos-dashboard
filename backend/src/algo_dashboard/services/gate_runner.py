@@ -348,6 +348,12 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
              f"{prior} earlier ledger trials of this prereg + {job.prior_trials} signal-stage trials"), ""]
     path.write_text("\n".join(head) + report.to_markdown(), encoding="utf-8")
     trades_path, costs = selected_trades(runner, report.selected, Path(settings.data_dir) / "research" / "gates" / path.stem)
+    # M23.1: the stitched OOS returns, keyed by the §6.2 row's config hash (what a tested deployment carries): the band
+    from ..research.ledger import config_hash
+    from .edge_monitor import save_oos_returns
+
+    pass_hash = config_hash({**base, "params": report.selected})
+    oos_path = save_oos_returns(settings.data_dir, pass_hash, report.oos_returns) if len(report.oos_returns) else None
     return {"verdict": report.verdict, "selected": report.selected, "trials": report.n_trials,
             "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4), "passed": c.passed,
                            "label": c.label, "threshold": c.threshold, "note": c.note}
@@ -355,4 +361,5 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
             "warnings": runner.warnings, "trades_path": str(trades_path), "costs": costs,
             "missing_symbols": len(missing), "report": str(path), "data_hash": data_hash(runner.data),
             "folds": [_jsonable(f) for f in report.folds], "grid": [_jsonable(g) for g in report.grid_results],
-            "oos_equity": equity_points(report.oos_returns, float(capital))}
+            "oos_equity": equity_points(report.oos_returns, float(capital)),
+            "config_hash": pass_hash, "oos_returns_path": str(oos_path) if oos_path else None}

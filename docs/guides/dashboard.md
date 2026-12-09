@@ -75,6 +75,7 @@ P&L today, combined, each with the since-start figure in its subtitle; exposure 
 click opens that deployment's Fleet detail); **Open positions** across active deployments (biggest exposure first, exact
 decimal exposure); **Working orders** and **Recent fills** (today); and a right rail: **Needs attention** (kill switch, errored deployments,
 recently failed starts (24 h), deployments paused with an error such as an expired broker token (critical for live), stale heartbeats,
+deployments **halved by the edge-decay monitor** (M23.1; critical for live) or **stopped by it** (critical, 24 h),
 broker reconciliation mismatch/stale, missing credentials; critical first), **Risk headroom** gauges,
 **Market hours** (NSE equity / F&O, IST, from the server calendar: holidays show "Market closed — <name>", a Muhurat session shows its own window; if the calendar call fails the weekday rules are used and the panel says "Calendar unavailable") and recent risk events. A missing
 P&L shows `—`, never a made-up 0. "Orders today" is the IST trading day (the UTC date would still show yesterday until 05:30 IST).
@@ -88,6 +89,11 @@ symbol), orders (fill price, **slippage**, per-charge costs, cancel), drift, log
   hint). All green → type `<strategy> LIVE` → one-time token (60 s countdown) → start. The dialog states capital,
   params, the global max daily loss and the minimum-size caps.
 - **Stop** asks: stop & hold positions, or stop & square off.
+- **Reasons (M23.3):** pause, resume, stop and **SIZE ×f** each open a dialog that needs a written reason (≥ 5 characters); it is
+  stored in the deployment's log and the audit log. SIZE sets the factor (×1, ×0.75, ×0.5, ×0.25) that scales **new entries** only — exits are
+  never cut; an amber `SIZE ×0.5` badge shows a reduced deployment (the edge-decay monitor halves it the same way).
+- **Edge badge (M23.1):** a tested deployment shows `EDGE n/10` (warming), `EDGE IN BAND` / `EDGE ABOVE` / `EDGE BELOW` (hover:
+  cumulative return vs the gate OOS band's 5th–95th percentile) or `NO BAND` (no stored §6.2 out-of-sample returns for its config).
 - A reconciliation banner appears when live deployments exist and broker/local differ or the check is stale.
 - States: empty ("no deployments yet"), kill-switch banner (start/resume blocked), `errored` with its reason.
 
@@ -144,7 +150,8 @@ Coverage matrix, ingest jobs (deduplicated), candles, gaps, quality findings.
 Live worker telemetry stream and the durable alert outbox (status/severity filters, attempts, last SMTP error).
 
 **Report** panel: daily or weekly (7 UTC days) per-deployment trades, net P&L, costs, win rate, average slippage vs the reference price,
-kill-switch events and error-log lines. **EMAIL** queues the same report as an HTML + plain-text message through the SMTP outbox
+kill-switch events and error-log lines; then **SLEEVES** (P&L per sleeve and mode, live sleeves and the account with their drawdown
+against the M21 stop) and **STRATEGY BANDS** (each tested deployment against its edge-decay band, size factor) — M23.2. **EMAIL** queues the same report as an HTML + plain-text message through the SMTP outbox
 (once per period/day while pending; delivery follows the outbox worker). CLI: `algod report --period weekly [--send --flush]` (RPT-01/02).
 
 ## F8 Settings

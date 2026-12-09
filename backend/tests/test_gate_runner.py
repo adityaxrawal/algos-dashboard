@@ -128,6 +128,12 @@ def test_fno_gate_runs_end_to_end_on_the_fake_cache(toy, tmp_path):
     t = pd.read_csv(trades)
     assert len(t) == out["costs"]["trades"] and {"symbol", "entry_ts", "exit_ts", "gross_pnl", "costs", "net_pnl"} <= set(t.columns)
     assert out["costs"]["net_pnl"] == pytest.approx(out["costs"]["gross_pnl"] - out["costs"]["costs"], abs=0.01)
+    # M23.1: the stitched OOS returns are kept, one per session, under the §6.2 row's config hash (the edge-decay band)
+    gate_row = rows[-1]
+    assert out["config_hash"] == gate_row["config"].split(" ", 1)[0]
+    oos = pd.read_csv(out["oos_returns_path"])
+    assert Path(out["oos_returns_path"]).name == f"{out['config_hash']}.csv" and len(oos) > 0
+    assert oos["date"].is_unique
 
 
 def test_the_gate_trades_on_the_index_timeline(toy):

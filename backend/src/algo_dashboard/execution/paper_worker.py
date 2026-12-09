@@ -116,6 +116,7 @@ class PaperWorker:
         mode: str = "paper",
     ) -> None:
         self.d = deployment
+        self._sf, self._sf_at = float(deployment.get("size_factor", 1.0) or 1.0), -1e9
         self.db = db
         self.feed = feed
         self.journal_root = Path(journal_root)
@@ -240,6 +241,7 @@ class PaperWorker:
                 poll_seconds=self.poll_seconds,
                 sizing=self.d.get("sizing") or None,
                 **loop_timing(self.d, list(instruments)),  # M31.3: the deployment's timeframe (M27.1 mixed intervals)
+                size_factor=self.size_factor,  # M23: read per order from the deployment row
                 intraday_margin=lev.rates if lev is not None else None,
                 store_root=str(self._data_dir()),  # M31.1: warm up from the local bar store, Dhan tops up the tail
                 **self._session_cfg(),
@@ -286,6 +288,24 @@ class PaperWorker:
         if not syms:
             return None
         return intraday_margin_rates(self.db, syms, float(get_defaults(self.db)["margins"]["equity_intraday_leverage_cap"]))
+
+    def size_factor(self) -> float:
+        """M23: the deployment's size factor, re-read from its row at most every 10 s (the edge monitor or the owner may
+        change it while the loop runs; in process isolation the child reads the same SQLite file)."""
+        import json
+        import time
+
+        now = time.monotonic()
+        if now - self._sf_at >= 10.0:
+            self._sf_at = now
+            try:
+                with self.db.connection() as conn:
+                    row = conn.execute("SELECT config_json FROM deployments WHERE deployment_id = ?", (self.d["deployment_id"],)).fetchone()
+                if row is not None:
+                    self._sf = float(json.loads(row["config_json"] or "{}").get("size_factor", 1.0))
+            except Exception:  # keep the last known factor; never block an order on this read
+                logger.warning("size factor read failed for %s", self.d.get("deployment_id"), exc_info=True)
+        return self._sf
 
     def _session_cfg(self) -> dict[str, Any]:
         """entry_start / entry_end / square_off from SET-02 defaults overridden by the deployment's `session`."""

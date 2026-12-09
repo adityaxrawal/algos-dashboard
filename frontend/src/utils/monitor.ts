@@ -1,4 +1,4 @@
-import type { DeploymentPosition, DeploymentV1, OrderRow } from "../api/v1";
+import type { DeploymentPosition, DeploymentV1, EdgeState, OrderRow } from "../api/v1";
 import { absDec, decCmp, mulInt, sumDec } from "./decimal";
 import { isActiveState } from "./portfolio";
 
@@ -8,7 +8,7 @@ const STALE_HEARTBEAT_S = 15;
 const FAILED_RECENT_MS = 24 * 3600 * 1000;
 
 type DepLite = Pick<DeploymentV1, "deployment_id" | "strategy_id" | "mode" | "state" | "capital" | "last_heartbeat_at" | "error"> &
-  Partial<Pick<DeploymentV1, "created_at" | "started_at" | "stopped_at">>;
+  Partial<Pick<DeploymentV1, "created_at" | "started_at" | "stopped_at" | "edge">>;
 
 export interface DeploymentRow {
   id: string;
@@ -24,6 +24,8 @@ export interface DeploymentRow {
   error: string | null;
   /** Last lifecycle timestamp we know (stopped, else started, else created) — ages out old failures. */
   lastChangeAt: string | null;
+  /** M23.1 edge-decay judgement, when the deployment has one. */
+  edge: EdgeState | null;
 }
 
 function rank(r: DeploymentRow): number {
@@ -59,6 +61,7 @@ function toDeploymentRow(
     stale: d.state === "running" && age !== null && age > STALE_HEARTBEAT_S,
     error: d.error,
     lastChangeAt: lastDeploymentChange(d),
+    edge: d.edge ?? null,
   };
 }
 
@@ -120,7 +123,7 @@ export function splitOrders<T extends Pick<OrderRow, "order_id" | "state" | "upd
   return { working, fills };
 }
 
-export type AttentionKind = "kill" | "breaker" | "errored" | "failed" | "paused" | "stale" | "recon" | "broker";
+export type AttentionKind = "kill" | "breaker" | "errored" | "failed" | "paused" | "stale" | "edge" | "recon" | "broker";
 export interface AttentionItem {
   kind: AttentionKind;
   severity: "crit" | "warn";
@@ -162,8 +165,30 @@ function staleAttention(r: DeploymentRow): AttentionItem | null {
   return { kind: "stale", severity: modeSeverity(r.mode), text: `${r.strategy} (${r.id}) heartbeat is ${Math.round(r.heartbeatAgeS ?? 0)}s old`, workspace: "F1_FLEET" };
 }
 
+function pctText(x: number | undefined): string {
+  return x === undefined ? "?" : `${(x * 100).toFixed(2)}%`;
+}
+
+/** M23.1: below the gate OOS band → halved (still trading), or stopped by the monitor (recent only, like a failure). */
+function edgeAttention(r: DeploymentRow, nowMs: number): AttentionItem | null {
+  const e = r.edge;
+  if (!e) return null;
+  const where = `return ${pctText(e.cum_return)} after ${e.sessions} sessions < band p5 ${pctText(e.p5)}`;
+  if (e.stopped_on && r.state === "stopped") {
+    const at = r.lastChangeAt ? new Date(r.lastChangeAt).getTime() : NaN;
+    if (!Number.isFinite(at) || nowMs - at > FAILED_RECENT_MS) return null;
+    return { kind: "edge", severity: "crit", text: `${r.strategy} (${r.id}) stopped by edge decay: ${where}`, workspace: "F1_FLEET" };
+  }
+  if (e.halved_on && ["running", "paused", "pausing"].includes(r.state)) {
+    const text = e.status === "below" ? `${r.strategy} (${r.id}) below its edge band — size halved: ${where}`
+      : `${r.strategy} (${r.id}) halved by edge decay on ${e.halved_on}; a later session below the band stops it`;
+    return { kind: "edge", severity: modeSeverity(r.mode), text, workspace: "F1_FLEET" };
+  }
+  return null;
+}
+
 function rowAttention(r: DeploymentRow, nowMs: number): AttentionItem | null {
-  return erroredAttention(r) ?? failedAttention(r, nowMs) ?? pausedAttention(r) ?? staleAttention(r);
+  return erroredAttention(r) ?? failedAttention(r, nowMs) ?? pausedAttention(r) ?? staleAttention(r) ?? edgeAttention(r, nowMs);
 }
 
 function reconAttention(rc: { status: string; stale: boolean; diffs: number } | null): AttentionItem | null {

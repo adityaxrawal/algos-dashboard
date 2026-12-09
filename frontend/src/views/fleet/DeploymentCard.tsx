@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, Square } from "lucide-react";
+import { Pause, Play, Scale, Square } from "lucide-react";
 import { formatError } from "../../api/errors";
 import { v1, type DeploymentState, type DeploymentV1 } from "../../api/v1";
 import { depKeys } from "../../hooks/depKeys";
 import { useTerminalStore } from "../../store/terminalStore";
 import { fmtAge } from "../../utils/timeFormat";
+import { edgeBadge, fmtSizeFactor } from "../../utils/intervention";
 import { LiveStartDialog } from "./LiveStartDialog";
+import { ReasonDialog, type Intervention } from "./ReasonDialog";
 import { StopDialog } from "./StopDialog";
 
 const STATE_BADGE: Record<DeploymentState, string> = {
@@ -62,11 +64,22 @@ function CardHeader({ d, live, breakerBlocked }: { d: DeploymentV1; live: boolea
           GATED {d.gate.prereg}{d.gate.underlying ? ` ${d.gate.underlying}` : ""}
         </span>
       )}
+      <EdgeBadge d={d} />
+      {(d.size_factor ?? 1) < 1 && (
+        <span className="badge badge-amber" title="new entries are scaled by this factor (edge-decay halving or a manual size change)">
+          SIZE {fmtSizeFactor(d.size_factor)}
+        </span>
+      )}
       {breakerBlocked && <span className="badge badge-neg">BLOCKED BY SLEEVE BREAKER</span>}
       <span className="u-flex-1" />
       <span className={`mono ${b.hbCls}`} style={{ fontSize: "var(--fs-micro)" }}>{b.hbLabel}</span>
     </div>
   );
+}
+
+function EdgeBadge({ d }: { d: DeploymentV1 }) {
+  const b = edgeBadge(d.edge);
+  return b ? <span className={`badge ${b.cls}`} title={`edge-decay monitor: ${b.title}`}>{b.text}</span> : null;
 }
 
 function startLabelFor(live: boolean, state: DeploymentState): string {
@@ -95,6 +108,7 @@ function CardActions({
   onStartLive,
   onStop,
   onAction,
+  onIntervene,
 }: {
   d: DeploymentV1;
   live: boolean;
@@ -102,16 +116,22 @@ function CardActions({
   onStartLive: () => void;
   onStop: () => void;
   onAction: (a: "start" | "pause" | "stop") => void;
+  onIntervene: (k: Intervention) => void;
 }) {
   const stoppable = ["created", "running", "paused", "errored"].includes(d.state);
   return (
     <div className="u-d-flex u-gap-6px u-mt-6px">
       <StartCardButton state={d.state} live={live} busy={busy} onStartLive={onStartLive} onStartPaper={() => onAction("start")} />
       {d.state === "paused" && (
-        <button className="btn btn-xs btn-amber" disabled={busy} onClick={() => onAction("start")}><Play size={11} /> RESUME</button>
+        <button className="btn btn-xs btn-amber" disabled={busy} onClick={() => onIntervene("resume")}><Play size={11} /> RESUME</button>
       )}
       {d.state === "running" && (
-        <button className="btn btn-xs" disabled={busy} onClick={() => onAction("pause")}><Pause size={11} /> PAUSE</button>
+        <button className="btn btn-xs" disabled={busy} onClick={() => onIntervene("pause")}><Pause size={11} /> PAUSE</button>
+      )}
+      {["created", "running", "paused"].includes(d.state) && (
+        <button className="btn btn-xs" disabled={busy} title="size factor for new entries (needs a reason)" onClick={() => onIntervene("size")}>
+          <Scale size={11} /> SIZE {fmtSizeFactor(d.size_factor)}
+        </button>
       )}
       {stoppable && (
         <button className="btn btn-xs btn-neg" disabled={busy} onClick={onStop}><Square size={11} /> STOP</button>
@@ -162,6 +182,7 @@ export function DeploymentCard({
   const showToast = useTerminalStore((s) => s.showToast);
   const [liveOpen, setLiveOpen] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
+  const [intervention, setIntervention] = useState<Intervention | null>(null);
   const qc = useQueryClient();
   const act = useMutation({
     mutationFn: (a: "start" | "pause" | "stop") => v1.deploymentAction(d.deployment_id, a),
@@ -187,6 +208,7 @@ export function DeploymentCard({
       onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) onSelect(); }}
       onKeyDown={(e) => onCardKeyDown(e, onSelect)}
     >
+      {intervention && <ReasonDialog dep={d} kind={intervention} onClose={() => setIntervention(null)} />}
       <DeploymentDialogs dep={d} liveOpen={liveOpen} stopOpen={stopOpen} onCloseLive={() => setLiveOpen(false)} onCloseStop={() => setStopOpen(false)} />
       <CardHeader d={d} live={live} breakerBlocked={breakerBlocked} />
       <div className="mono muted fs-micro">{d.deployment_id} · ₹{d.capital} · {d.instrument_ids.length} instr.</div>
@@ -198,6 +220,7 @@ export function DeploymentCard({
         onStartLive={() => setLiveOpen(true)}
         onStop={() => setStopOpen(true)}
         onAction={(a) => act.mutate(a)}
+        onIntervene={setIntervention}
       />
     </div>
   );
