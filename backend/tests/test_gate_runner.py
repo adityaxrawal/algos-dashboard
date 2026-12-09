@@ -139,6 +139,9 @@ def test_the_gate_trades_on_the_index_timeline(toy):
     assert len(runner.data) > 1  # contracts were loaded beside the index
     trades = runner.run({"threshold": 0.0}).trades
     assert len(trades) > 0
+    # one return per IST session on a 5-min timeline (20 sessions x 3 bars), not one per bar
+    out = runner.run({"threshold": 0.0})
+    assert len(out.returns) == 20 and len(out.equity) == 60
 
 
 def test_a_missing_signal_index_is_a_clear_error(toy, tmp_path):

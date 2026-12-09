@@ -90,6 +90,7 @@ class BacktestRequest(BaseModel):
     cost_overrides: dict[str, float] = {}
     risk: dict[str, float] = {}
     oos_split_date: str | None = None
+    trade_start: str | None = None  # M31.4: bars before it only warm the strategy up
     sizing: dict[str, Any] = {}
     fill_model: dict[str, Any] = {}
     adjust_volume: bool = True

@@ -195,7 +195,7 @@ class ChildWorker(PaperWorker):
         super().__init__(deployment, **kw)
         self._remote_broker = broker
 
-    def _make_broker(self, capital: float, instruments: dict[str, Instrument]):
+    def _make_broker(self, capital: float, instruments: dict[str, Instrument], feed: Any = None):
         return self._remote_broker
 
 
@@ -398,7 +398,7 @@ class IsolatedWorker:
         feed = inner.feed(instruments) if callable(inner.feed) and not hasattr(inner.feed, "fetch") else inner.feed
         if feed is None:
             raise AppError("no quote feed available", error_code="PRECONDITION_FAILED", http_status=412)
-        self.broker = inner._make_broker(float(self.d["capital"]), instruments)
+        self.broker = inner._make_broker(float(self.d["capital"]), instruments, feed)
 
         key = secrets.token_bytes(32)
         listener = Listener(("127.0.0.1", 0), authkey=key)

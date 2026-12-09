@@ -153,7 +153,8 @@ export function IngestPanel({
         <div className="panel-body u-d-flex u-fd-column u-gap-8px">
           <div className="u-pos-relative">
             <div className="u-d-flex u-gap-6px">
-              <input className="input" placeholder="search symbol (min 2 chars)…" value={symQuery} onChange={(e) => setSymQuery(e.target.value.toUpperCase())} />
+              <label className="u-d-flex u-fd-column u-gap-3px u-flex-1"><span className="muted mono fs-micro">SYMBOL SEARCH</span>
+                <input className="input" placeholder="min 2 chars…" value={symQuery} onChange={(e) => setSymQuery(e.target.value.toUpperCase())} /></label>
             </div>
             <SymbolSearchHits items={searchQ.data?.items} queryReady={queryReady} onPick={addSymbol} />
           </div>

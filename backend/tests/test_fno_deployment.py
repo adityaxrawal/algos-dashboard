@@ -31,7 +31,7 @@ def _seed_nifty(db):
         for c in cols:
             if c not in row and c in ("synced_at", "updated_at", "created_at"):
                 row[c] = "2026-01-01T00:00:00Z"
-        conn.execute(f"INSERT INTO instruments ({','.join(row)}) VALUES ({','.join('?' for _ in row)})", list(row.values()))
+        conn.execute(f"INSERT INTO instruments ({','.join(row)}) VALUES ({','.join('?' for _ in row)})", list(row.values()))  # nosec B608 - placeholders / constant identifiers only
 
 
 def _write_master(tmp_path):

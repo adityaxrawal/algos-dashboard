@@ -91,10 +91,12 @@ function ReleaseBreakerDialog({
       onConfirm={() => onConfirm(target)}
       onCancel={onCancel}
     >
-      <div className="mono fs-chrome">
-        Drawdown was {target.drawdown_pct.toFixed(2)}% (limit {target.limit_pct.toFixed(0)}%). Enter a reason (≥ 10 chars):
-      </div>
-      <input className="input" placeholder="Reason for releasing breaker (≥ 10 chars)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <label className="u-d-flex u-fd-column u-gap-3px">
+        <span className="mono fs-chrome">
+          Drawdown was {target.drawdown_pct.toFixed(2)}% (limit {target.limit_pct.toFixed(0)}%). Enter a reason (≥ 10 chars):
+        </span>
+        <input className="input" placeholder="Reason for releasing breaker (≥ 10 chars)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
     </TypedConfirm>
   );
 }

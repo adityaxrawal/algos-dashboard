@@ -87,7 +87,8 @@ export function CandlesPanel({
           <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
           <div className="row">
             <Search size={11} className="muted" />
-            <input className="input u-w-110px" placeholder="symbol" value={chSym} onChange={(e) => setChSym(e.target.value.toUpperCase())} />
+            <label className="u-d-flex u-gap-4px u-ai-center"><span className="muted mono fs-micro">SYMBOL</span>
+              <input className="input u-w-110px" placeholder="e.g. RELIANCE" value={chSym} onChange={(e) => setChSym(e.target.value.toUpperCase())} /></label>
             <select className="select" value={chTf} onChange={(e) => setChTf(e.target.value)}>
               {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>

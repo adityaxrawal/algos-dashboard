@@ -81,6 +81,21 @@ def test_gate_status_follows_the_ledger(tmp_path):
     assert gate_status(led2, "q") == "failed"        # only §6.2 gate rows count
 
 
+def test_gate_status_is_kept_per_underlying(tmp_path):
+    """M31.2: each underlying has its own gate and its own hold-out run; the prereg is spent once every passed one ran."""
+    from algo_dashboard.research.binding import underlying_states
+
+    led = ResearchLedger(tmp_path / "ledger.md")
+    gate = "§6.2 gate: 5-fold walk-forward"
+    led.record("p", {"strategy": "x", "underlying": "NIFTY"}, gate, "w", "r", "pass")
+    led.record("p", {"strategy": "x", "underlying": "BANKNIFTY"}, gate, "w", "r", "fail")
+    assert gate_status(led, "p") == "passed"  # a later fail of another underlying does not hide NIFTY's pass
+    assert underlying_states(led, "p") == {"NIFTY": {"gate": "pass", "final": None}, "BANKNIFTY": {"gate": "fail", "final": None}}
+    led.record("p", {"strategy": "x", "underlying": "NIFTY"}, "§6.3 hold-out run", "w", "r", "fail", final=True)
+    assert gate_status(led, "p") == "spent"
+    assert underlying_states(led, "p")["NIFTY"] == {"gate": "pass", "final": "fail"}
+
+
 # ---- PRC-1 guard ------------------------------------------------------------------------------------
 
 
@@ -95,19 +110,24 @@ def test_registered_strategy_cannot_reach_the_holdout_until_it_passes(env):
     assert LOCK in e.value.message and "pr-flip" in e.value.message
 
 
-def test_passed_prereg_may_read_and_every_read_is_logged(env):
+def test_a_passed_prereg_stays_locked_until_its_hold_out_run_then_every_read_is_logged(env):
+    """M31 (owner 2026-12-09): a §6.2 pass no longer unlocks the hold-out; only the one final run reads it first."""
     rd = _research_dir(env)
     led = ResearchLedger(rd / "ledger.md")
     _gate_row(led, "pr-flip", "pass")
     g = ResearchGuard(rd)
     plan = g.plan_backtest(_cfg(to="2025-12-05"))
+    with pytest.raises(AppError) as e:
+        g.check(plan)
+    assert "hold-out run" in e.value.message
+    led.record("pr-flip", {"strategy": "x", "params": {}}, "§6.3 hold-out run", "w", "Sharpe 0.4", "pass", final=True)
     assert g.check(plan)["holdout_read"] is True
     g.commit(plan, "backtest", "bt-1")
     runs = [r["run"] for r in ResearchLedger(rd / "ledger.md").rows("pr-flip")]
     assert "ui-holdout-read" in runs
 
 
-def test_failed_or_spent_prereg_stays_locked(env):
+def test_a_failed_gate_stays_locked_and_a_spent_prereg_is_readable(env):
     rd = _research_dir(env)
     led = ResearchLedger(rd / "ledger.md")
     _gate_row(led, "pr-flip", "fail")
@@ -119,9 +139,7 @@ def test_failed_or_spent_prereg_stays_locked(env):
     _gate_row(led2, "pr-flip", "pass")
     led2.record("pr-flip", {"f": 1}, "final", "w", "r", "d", final=True)
     g2 = ResearchGuard(_research_dir(env / "r2x"), ledger=led2)
-    with pytest.raises(AppError) as e2:
-        g2.check(g2.plan_backtest(_cfg(to="2025-12-05")))
-    assert "already" in e2.value.message
+    assert g2.check(g2.plan_backtest(_cfg(to="2025-12-05")))["holdout_read"] is True  # after the exam (owner 2026-12-09)
 
 
 def test_unregistered_strategy_is_allowed_but_flagged(env):

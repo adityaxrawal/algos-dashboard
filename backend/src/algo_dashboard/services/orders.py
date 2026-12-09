@@ -42,7 +42,7 @@ def split_fill_costs(price: float, side: str, costs_json: str | None) -> tuple[d
     """Charges (without the private `_ref_price` marker) and the slippage vs the price at send time."""
     raw = json.loads(costs_json or "{}")
     ref = raw.pop("_ref_price", None)
-    costs = {k: f"{v:.4f}" for k, v in raw.items()}
+    costs = {k: f"{v:.4f}" for k, v in raw.items() if not k.startswith("_")}  # `_` keys are markers (M31.4 `_touch`)
     if not ref:
         return costs, {"ref_price": None, "slippage": None, "slippage_bps": None}
     adverse = (price - ref) if side.upper() == "BUY" else (ref - price)  # positive = worse than the reference
@@ -108,7 +108,7 @@ def count_orders(db, *, mode=None, status=None, deployment_id=None, date_from=No
     if hi_utc:
         where.append("o.created_at < ?")
         args.append(hi_utc)
-    sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(o.state = 'rejected'), 0) AS rej FROM orders o "
+    sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(o.state = 'rejected'), 0) AS rej FROM orders o "  # nosec B608 - placeholders / constant identifiers only
            "LEFT JOIN deployments d ON d.deployment_id = o.run_id" + (" WHERE " + " AND ".join(where) if where else ""))
     with db.connection() as conn:
         r = conn.execute(sql, args).fetchone()

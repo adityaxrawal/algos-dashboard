@@ -253,6 +253,11 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
     to_d = _parse_date(body.get("to"), "to")
     if from_d > to_d:
         raise AppError("from must be <= to", error_code="INVALID_PARAMS", http_status=400)
+    trade_start = None
+    if body.get("trade_start"):  # M31.4: bars before it only warm the strategy up
+        trade_start = _parse_date(body.get("trade_start"), "trade_start")
+        if not from_d <= trade_start <= to_d:
+            raise AppError("trade_start must fall inside from..to", error_code="INVALID_PARAMS", http_status=400)
     span = (to_d - from_d).days + 1
     kind = "daily" if timeframe == "daily" else "intraday"
     if enforce_limits and span > MAX_RANGE_DAYS[kind]:
@@ -374,6 +379,7 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
         "adjust_volume": bool(body.get("adjust_volume", True)),
         "universe": universe,
         "fno": fno,
+        **({"trade_start": trade_start.isoformat()} if trade_start else {}),  # absent = the hash of every earlier run
     }
 
 
@@ -815,7 +821,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
                           settlement_closes=settlement_closes)
     benchmark = load_benchmark(config, settings, store)
     bench_kw = {"benchmark_symbol": config["benchmark"]} if benchmark is not None else {}
-    result = engine.run(strategy, data, benchmark=benchmark, **bench_kw)
+    result = engine.run(strategy, data, benchmark=benchmark, trade_start=config.get("trade_start"), **bench_kw)
 
     log("Persisting artifacts + hashes…", 85)
     run_id = str(params.get("run_id") or "").strip() or None

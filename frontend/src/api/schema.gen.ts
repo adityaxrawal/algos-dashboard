@@ -1762,6 +1762,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/holdout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Holdout
+         * @description LIB-09 (M31.2) — queue the one §6.3 hold-out run of a strategy (and underlying) that passed §6.2; refused (409)
+         *     before a pass, after its run, or while data is missing.
+         */
+        post: operations["post_holdout_api_v1_library_holdout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/paper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Paper
+         * @description LIB-10 (M31.3) — create (not start) the paper deployment of a line whose hold-out run passed.
+         */
+        post: operations["post_paper_api_v1_library_paper_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -2684,6 +2725,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/{strategy_id}/promotion/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promotion Baseline
+         * @description M31.4 — queue the baseline backtest (the gated config over the paper window) of each gated paper deployment whose
+         *     baseline is missing, failed or stale; already fresh or running ones are left alone.
+         */
+        post: operations["promotion_baseline_api_v1_strategies__strategy_id__promotion_baseline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/strategies/{strategy_id}/promotion/review": {
         parameters: {
             query?: never;
@@ -3072,6 +3134,8 @@ export interface components {
             timeframe: string;
             /** To */
             to: string;
+            /** Trade Start */
+            trade_start?: string | null;
             /**
              * Universe
              * @default {}
@@ -3157,7 +3221,10 @@ export interface components {
             fno: {
                 [key: string]: unknown;
             };
-            /** Instrument Ids */
+            /**
+             * Instrument Ids
+             * @default []
+             */
             instrument_ids: string[];
             /**
              * Mode
@@ -3192,8 +3259,14 @@ export interface components {
             sizing: {
                 [key: string]: unknown;
             };
+            /** Source Run Id */
+            source_run_id?: string | null;
             /** Strategy Id */
             strategy_id: string;
+            /** Timeframe */
+            timeframe?: string | null;
+            /** Universe */
+            universe?: string | null;
         };
         /** ExpiryRuleBody */
         ExpiryRuleBody: {
@@ -3215,6 +3288,13 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HoldoutBody */
+        HoldoutBody: {
+            /** Strategy Id */
+            strategy_id: string;
+            /** Underlying */
+            underlying?: string | null;
         };
         /** IngestRequest */
         IngestRequest: {
@@ -3306,6 +3386,17 @@ export interface components {
              * @default trades
              */
             source: string;
+        };
+        /** PaperBody */
+        PaperBody: {
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            /** Strategy Id */
+            strategy_id: string;
+            /** Underlying */
+            underlying?: string | null;
         };
         /**
          * ResearchRequest
@@ -6679,6 +6770,80 @@ export interface operations {
             };
         };
     };
+    post_holdout_api_v1_library_holdout_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldoutBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_paper_api_v1_library_paper_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_run_api_v1_library_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -8420,6 +8585,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promotion_baseline_api_v1_strategies__strategy_id__promotion_baseline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

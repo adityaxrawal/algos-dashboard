@@ -18,7 +18,7 @@ import { DEFAULT_FNO, type FnoForm } from "../fnoTypes";
 import { SizingFields } from "../SizingFields";
 import { DEFAULT_SIZING, type SizingForm } from "../sizingTypes";
 import { DeploymentInstrumentChips } from "./DeploymentInstrumentChips";
-import { buildDeploymentBody, deploymentFormError } from "./createDeploymentForm";
+import { buildDeploymentBody, deploymentFormError, timeframeChoice } from "./createDeploymentForm";
 
 function applySchemaDefaults(
   defaults: Record<string, unknown>,
@@ -78,12 +78,13 @@ function useDeploymentExecutionState() {
   const [sizing, setSizing] = useState<SizingForm>(DEFAULT_SIZING);
   const [fno, setFno] = useState<FnoForm>(DEFAULT_FNO);
   const [allowOvernight, setAllowOvernight] = useState(false);
+  const [timeframe, setTimeframe] = useState("");
   const [picked, setPicked] = useState<InstrumentV1[]>([]);
   const [universeName, setUniverseName] = useState("");
   const [q, setQ] = useState("");
   return {
     mode, setMode, capital, setCapital, session, setSession, risk, setRisk,
-    sizing, setSizing, fno, setFno, allowOvernight, setAllowOvernight,
+    sizing, setSizing, fno, setFno, allowOvernight, setAllowOvernight, timeframe, setTimeframe,
     picked, setPicked, universeName, setUniverseName, q, setQ,
   };
 }
@@ -175,9 +176,15 @@ function DeploymentBaseGrid({
   universes: { name: string; n_symbols: number }[] | undefined;
 }) {
   const { strategies, schemaQ, presetsQ } = s.catalog;
+  const tf = timeframeChoice(strategies?.find((x) => x.strategy_id === s.strategyId)?.timeframes, s.timeframe);
   return (
     <div className="config-form-grid">
       <StrategySelect strategies={strategies} value={s.strategyId} onChange={s.setStrategyId} />
+      <label className="u-d-flex u-fd-column u-gap-3px">{lbl("TIMEFRAME")}
+        <select className="select" data-testid="deploy-timeframe" value={tf.value} onChange={(e) => s.setTimeframe(e.target.value)}>
+          {tf.options.map((o) => <option key={o} value={o}>{o === "daily" ? "DAILY (one decision a day)" : `${o} bars`}</option>)}
+        </select>
+      </label>
       <label className="u-d-flex u-fd-column u-gap-3px">{lbl("MODE")}
         <select className="select" value={s.mode} onChange={(e) => s.setMode(e.target.value as "paper" | "live")}>
           <option value="paper">PAPER (simulated fills)</option>
@@ -212,7 +219,8 @@ function useCreateDeploymentMutation(s: ReturnType<typeof useCreateDeploymentFor
           strategyId: s.strategyId, mode: s.mode, params: s.params, picked: s.picked,
           universeName: s.universeName, capital: s.capital, risk: s.risk, sizing: s.sizing,
           fno: s.fno, allowOvernight: s.allowOvernight, session: s.session,
-          sourceRunId: s.sourceRunId, configHash: s.configHash,
+          sourceRunId: s.sourceRunId,
+          timeframe: timeframeChoice(s.catalog.strategies?.find((x) => x.strategy_id === s.strategyId)?.timeframes, s.timeframe).value,
         }),
       ),
     onSuccess: (d) => {

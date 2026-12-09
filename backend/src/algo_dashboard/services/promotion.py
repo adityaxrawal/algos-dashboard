@@ -50,11 +50,13 @@ def _stamp(p: Path) -> tuple[int, int] | None:
     return st.st_mtime_ns, st.st_size
 
 
-_HASH_CACHE: dict[tuple[str, str], tuple[tuple[Any, Any], tuple[bool, str | None]]] = {}
+_HASH_CACHE: dict[tuple[str, str], tuple[tuple[Any, Any], tuple[bool, frozenset[str]]]] = {}
 
 
-def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, str | None]:
-    """Return (has_prereg, passed_config_hash) from docs/research/prereg/registry.json + ledger.md.
+def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple[bool, frozenset[str]]:
+    """(has_prereg, the config hashes a paper deployment of it may carry to count as tested) from
+    docs/research/prereg/registry.json + ledger.md: the §6.2 pass row of each underlying whose own §6.3 hold-out run
+    passed (M31.3, owner 2026-12-09: paper only after the hold-out).
 
     Called once per deployment row on every list/get, so the answer is memoised on both files' mtimes."""
     root = repo_root or REPO_ROOT
@@ -70,33 +72,36 @@ def passed_config_hash(strategy_id: str, repo_root: Path | None = None) -> tuple
     return out
 
 
-def _passed_config_hash(strategy_id: str, reg_path: Path, ledger_path: Path) -> tuple[bool, str | None]:
+def _passed_config_hash(strategy_id: str, reg_path: Path, ledger_path: Path) -> tuple[bool, frozenset[str]]:
     import json
 
+    from ..research.binding import GATE_MARK, row_underlying, underlying_states
+    from ..research.ledger import ResearchLedger
+
     if not reg_path.exists():
-        return False, None
+        return False, frozenset()
     try:
         reg = json.loads(reg_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False, None
+        return False, frozenset()
     entry = (reg.get("strategies") or {}).get(strategy_id)
     if not entry:
-        return False, None
+        return False, frozenset()
     prereg_id = entry.get("prereg")
     if not prereg_id or not ledger_path.exists():
-        return True, None
-    for line in ledger_path.read_text(encoding="utf-8").splitlines():
-        if not line.startswith("|") or line.startswith(("| date ", "|---")):
-            continue
-        cols = [c.strip() for c in line.strip("|").split("|")]
-        if len(cols) >= 8 and cols[1] == prereg_id and "6.2" in cols[2] and cols[7].lower() == "pass":
-            return True, cols[3]
-    return True, None
+        return True, frozenset()
+    ledger = ResearchLedger(ledger_path)
+    held = {k for k, st in underlying_states(ledger, prereg_id).items() if st["final"] == "pass"}
+    passes: dict[str, str] = {}  # underlying -> its latest §6.2 pass hash
+    for r in ledger.rows(prereg_id):
+        if r["run"] != "final" and r["what_changed"].startswith(GATE_MARK) and r["decision"] == "pass":
+            passes[row_underlying(r)] = r["config"].split(" ", 1)[0]
+    return True, frozenset(h for k, h in passes.items() if k in held)
 
 
 def session_counts(db, strategy_id: str, repo_root: Any = None) -> tuple[int, int]:
     """Return (qualifying_tested_sessions, untested_sessions)."""
-    has_prereg, expected_hash = passed_config_hash(strategy_id, repo_root)
+    has_prereg, expected = passed_config_hash(strategy_id, repo_root)
     with db.connection() as conn:
         rows = conn.execute(
             "SELECT ps.session_date, ps.first_seen, ps.last_seen, ps.errored, d.config_hash "
@@ -113,7 +118,7 @@ def session_counts(db, strategy_id: str, repo_root: Any = None) -> tuple[int, in
         b = datetime.strptime(r["last_seen"], "%Y-%m-%dT%H:%M:%SZ")
         if (b - a).total_seconds() / 60.0 < min_minutes():
             continue
-        if has_prereg and (not expected_hash or r["config_hash"] != expected_hash):
+        if has_prereg and r["config_hash"] not in expected:
             untested.add(r["session_date"])
         else:
             good.add(r["session_date"])
@@ -125,14 +130,23 @@ def qualifying_sessions(db, strategy_id: str, repo_root: Any = None) -> int:
 
 
 def latest_review(db, strategy_id: str) -> dict[str, Any] | None:
+    """The newest review, with the paper checks and drift explanation recorded with it (M31.4, in its audit row)."""
+    import json
+
     with db.connection() as conn:
         r = conn.execute(
             "SELECT * FROM promotion_reviews WHERE strategy_id = ? ORDER BY rowid DESC LIMIT 1", (strategy_id,)
         ).fetchone()
-    return dict(r) if r else None
+        if r is None:
+            return None
+        a = conn.execute("SELECT details_json FROM audit_log WHERE action = 'promotion.review' AND target = ? "
+                         "AND json_extract(details_json, '$.review_id') = ? ORDER BY id DESC LIMIT 1",
+                         (strategy_id, r["review_id"])).fetchone()
+    extra = json.loads(a["details_json"]) if a else {}
+    return {**dict(r), "drift_explanation": extra.get("drift_explanation"), "paper_checks": extra.get("paper_checks")}
 
 
-def gate_status(db, strategy_id: str, repo_root: Any = None) -> dict[str, Any]:
+def gate_status(db, strategy_id: str, repo_root: Any = None, data_dir: Any = None) -> dict[str, Any]:
     sessions, untested = session_counts(db, strategy_id, repo_root=repo_root)
     review = latest_review(db, strategy_id)
     approved = bool(review and review["decision"] == "approve")
@@ -144,10 +158,20 @@ def gate_status(db, strategy_id: str, repo_root: Any = None) -> dict[str, Any]:
         "min_session_minutes": min_minutes(),
         "review": review,
         "passed": sessions >= min_sessions() and approved,
+        **({"paper_checks": _checks(db, strategy_id, data_dir, repo_root)} if data_dir is not None else {}),
     }
 
 
-def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any) -> dict[str, Any]:
+def _checks(db, strategy_id: str, data_dir: Any, repo_root: Any) -> dict[str, Any]:
+    from .paper_checks import paper_checks
+
+    return paper_checks(db, data_dir, strategy_id, repo_root=repo_root)
+
+
+def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any, *, drift_explanation: Any = None,
+                  data_dir: Any = None, repo_root: Any = None) -> dict[str, Any]:
+    """M31.4: approving a strategy with a prereg also needs its paper checks (measured slippage within 1.5× the model
+    over ≥ 5 trades, a fresh baseline) and, for every 'bad' drift flag, the reviewer's written explanation."""
     if decision not in ("approve", "reject"):
         raise AppError("decision must be 'approve' or 'reject'", error_code="INVALID_PARAMS", http_status=400)
     reviewer, notes = str(reviewer or "").strip(), str(notes or "").strip()
@@ -159,9 +183,29 @@ def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any
             f"cannot approve: {sessions} qualifying paper sessions < {min_sessions()} required",
             error_code="PRECONDITION_FAILED", http_status=412,
         )
+    import json
+
+    checks, explanation = None, str(drift_explanation or "").strip() or None
+    if decision == "approve":
+        from ..config import Settings
+        from .paper_checks import EXPLANATION_MIN
+
+        checks = _checks(db, strategy_id, data_dir if data_dir is not None else Settings.load().data_dir, repo_root)
+        if checks["blocked"]:
+            raise AppError("cannot approve: " + "; ".join(checks["blocked"]), error_code="PRECONDITION_FAILED",
+                           http_status=412, details={"blocked": checks["blocked"]})
+        if checks["bad_flags"] and len(explanation or "") < EXPLANATION_MIN:
+            raise AppError(f"cannot approve: {len(checks['bad_flags'])} 'bad' drift flag(s) — write why they are acceptable "
+                           f"(drift_explanation, ≥ {EXPLANATION_MIN} characters)", error_code="PRECONDITION_FAILED",
+                           http_status=412, details={"bad_flags": checks["bad_flags"]})
     rid = f"rev-{uuid.uuid4().hex[:10]}"
     ts = _now_iso()
-    import json
+    summary = None if not checks or not checks["applies"] else {
+        "deployments": [{k: d[k] for k in ("deployment_id", "trades", "measured_fills", "paper_slippage_bps",
+                                           "model_slippage_bps", "slippage_ratio", "window")} | {"flags": d["flags"],
+                                                                                              "baseline_run": (d["baseline"] or {}).get("run_id")}
+                        for d in checks["deployments"]],
+        "bad_flags": checks["bad_flags"]}
 
     with db.transaction() as conn:
         conn.execute(
@@ -171,6 +215,7 @@ def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any
         )
         conn.execute(
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, 'promotion.review', ?, ?, ?)",
-            (reviewer, strategy_id, json.dumps({"decision": decision, "sessions": sessions, "notes": notes}), ts),
+            (reviewer, strategy_id, json.dumps({"decision": decision, "sessions": sessions, "notes": notes, "review_id": rid,
+                                                "drift_explanation": explanation, "paper_checks": summary}, default=str), ts),
         )
     return gate_status(db, strategy_id)

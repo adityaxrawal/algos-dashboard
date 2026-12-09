@@ -257,7 +257,7 @@ def _seed_instrument(db, iid="NSE_EQ|GOLD|EQUITY|99|||"):
             if c not in row and c in ("synced_at", "updated_at", "created_at"):
                 row[c] = "2026-01-01T00:00:00Z"
         conn.execute(
-            f"INSERT INTO instruments ({','.join(row)}) VALUES ({','.join('?' for _ in row)})", list(row.values())
+            f"INSERT INTO instruments ({','.join(row)}) VALUES ({','.join('?' for _ in row)})", list(row.values())  # nosec B608 - placeholders / constant identifiers only
         )
 
 

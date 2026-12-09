@@ -242,6 +242,25 @@ the §6.2 check values (hover for the threshold). The header shows the trials ac
   its ledger rows and the report. **OPEN IN F4** loads the selected parameters into the Backtest lab as a normal run —
   it counts as a trial of the prereg. Runs gated from the CLI (`algod strategy-test --prereg`) appear like batch runs;
   verdicts from before M30 are added once with `algod library import-reports` (no equity, trades or warnings).
+- **Hold-out run (§6.3, M31.2):** the HOLD-OUT column offers **RUN HOLD-OUT** only on a line that passed §6.2 and has
+  not had its run (hover the dash for why not). After a confirmation it runs the gate's selected parameters once over
+  the locked window (earlier bars only warm the strategy up); pass = Sharpe > 0 and drawdown within the §6.2 limit. It
+  is refused before it starts while data is missing or does not reach the present. The result (ledger `final` row,
+  report, a hold-out run in the batch panel) can never be redone; F4/F12 may read the hold-out window only after it.
+  CLI: `algod library holdout <strategy> [--underlying X] --confirm`.
+- **Paper from the gated config (M31.3):** once a line's hold-out passed, the PAPER column offers **CREATE PAPER**:
+  a paper deployment (one per underlying, one open at a time) with the gate's selected parameters, the Settings sleeve
+  capital, the spec's timeframe and instruments, marked GATED and TESTED in F1. It is created, not started: F1 opens so
+  you can check the preflight and press START. Other parameters are a new prereg; F1 may still deploy by hand, but
+  those sessions never count toward promotion. Every deployment now runs at its TIMEFRAME (daily, or N-minute bars).
+- **Paper fills at the quote (M31.4):** with a Dhan feed, a paper order fills at the best ask (buy) or bid (sell) from
+  Dhan's 5-level quote, walked for its size, so F1's slippage column shows a measured value; without depth (or on the
+  simulated feed) the cost model prices it and the fill is not counted in the promotion slippage check.
+- **Promotion review paper checks (M31.4):** for a strategy with a prereg, the PROMOTION GATE panel lists the newest
+  gated paper deployment of each line: trades, measured fills, measured vs modelled slippage and their ratio, the
+  baseline run and its drift flags. **RUN BASELINE** re-runs the gated config over the paper window (warmed up on
+  earlier bars). APPROVE needs ≥ 5 trades and measured fills per line, a finished baseline that covers the paper
+  window, slippage ≤ 1.5× the model and, for any 'bad' drift flag, a written explanation (stored with the review).
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

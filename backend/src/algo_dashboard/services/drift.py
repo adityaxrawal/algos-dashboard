@@ -126,9 +126,11 @@ def _live_frames(db: Database, deployment_id: str) -> tuple[pd.DataFrame, pd.Dat
     for r in rows:
         raw = json.loads(r["costs_json"] or "{}")
         ref = raw.pop("_ref_price", None)
-        recs.append({"side": r["side"], "quantity": r["qty"], "price": r["price"], "ref_price": ref,
-                     "costs": float(sum(v for v in raw.values() if isinstance(v, (int, float)))), "ts": r["ts_utc"]})
-    fills = pd.DataFrame(recs, columns=["side", "quantity", "price", "ref_price", "costs", "ts"])
+        touch = bool(raw.pop("_touch", False))
+        recs.append({"side": r["side"], "quantity": r["qty"], "price": r["price"], "ref_price": ref, "touch": touch,
+                     "costs": float(sum(v for k, v in raw.items() if not k.startswith("_") and isinstance(v, (int, float)))),
+                     "ts": r["ts_utc"]})
+    fills = pd.DataFrame(recs, columns=["side", "quantity", "price", "ref_price", "touch", "costs", "ts"])
     return trades, fills
 
 

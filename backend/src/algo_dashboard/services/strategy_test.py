@@ -16,7 +16,7 @@ import pandas as pd
 from ..backtest.costs import CostModel
 from ..config import Settings
 from ..db import Database
-from ..research.strategy_gate import RunOutcome
+from ..research.strategy_gate import RunOutcome, session_returns
 from ..research.stress import shock_data
 from ..strategies import registry
 from . import backtest as bt
@@ -73,22 +73,21 @@ class StrategyRunner:
         bench = {} if self.benchmark is None else {"benchmark": self.benchmark, "benchmark_symbol": cfg["benchmark"]}
         result = engine.run(bt._build_strategy(cfg), data, trade_start=trade_start, **bench)
         equity = result.equity.astype(float)
-        # bar-to-bar on the engine's own timestamps (metrics.daily_returns re-buckets to UTC days, which would shift
-        # daily bars stamped 18:30 UTC against the walk-forward boundaries); the first bar is against the capital
-        returns = equity.pct_change()
-        if len(returns):
-            returns.iloc[0] = equity.iloc[0] / self.capital - 1.0
+        # one return per IST session, stamped at its last bar (metrics.daily_returns re-buckets to UTC days, which
+        # would shift daily bars stamped 18:30 UTC against the walk-forward boundaries); the first against the capital
+        returns = session_returns(equity, self.capital)
         trades = result.trades[["entry_ts", "exit_ts"]].copy() if len(result.trades) else pd.DataFrame(
             columns=["entry_ts", "exit_ts"])
         return RunOutcome(returns=returns, equity=equity, trades=trades)
 
 
-    def full_result(self, params: dict[str, Any]):
-        """The engine's full result (trades with gross/costs/net) for one parameter set over the whole window."""
+    def full_result(self, params: dict[str, Any], trade_start=None):
+        """The engine's full result (trades with gross/costs/net) for one parameter set over the whole window; with
+        `trade_start` the bars before it only warm the strategy up (the §6.3 hold-out run)."""
         cfg = {**self.config, "params": {**(self.config.get("params") or {}), **params}}
         engine = bt.build_engine(cfg, self.instruments, self.cost_model, universe=bt.build_universe(cfg, self.data, self.settings.data_dir))
         bench = {} if self.benchmark is None else {"benchmark": self.benchmark, "benchmark_symbol": cfg["benchmark"]}
-        return engine.run(bt._build_strategy(cfg), self.data, **bench)
+        return engine.run(bt._build_strategy(cfg), self.data, trade_start=trade_start, **bench)
 
 
 _RUNNER: StrategyRunner | None = None

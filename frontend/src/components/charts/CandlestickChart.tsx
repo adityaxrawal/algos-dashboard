@@ -22,7 +22,9 @@ const OVERLAY_COLORS: Record<string, string> = {
   ema_50: "#FF9500",
 };
 
-export function CandlestickChart({ bars, overlays = {}, height }: Props) {
+const NO_OVERLAYS: NonNullable<Props["overlays"]> = {};
+
+export function CandlestickChart({ bars, overlays = NO_OVERLAYS, height }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

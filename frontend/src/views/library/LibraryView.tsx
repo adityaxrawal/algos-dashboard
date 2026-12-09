@@ -1,4 +1,5 @@
-import { Fragment, useMemo, useRef, useState } from "react";
+import { depKeys } from "../../hooks/depKeys";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/errors";
 import { v1, type LibraryLine, type LibraryRow } from "../../api/v1";
@@ -13,7 +14,9 @@ import {
   columnCell,
   coverageText,
   fmtSeconds,
+  holdoutAction,
   libraryKeys,
+  paperAction,
   selectable,
   sortRows,
   stateBadge,
@@ -23,6 +26,73 @@ import {
 
 
 const passTone = (p: boolean | null) => (p === true ? "pos" : p === false ? "neg" : "muted");
+
+/** Row actions: hold-out from the table without threading props through every row component. */
+const HoldoutCtx = createContext<{ sid: string; ask: (sid: string, l: LibraryLine) => void }>({ sid: "", ask: () => {} });
+
+function HoldoutCell({ l, onOpen }: { l: LibraryLine; onOpen: (runId: number) => void }) {
+  const { sid, ask } = useContext(HoldoutCtx);
+  const a = holdoutAction(l);
+  if (a.kind === "open") {
+    return (
+      <td>
+        <button type="button" className="btn btn-xs" onClick={() => onOpen(l.holdout!.run_id)} aria-label={`Open hold-out run ${l.holdout!.run_id} (${l.label})`}>
+          <Badge tone={verdictTone(a.text)} title={a.why}>{a.text}</Badge>
+        </button>
+      </td>
+    );
+  }
+  if (a.kind === "run") {
+    return (
+      <td>
+        <button type="button" className="btn btn-xs btn-amber" onClick={() => ask(sid, l)} aria-label={`Run the hold-out of ${sid} ${l.label}`}>
+          {a.text}
+        </button>
+      </td>
+    );
+  }
+  return <td className="mono muted" title={a.why}>—</td>;
+}
+
+/** M31.3: create the line's paper deployment (state created, not started) and open F1 to check and start it. */
+function PaperCell({ l }: { l: LibraryLine }) {
+  const { sid } = useContext(HoldoutCtx);
+  const qc = useQueryClient();
+  const showToast = useTerminalStore((s) => s.showToast);
+  const key = useRef(crypto.randomUUID());
+  const a = paperAction(l);
+  const toFleet = () => useTerminalStore.getState().setWorkspace("F1_FLEET");
+  const create = useMutation({
+    mutationFn: () => v1.createGatedPaper(sid, l.key, key.current),
+    onSuccess: (d) => {
+      showToast(`Paper deployment ${d.deployment_id} created: check the preflight and START it in F1`, "ok");
+      void qc.invalidateQueries({ queryKey: ["v1", "library"] });
+      void qc.invalidateQueries({ queryKey: depKeys.list });
+      toFleet();
+    },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  if (a.kind === "open") {
+    return (
+      <td>
+        <button type="button" className="btn btn-xs" onClick={toFleet} title={a.why} aria-label={`Open paper deployment ${a.text} in F1`}>
+          {a.text}
+        </button>
+      </td>
+    );
+  }
+  if (a.kind === "create") {
+    return (
+      <td>
+        <button type="button" className="btn btn-xs btn-amber" disabled={create.isPending} onClick={() => create.mutate()}
+          aria-label={`Create the paper deployment of ${sid} ${l.label}`}>
+          {create.isPending ? "CREATING…" : a.text}
+        </button>
+      </td>
+    );
+  }
+  return <td className="mono muted" title={a.why}>—</td>;
+}
 
 function LineCells({ l, onOpen }: { l: LibraryLine; onOpen: (runId: number) => void }) {
   const verdict = verdictText(l);
@@ -38,6 +108,8 @@ function LineCells({ l, onOpen }: { l: LibraryLine; onOpen: (runId: number) => v
           <Badge tone="muted">{verdict}</Badge>
         )}
       </td>
+      <HoldoutCell l={l} onOpen={onOpen} />
+      <PaperCell l={l} />
       {CHECK_COLUMNS.map((c) => {
         const cell = columnCell(l, c.key);
         return (
@@ -62,12 +134,13 @@ function StrategyRows({
   onToggle: (on: boolean) => void;
   onOpen: (runId: number) => void;
 }) {
+  const { ask } = useContext(HoldoutCtx);
   const sel = selectable(r);
   const badge = stateBadge(r);
   const single = r.lines.length === 1 && r.lines[0].key === "";
-  const blank = CHECK_COLUMNS.length + 3;
+  const blank = CHECK_COLUMNS.length + 5;
   return (
-    <Fragment>
+    <HoldoutCtx.Provider value={{ sid: r.strategy_id, ask }}>
       <tr className="library-strategy-row">
         <td>
           <input
@@ -100,7 +173,7 @@ function StrategyRows({
             <LineCells l={l} onOpen={onOpen} />
           </tr>
         ))}
-    </Fragment>
+    </HoldoutCtx.Provider>
   );
 }
 
@@ -129,6 +202,8 @@ function LibraryTable({
             <th title="trials of the prereg">TRIALS</th>
             <th title="lowest grid-point option-leg coverage, or symbols with bars">COVERAGE</th>
             <th>VERDICT</th>
+            <th title="§6.3: the one run over the locked last 12 months, after a §6.2 pass">HOLD-OUT</th>
+            <th title="M31.3: paper deployment of the gated config, after the hold-out passed">PAPER</th>
             {CHECK_COLUMNS.map((c) => <th key={c.label}>{c.label}</th>)}
             <th title="trials counted by the gate run">RUN TRIALS</th>
           </tr>
@@ -207,6 +282,37 @@ function RunConfirm({ ids, onCancel, onStarted }: { ids: string[]; onCancel: () 
   );
 }
 
+/** M31.2: the one hold-out run is spent for good, so it is confirmed here first. */
+function HoldoutConfirm({ sid, l, onCancel, onStarted }: { sid: string; l: LibraryLine; onCancel: () => void; onStarted: (batchId: number) => void }) {
+  const qc = useQueryClient();
+  const showToast = useTerminalStore((s) => s.showToast);
+  const key = useRef(crypto.randomUUID());
+  const start = useMutation({
+    mutationFn: () => v1.startHoldout(sid, l.key, key.current),
+    onSuccess: (b) => {
+      showToast(`Hold-out run of ${sid}${l.key ? ` ${l.key}` : ""} queued`, "ok");
+      void qc.invalidateQueries({ queryKey: ["v1", "library"] });
+      onStarted(b.batch_id);
+    },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  return (
+    <Panel title={`RUN HOLD-OUT — ${sid} · ${l.label}`} tone="warn" aria-label="Confirm hold-out run">
+      <p className="mono fs-chrome">
+        The gate&apos;s selected parameters {l.run?.selected ? <code>{JSON.stringify(l.run.selected)}</code> : null} run once over the
+        locked hold-out window (bars before it only warm the strategy up). Pass = Sharpe &gt; 0 and drawdown within the §6.2 limit.
+      </p>
+      <p className="mono amber fs-chrome">This can never be repeated: a fail closes this prereg for {l.label}. Data must reach the present, or the run is refused before it starts.</p>
+      <div className="row-wrap">
+        <button type="button" className="btn btn-amber" disabled={start.isPending} onClick={() => start.mutate()}>
+          {start.isPending ? "QUEUEING…" : "RUN THE HOLD-OUT ONCE"}
+        </button>
+        <button type="button" className="btn" onClick={onCancel}>CANCEL</button>
+      </div>
+    </Panel>
+  );
+}
+
 function useActiveBatch(chosen: number | null) {
   const batches = useQuery({ queryKey: libraryKeys.batches, queryFn: () => v1.libraryBatches(10), refetchInterval: 15_000 });
   const live = batches.data?.items.find((b) => ["queued", "running", "cancelling"].includes(b.status));
@@ -220,6 +326,7 @@ export function LibraryView() {
   const [confirming, setConfirming] = useState(false);
   const [batchChoice, setBatchChoice] = useState<number | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
+  const [holdout, setHoldout] = useState<{ sid: string; l: LibraryLine } | null>(null);
   const { batches, batchId } = useActiveBatch(batchChoice);
   const rows = useMemo(() => q.data?.items ?? [], [q.data]);
   const pickable = picked.filter((id) => rows.some((r) => r.strategy_id === id && selectable(r).ok));
@@ -241,9 +348,26 @@ export function LibraryView() {
         >
           {q.isPending && <Loading />}
           {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
-          {q.data && <LibraryTable rows={rows} picked={pickable} setPicked={setPicked} onOpen={setRunId} />}
+          {q.data && (
+            <HoldoutCtx.Provider value={{ sid: "", ask: (sid, l) => setHoldout({ sid, l }) }}>
+              <LibraryTable rows={rows} picked={pickable} setPicked={setPicked} onOpen={setRunId} />
+            </HoldoutCtx.Provider>
+          )}
         </Panel>
       </HCell>
+      {holdout && (
+        <HCell span={12}>
+          <HoldoutConfirm
+            sid={holdout.sid}
+            l={holdout.l}
+            onCancel={() => setHoldout(null)}
+            onStarted={(id) => {
+              setHoldout(null);
+              setBatchChoice(id);
+            }}
+          />
+        </HCell>
+      )}
       {confirming && (
         <HCell span={12}>
           <RunConfirm

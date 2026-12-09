@@ -76,6 +76,26 @@ def _live_enabled() -> bool:
     return Settings.load().live_trading_enabled
 
 
+_TIMEFRAMES = ("1m", "5m", "15m", "25m", "60m", "daily")
+
+
+def default_timeframe(strategy_id: str) -> str:
+    """M31.3: the plugin's only timeframe when it declares one, else 5m (what every deployment ran before the field)."""
+    cls = strategy_registry.get(strategy_id)
+    tfs = tuple(getattr(cls, "timeframes", ()) or ())
+    return tfs[0] if len(tfs) == 1 else "5m"
+
+
+def _timeframe(cls: Any, strategy_id: str, raw: Any) -> str:
+    if raw in (None, ""):
+        return default_timeframe(strategy_id)
+    tfs = tuple(getattr(cls, "timeframes", ()) or ()) or _TIMEFRAMES
+    if not isinstance(raw, str) or raw not in _TIMEFRAMES or raw not in tfs:
+        raise AppError(f"timeframe must be one of {', '.join(tfs)} for {strategy_id}", error_code="INVALID_PARAMS",
+                       http_status=400, details={"field": "timeframe"})
+    return raw
+
+
 def _risk_fields() -> frozenset[str]:
     from .backtest import RISK_FIELDS
 
@@ -114,8 +134,8 @@ class DeploymentService:
         row_keys = set(row.keys())
         src_run = row["source_run_id"] if "source_run_id" in row_keys else None
         cfg_hash = row["config_hash"] if "config_hash" in row_keys else None
-        has_prereg, expected_hash = passed_config_hash(row["strategy_id"])
-        tested = bool(cfg_hash and cfg_hash == expected_hash) if has_prereg else bool(src_run or cfg_hash)
+        has_prereg, expected = passed_config_hash(row["strategy_id"])
+        tested = bool(cfg_hash and cfg_hash in expected) if has_prereg else bool(src_run or cfg_hash)
         return {
             "deployment_id": row["deployment_id"],
             "strategy_id": row["strategy_id"],
@@ -128,6 +148,8 @@ class DeploymentService:
             "sizing": cfg.get("sizing") or SizingConfig().to_dict(),
             "fno": cfg.get("fno") or {},
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
+            "timeframe": cfg.get("timeframe") or default_timeframe(row["strategy_id"]),
+            "gate": cfg.get("gate"),  # M31.3: {prereg, underlying} of a deployment created from a gated config
             "capital": row["capital"],
             "sleeve": sleeve_for_config(cfg),  # M21: which drawdown breaker (besides `account`) governs it
             "source_run_id": src_run,
@@ -195,7 +217,7 @@ class DeploymentService:
         if after:
             where.append("(created_at < ? OR (created_at = ? AND deployment_id < ?))")
             args += [after[0], after[0], after[1]]
-        sql = "SELECT * FROM deployments" + (" WHERE " + " AND ".join(where) if where else "")
+        sql = "SELECT * FROM deployments" + (" WHERE " + " AND ".join(where) if where else "")  # nosec B608 - placeholders / constant identifiers only
         sql += " ORDER BY created_at DESC, deployment_id DESC LIMIT ?"
         with self.db.connection() as conn:
             rows = conn.execute(sql, [*args, limit + 1]).fetchall()
@@ -219,7 +241,7 @@ class DeploymentService:
         try:
             with self.db.transaction() as conn:
                 cur = conn.execute(
-                    f"UPDATE deployments SET {', '.join(sets)} WHERE deployment_id = ? AND state IN ({marks})",
+                    f"UPDATE deployments SET {', '.join(sets)} WHERE deployment_id = ? AND state IN ({marks})",  # nosec B608 - placeholders / constant identifiers only
                     [*args, deployment_id, *allowed_from],
                 )
                 if cur.rowcount == 1:
@@ -232,8 +254,8 @@ class DeploymentService:
                     changed = True
         except sqlite3.IntegrityError as exc:
             raise AppError(
-                "another deployment of this strategy and mode is active or errored — stop it (an errored one needs "
-                "attention first) before starting this one",
+                "another deployment of this strategy, mode and config is active or errored — stop it (an errored one "
+                "needs attention first) before starting this one",
                 error_code="CONFLICT",
                 http_status=409,
             ) from exc
@@ -251,7 +273,9 @@ class DeploymentService:
 
     # ---- DEP-01 -----------------------------------------------------------
 
-    def create(self, body: dict[str, Any]) -> dict[str, Any]:
+    def create(self, body: dict[str, Any], *, gate_hash: str | None = None, gate: dict[str, str] | None = None) -> dict[str, Any]:
+        """DEP-01. `gate_hash`: only the gated path (M31.3, services/gated_paper.py) stamps a §6.2 config hash; a
+        `config_hash` in the body is ignored — the hash comes from the backtest run `source_run_id` names, or nowhere."""
         strategy_id = str(body.get("strategy_id") or "").strip()
         cls = strategy_registry.require(strategy_id)
         mode = str(body.get("mode") or "paper")
@@ -291,7 +315,7 @@ class DeploymentService:
                         for r in conn.execute(
                             # point-in-time universes are NSE cash members: one NSE_EQ instrument per symbol, never
                             # the BSE listing or a derivative that shares the symbol
-                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) AND upper(segment) = 'NSE_EQ' "
+                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) AND upper(segment) = 'NSE_EQ' "  # nosec B608 - placeholders / constant identifiers only
                             "ORDER BY instrument_id",
                             members,
                         ).fetchall()
@@ -334,9 +358,10 @@ class DeploymentService:
         allow_overnight = body.get("allow_overnight", False)
         if not isinstance(allow_overnight, bool):
             raise AppError("allow_overnight must be true or false", error_code="INVALID_PARAMS", http_status=400)
+        timeframe = _timeframe(cls, strategy_id, body.get("timeframe"))
 
         source_run_id = str(body.get("source_run_id") or "").strip() or None
-        config_hash = str(body.get("config_hash") or "").strip() or None
+        config_hash = gate_hash
         deployment_id = f"dep-{uuid.uuid4().hex[:12]}"
         now = _now()
         with self.db.transaction() as conn:
@@ -351,7 +376,9 @@ class DeploymentService:
                     deployment_id,
                     strategy_id,
                     mode,
-                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno, "allow_overnight": allow_overnight}),
+                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno,
+                                "allow_overnight": allow_overnight, "timeframe": timeframe,
+                                **({"gate": gate} if gate else {})}),
                     json.dumps(params),
                     str(capital),
                     source_run_id,
@@ -722,13 +749,13 @@ class DeploymentService:
             marks = ",".join("?" for _ in STREAM_STATES)
             with self.db.connection() as conn:
                 extra = [r["deployment_id"] for r in conn.execute(
-                    f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES) if r["deployment_id"] not in have]
+                    f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES) if r["deployment_id"] not in have]  # nosec B608 - placeholders / constant identifiers only
             items.extend(self.get(i) for i in extra)
             return {"items": items, "complete": not more}
         marks = ",".join("?" for _ in STREAM_STATES)
         with self.db.connection() as conn:
             ids = [r["deployment_id"] for r in conn.execute(
-                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES)]
+                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES)]  # nosec B608 - placeholders / constant identifiers only
         if channel == "positions":
             return {"by_deployment": {i: self.positions(i) for i in ids}}
         if channel == "pnl":
@@ -820,7 +847,7 @@ class DeploymentService:
         marks = ",".join("?" for _ in ACTIVE_STATES)
         with self.db.connection() as conn:
             live_active = conn.execute(
-                f"SELECT COUNT(*) AS n FROM deployments WHERE mode='live' AND state IN ({marks})", ACTIVE_STATES
+                f"SELECT COUNT(*) AS n FROM deployments WHERE mode='live' AND state IN ({marks})", ACTIVE_STATES  # nosec B608 - placeholders / constant identifiers only
             ).fetchone()["n"]
             broker_layers = conn.execute(
                 "SELECT COUNT(*) AS n FROM kill_switch_events WHERE layer > 1 AND action='engage' AND event_id > "
@@ -877,7 +904,7 @@ class DeploymentService:
         with self.db.connection() as conn:
             row = conn.execute("SELECT * FROM risk_limits WHERE scope='global' AND scope_id=''").fetchone()
             active = conn.execute(
-                f"SELECT COUNT(*) AS n FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
+                f"SELECT COUNT(*) AS n FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES  # nosec B608 - placeholders / constant identifiers only
             ).fetchone()["n"]
             committed = self._committed_capital(conn)
         limits = {k: (str(row[k]) if row is not None and row[k] is not None else None) for k in self._LIMIT_FIELDS}
@@ -929,7 +956,7 @@ class DeploymentService:
     @staticmethod
     def _committed_capital(conn: sqlite3.Connection, exclude: str | None = None) -> Decimal:
         rows = conn.execute(
-            f"SELECT deployment_id, capital FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
+            f"SELECT deployment_id, capital FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES  # nosec B608 - placeholders / constant identifiers only
         ).fetchall()
         return sum((Decimal(str(r["capital"])) for r in rows if r["deployment_id"] != exclude), Decimal(0))
 
@@ -997,7 +1024,7 @@ class DeploymentService:
             args += [after[0], after[0], after[1]]
         with self.db.connection() as conn:
             rows = conn.execute(
-                f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY created_at DESC, order_uid DESC LIMIT ?",
+                f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY created_at DESC, order_uid DESC LIMIT ?",  # nosec B608 - placeholders / constant identifiers only
                 [*args, limit + 1],
             ).fetchall()
             out = []
@@ -1100,7 +1127,7 @@ class DeploymentService:
         with self.db.connection() as conn:
             if series:
                 rows = conn.execute(
-                    "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "
+                    "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "  # nosec B608 - placeholders / constant identifiers only
                     + ("AND ts > ? " if since else "") + "ORDER BY ts",
                     [deployment_id, since] if since else [deployment_id],
                 ).fetchall()
@@ -1153,7 +1180,7 @@ class DeploymentService:
         marks = ",".join("?" for _ in STREAM_STATES)
         with self.db.connection() as conn:
             rows = conn.execute(
-                f"SELECT deployment_id, mode, state FROM deployments WHERE state IN ({marks}) ORDER BY deployment_id", STREAM_STATES
+                f"SELECT deployment_id, mode, state FROM deployments WHERE state IN ({marks}) ORDER BY deployment_id", STREAM_STATES  # nosec B608 - placeholders / constant identifiers only
             ).fetchall()
             out: list[dict[str, Any]] = []
             worst_pos = 0
@@ -1197,7 +1224,7 @@ class DeploymentService:
             args.append(after_id)
         with self.db.connection() as conn:
             rows = conn.execute(
-                f"SELECT id, ts, level, message FROM deployment_logs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",
+                f"SELECT id, ts, level, message FROM deployment_logs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",  # nosec B608 - placeholders / constant identifiers only
                 [*args, limit + 1],
             ).fetchall()
         return [dict(r) for r in rows[:limit]], len(rows) > limit
@@ -1302,7 +1329,7 @@ class DeploymentService:
         """No worker survives a restart: active rows become `stopped` (interrupted)."""
         marks = ",".join("?" for _ in ACTIVE_STATES)
         with self.db.transaction() as conn:
-            rows = conn.execute(f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", ACTIVE_STATES).fetchall()
+            rows = conn.execute(f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", ACTIVE_STATES).fetchall()  # nosec B608 - placeholders / constant identifiers only
             now = _now()
             for r in rows:
                 conn.execute(
@@ -1324,7 +1351,7 @@ class DeploymentService:
                 with self.db.transaction() as conn:
                     marks = ",".join("?" for _ in ACTIVE_STATES)
                     conn.execute(
-                        f"UPDATE deployments SET state='stopped', error='interrupted by shutdown', stopped_at=?, updated_at=? "
+                        f"UPDATE deployments SET state='stopped', error='interrupted by shutdown', stopped_at=?, updated_at=? "  # nosec B608 - placeholders / constant identifiers only
                         f"WHERE deployment_id=? AND state IN ({marks})",
                         [_now(), _now(), dep_id, *ACTIVE_STATES],
                     )

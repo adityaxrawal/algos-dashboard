@@ -18,7 +18,7 @@ class LiveWorker(PaperWorker):
         super().__init__(deployment, mode="live", **kw)
         self.client = client
 
-    def _make_broker(self, capital: float, instruments: dict[str, Instrument]):
+    def _make_broker(self, capital: float, instruments: dict[str, Instrument], feed=None):
         return DhanBroker.from_dhan_client(self.client, instruments=instruments)
 
     def _thread_name(self) -> str:

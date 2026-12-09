@@ -140,6 +140,17 @@
             "title": "To",
             "type": "string"
           },
+          "trade_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Start"
+          },
           "universe": {
             "additionalProperties": true,
             "default": {},
@@ -289,6 +300,7 @@
             "type": "object"
           },
           "instrument_ids": {
+            "default": [],
             "items": {
               "type": "string"
             },
@@ -324,14 +336,46 @@
             "title": "Sizing",
             "type": "object"
           },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
           "strategy_id": {
             "title": "Strategy Id",
             "type": "string"
+          },
+          "timeframe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeframe"
+          },
+          "universe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Universe"
           }
         },
         "required": [
           "strategy_id",
-          "instrument_ids",
           "capital"
         ],
         "title": "DeploymentCreate",
@@ -381,6 +425,34 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HoldoutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "strategy_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "underlying": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying"
+          }
+        },
+        "required": [
+          "strategy_id"
+        ],
+        "title": "HoldoutBody",
         "type": "object"
       },
       "IngestRequest": {
@@ -556,6 +628,46 @@
           }
         },
         "title": "MonteCarloRequest",
+        "type": "object"
+      },
+      "PaperBody": {
+        "additionalProperties": false,
+        "properties": {
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "strategy_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "underlying": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying"
+          }
+        },
+        "required": [
+          "strategy_id"
+        ],
+        "title": "PaperBody",
         "type": "object"
       },
       "ResearchRequest": {
@@ -5549,6 +5661,124 @@
         "summary": "Get Estimate"
       }
     },
+    "/api/v1/library/holdout": {
+      "post": {
+        "description": "LIB-09 (M31.2) — queue the one §6.3 hold-out run of a strategy (and underlying) that passed §6.2; refused (409)\nbefore a pass, after its run, or while data is missing.",
+        "operationId": "post_holdout_api_v1_library_holdout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldoutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Holdout Api V1 Library Holdout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Holdout"
+      }
+    },
+    "/api/v1/library/paper": {
+      "post": {
+        "description": "LIB-10 (M31.3) — create (not start) the paper deployment of a line whose hold-out run passed.",
+        "operationId": "post_paper_api_v1_library_paper_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Paper Api V1 Library Paper Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Paper"
+      }
+    },
     "/api/v1/library/runs/{run_id}": {
       "get": {
         "description": "LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity, the report markdown, the selected parameters'\ntrades, the prereg text and its ledger rows.",
@@ -8181,6 +8411,48 @@
           }
         },
         "summary": "Promotion Status"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/promotion/baseline": {
+      "post": {
+        "description": "M31.4 — queue the baseline backtest (the gated config over the paper window) of each gated paper deployment whose\nbaseline is missing, failed or stale; already fresh or running ones are left alone.",
+        "operationId": "promotion_baseline_api_v1_strategies__strategy_id__promotion_baseline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Promotion Baseline Api V1 Strategies  Strategy Id  Promotion Baseline Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Promotion Baseline"
       }
     },
     "/api/v1/strategies/{strategy_id}/promotion/review": {

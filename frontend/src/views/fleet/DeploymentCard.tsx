@@ -56,6 +56,12 @@ function CardHeader({ d, live, breakerBlocked }: { d: DeploymentV1; live: boolea
       <span className={`badge ${STATE_BADGE[d.state]}`}>{d.state.toUpperCase()}</span>
       <span className={`badge ${b.liveCls}`}>{b.liveText}</span>
       <span className={`badge ${b.testedCls}`} title={b.testedTitle}>{b.testedText}</span>
+      {d.timeframe && <span className="badge badge-muted" title="bar timeframe the loop runs">{d.timeframe.toUpperCase()}</span>}
+      {d.gate && (
+        <span className="badge badge-pos" title="created from a gated config: the §6.2 selected parameters, after the hold-out passed">
+          GATED {d.gate.prereg}{d.gate.underlying ? ` ${d.gate.underlying}` : ""}
+        </span>
+      )}
       {breakerBlocked && <span className="badge badge-neg">BLOCKED BY SLEEVE BREAKER</span>}
       <span className="u-flex-1" />
       <span className={`mono ${b.hbCls}`} style={{ fontSize: "var(--fs-micro)" }}>{b.hbLabel}</span>

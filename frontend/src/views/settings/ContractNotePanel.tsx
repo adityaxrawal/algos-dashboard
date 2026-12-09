@@ -113,13 +113,14 @@ export function ContractNotePanel() {
                 >
                   {[...new Set([c.key, ...CHARGE_KEYS])].map((k) => <option key={k} value={k}>{k}</option>)}
                 </select>
+                <label className="u-d-flex u-gap-4px u-ai-center u-flex-1"><span className="muted mono fs-micro">AMOUNT</span>
                 <input
                   className="input u-flex-1"
                   type="number"
                   placeholder="0"
                   value={c.value}
                   onChange={(e) => setCharges(charges.map((row, j) => (j === i ? { ...row, value: e.target.value } : row)))}
-                />
+                /></label>
                 <button className="btn btn-xs" onClick={() => setCharges(charges.filter((_, j) => j !== i))} title="Remove row">✕</button>
               </div>
             ))}

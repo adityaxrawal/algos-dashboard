@@ -499,6 +499,21 @@ def cmd_library(args, settings: Settings) -> None:
     from .services.library import library_catalog
 
     research, db = _Path(args.research_dir), Database(settings.data_dir / "algo.db")
+    if args.library_cmd == "holdout":
+        from .services import holdout_run
+
+        plan = holdout_run.preflight(research, args.strategy, args.underlying)
+        label = f"{plan.strategy_id}{' ' + plan.key if plan.key else ''} ({plan.prereg})"
+        print(f"{label}: one-time §6.3 hold-out run from {plan.holdout_start} with {plan.selected}")
+        if not args.confirm:
+            print("not run: add --confirm (the hold-out run can never be repeated)")
+            return
+        out = holdout_run.run_holdout(db, research, args.strategy, args.underlying, settings,
+                                      log=lambda msg, *_: print(msg, file=sys.stderr))
+        for c in out["checks"].values():
+            print(f"  {c['label']}: {c['value']} ({c['threshold']}) {'pass' if c['passed'] else 'FAIL'}")
+        print(f"{label}: {out['verdict']} over {out['window']}; report {out['report']}; gate run {out['run_id']}")
+        return
     if args.library_cmd == "import-reports":
         from .services.gate_import import import_gate_reports
 
@@ -1394,6 +1409,12 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--resume", type=int, default=None, metavar="BATCH_ID", help="continue a cancelled/interrupted batch")
     q.add_argument("--estimate", action="store_true", help="print the engine runs, time and data gaps per run; run nothing")
     q.add_argument("--workers", type=int, default=None, help="processes per gate; default half the CPU cores")
+    q.add_argument("--research-dir", default="docs/research")
+    q.set_defaults(func=cmd_library)
+    q = lib.add_parser("holdout", help="the one §6.3 hold-out run of a strategy that passed §6.2 (M31.2)")
+    q.add_argument("strategy")
+    q.add_argument("--underlying", default=None, help="for a spec over several underlyings (each has its own run)")
+    q.add_argument("--confirm", action="store_true", help="run it (without: show what would run)")
     q.add_argument("--research-dir", default="docs/research")
     q.set_defaults(func=cmd_library)
     q = lib.add_parser("import-reports", help="once: add gate_runs rows for §6.2 verdicts gated by the CLI before M30")

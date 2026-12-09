@@ -45,6 +45,8 @@ interface StrategySummary {
   version: string;
   summary: string;
   has_params_schema: boolean;
+  /** M31.3: bar timeframes the plugin supports ([] = any). */
+  timeframes?: string[];
 }
 
 export interface JsonSchemaProp {
@@ -159,6 +161,10 @@ export interface DeploymentV1 {
   source_run_id?: string | null;
   config_hash?: string | null;
   tested?: boolean;
+  /** M31.3: the bar timeframe the loop runs ("daily", "5m", …). */
+  timeframe?: string;
+  /** M31.3: set when created from a gated config (F13 → CREATE PAPER). */
+  gate?: { prereg: string; underlying: string } | null;
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
@@ -179,7 +185,7 @@ interface DeploymentCreateBody {
   allow_overnight?: boolean;
   session?: Record<string, string>;
   source_run_id?: string;
-  config_hash?: string;
+  timeframe?: string;
 }
 
 export interface ResearchBody {
@@ -642,13 +648,50 @@ interface OrderDetail extends OrderRow {
 }
 
 export interface PresetRow { preset_id: string; strategy_id: string; name: string; params: Record<string, unknown>; updated_at: string }
+export interface DriftFlag {
+  id: string;
+  level: "info" | "warn" | "bad";
+  text: string;
+}
+
+/** M31.4: the newest gated paper deployment of one line, as the promotion review judges it. */
+export interface PaperCheckRow {
+  deployment_id: string;
+  gate: { prereg: string; underlying: string } | null;
+  state: string;
+  trades: number;
+  measured_fills: number;
+  window: string | null;
+  baseline: { run_id: string; job_id: string; window: string; state: string; error: string | null } | null;
+  paper_slippage_bps: number | null;
+  model_slippage_bps: number | null;
+  slippage_ratio: number | null;
+  flags: DriftFlag[];
+  blocked: string[];
+}
+
+export interface PaperChecks {
+  applies: boolean;
+  deployments: PaperCheckRow[];
+  blocked: string[];
+  bad_flags: (DriftFlag & { deployment_id: string })[];
+  needs_explanation: boolean;
+  slippage_limit?: number;
+  min_trades?: number;
+  explanation_min?: number;
+}
+
 export interface PromotionStatus {
   strategy_id: string;
   sessions: number;
   required_sessions: number;
   min_session_minutes: number;
-  review: { decision: string; reviewer: string; notes: string; created_at: string; sessions_counted: number } | null;
+  review: {
+    decision: string; reviewer: string; notes: string; created_at: string; sessions_counted: number;
+    drift_explanation?: string | null;
+  } | null;
   passed: boolean;
+  paper_checks?: PaperChecks;
 }
 
 interface ReconciliationState {
@@ -879,6 +922,11 @@ export interface LibraryLine {
   gated: boolean;
   run: LibraryLineRun | null;
   coverage: LibraryCoverage;
+  /** M31.2: the §6.3 hold-out run of this line, and whether it may start. */
+  holdout?: LibraryLineRun | null;
+  holdout_ready?: { ok: boolean; why: string };
+  /** M31.3: whether the line may create its paper deployment (after a passed hold-out), and the open one. */
+  paper?: { ok: boolean; why: string; deployment_id: string | null };
 }
 
 export interface LibraryPrereg {
@@ -979,6 +1027,9 @@ export interface GateRunDetail extends GateRunSummary {
     warnings?: string[] | null;
     costs?: { trades: number; gross_pnl: number; costs: number; net_pnl: number } | null;
     imported_from?: string;
+    holdout?: boolean;
+    window?: string;
+    return_pct?: number;
   } | null;
   report_markdown: string | null;
   trades: Record<string, string | number | null>[] | null;
@@ -1243,7 +1294,10 @@ export const v1 = {
   deletePreset: (sid: string, pid: string) =>
     req<void>(`/api/v1/strategies/${encodeURIComponent(sid)}/presets/${pid}`, { method: "DELETE" }),
   promotion: (sid: string) => req<PromotionStatus>(`/api/v1/strategies/${encodeURIComponent(sid)}/promotion`),
-  promotionReview: (sid: string, body: { decision: "approve" | "reject"; reviewer: string; notes: string }) =>
+  promotionBaseline: (sid: string) =>
+    req<{ items: { deployment_id: string; queued: boolean; run_id?: string; why?: string }[] }>(
+      `/api/v1/strategies/${encodeURIComponent(sid)}/promotion/baseline`, { method: "POST" }),
+  promotionReview: (sid: string, body: { decision: "approve" | "reject"; reviewer: string; notes: string; drift_explanation?: string }) =>
     req<PromotionStatus>(`/api/v1/strategies/${encodeURIComponent(sid)}/promotion/review`, { method: "POST", body: JSON.stringify(body) }),
 
   // live reconciliation
@@ -1268,6 +1322,14 @@ export const v1 = {
       method: "POST", headers: { "Idempotency-Key": key }, body: "{}",
     }),
   libraryRun: (id: number) => req<GateRunDetail>(`/api/v1/library/runs/${id}`),
+  createGatedPaper: (strategy_id: string, underlying: string, key: string) =>
+    req<DeploymentV1>("/api/v1/library/paper", {
+      method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ strategy_id, underlying: underlying || null }),
+    }),
+  startHoldout: (strategy_id: string, underlying: string, key: string) =>
+    req<GateBatch & { job_id: string; run_id: number }>("/api/v1/library/holdout", {
+      method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ strategy_id, underlying: underlying || null }),
+    }),
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>

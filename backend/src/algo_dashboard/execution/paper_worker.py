@@ -88,6 +88,20 @@ def _instrument_from_row(row: dict[str, Any]) -> Instrument:
     )
 
 
+def loop_timing(deployment: dict[str, Any], symbols: list[str]) -> dict[str, Any]:
+    """M31.3: the loop's clock from the deployment's timeframe — `daily` decides once a day on daily bars, `Nm` builds
+    N-minute bars. Option contracts at a finer interval than the strategy (M27.1) keep the signal symbols at N."""
+    tf = str(deployment.get("timeframe") or "5m")
+    if tf == "daily":
+        return {"timeframe": "daily", "bar_interval_min": 5, "bar_intervals": None}
+    n = int(tf.removesuffix("m"))
+    fno = deployment.get("fno") or {}
+    step = int(fno.get("interval") or n) if fno.get("options") else n
+    if step != n:
+        return {"timeframe": "intraday", "bar_interval_min": step, "bar_intervals": dict.fromkeys(symbols, n)}
+    return {"timeframe": "intraday", "bar_interval_min": n, "bar_intervals": None}
+
+
 class PaperWorker:
     def __init__(
         self,
@@ -212,7 +226,7 @@ class PaperWorker:
         risk = RiskManager(limits=limits, clock=self._clock)
         risk.portfolio_check = build_portfolio_check(self.db, self.d)  # cross-deployment concentration cap (None = no cap)
         risk.surveillance_loader = self._surveillance_loader()  # M26.4: refuse new entries in ASM/GSM/ESM/SMS stocks
-        broker = self._make_broker(capital, instruments)
+        broker = self._make_broker(capital, instruments, feed)
         lev = self._intraday_margins(instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(
@@ -225,8 +239,9 @@ class PaperWorker:
                 mode=self._mode,
                 poll_seconds=self.poll_seconds,
                 sizing=self.d.get("sizing") or None,
-                bar_intervals=self.d.get("bar_intervals") or None,  # M27.1: e.g. {"NIFTY": 5} with 1-min contracts
+                **loop_timing(self.d, list(instruments)),  # M31.3: the deployment's timeframe (M27.1 mixed intervals)
                 intraday_margin=lev.rates if lev is not None else None,
+                store_root=str(self._data_dir()),  # M31.1: warm up from the local bar store, Dhan tops up the tail
                 **self._session_cfg(),
             ),
             cost_model=CostModel(),
@@ -288,8 +303,13 @@ class PaperWorker:
     def _thread_name(self) -> str:
         return f"paper-{self.d['deployment_id']}"
 
-    def _make_broker(self, capital: float, instruments: dict[str, Instrument]):
-        return PaperBroker(starting_capital=capital, cost_model=CostModel())
+    def _make_broker(self, capital: float, instruments: dict[str, Instrument], feed: Any = None):
+        """M31.4: with a Dhan quote feed, paper fills at the quote touch (measured slippage); otherwise the cost model."""
+        from .touch import DhanTouch
+
+        client = getattr(feed, "client", None)
+        touch = DhanTouch(client) if client is not None and callable(getattr(client, "quote", None)) else None
+        return PaperBroker(starting_capital=capital, cost_model=CostModel(), touch=touch)
 
     @property
     def auth_failed(self) -> bool:

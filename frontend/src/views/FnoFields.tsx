@@ -21,9 +21,11 @@ export function FnoFields({ value, onChange, live = false }: { value: FnoForm; o
             {lbl("UNDERLYINGS — Dhan security id of the underlying (e.g. NIFTY = 13, BANKNIFTY = 25); stocks are treated as physically settled")}
             {value.underlyings.map((u, i) => (
               <div key={i} className="u-d-flex u-gap-6px u-mt-4px">
-                <input className="input" data-testid={`fno-sym-${i}`} placeholder="NIFTY" value={u.symbol}
-                  onChange={(e) => setU(i, { symbol: e.target.value, kind: defaultKind(e.target.value) })} />
-                <input className="input" data-testid={`fno-sid-${i}`} placeholder="security id" value={u.security_id} onChange={(e) => setU(i, { security_id: e.target.value })} />
+                <label className="u-d-flex u-fd-column u-gap-3px"><span className="muted mono fs-micro">SYMBOL</span>
+                  <input className="input" data-testid={`fno-sym-${i}`} placeholder="NIFTY" value={u.symbol}
+                    onChange={(e) => setU(i, { symbol: e.target.value, kind: defaultKind(e.target.value) })} /></label>
+                <label className="u-d-flex u-fd-column u-gap-3px"><span className="muted mono fs-micro">SECURITY ID</span>
+                  <input className="input" data-testid={`fno-sid-${i}`} placeholder="e.g. 13" value={u.security_id} onChange={(e) => setU(i, { security_id: e.target.value })} /></label>
                 <select className="select" value={u.kind} onChange={(e) => setU(i, { kind: e.target.value as "index" | "stock" })}>
                   <option value="index">index (cash-settled)</option><option value="stock">stock (physical → closed before expiry)</option>
                 </select>

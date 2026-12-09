@@ -47,6 +47,8 @@ class FutTrend(Strategy):
 
     def __init__(self, **params: Any) -> None:
         self.p = FutTrendParams(**params)
+        # M31.1: paper/live warm-up in daily bars - an EMA is within e^-3 of its long-run value after 3x its length
+        self.warmup_bars = 3 * self.p.ema_n + self.p.atr_n
         self.cal = NSECalendar()
         self.state: dict[str, dict[str, Any]] = {}
 

@@ -7,6 +7,7 @@ LTP from the Dhan market feed).
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import pandas as pd
 
@@ -24,7 +25,10 @@ class PaperBroker(Broker):
         starting_capital: float = 1_000_000.0,
         cost_model: CostModel | None = None,
         margin_rates: dict[str, float] | None = None,
+        touch: Any = None,
     ) -> None:
+        # M31.4: `touch(instrument, side, qty) -> price | None` prices marketable orders at the quote depth
+        self.touch = touch
         self.cash = starting_capital
         self.costs = cost_model or CostModel()
         self.margin_rates = margin_rates or {}
@@ -48,7 +52,9 @@ class PaperBroker(Broker):
         self._seq += 1
         order_id = f"paper-{self._seq}"
         tick_size = instrument.tick_size if instrument is not None else 0.05
-        price = self._fill_price(intent, ref_price, tick_size=tick_size)
+        price, touched = self._touch_price(intent, instrument, ref_price)
+        if not touched:
+            price = self._fill_price(intent, ref_price, tick_size=tick_size)
         if price is None:
             self._orders.append({"order_id": order_id, "status": "rejected", "reason": "no ref price", "intent": intent})
             return OrderResult(False, order_id, "no reference price")
@@ -105,6 +111,7 @@ class PaperBroker(Broker):
             timestamp=fill_ts,
             costs=costs,
             tag=intent.tag,
+            touch=touched,
         )
         self._fills.append(fill)
         self._orders.append({"order_id": order_id, "status": "filled", "intent": intent, "fill": fill})
@@ -134,6 +141,23 @@ class PaperBroker(Broker):
                 avg = self._avg.get(sym, prices[sym])
                 value += abs(qty) * avg * rate + (prices[sym] - avg) * qty
         return value
+
+    def _touch_price(self, intent: OrderIntent, instrument: Instrument, ref_price: float) -> tuple[float | None, bool]:
+        """(price, True) when the quote depth prices this order; (None, False) = use the cost model. A LIMIT fills only
+        when the touch crosses it, a STOP only once triggered on the reference price."""
+        if self.touch is None or instrument is None or ref_price <= 0:
+            return None, False
+        if intent.order_type == OrderType.STOP_MARKET and intent.stop_price:
+            hit = (intent.side == Side.BUY and ref_price >= intent.stop_price) or (intent.side == Side.SELL and ref_price <= intent.stop_price)
+            if not hit:
+                return None, False
+        px = self.touch(instrument, intent.side.value, intent.quantity)
+        if px is None:
+            return None, False
+        if intent.order_type == OrderType.LIMIT and intent.limit_price:
+            ok = px <= intent.limit_price if intent.side == Side.BUY else px >= intent.limit_price
+            return (px, True) if ok else (None, True)
+        return px, True
 
     def _fill_price(self, intent: OrderIntent, ref_price: float, tick_size: float = 0.05) -> float | None:
         if ref_price <= 0:

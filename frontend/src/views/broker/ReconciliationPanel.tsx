@@ -49,8 +49,10 @@ function ReconAckForm({
   const disabled = !actor.trim() || note.trim().length < 10 || busy;
   return (
     <div className="u-d-flex u-gap-6px u-fw-wrap">
-      <input className="input u-w-140px" placeholder="your name" value={actor} onChange={(e) => setActor(e.target.value)} />
-      <input className="input u-flex-1 u-minw-220px" placeholder="why this difference is accepted (≥ 10 chars)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <label className="u-d-flex u-fd-column u-gap-3px u-w-140px"><span className="muted mono fs-micro">ACKNOWLEDGED BY</span>
+        <input className="input" placeholder="your name" value={actor} onChange={(e) => setActor(e.target.value)} /></label>
+      <label className="u-d-flex u-fd-column u-gap-3px u-flex-1 u-minw-220px"><span className="muted mono fs-micro">REASON</span>
+        <input className="input" placeholder="why this difference is accepted (≥ 10 chars)" value={note} onChange={(e) => setNote(e.target.value)} /></label>
       <button className="btn btn-xs btn-neg" disabled={disabled} onClick={onAck}>ACKNOWLEDGE DIFFERENCE</button>
     </div>
   );

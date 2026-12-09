@@ -271,3 +271,28 @@ def test_cli_strategy_test_without_a_spec_still_needs_the_flags(tmp_path, monkey
     (research / "prereg" / "old.md").write_text("# prose only\n")
     with pytest.raises(SystemExit, match="no ```gate-spec block.*--universe"):
         cli.main(["strategy-test", "--prereg", "old", "--research-dir", str(research)])
+
+
+# ---- intraday timelines: one return per IST session (found 2026-12-09) ---------------------------------------------
+
+def test_session_returns_make_a_5_minute_and_a_daily_path_of_the_same_pnl_score_alike():
+    """A 5-min equity curve gave one 'daily' return per bar, minus the daily risk-free rate on every bar: Sharpe,
+    Deflated Sharpe and PBO of every intraday gate were wrong. Returns are now one per IST session."""
+    from algo_dashboard.research.strategy_gate import _sharpe, session_returns
+
+    days = pd.bdate_range("2025-01-01", periods=120)
+    rng = np.random.default_rng(3)
+    daily_pnl = rng.normal(0.001, 0.01, len(days))
+    close = 1_000_000 * np.cumprod(1 + daily_pnl)
+    daily = pd.Series(close, index=(days + pd.Timedelta(hours=15, minutes=25)).tz_localize("Asia/Kolkata"))
+    bars = []
+    for d, c_prev, c in zip(days, np.r_[1_000_000, close[:-1]], close, strict=True):
+        for i in range(75):  # 75 five-minute bars a session, ending on the day's close
+            ts = (d + pd.Timedelta(hours=9, minutes=15 + 5 * i)).tz_localize("Asia/Kolkata")
+            bars.append((ts, c_prev + (c - c_prev) * (i + 1) / 75))
+    intraday = pd.Series([v for _, v in bars], index=pd.DatetimeIndex([t for t, _ in bars]))
+    r_day, r_bar = session_returns(daily, 1_000_000), session_returns(intraday, 1_000_000)
+    assert len(r_bar) == len(days) and np.allclose(r_bar.to_numpy(), r_day.to_numpy())
+    assert _sharpe(r_bar) == pytest.approx(_sharpe(r_day))
+    assert r_bar.index[0] == intraday.index[74]  # stamped at the session's last bar
+    assert r_day.iloc[0] == pytest.approx(daily_pnl[0])  # the first session against the capital

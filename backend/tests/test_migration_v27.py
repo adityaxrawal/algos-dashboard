@@ -37,7 +37,7 @@ def test_upgrade_from_v26_adds_the_gate_tables_and_keeps_data():
     conn = _db_at(26)
     conn.execute("INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES ('t', 'a', 'x', '{}', 'now')")
     conn.commit()
-    assert m.apply_migrations(conn) == [27]
+    assert m.apply_migrations(conn)[0] == 27  # later migrations follow
     assert _cols(conn, "gate_batches") == BATCH and _cols(conn, "gate_runs") == RUN
     assert conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0] == 1
     conn.execute("INSERT INTO gate_batches (created_at, requested_by, strategy_ids, settings_json, settings_hash, status) "
@@ -55,7 +55,7 @@ def test_upgrade_from_v26_adds_the_gate_tables_and_keeps_data():
 
 def test_fresh_database_reaches_v27():
     conn = _db_at(0)
-    assert m.apply_migrations(conn)[-1] == 27
+    assert 27 in m.apply_migrations(conn)
     assert _cols(conn, "gate_runs") == RUN
 
 
