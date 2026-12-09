@@ -1,3 +1,5 @@
+import type { EdgeState } from "../api/v1";
+
 /** M23.3 (QS-MON-05): every manual pause / stop / resume / size change carries a written reason (journal + audit). */
 
 export const REASON_MIN = 5;
@@ -15,4 +17,18 @@ export const SIZE_FACTORS = [1, 0.75, 0.5, 0.25] as const;
 
 export function fmtSizeFactor(f: number | undefined | null): string {
   return `×${Number(f ?? 1).toString()}`;
+}
+
+/** M23.1 edge-decay badge: label, colour class and hover text, or null when there is nothing to show. */
+export function edgeBadge(e: EdgeState | null | undefined): { text: string; cls: string; title: string } | null {
+  if (!e) return null;
+  const pct = (x?: number) => (x === undefined ? "?" : `${(x * 100).toFixed(2)}%`);
+  const band = `cum ${pct(e.cum_return)} vs band ${pct(e.p5)}…${pct(e.p95)} after ${e.sessions} sessions`;
+  switch (e.status) {
+    case "no_band": return { text: "NO BAND", cls: "badge-muted", title: e.why ?? "no gate OOS returns for this config" };
+    case "warming": return { text: `EDGE ${e.sessions}/10`, cls: "badge-muted", title: e.why ?? "judged from session 10" };
+    case "below": return { text: "EDGE BELOW", cls: "badge-neg", title: band };
+    case "above": return { text: "EDGE ABOVE", cls: "badge-pos", title: band };
+    default: return { text: "EDGE IN BAND", cls: "badge-muted", title: band };
+  }
 }

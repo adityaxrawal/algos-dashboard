@@ -140,3 +140,27 @@ describe("attentionItems — drawdown breakers (M21/MIS-4)", () => {
     expect(items[0].text).toContain("16.20%");
   });
 });
+
+describe("edge-decay attention (M23.1)", () => {
+  const edge = { status: "below", sessions: 12, cum_return: -0.08, p5: -0.03, p95: 0.05, halved_on: "2026-12-01" };
+  it("flags a halved deployment that is still trading, by mode severity", () => {
+    const rows = buildDeploymentRows([dep({ edge })], {}, {}, NOW);
+    const [item] = attentionItems({ rows, killEngaged: false, reconciliation: null, hasCredentials: true, nowMs: NOW });
+    expect(item.kind).toBe("edge");
+    expect(item.severity).toBe("warn");
+    expect(item.text).toContain("size halved");
+    expect(item.text).toContain("-8.00%");
+  });
+  it("flags a recent edge stop as critical and forgets an old one", () => {
+    const stopped = dep({ state: "stopped", stopped_at: "2026-12-02T04:00:00Z", edge: { ...edge, stopped_on: "2026-12-02" } });
+    const rows = buildDeploymentRows([stopped], {}, {}, NOW);
+    const items = attentionItems({ rows, killEngaged: false, reconciliation: null, hasCredentials: true, nowMs: NOW });
+    expect(items[0]).toMatchObject({ kind: "edge", severity: "crit" });
+    const later = attentionItems({ rows, killEngaged: false, reconciliation: null, hasCredentials: true, nowMs: NOW + 3 * 86400_000 });
+    expect(later).toEqual([]);
+  });
+  it("says nothing while the deployment is inside its band", () => {
+    const rows = buildDeploymentRows([dep({ edge: { status: "inside", sessions: 12 } })], {}, {}, NOW);
+    expect(attentionItems({ rows, killEngaged: false, reconciliation: null, hasCredentials: true, nowMs: NOW })).toEqual([]);
+  });
+});

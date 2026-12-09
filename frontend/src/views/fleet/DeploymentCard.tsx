@@ -6,7 +6,7 @@ import { v1, type DeploymentState, type DeploymentV1 } from "../../api/v1";
 import { depKeys } from "../../hooks/depKeys";
 import { useTerminalStore } from "../../store/terminalStore";
 import { fmtAge } from "../../utils/timeFormat";
-import { fmtSizeFactor } from "../../utils/intervention";
+import { edgeBadge, fmtSizeFactor } from "../../utils/intervention";
 import { LiveStartDialog } from "./LiveStartDialog";
 import { ReasonDialog, type Intervention } from "./ReasonDialog";
 import { StopDialog } from "./StopDialog";
@@ -64,6 +64,7 @@ function CardHeader({ d, live, breakerBlocked }: { d: DeploymentV1; live: boolea
           GATED {d.gate.prereg}{d.gate.underlying ? ` ${d.gate.underlying}` : ""}
         </span>
       )}
+      <EdgeBadge d={d} />
       {(d.size_factor ?? 1) < 1 && (
         <span className="badge badge-amber" title="new entries are scaled by this factor (edge-decay halving or a manual size change)">
           SIZE {fmtSizeFactor(d.size_factor)}
@@ -74,6 +75,11 @@ function CardHeader({ d, live, breakerBlocked }: { d: DeploymentV1; live: boolea
       <span className={`mono ${b.hbCls}`} style={{ fontSize: "var(--fs-micro)" }}>{b.hbLabel}</span>
     </div>
   );
+}
+
+function EdgeBadge({ d }: { d: DeploymentV1 }) {
+  const b = edgeBadge(d.edge);
+  return b ? <span className={`badge ${b.cls}`} title={`edge-decay monitor: ${b.title}`}>{b.text}</span> : null;
 }
 
 function startLabelFor(live: boolean, state: DeploymentState): string {

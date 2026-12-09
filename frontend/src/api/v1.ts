@@ -66,6 +66,20 @@ interface StrategySchemaResp {
   version: string;
 }
 
+/** M23.1: cumulative return since start vs the gate OOS band's 5th–95th percentile at the same session count. */
+export interface EdgeState {
+  status: "no_band" | "warming" | "inside" | "above" | "below";
+  sessions: number;
+  cum_return?: number;
+  p5?: number;
+  p95?: number;
+  why?: string;
+  breaches?: number;
+  halved_on?: string;
+  stopped_on?: string;
+  judged_session?: string | null;
+}
+
 export interface BacktestRunRow {
   run_id: string;
   strategy: string;
@@ -167,6 +181,8 @@ export interface DeploymentV1 {
   gate?: { prereg: string; underlying: string } | null;
   /** M23: factor (0, 1] new entries are scaled by (edge-decay halving, or the owner with a reason). */
   size_factor?: number;
+  /** M23.1: the edge-decay monitor's last judgement (null until the first completed session is checked). */
+  edge?: EdgeState | null;
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;

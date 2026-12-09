@@ -122,6 +122,8 @@ class DeploymentService:
         self.live_reconcile_every_s = 15.0
         self.breaker_every_s = 15.0
         self._last_breaker_check = -1e9
+        self.edge_every_s = 60.0  # M23.1: edge-decay check; each session is judged once, from 15:20 IST
+        self._last_edge_check = -1e9
 
     # ---- helpers ----------------------------------------------------------
 
@@ -150,6 +152,7 @@ class DeploymentService:
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
             "timeframe": cfg.get("timeframe") or default_timeframe(row["strategy_id"]),
             "size_factor": float(cfg.get("size_factor", 1.0)),  # M23: scales new entries (edge monitor / owner)
+            "edge": cfg.get("edge"),  # M23.1: last edge-decay judgement (status, sessions, band, halved_on / stopped_on)
             "gate": cfg.get("gate"),  # M31.3: {prereg, underlying} of a deployment created from a gated config
             "capital": row["capital"],
             "sleeve": sleeve_for_config(cfg),  # M21: which drawdown breaker (besides `account`) governs it
@@ -554,6 +557,10 @@ class DeploymentService:
             cfg = json.loads(row["config_json"] or "{}")
             old = float(cfg.get("size_factor", 1.0))
             cfg["size_factor"] = f
+            edge = cfg.get("edge") or {}
+            if f >= 1.0 and edge.get("halved_on"):  # M23.1: restored to full size: a later breach halves again
+                edge["restored_from"] = edge.pop("halved_on")
+                cfg["edge"] = edge
             conn.execute("UPDATE deployments SET config_json = ?, updated_at = ? WHERE deployment_id = ?",
                          (json.dumps(cfg), _now(), deployment_id))
             self._audit(conn, "deployment.size_factor", deployment_id, {"from": old, "to": f, "reason": why}, actor)
@@ -630,6 +637,7 @@ class DeploymentService:
                         last_snap = time.monotonic()
                         self._persist_snapshot(deployment_id, worker)
                     self._maybe_enforce_breakers()
+                    self._maybe_check_edge()
                     continue
                 # worker thread is gone
                 clean = bool(getattr(worker, "exited_normally", False))
@@ -667,6 +675,21 @@ class DeploymentService:
             self.enforce_breakers()
         except Exception:
             logger.exception("drawdown breaker check failed")
+
+    def _maybe_check_edge(self) -> None:
+        """M23.1: run the edge-decay monitor at most every `edge_every_s`, once for the whole service."""
+        with self._lock:
+            if time.monotonic() - self._last_edge_check < self.edge_every_s:
+                return
+            self._last_edge_check = time.monotonic()
+        try:
+            from ..config import Settings
+            from . import edge_monitor
+
+            ddir = getattr(self._factory, "data_dir", None) or Settings().data_dir
+            edge_monitor.enforce(self, ddir, self._clock.now_utc())
+        except Exception:
+            logger.exception("edge-decay check failed")
 
     def enforce_breakers(self) -> list[str]:
         """M21 / QS-RISK-03 — a tripped account or sleeve breaker pauses new entries: every running live deployment in its
