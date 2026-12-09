@@ -63,6 +63,14 @@ export function selectable(r: LibraryRow): { ok: boolean; why: string } {
   return { ok: true, why: "" };
 }
 
+/** M30.4/M31.2: the HOLD-OUT cell — open the run once taken; the RUN button only for a line that passed §6.2 and never ran it. */
+export function holdoutAction(l: LibraryLine): { kind: "open" | "run" | "none"; text: string; why: string } {
+  const h = l.holdout;
+  if (h) return { kind: "open", text: h.status === "done" ? h.verdict ?? "—" : h.status.toUpperCase(), why: h.error ?? "" };
+  if (l.holdout_ready?.ok) return { kind: "run", text: "RUN HOLD-OUT", why: "" };
+  return { kind: "none", text: "—", why: l.holdout_ready?.why ?? "" };
+}
+
 export function verdictText(l: LibraryLine): string {
   if (!l.run) return "NOT RUN";
   if (l.run.status !== "done") return l.run.status.toUpperCase();

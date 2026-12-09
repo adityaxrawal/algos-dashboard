@@ -77,12 +77,13 @@ class ResearchGuard:
             return None
         status = gate_status(self.ledger, b.prereg)
         lock = f"The hold-out window (from {b.holdout_start}) of {b.prereg} is locked"
-        if status == "passed":
+        if status == "spent":  # M31 (owner 2026-12-09): readable once the hold-out run was taken; each read is logged
             return None
         if status == "failed":
             return f"{lock} for good: the prereg failed §6.2 and is closed (a new attempt needs a new prereg with a later hold-out)."
-        if status == "spent":
-            return f"{lock}: it already had its one final hold-out run (see the research ledger)."
+        if status == "passed":
+            return (f"{lock} until its one §6.3 hold-out run is taken (F13 LIBRARY → RUN HOLD-OUT, or "
+                    f"`algod library holdout {plan.strategy_id}`). End the run before {b.holdout_start}.")
         return f"{lock} until the prereg passes §6.2 (algod strategy-test). End the run before {b.holdout_start}."
 
     def check(self, plan: TrialPlan) -> dict[str, Any]:

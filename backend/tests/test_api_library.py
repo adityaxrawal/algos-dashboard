@@ -195,3 +195,31 @@ def test_estimate_lists_each_planned_run(lab):
     assert [(i["strategy_id"], i["underlying"]) for i in items] == [("idx-orb", "NIFTY"), ("idx-orb", "BANKNIFTY"),
                                                                      ("stk-vwap-rev", "")]
     assert all(i["engine_runs"] > i["grid_points"] and i["est_seconds"] is None for i in items)
+
+
+def test_hold_out_run_is_refused_before_a_gate_pass_and_queued_after(lab, monkeypatch, tmp_path):
+    """LIB-09 (M31.2): one hold-out run per prereg and underlying, only after its §6.2 pass."""
+    r = lab.post("/api/v1/library/holdout", json={"strategy_id": "idx-orb", "underlying": "NIFTY"}, headers={"Idempotency-Key": "h0"})
+    assert r.status_code == 409 and "§6.2" in r.json()["error"]["message"]
+    research = tmp_path / "research"
+    ResearchLedger(research / "ledger.md").record("idx-orb", {"strategy": "idx-orb", "underlying": "NIFTY", "params": {"z": 2}},
+                                                  f"{GATE_MARK}: fake", "w", "r", "pass")
+    seen = {}
+
+    def fake(db, research_dir, sid, underlying, settings=None, *, run_id=None, log=None, today=None):
+        from algo_dashboard.services import gate_batch as gb
+
+        seen.update(sid=sid, underlying=underlying)
+        gb._update(db, run_id, status="done", verdict="PASS", finished_at="2026-12-09T00:00:00Z")
+        holdout_run._close_batch(db, run_id)
+        return {"verdict": "PASS"}
+
+    from algo_dashboard.services import holdout_run
+
+    monkeypatch.setattr(holdout_run, "run_holdout", fake)
+    r = lab.post("/api/v1/library/holdout", json={"strategy_id": "idx-orb", "underlying": "NIFTY"}, headers={"Idempotency-Key": "h1"})
+    assert r.status_code == 202, r.text
+    b = _wait(lab, r.json()["batch_id"])
+    assert b["requested_by"] == "holdout" and b["runs"][0]["verdict"] == "PASS" and seen == {"sid": "idx-orb", "underlying": "NIFTY"}
+    r = lab.post("/api/v1/library/holdout", json={"strategy_id": "idx-orb"}, headers={"Idempotency-Key": "h2"})
+    assert r.status_code == 409 and "choose the underlying" in r.json()["error"]["message"]

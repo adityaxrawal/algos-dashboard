@@ -879,6 +879,9 @@ export interface LibraryLine {
   gated: boolean;
   run: LibraryLineRun | null;
   coverage: LibraryCoverage;
+  /** M31.2: the §6.3 hold-out run of this line, and whether it may start. */
+  holdout?: LibraryLineRun | null;
+  holdout_ready?: { ok: boolean; why: string };
 }
 
 export interface LibraryPrereg {
@@ -979,6 +982,9 @@ export interface GateRunDetail extends GateRunSummary {
     warnings?: string[] | null;
     costs?: { trades: number; gross_pnl: number; costs: number; net_pnl: number } | null;
     imported_from?: string;
+    holdout?: boolean;
+    window?: string;
+    return_pct?: number;
   } | null;
   report_markdown: string | null;
   trades: Record<string, string | number | null>[] | null;
@@ -1268,6 +1274,10 @@ export const v1 = {
       method: "POST", headers: { "Idempotency-Key": key }, body: "{}",
     }),
   libraryRun: (id: number) => req<GateRunDetail>(`/api/v1/library/runs/${id}`),
+  startHoldout: (strategy_id: string, underlying: string, key: string) =>
+    req<GateBatch & { job_id: string; run_id: number }>("/api/v1/library/holdout", {
+      method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ strategy_id, underlying: underlying || null }),
+    }),
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>

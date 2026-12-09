@@ -193,3 +193,20 @@ def test_a_prereg_without_a_gate_spec_still_shows_its_recorded_runs(repo):
     [line] = row["lines"]
     assert line["run"]["verdict"] == "FAIL" and line["run"]["source"] == "import"
     assert line["coverage"] == {"kind": "unknown", "pct": None, "note": "the prereg has no loadable gate-spec"}
+
+
+def test_a_line_keeps_its_gate_run_and_shows_the_hold_out_run_and_whether_it_may_start(repo):
+    """M31.2: hold-out runs are gate_runs rows in a 'holdout' batch; they never replace the line's §6.2 run."""
+    root, db = repo
+    ledger = ResearchLedger(root / "docs" / "research" / "ledger.md")
+    ledger.record("lib-dummy", {"strategy": "dummy-breakout", "params": {"window": 20}}, "§6.2 gate: 5-fold", "w", "r", "pass")
+    _gate_run(db, "dummy-breakout", "", "PASS", {})
+    line = _row(library_catalog(db, repo_root=root, data_dir=root / "data"), "dummy-breakout")["lines"][0]
+    assert line["run"]["verdict"] == "PASS" and line["holdout"] is None
+    assert line["holdout_ready"] == {"ok": True, "why": ""}
+    _gate_run(db, "dummy-breakout", "", "FAIL", {"holdout_sharpe": {"value": -0.2, "passed": False}}, requested_by="holdout")
+    ledger.record("lib-dummy", {"strategy": "dummy-breakout", "params": {"window": 20}}, "§6.3 hold-out run", "w", "r",
+                  "fail", final=True)
+    line = _row(library_catalog(db, repo_root=root, data_dir=root / "data"), "dummy-breakout")["lines"][0]
+    assert line["run"]["verdict"] == "PASS" and line["holdout"]["verdict"] == "FAIL"
+    assert line["holdout_ready"]["ok"] is False and "already had its hold-out run" in line["holdout_ready"]["why"]

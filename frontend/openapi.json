@@ -383,6 +383,34 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HoldoutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "strategy_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "underlying": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying"
+          }
+        },
+        "required": [
+          "strategy_id"
+        ],
+        "title": "HoldoutBody",
+        "type": "object"
+      },
       "IngestRequest": {
         "properties": {
           "from": {
@@ -5547,6 +5575,65 @@
           }
         },
         "summary": "Get Estimate"
+      }
+    },
+    "/api/v1/library/holdout": {
+      "post": {
+        "description": "LIB-09 (M31.2) — queue the one §6.3 hold-out run of a strategy (and underlying) that passed §6.2; refused (409)\nbefore a pass, after its run, or while data is missing.",
+        "operationId": "post_holdout_api_v1_library_holdout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldoutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Holdout Api V1 Library Holdout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Holdout"
       }
     },
     "/api/v1/library/runs/{run_id}": {

@@ -79,11 +79,13 @@ def _instrument(spec: Any) -> str:
     return "index " + " + ".join(parts)
 
 
-def _latest_runs(db, sid: str) -> dict[str, dict[str, Any]]:
-    """underlying key -> the newest gate_runs row of the strategy (any status), with its batch's source."""
+def _latest_runs(db, sid: str, holdout: bool = False) -> dict[str, dict[str, Any]]:
+    """underlying key -> the newest gate_runs row of the strategy (any status), with its batch's source: §6.2 gate runs,
+    or with `holdout` the §6.3 hold-out runs (batches requested by 'holdout' / 'holdout-cli', M31.2)."""
     with db.connection() as conn:
         rows = conn.execute(
             "SELECT r.*, b.requested_by FROM gate_runs r JOIN gate_batches b ON b.id = r.batch_id WHERE r.strategy_id = ? "
+            f"AND b.requested_by {'' if holdout else 'NOT '}LIKE 'holdout%' "
             "ORDER BY COALESCE(r.finished_at, r.started_at, b.created_at), r.id", (sid,)).fetchall()
     out: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -143,18 +145,32 @@ def data_coverage(spec: Any, data_dir: Path) -> dict[str, Any]:
     return {"kind": "symbols", "have": have, "total": len(members), "note": ""}
 
 
+def holdout_ready(states: dict[str, dict[str, Any]], key: str) -> dict[str, Any]:
+    """Whether the line's one §6.3 hold-out run may start (M31.2): after a §6.2 pass, never twice."""
+    st = states.get(key) or {"gate": None, "final": None}
+    if st["final"]:
+        return {"ok": False, "why": f"already had its hold-out run ({st['final']}); it is never repeated"}
+    if st["gate"] == "fail":
+        return {"ok": False, "why": "failed §6.2: closed"}
+    if st["gate"] != "pass":
+        return {"ok": False, "why": "no §6.2 pass yet"}
+    return {"ok": True, "why": ""}
+
+
 def _lines(db, sid: str, spec: Any, data_dir: Path, ledger: ResearchLedger, prereg: str) -> list[dict[str, Any]]:
+    from ..research.binding import underlying_states
     from .gate_batch import already_gated
 
     uls = spec.underlyings() if spec.sleeve == "fno" else []
     keys = uls if len(uls) > 1 else [""]
-    runs = _latest_runs(db, sid)
+    runs, holdouts, states = _latest_runs(db, sid), _latest_runs(db, sid, holdout=True), underlying_states(ledger, prereg)
     out = []
     for k in keys:
         one = spec.for_underlying(k or None)
         label = k or (uls[0] if uls else str(spec.universe))
         out.append({"key": k, "label": label, "run": runs.get(k), "coverage": data_coverage(one, data_dir),
-                    "gated": already_gated(ledger, prereg, k)})
+                    "gated": already_gated(ledger, prereg, k), "holdout": holdouts.get(k),
+                    "holdout_ready": holdout_ready(states, k)})
     return out
 
 
@@ -190,8 +206,11 @@ def library_catalog(db, repo_root: Path | None = None, research_dir: Path | None
             else:  # no gate-spec (a pre-M27 prereg): still show what was gated, e.g. an imported verdict
                 from .gate_batch import already_gated
 
+                holds = _latest_runs(db, sid, holdout=True)
                 row["lines"] = [{"key": k, "label": k or b.prereg, "run": run, "gated": already_gated(ledger, b.prereg, k),
-                                 "coverage": {"kind": "unknown", "pct": None, "note": "the prereg has no loadable gate-spec"}}
+                                 "coverage": {"kind": "unknown", "pct": None, "note": "the prereg has no loadable gate-spec"},
+                                 "holdout": holds.get(k),
+                                 "holdout_ready": {"ok": False, "why": "the prereg has no loadable gate-spec"}}
                                 for k, run in _latest_runs(db, sid).items()]
             row["trials"] = ledger.trials(b.prereg)
             row["gate"] = {"status": gate_status(ledger, b.prereg), "latest": _latest_gate(ledger, b.prereg)}

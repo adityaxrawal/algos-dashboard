@@ -5,6 +5,7 @@ import {
   checkCell,
   coverageText,
   gridSlices,
+  holdoutAction,
   selectable,
   sortRows,
   stateBadge,
@@ -150,5 +151,25 @@ describe("grid heatmap", () => {
     const slices = gridSlices(three, null);
     expect(slices.map((s) => s.title)).toEqual(["c = 1", "c = 2"]);
     expect(slices[1].cells).toEqual([[8, 9], [9, 10]]);
+  });
+});
+
+describe("hold-out action (M30.4 / M31.2)", () => {
+  const run = {
+    run_id: 7, batch_id: 3, status: "done" as const, verdict: "PASS", checks: null, selected: null, trials: null,
+    finished_at: null, error: null, source: "holdout", imported: false,
+  };
+  it("offers the one run only when the line passed §6.2 and has not run it", () => {
+    expect(holdoutAction(line({ holdout: null, holdout_ready: { ok: true, why: "" } })).kind).toBe("run");
+    const no = holdoutAction(line({ holdout: null, holdout_ready: { ok: false, why: "no §6.2 pass yet" } }));
+    expect(no.kind).toBe("none");
+    expect(no.why).toBe("no §6.2 pass yet");
+    expect(holdoutAction(line()).kind).toBe("none"); // an older server without the field: never offered
+  });
+  it("a taken run is opened, never offered again", () => {
+    const a = holdoutAction(line({ holdout: run, holdout_ready: { ok: false, why: "already had its hold-out run (pass)" } }));
+    expect(a.kind).toBe("open");
+    expect(a.text).toBe("PASS");
+    expect(holdoutAction(line({ holdout: { ...run, status: "running", verdict: null }, holdout_ready: { ok: true, why: "" } })).text).toBe("RUNNING");
   });
 });

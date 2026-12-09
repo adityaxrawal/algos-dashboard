@@ -208,17 +208,21 @@ function DetailBody({ run }: { run: GateRunDetail }) {
           <ul className="mono amber fs-chrome" data-testid="gate-warnings">{m.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
         </Section>
       )}
-      <Section title="§6.2 CHECKS"><ChecksTable checks={run.checks} /></Section>
-      <Section title="WALK-FORWARD FOLDS">
-        {m.folds && m.folds.length > 0 ? <FoldsTable folds={m.folds} /> : <Empty>No fold rows recorded.</Empty>}
-      </Section>
-      <Section title="GRID">
-        {m.grid && m.grid.length > 0 ? <GridHeatmap grid={m.grid} selected={m.selected} /> : <Empty>No grid rows recorded.</Empty>}
-      </Section>
-      <Section title="OOS EQUITY (STITCHED WALK-FORWARD)">
+      <Section title={m.holdout ? "§6.3 HOLD-OUT CHECKS" : "§6.2 CHECKS"}><ChecksTable checks={run.checks} /></Section>
+      {!m.holdout && (
+        <>
+          <Section title="WALK-FORWARD FOLDS">
+            {m.folds && m.folds.length > 0 ? <FoldsTable folds={m.folds} /> : <Empty>No fold rows recorded.</Empty>}
+          </Section>
+          <Section title="GRID">
+            {m.grid && m.grid.length > 0 ? <GridHeatmap grid={m.grid} selected={m.selected} /> : <Empty>No grid rows recorded.</Empty>}
+          </Section>
+        </>
+      )}
+      <Section title={m.holdout ? `HOLD-OUT EQUITY (${m.window ?? ""})` : "OOS EQUITY (STITCHED WALK-FORWARD)"}>
         {equity.length >= 2 ? <EquityChart points={equity} /> : <Empty>{imported ? "Not in an imported report." : "No OOS equity recorded."}</Empty>}
       </Section>
-      <Section title="COSTS — GROSS VS NET (SELECTED PARAMETERS, FULL WINDOW)">
+      <Section title={m.holdout ? "COSTS — GROSS VS NET (HOLD-OUT WINDOW)" : "COSTS — GROSS VS NET (SELECTED PARAMETERS, FULL WINDOW)"}>
         {m.costs ? <CostsLine costs={m.costs} /> : <Empty>{imported ? "Not in an imported report." : "No cost totals recorded."}</Empty>}
       </Section>
       <Section title="TRADES (SELECTED PARAMETERS)">
@@ -243,7 +247,7 @@ export function LibraryDetail({ runId, onClose }: { runId: number; onClose: () =
   const q = useQuery({ queryKey: libraryKeys.run(runId), queryFn: () => v1.libraryRun(runId) });
   return (
     <Panel
-      title={`GATE RUN ${runId}`}
+      title={q.data?.metrics?.holdout ? `HOLD-OUT RUN ${runId}` : `GATE RUN ${runId}`}
       aria-label={`Gate run ${runId}`}
       right={
         <span className="row-wrap">

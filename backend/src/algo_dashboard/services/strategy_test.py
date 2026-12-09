@@ -81,12 +81,13 @@ class StrategyRunner:
         return RunOutcome(returns=returns, equity=equity, trades=trades)
 
 
-    def full_result(self, params: dict[str, Any]):
-        """The engine's full result (trades with gross/costs/net) for one parameter set over the whole window."""
+    def full_result(self, params: dict[str, Any], trade_start=None):
+        """The engine's full result (trades with gross/costs/net) for one parameter set over the whole window; with
+        `trade_start` the bars before it only warm the strategy up (the §6.3 hold-out run)."""
         cfg = {**self.config, "params": {**(self.config.get("params") or {}), **params}}
         engine = bt.build_engine(cfg, self.instruments, self.cost_model, universe=bt.build_universe(cfg, self.data, self.settings.data_dir))
         bench = {} if self.benchmark is None else {"benchmark": self.benchmark, "benchmark_symbol": cfg["benchmark"]}
-        return engine.run(bt._build_strategy(cfg), self.data, **bench)
+        return engine.run(bt._build_strategy(cfg), self.data, trade_start=trade_start, **bench)
 
 
 _RUNNER: StrategyRunner | None = None

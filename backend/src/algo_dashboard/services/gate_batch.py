@@ -84,7 +84,7 @@ def recover_interrupted(db) -> int:
     now = _now()
     with db.transaction() as conn:
         ids = [r[0] for r in conn.execute(
-            "SELECT id FROM gate_batches WHERE status IN ('queued', 'running') AND requested_by = 'api'")]
+            "SELECT id FROM gate_batches WHERE status IN ('queued', 'running') AND requested_by IN ('api', 'holdout')")]
         for bid in ids:
             conn.execute("UPDATE gate_runs SET status = 'cancelled', finished_at = ? WHERE batch_id = ? AND status = 'running'",
                          (now, bid))

@@ -242,6 +242,12 @@ the §6.2 check values (hover for the threshold). The header shows the trials ac
   its ledger rows and the report. **OPEN IN F4** loads the selected parameters into the Backtest lab as a normal run —
   it counts as a trial of the prereg. Runs gated from the CLI (`algod strategy-test --prereg`) appear like batch runs;
   verdicts from before M30 are added once with `algod library import-reports` (no equity, trades or warnings).
+- **Hold-out run (§6.3, M31.2):** the HOLD-OUT column offers **RUN HOLD-OUT** only on a line that passed §6.2 and has
+  not had its run (hover the dash for why not). After a confirmation it runs the gate's selected parameters once over
+  the locked window (earlier bars only warm the strategy up); pass = Sharpe > 0 and drawdown within the §6.2 limit. It
+  is refused before it starts while data is missing or does not reach the present. The result (ledger `final` row,
+  report, a hold-out run in the batch panel) can never be redone; F4/F12 may read the hold-out window only after it.
+  CLI: `algod library holdout <strategy> [--underlying X] --confirm`.
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

@@ -1762,6 +1762,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/holdout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Holdout
+         * @description LIB-09 (M31.2) — queue the one §6.3 hold-out run of a strategy (and underlying) that passed §6.2; refused (409)
+         *     before a pass, after its run, or while data is missing.
+         */
+        post: operations["post_holdout_api_v1_library_holdout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3215,6 +3236,13 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HoldoutBody */
+        HoldoutBody: {
+            /** Strategy Id */
+            strategy_id: string;
+            /** Underlying */
+            underlying?: string | null;
         };
         /** IngestRequest */
         IngestRequest: {
@@ -6659,6 +6687,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_holdout_api_v1_library_holdout_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldoutBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
