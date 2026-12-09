@@ -150,7 +150,8 @@ Coverage matrix, ingest jobs (deduplicated), candles, gaps, quality findings.
 Live worker telemetry stream and the durable alert outbox (status/severity filters, attempts, last SMTP error).
 
 **Report** panel: daily or weekly (7 UTC days) per-deployment trades, net P&L, costs, win rate, average slippage vs the reference price,
-kill-switch events and error-log lines. **EMAIL** queues the same report as an HTML + plain-text message through the SMTP outbox
+kill-switch events and error-log lines; then **SLEEVES** (P&L per sleeve and mode, live sleeves and the account with their drawdown
+against the M21 stop) and **STRATEGY BANDS** (each tested deployment against its edge-decay band, size factor) — M23.2. **EMAIL** queues the same report as an HTML + plain-text message through the SMTP outbox
 (once per period/day while pending; delivery follows the outbox worker). CLI: `algod report --period weekly [--send --flush]` (RPT-01/02).
 
 ## F8 Settings

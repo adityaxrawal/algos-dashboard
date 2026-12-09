@@ -423,6 +423,19 @@ interface ReportData {
   period: string; window: { from: string; to: string }; deployments: ReportDeployment[];
   totals: { n_trades: number; gross_pnl: string; costs: string; net_pnl: string };
   kill_switch_events: { layer: number; action: string; reason: string; ts_utc: string }[]; error_logs: number;
+  /** M23.2: per sleeve and mode; live rows carry the M21 breaker's drawdown against its stop. */
+  sleeves?: ReportSleeve[];
+  account?: ReportDD | null;
+  /** M23.2: each tested deployment's position in its edge-decay band (M23.1). */
+  bands?: ReportBand[];
+}
+interface ReportDD { drawdown_pct: number; stop_pct: number; dd_used_pct: number | null; tripped: boolean }
+export interface ReportSleeve extends Partial<ReportDD> {
+  sleeve: string; label: string; mode: string; deployments: number; n_trades: number; gross_pnl: string; costs: string; net_pnl: string;
+}
+export interface ReportBand {
+  deployment_id: string; strategy_id: string; mode: string; state: string; status: string | null; sessions: number | null;
+  cum_return: number | null; p5: number | null; p95: number | null; size_factor: number; halved_on: string | null; stopped_on: string | null;
 }
 
 export interface FnoSyncResult {

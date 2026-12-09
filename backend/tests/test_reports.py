@@ -120,3 +120,45 @@ def test_http_report_endpoints(srv):  # noqa: F811
     sent = requests.post(f"{base}/send", params={"date": "2026-12-01"}, timeout=10)
     assert sent.status_code == 200 and sent.json()["queued"] is True
     assert requests.post(f"{base}/send", params={"date": "2026-12-01"}, timeout=10).json()["queued"] is False
+
+
+def _sleeve_setup(db):
+    """dep-c: a live F&O deployment halved by the edge monitor; the live breakers' last state in drawdown_breakers."""
+    now = "2026-12-01T09:00:00Z"
+    cfg = {"instrument_ids": ["NSE_FNO:NIFTY"], "size_factor": 0.5,
+           "edge": {"status": "below", "sessions": 14, "cum_return": -0.061, "p5": -0.04, "p95": 0.07, "halved_on": "2026-12-01"}}
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO deployments (deployment_id, strategy_id, mode, state, config_json, params_json, capital, created_at, updated_at) "
+                     "VALUES ('dep-c', 'opt-sell', 'live', 'running', ?, '{}', '250000', ?, ?)", (json.dumps(cfg), now, now))
+        conn.execute("INSERT INTO trades (trade_id, run_id, symbol, side, qty, entry_price, exit_price, entry_ts, exit_ts, gross_pnl, costs, net_pnl, branch, tag, reason) "
+                     "VALUES ('t9', 'dep-c', 'X', 'SELL', 75, 100, 110, '2026-12-01T04:00:00+00:00', '2026-12-01T09:00:00+00:00', -700, 50, -750, NULL, 't', 'r')")
+        for scope, dd, lim, cur, peak in (("account", 4.2, 15.0, 239000.0, 249500.0), ("fno", 6.5, 20.0, 233750.0, 250000.0),
+                                          ("equity", 0.0, 15.0, 0.0, 0.0)):
+            conn.execute("INSERT INTO drawdown_breakers (scope, peak_equity, current_equity, drawdown_pct, limit_pct, tripped, updated_at) "
+                         "VALUES (?, ?, ?, ?, ?, 0, ?)", (scope, peak, cur, dd, lim, now))
+
+
+def test_sleeve_pnl_and_drawdown_against_the_stop(db):
+    _sleeve_setup(db)
+    r = reports.build_report(db, date(2026, 12, 1), "daily")
+    by = {(s["sleeve"], s["mode"]): s for s in r["sleeves"]}
+    assert by[("equity", "paper")]["net_pnl"] == "50.00" and by[("equity", "paper")]["n_trades"] == 2
+    assert by[("equity", "live")]["net_pnl"] == "10.00"
+    fno = by[("fno", "live")]
+    assert fno["net_pnl"] == "-750.00" and fno["drawdown_pct"] == 6.5 and fno["stop_pct"] == 20.0
+    assert fno["dd_used_pct"] == pytest.approx(32.5)  # 6.5 of the 20 % stop
+    assert by[("equity", "paper")].get("drawdown_pct") is None  # breakers cover the live account only
+    assert r["account"] == {"drawdown_pct": 4.2, "stop_pct": 15.0, "dd_used_pct": pytest.approx(28.0), "tripped": False}
+
+
+def test_strategy_band_positions_from_the_edge_monitor(db):
+    _sleeve_setup(db)
+    r = reports.build_report(db, date(2026, 12, 1), "daily")
+    [b] = r["bands"]
+    assert b["strategy_id"] == "opt-sell" and b["status"] == "below" and b["size_factor"] == 0.5
+    assert b["cum_return"] == -0.061 and b["p5"] == -0.04 and b["sessions"] == 14
+    text = reports.render_text(r)
+    assert "F&O sleeve [live]" in text and "DD 6.50% of 20% stop" in text
+    assert "opt-sell" in text and "BELOW band" in text and "-6.10%" in text and "size ×0.5" in text
+    html_out = reports.render_html(r)
+    assert "Sleeves" in html_out and "Strategy bands" in html_out
