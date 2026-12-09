@@ -849,6 +849,150 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        30,
+        "money_as_decimal_strings",
+        # M32.8 (owner 2026-12-09): every REAL column of the trading tables becomes TEXT holding a decimal string
+        # (`_money_text`, registered by the pre-step, = str(Decimal(repr(x)))), by the SQLite table-rebuild procedure;
+        # the runner turns foreign keys off for this migration and checks them before COMMIT. Column order, defaults,
+        # indexes and the fills/order_transitions -> orders references are kept.
+        """
+        CREATE TABLE orders_v30 (
+            order_uid TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            correlation_id TEXT NOT NULL UNIQUE,
+            broker_order_id TEXT,
+            parent_order_uid TEXT,
+            symbol TEXT NOT NULL,
+            security_id TEXT NOT NULL,
+            segment TEXT NOT NULL,
+            side TEXT NOT NULL,
+            order_type TEXT NOT NULL,
+            product TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            filled_qty INTEGER NOT NULL DEFAULT 0,
+            remaining_qty INTEGER NOT NULL,
+            price TEXT NOT NULL DEFAULT '0',
+            trigger_price TEXT NOT NULL DEFAULT '0',
+            state TEXT NOT NULL,
+            reject_reason TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            leg_group_id TEXT
+        );
+        INSERT INTO orders_v30 (order_uid, run_id, correlation_id, broker_order_id, parent_order_uid, symbol, security_id,
+            segment, side, order_type, product, qty, filled_qty, remaining_qty, price, trigger_price, state, reject_reason,
+            created_at, updated_at, leg_group_id)
+        SELECT order_uid, run_id, correlation_id, broker_order_id, parent_order_uid, symbol, security_id, segment, side,
+            order_type, product, qty, filled_qty, remaining_qty, _money_text(price), _money_text(trigger_price), state,
+            reject_reason, created_at, updated_at, leg_group_id FROM orders;
+        DROP TABLE orders;
+        ALTER TABLE orders_v30 RENAME TO orders;
+        CREATE INDEX IF NOT EXISTS idx_orders_run ON orders(run_id, state);
+        CREATE INDEX IF NOT EXISTS idx_orders_broker_id ON orders(broker_order_id);
+
+        CREATE TABLE fills_v30 (
+            fill_id TEXT PRIMARY KEY,
+            order_uid TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            price TEXT NOT NULL,
+            costs_json TEXT NOT NULL,
+            broker_trade_id TEXT,
+            ts_utc TEXT NOT NULL,
+            FOREIGN KEY(order_uid) REFERENCES orders(order_uid)
+        );
+        INSERT INTO fills_v30 (fill_id, order_uid, run_id, symbol, side, qty, price, costs_json, broker_trade_id, ts_utc)
+        SELECT fill_id, order_uid, run_id, symbol, side, qty, _money_text(price), costs_json, broker_trade_id, ts_utc FROM fills;
+        DROP TABLE fills;
+        ALTER TABLE fills_v30 RENAME TO fills;
+        CREATE INDEX IF NOT EXISTS idx_fills_run ON fills(run_id, ts_utc);
+
+        CREATE TABLE positions_v30 (
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            security_id TEXT NOT NULL,
+            product TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            avg_price TEXT NOT NULL,
+            realized_pnl TEXT NOT NULL DEFAULT '0',
+            opened_at TEXT,
+            updated_at TEXT NOT NULL,
+            leg_group_id TEXT,
+            ltp TEXT,
+            ltp_ts TEXT,
+            spot TEXT,
+            PRIMARY KEY (run_id, symbol)
+        );
+        INSERT INTO positions_v30 (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at,
+            leg_group_id, ltp, ltp_ts, spot)
+        SELECT run_id, symbol, security_id, product, qty, _money_text(avg_price), _money_text(realized_pnl), opened_at,
+            updated_at, leg_group_id, _money_text(ltp), ltp_ts, _money_text(spot) FROM positions;
+        DROP TABLE positions;
+        ALTER TABLE positions_v30 RENAME TO positions;
+
+        CREATE TABLE trades_v30 (
+            trade_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            entry_price TEXT NOT NULL,
+            exit_price TEXT NOT NULL,
+            entry_ts TEXT NOT NULL,
+            exit_ts TEXT NOT NULL,
+            gross_pnl TEXT NOT NULL,
+            costs TEXT NOT NULL,
+            net_pnl TEXT NOT NULL,
+            branch TEXT,
+            tag TEXT,
+            reason TEXT
+        );
+        INSERT INTO trades_v30 (trade_id, run_id, symbol, side, qty, entry_price, exit_price, entry_ts, exit_ts, gross_pnl,
+            costs, net_pnl, branch, tag, reason)
+        SELECT trade_id, run_id, symbol, side, qty, _money_text(entry_price), _money_text(exit_price), entry_ts, exit_ts,
+            _money_text(gross_pnl), _money_text(costs), _money_text(net_pnl), branch, tag, reason FROM trades;
+        DROP TABLE trades;
+        ALTER TABLE trades_v30 RENAME TO trades;
+        CREATE INDEX IF NOT EXISTS idx_trades_run ON trades(run_id, exit_ts);
+
+        CREATE TABLE drawdown_breakers_v30 (
+            scope TEXT PRIMARY KEY,
+            peak_equity TEXT NOT NULL DEFAULT '0',
+            peak_date TEXT,
+            current_equity TEXT NOT NULL DEFAULT '0',
+            drawdown_pct TEXT NOT NULL DEFAULT '0',
+            limit_pct TEXT NOT NULL,
+            tripped INTEGER NOT NULL DEFAULT 0,
+            tripped_at TEXT,
+            released_at TEXT,
+            release_reason TEXT,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO drawdown_breakers_v30 (scope, peak_equity, peak_date, current_equity, drawdown_pct, limit_pct, tripped,
+            tripped_at, released_at, release_reason, updated_at)
+        SELECT scope, _money_text(peak_equity), peak_date, _money_text(current_equity), _money_text(drawdown_pct),
+            _money_text(limit_pct), tripped, tripped_at, released_at, release_reason, updated_at FROM drawdown_breakers;
+        DROP TABLE drawdown_breakers;
+        ALTER TABLE drawdown_breakers_v30 RENAME TO drawdown_breakers;
+
+        CREATE TABLE drawdown_breaker_events_v30 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope TEXT NOT NULL,
+            action TEXT NOT NULL,
+            drawdown_pct TEXT NOT NULL,
+            reason TEXT,
+            actor TEXT NOT NULL,
+            ts_utc TEXT NOT NULL
+        );
+        INSERT INTO drawdown_breaker_events_v30 (id, scope, action, drawdown_pct, reason, actor, ts_utc)
+        SELECT id, scope, action, _money_text(drawdown_pct), reason, actor, ts_utc FROM drawdown_breaker_events;
+        DROP TABLE drawdown_breaker_events;
+        ALTER TABLE drawdown_breaker_events_v30 RENAME TO drawdown_breaker_events;
+        """,
+    ),
 ]
 
 
@@ -903,8 +1047,31 @@ def _repair_before_23(conn: sqlite3.Connection) -> None:
             )
 
 
+def _money_text(x):
+    """v30's REAL -> decimal string, frozen here (not `db.money`) so the migration never changes after it shipped."""
+    from decimal import Decimal, InvalidOperation
+
+    if x is None:
+        return None
+    if isinstance(x, float):
+        return str(Decimal(repr(x)))
+    if isinstance(x, int):
+        return str(x)
+    try:
+        return str(Decimal(str(x).strip()))
+    except InvalidOperation:
+        return str(x)
+
+
+def _register_before_30(conn: sqlite3.Connection) -> None:
+    conn.create_function("_money_text", 1, _money_text, deterministic=True)
+
+
 # Data repairs run in the same transaction, just before the named migration's SQL (only when it is pending).
-_PRE_REPAIRS = {23: _repair_before_23}
+_PRE_REPAIRS = {23: _repair_before_23, 30: _register_before_30}
+# Migrations that rebuild a table referenced by a foreign key: run with foreign keys off (SQLite's table-rebuild
+# procedure; the pragma is a no-op inside a transaction, so it is set before BEGIN) and checked before COMMIT.
+_REBUILDS = {30}
 
 
 def apply_migrations(conn: sqlite3.Connection) -> list[int]:
@@ -918,8 +1085,13 @@ def apply_migrations(conn: sqlite3.Connection) -> list[int]:
         for version, name, sql in MIGRATIONS:
             if version in applied:
                 continue
+            rebuild = version in _REBUILDS
+            fk_was = conn.execute("PRAGMA foreign_keys").fetchone()[0] if rebuild else 0
+            if rebuild:
+                conn.execute("PRAGMA foreign_keys=OFF")
             conn.execute("BEGIN IMMEDIATE")
             try:
+                fk_before = len(conn.execute("PRAGMA foreign_key_check").fetchall()) if rebuild else 0
                 already = conn.execute(
                     "SELECT 1 FROM schema_migrations WHERE version = ?",
                     (version,),
@@ -935,6 +1107,8 @@ def apply_migrations(conn: sqlite3.Connection) -> list[int]:
                     cleaned = stmt.strip()
                     if cleaned:
                         conn.execute(cleaned)
+                if rebuild and len(conn.execute("PRAGMA foreign_key_check").fetchall()) > fk_before:
+                    raise sqlite3.IntegrityError(f"migration {version} broke a foreign key")
                 conn.execute(
                     "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
                     (version, name, datetime.now(timezone.utc).isoformat()),
@@ -945,4 +1119,7 @@ def apply_migrations(conn: sqlite3.Connection) -> list[int]:
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
+            finally:
+                if rebuild and fk_was:
+                    conn.execute("PRAGMA foreign_keys=ON")
         return newly_applied

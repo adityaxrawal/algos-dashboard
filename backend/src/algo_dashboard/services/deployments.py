@@ -21,6 +21,7 @@ from typing import Any, Protocol
 
 from ..clock import IST, Clock, RealClock
 from ..db import Database
+from ..db.money import from_db, to_db
 from ..errors import AppError, sanitize_text
 from ..sizing import SizingConfig, SizingError
 from ..strategies import registry as strategy_registry
@@ -64,6 +65,12 @@ def _now() -> str:
 # RiskManager rejection reasons that mean a configured limit was hit (vs a validity/session reject)
 _BREACH_PREFIXES = ("daily loss limit", "weekly loss limit", "daily order cap", "max positions", "rate limit",
                     "per-trade risk", "phase-1 live", "symbol concentration")
+
+
+def _realized(conn: sqlite3.Connection, deployment_id: str) -> Decimal:
+    """Σ net P&L of a deployment's closed trades, exact (M32.8: the column holds decimal strings)."""
+    return sum((from_db(r[0]) or Decimal(0) for r in conn.execute("SELECT net_pnl FROM trades WHERE run_id = ?", (deployment_id,))),
+               Decimal(0))
 
 
 def _money(value: Any, places: int = 2) -> str:
@@ -754,9 +761,7 @@ class DeploymentService:
         pos_key = json.dumps(positions, sort_keys=True, default=str)
         pos_changed = self._last_positions.get(deployment_id) != pos_key
         with self.db.transaction() as conn:
-            realized = conn.execute(
-                "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
-            ).fetchone()["r"]
+            realized = _realized(conn, deployment_id)
             today_realized = _money(self._today_realized(conn, deployment_id))
             if pos_changed:
                 conn.execute("DELETE FROM positions WHERE run_id = ?", (deployment_id,))
@@ -770,9 +775,9 @@ class DeploymentService:
                         lg = row_lg["leg_group_id"] if row_lg else None
                     conn.execute(
                         "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at, ltp, ltp_ts, spot, leg_group_id) "
-                        "VALUES (?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, ?, ?)",
+                        "VALUES (?, ?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?, ?)",
                         (deployment_id, p["symbol"], p.get("security_id", ""), p.get("product", ""), int(p["qty"]),
-                         float(p["avg_price"]), p.get("opened_at"), now, p.get("ltp"), p.get("ltp_ts"), p.get("spot"), lg),
+                         to_db(p["avg_price"]), p.get("opened_at"), now, to_db(p.get("ltp")), p.get("ltp_ts"), to_db(p.get("spot")), lg),
                     )
             pnl = (_money(realized), _money(snap.get("unrealized", 0)), _money(snap.get("equity", 0)))
             if time.monotonic() - self._last_pnl_row.get(deployment_id, -1e9) >= self._snapshot_every_s:
@@ -1108,9 +1113,9 @@ class DeploymentService:
         out = []
         for r in rows:
             qty = int(r["qty"])
-            avg = float(r["avg_price"])
-            ltp = float(r["ltp"]) if r["ltp"] is not None else None
-            spot = float(r["spot"]) if r["spot"] is not None else None
+            avg = from_db(r["avg_price"])
+            ltp = from_db(r["ltp"])
+            spot = from_db(r["spot"])
             unreal = (ltp - avg) * qty if ltp is not None else None
             notional = abs(qty) * spot if spot is not None else abs(qty) * (ltp if ltp is not None else avg)
             out.append({
@@ -1194,9 +1199,7 @@ class DeploymentService:
                 ).fetchone()
                 series_out = []
                 last = dict(last_row) if last_row else None
-            realized = conn.execute(
-                "SELECT COALESCE(SUM(net_pnl), 0) AS r FROM trades WHERE run_id = ?", (deployment_id,)
-            ).fetchone()["r"]
+            realized = _realized(conn, deployment_id)
             today_realized = self._today_realized(conn, deployment_id)
         return {
             "deployment_id": deployment_id,
@@ -1218,7 +1221,7 @@ class DeploymentService:
             "SELECT exit_ts, net_pnl FROM trades WHERE run_id = ? AND substr(exit_ts, 1, 10) >= ?", (deployment_id, floor)
         ):
             if _ist_day(r["exit_ts"]) == today:
-                total += Decimal(str(r["net_pnl"]))
+                total += from_db(r["net_pnl"]) or Decimal(0)
         return total
 
     def daily_risk(self) -> dict[str, Any]:

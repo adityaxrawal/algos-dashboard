@@ -62,7 +62,7 @@ def build_report(db, day: date, period: str) -> dict[str, Any]:
             deployments.append({
                 "deployment_id": dep, "strategy_id": d["strategy_id"], "mode": d["mode"], "state": d["state"], "n_trades": n,
                 "gross_pnl": _dec(g), "costs": _dec(c), "net_pnl": _dec(net),
-                "win_rate_pct": (sum(1 for r in rows if r["net_pnl"] > 0) / n * 100) if n else None,
+                "win_rate_pct": (sum(1 for r in rows if Decimal(str(r["net_pnl"])) > 0) / n * 100) if n else None,
                 "avg_slippage_bps": float(np.mean(slips)) if slips else None,
                 "_cfg": d["config_json"],
             })

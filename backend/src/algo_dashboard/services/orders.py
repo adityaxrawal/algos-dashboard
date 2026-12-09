@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..db.money import from_db
 from ..errors import AppError
 
 _IST = ZoneInfo("Asia/Kolkata")
@@ -38,14 +40,16 @@ _SELECT = (
 )
 
 
-def split_fill_costs(price: float, side: str, costs_json: str | None) -> tuple[dict[str, str], dict[str, str | None]]:
-    """Charges (without the private `_ref_price` marker) and the slippage vs the price at send time."""
+def split_fill_costs(price: Any, side: str, costs_json: str | None) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Charges (without the private `_ref_price` marker) and the slippage vs the price at send time. `price` is the
+    stored decimal string (M32.8) or a number."""
     raw = json.loads(costs_json or "{}")
-    ref = raw.pop("_ref_price", None)
+    ref_raw = raw.pop("_ref_price", None)
     costs = {k: f"{v:.4f}" for k, v in raw.items() if not k.startswith("_")}  # `_` keys are markers (M31.4 `_touch`)
-    if not ref:
+    if not ref_raw:
         return costs, {"ref_price": None, "slippage": None, "slippage_bps": None}
-    adverse = (price - ref) if side.upper() == "BUY" else (ref - price)  # positive = worse than the reference
+    px, ref = from_db(price), Decimal(str(ref_raw))
+    adverse = (px - ref) if side.upper() == "BUY" else (ref - px)  # positive = worse than the reference
     return costs, {"ref_price": f"{ref:.4f}", "slippage": f"{adverse:.4f}", "slippage_bps": f"{adverse / ref * 10000:.2f}"}
 
 
