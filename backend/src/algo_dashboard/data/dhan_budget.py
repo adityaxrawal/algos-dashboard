@@ -63,6 +63,7 @@ class DhanBudget:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.allotments = {**DEFAULT_ALLOTMENTS, **(allotments or {})}
+        self.background_rate = BACKGROUND_RATE
         self._now, self._today, self._sleep = now, today, sleep
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(self.path, timeout=30.0, isolation_level=None, check_same_thread=False)
@@ -81,12 +82,11 @@ class DhanBudget:
                 raise
             self._conn.execute("COMMIT")
 
-    @staticmethod
-    def _rates(category: str, lane: str) -> dict[str, float]:
+    def _rates(self, category: str, lane: str) -> dict[str, float]:
         total = PUBLISHED[category] * SAFETY
         out = {category: total}
         if lane in BACKGROUND:
-            out[f"{category}:background"] = min(BACKGROUND_RATE, total)
+            out[f"{category}:background"] = min(self.background_rate, BACKGROUND_RATE, total)
         return out
 
     def _check_day(self, conn: sqlite3.Connection, lane: str, day: str) -> None:

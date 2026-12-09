@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 import socket
 import threading
@@ -105,22 +106,34 @@ class SyncLeader:
 class LeaderHeartbeat:
     """Keeps a `SyncLeader` lease alive from a daemon thread; `is_leader` turns false if the lease was lost."""
 
-    def __init__(self, leader: SyncLeader, every_s: float = HEARTBEAT_S) -> None:
+    def __init__(self, leader: SyncLeader, every_s: float = HEARTBEAT_S, wanted=lambda: True) -> None:
         self.leader = leader
+        self.wanted = wanted  # e.g. "is auto-sync on": the lease is let go as soon as it turns false
         self.every_s = every_s
         self.is_leader = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _step(self) -> None:
+        if not self.wanted():
+            if self.is_leader:
+                self.leader.release()
+            self.is_leader = False
+            return
+        self.is_leader = self.leader.heartbeat() if self.is_leader else self.leader.try_acquire()
+
     def start(self) -> bool:
-        self.is_leader = self.leader.try_acquire()
+        self._step()
         self._thread = threading.Thread(target=self._run, daemon=True, name="sync-leader")
         self._thread.start()
         return self.is_leader
 
     def _run(self) -> None:
         while not self._stop.wait(self.every_s):
-            self.is_leader = self.leader.heartbeat() if self.is_leader else self.leader.try_acquire()
+            try:
+                self._step()
+            except Exception:  # a locked database or a bad settings read: try again next beat
+                logging.getLogger(__name__).warning("sync leader heartbeat failed", exc_info=True)
 
     def stop(self) -> None:
         self._stop.set()

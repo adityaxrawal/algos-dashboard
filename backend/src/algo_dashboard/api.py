@@ -167,18 +167,19 @@ async def _lifespan(_app: FastAPI):
         from .services import data_sync_config as _ds_cfg
 
         _ldb = Database(_data_dir() / "algo.db")
-        if _ds_cfg.get(_ldb)["enabled"]:
-            leader = _instance.LeaderHeartbeat(_instance.SyncLeader(_ldb, _instance.server_owner()))
-            if not leader.start():
-                logger.warning("data sync: another process holds the sync leader lease; retrying every %ss", _instance.HEARTBEAT_S)
-            from .services import data_sync as _ds
+        # both threads always run and follow `data_sync.enabled` at their next tick (M32.17); off = no lease, no work
+        leader = _instance.LeaderHeartbeat(_instance.SyncLeader(_ldb, _instance.server_owner()),
+                                           wanted=lambda: bool(_ds_cfg.get(_ldb)["enabled"]))
+        if not leader.start() and _ds_cfg.get(_ldb)["enabled"]:
+            logger.warning("data sync: another process holds the sync leader lease; retrying every %ss", _instance.HEARTBEAT_S)
+        from .services import data_sync as _ds
 
-            _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner())
-            threading.Thread(target=_worker.run_forever, args=(stop_watcher, lambda: leader.is_leader),
-                             kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()))},
-                             daemon=True, name="sync-worker").start()
+        _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner())
+        threading.Thread(target=_worker.run_forever, args=(stop_watcher, lambda: leader.is_leader),
+                         kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()))},
+                         daemon=True, name="sync-worker").start()
     except Exception:
-        logger.warning("sync leader lease not taken", exc_info=True)
+        logger.warning("data sync not started", exc_info=True)
 
     yield
     if leader is not None:

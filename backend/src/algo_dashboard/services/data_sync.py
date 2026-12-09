@@ -429,7 +429,8 @@ class SyncWorker:
     """Works the queue one task at a time: lease -> fetch (unless this task's raw file is already there) -> raw ->
     curate -> catalog -> done. Every step is idempotent, so a crash anywhere resumes on the next lease."""
 
-    def __init__(self, db: Database, data_dir: str | Path, *, client_factory, clock=None, owner: str = "worker") -> None:
+    def __init__(self, db: Database, data_dir: str | Path, *, client_factory, clock=None, owner: str = "worker",
+                 credentials_generation=None) -> None:
         from ..clock import RealClock
 
         self.db = db
@@ -439,6 +440,10 @@ class SyncWorker:
         self.owner = owner
         self.failures_in_a_row = 0
         self.circuit_until: datetime | None = None
+        if credentials_generation is None:
+            from .broker import credentials_generation
+        self.credentials_generation = credentials_generation
+        self.token_blocked_at: int | None = None  # the credentials generation that failed; nothing is leased until it changes
 
     def _now(self) -> datetime:
         return self.clock.now_utc()
@@ -499,6 +504,11 @@ class SyncWorker:
 
         if self.circuit_until is not None and self._now() < self.circuit_until:
             return "circuit_open"
+        if self.token_blocked_at is not None:
+            if self.credentials_generation() == self.token_blocked_at:
+                return "waiting_token"  # no request until new credentials: one failure, not one per task
+            self.token_blocked_at = None
+            release_waiting_token(self.db, self._now())
         task = self.lease_next()
         if task is None:
             return "idle"
@@ -518,6 +528,7 @@ class SyncWorker:
             _catalog(self.db, self.data_dir, symbol, tf)
         except DhanAuthError as exc:
             self._finish(tid, "waiting_token", str(exc))
+            self.token_blocked_at = self.credentials_generation()
             return "waiting_token"
         except dhan_budget.BudgetExhausted as exc:
             self._finish(tid, "queued", str(exc))
@@ -546,10 +557,20 @@ class SyncWorker:
 
         log = logging.getLogger(__name__)
         trigger = "start"
+        released = False
         while not stop.is_set():
             if not is_leader():
                 stop.wait(idle_s)
                 continue
+            if not released:  # a restart may come with a new token: let parked tasks try once more
+                release_waiting_token(self.db, self._now())
+                released = True
+            try:
+                from . import data_sync_config
+
+                apply_budget(data_sync_config.get(self.db))
+            except Exception:
+                log.warning("data sync: budget settings not applied", exc_info=True)
             try:
                 if scheduler is not None and scheduler.tick(trigger=trigger) in ("ran", "not_due", "off"):
                     trigger = "eod"
@@ -560,8 +581,20 @@ class SyncWorker:
             except Exception:  # the thread must outlive one bad task; its lease expires and it is retried
                 log.exception("data sync worker: task crashed")
                 result = "crashed"
-            if result in ("idle", "circuit_open", "budget", "crashed"):
+            if result in ("idle", "circuit_open", "budget", "crashed", "waiting_token"):
                 stop.wait(idle_s if result == "idle" else pause_s)
+
+
+def apply_budget(config: dict[str, Any], budget=None) -> None:
+    """The sync lane's daily share and background rate from `data_sync` settings, applied to this process's budget."""
+    if budget is None:
+        from ..data import dhan_budget
+
+        budget = dhan_budget.current()[0]
+    if budget is None:
+        return
+    budget.allotments["sync"] = int(config["daily_allotment"])
+    budget.background_rate = float(config["background_rate"])
 
 
 def dhan_client_factory():

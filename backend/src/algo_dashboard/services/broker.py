@@ -134,6 +134,24 @@ def _validate_credentials(client_id: str, access_token: str) -> tuple[str, str]:
     return cid, tok
 
 
+_CREDENTIALS_GEN = {"n": 0}
+
+
+def credentials_generation() -> int:
+    """Bumped each time credentials are stored in this process (the sync worker resumes on a change, M32.17)."""
+    return _CREDENTIALS_GEN["n"]
+
+
+def _credentials_changed() -> None:
+    _CREDENTIALS_GEN["n"] += 1
+    try:
+        from ..data.ws_feed import TELEMETRY_BUS
+
+        TELEMETRY_BUS.emit("credentials_changed", {"generation": _CREDENTIALS_GEN["n"], "at": utc_iso()})
+    except Exception:  # the bus is optional here; the generation is what the worker reads
+        logger.debug("credentials_changed not emitted", exc_info=True)
+
+
 def store_credentials(
     client_id: str,
     access_token: str,
@@ -188,6 +206,7 @@ def store_credentials(
     from . import market_indices
 
     market_indices.invalidate_cache()
+    _credentials_changed()
     return {
         "stored": True,
         "client_id_masked": _mask(cid),
