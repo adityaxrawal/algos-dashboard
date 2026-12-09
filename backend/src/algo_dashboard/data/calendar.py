@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 # Official 2024-2026 NSE Trading Holidays (NSE Circulars)
@@ -293,6 +293,12 @@ DEFAULT_SPECIAL_SESSIONS: dict[date, tuple[time, time, str]] = {
 }
 
 
+# M32.7/M32.12: Dhan's bars for a session are treated as official (settled) from this IST time on (probe V4 may move it;
+# the sync's setting `data_sync.eod_ready_time` overrides it). A session that closes late (Muhurat) settles 45 min after.
+EOD_READY_IST = time(16, 15)
+EOD_SETTLE_AFTER_CLOSE = timedelta(minutes=45)
+
+
 @dataclass(frozen=True)
 class SessionInfo:
     session_date: date
@@ -364,6 +370,20 @@ class NSECalendar:
         while not self.is_trading_day(cur):
             cur -= timedelta(days=1)
         return cur
+
+    def last_official_session(self, now: datetime, eod_ready: time = EOD_READY_IST) -> date:
+        """The newest session whose official bars are settled at `now` (aware; naive = IST): today once the EOD-ready time
+        (or 45 min after a later close) has passed, else the previous trading day."""
+        from ..clock import IST
+
+        now_ist = now.replace(tzinfo=IST) if now.tzinfo is None else now.astimezone(IST)
+        today = now_ist.date()
+        window = self.session_window(today)
+        if window is not None:
+            settle = (datetime.combine(today, window[1]) + EOD_SETTLE_AFTER_CLOSE).time()
+            if now_ist.time() >= max(eod_ready, settle):
+                return today
+        return self.prev_trading_day(today)
 
     def trading_days_between(self, start: date, end: date) -> list[date]:
         if end < start:

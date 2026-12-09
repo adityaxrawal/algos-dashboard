@@ -146,6 +146,7 @@ def build_config(spec: GateSpec, settings: Settings, capital: Decimal,
         body = {**common, "symbols": [{"symbol": sym, "segment": "IDX_I", "instrument": "INDEX",
                                        "security_id": _signal_security_id(spec)}], "fno": spec.fno}
     config = bt.validate_request(body, enforce_limits=False)
+    config.pop("include_provisional", None)  # M32.7: a gate runs on official bars only, whatever the body says
     if config.get("fno") and fno_defaults:
         config["fno"] = bt.resolve_fno(config["fno"], fno_defaults, settings.data_dir)
     return config, symbols
