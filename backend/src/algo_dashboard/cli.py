@@ -151,13 +151,13 @@ def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: 
             if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
                 full = daily(stored.index[0].date().isoformat())
                 if not full.empty:
-                    store.save(symbol, full, "daily", source="dhan")
+                    store.save(symbol, full, "daily", source="dhan", security_id=security_id)
                     logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
                     return
-            merged = store.append(symbol, frame, "daily", source="dhan")
+            merged = store.append(symbol, frame, "daily", source="dhan", security_id=security_id)
             logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
             return
-        store.save(symbol, frame, "daily", source="dhan")
+        store.save(symbol, frame, "daily", source="dhan", security_id=security_id)
         logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
         return
     frame = client.intraday_minute(security_id=security_id, exchange_segment=args.segment, instrument=args.instrument,
@@ -165,7 +165,7 @@ def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: 
     if frame.empty:
         logger.warning("no %s bars for %s", tf, symbol)
         return
-    merged = store.append(symbol, frame, tf, source="dhan")
+    merged = store.append(symbol, frame, tf, source="dhan", security_id=security_id)
     logger.info("saved %s (%s): fetched %d bars, store total %d bars", symbol, tf, len(frame), len(merged))
 
 
@@ -644,7 +644,7 @@ def cmd_nse_prices(args, settings: Settings) -> None:
                 continue  # an index, or a symbol NSE's equity files never had
             fixed, report = npx.repair_dhan(existing, raw, symbol)
             if report["breaks"] or report["patched_days"]:
-                store.save(symbol, fixed, "daily")
+                store.save(symbol, fixed, "daily", raw=False)  # a repair, not a Dhan response
                 repaired += 1
                 breaks += report["breaks"]
                 patched += report["patched_days"]

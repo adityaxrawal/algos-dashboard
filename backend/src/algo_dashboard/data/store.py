@@ -76,8 +76,11 @@ class BarStore:
         *,
         source: str = "dhan",
         adjusted: bool = False,
+        raw: bool = True,
+        security_id: str = "",
     ) -> Path:
         path = self._path(symbol, timeframe)
+        self._write_raw(symbol, frame, timeframe, source=source, raw=raw, security_id=security_id)
         lock_path = path.with_suffix(".parquet.lock")
         cleaned = validate_ohlcv(sanitize_intraday_frame(frame, timeframe))
         utc_frame = ensure_utc_index(cleaned)
@@ -91,6 +94,16 @@ class BarStore:
         with _file_lock(lock_path):
             _atomic_write_parquet(utc_frame, path)
         return path
+
+    def _write_raw(self, symbol: str, frame: pd.DataFrame, timeframe: str, *, source: str, raw: bool,
+                   security_id: str) -> None:
+        """M32.3: a Dhan response goes to the immutable raw layer before the curated file is touched. A repair of an
+        existing series (`raw=False`, e.g. `nse-prices`) or a non-Dhan source writes no raw file."""
+        if not raw or source != "dhan" or "source" in frame.columns:
+            return
+        from .raw_store import RawStore
+
+        RawStore(self.root).write_bars(timeframe, symbol, frame, security_id=security_id)
 
     def load_raw(self, symbol: str, timeframe: str = "daily") -> pd.DataFrame | None:
         path = self._path(symbol, timeframe)
@@ -117,9 +130,12 @@ class BarStore:
         *,
         source: str = "dhan",
         adjusted: bool = False,
+        raw: bool = True,
+        security_id: str = "",
     ) -> pd.DataFrame:
         """Merge new bars into existing history (locked, atomic, idempotent on timestamp)."""
         path = self._path(symbol, timeframe)
+        self._write_raw(symbol, new_bars, timeframe, source=source, raw=raw, security_id=security_id)
         lock_path = path.with_suffix(".parquet.lock")
         cleaned_new = ensure_utc_index(validate_ohlcv(sanitize_intraday_frame(new_bars, timeframe)))
         if "source" not in cleaned_new.columns:

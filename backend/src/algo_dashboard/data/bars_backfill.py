@@ -237,7 +237,7 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
                 for a, b in chunks(job.start, job.end):
                     frame = fetch(t, a, b)
                     if frame is not None and not frame.empty:
-                        store.append(t.symbol, frame, timeframe)
+                        store.append(t.symbol, frame, timeframe, security_id=t.security_id)
             except _SkipStock as exc:
                 log(f"skipped {exc}")
                 with lock:

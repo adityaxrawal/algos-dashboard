@@ -453,13 +453,13 @@ class JobRunner:
             if frame.empty:
                 log(f"Dhan returned 0 {interval}m bars for {symbol} ({from_d}..{to_d})", 90)
                 return {"symbol": symbol, "timeframe": f"{interval}m", "bars": 0, "from_date": from_d, "to_date": to_d}
-            merged = store.append(symbol, frame, f"{interval}m")
+            merged = store.append(symbol, frame, f"{interval}m", security_id=str(security_id))
             return {"symbol": symbol, "timeframe": f"{interval}m", "bars": len(merged), "from_date": from_d, "to_date": to_d}
         frame = client.historical_daily(security_id, segment, instrument, from_d, to_d)
         if frame.empty:
             log(f"Dhan returned 0 daily bars for {symbol} ({from_d}..{to_d})", 90)
             return {"symbol": symbol, "timeframe": "daily", "bars": 0, "from_date": from_d, "to_date": to_d}
-        merged = store.append(symbol, frame, "daily")
+        merged = store.append(symbol, frame, "daily", security_id=str(security_id))
         return {"symbol": symbol, "timeframe": "daily", "bars": len(merged), "from_date": from_d, "to_date": to_d}
 
     @staticmethod

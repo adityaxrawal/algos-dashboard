@@ -165,7 +165,7 @@ def run_ingest(log, params: dict[str, Any]) -> dict[str, Any]:
                     w0.isoformat(), w1.isoformat(), interval=TF_MINUTES[timeframe],
                 )
             if frame is not None and not frame.empty:
-                store.append(spec["symbol"], frame, timeframe)
+                store.append(spec["symbol"], frame, timeframe, security_id=str(spec["security_id"]))
                 fetched += len(frame)
             step += 1
             log(
