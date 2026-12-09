@@ -163,3 +163,27 @@ Consequence: price-based logic needs no corporate-action handling, but anything 
 event** (liquidity filters, participation caps, volume signals) is off by the split factor. The platform records splits and
 bonuses (`MD-07..09`) and re-bases daily volume at load time (`adjust_volume`, default on); `MD-10` suggests events you
 have not recorded by looking for persistent steps in raw daily volume.
+
+## M32.0 probe — facts the data platform rests on (to be filled from a trading day)
+
+`algod dhan-probe` (read-only, ≤ 300 REST requests a run, token never written) merges sections into
+`data/reports/dhan-probe-<IST date>.json`. Run on one trading day:
+
+| When (IST) | Command | Measures |
+|---|---|---|
+| any time 09:30–15:00 | `make algod ARGS="dhan-probe session"` (≈ 2 min of WebSocket + ≈ 20 REST) | V1 connect + subscribe 510 instruments in batches of 100 (805 / 429), V2 packet layout + `LTT` convention (`utc` vs `ist_as_utc`) + feed lag, V3 intraday API serving today's minutes and lag, V5 rolling options for the current week today, V6 1-min history depth, V7 every trade vs snapshots |
+| 15:35, 16:00, 16:30, 18:00 | `make algod ARGS="dhan-probe eod"` (15 REST each) | V4: today's 1-min / 5-min / daily bars for 5 symbols, saved under `data/reports/dhan-probe/<date>/` and diffed against the earlier runs |
+| next morning 08:30 | `make algod ARGS="dhan-probe eod"` | V4: the same session once more (an `eod` run before 09:15 snapshots the previous trading day) |
+
+Defaults used until the results are in (owner, 2026-12-09): `LTT` read as **IST-as-UTC** (unverified), EOD-ready
+**16:15 IST**, intraday-API gap fill **off**, auto-sync and live capture **off** until switched on.
+
+| Fact | Result | Default chosen |
+|---|---|---|
+| V1 subscribe 510 / 805 / 429 | — | — |
+| V2 `LTT` convention, feed lag | — | IST-as-UTC (unverified) |
+| V3 today's minutes from the intraday API, lag | — | gap fill off |
+| V4 bars final from | — | EOD-ready 16:15 |
+| V5 current-week options same day | — | after expiry |
+| V6 1-min depth | — | 5 years (Dhan docs) |
+| V7 every trade or snapshots | — | — |

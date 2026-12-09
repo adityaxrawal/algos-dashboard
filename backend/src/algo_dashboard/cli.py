@@ -28,6 +28,7 @@ Commands:
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
+  dhan-probe             M32.0: measure Dhan feed and bar facts on a trading day (session, then eod at set times)
   margin-sample          F&O margin rates from Dhan's margin calculator (futures, naked + hedged shorts, NRML and MIS)
                          -> data/reference/margins/fno/<date>.json; backtests, gates and paper use the latest
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
@@ -48,7 +49,7 @@ import json
 import logging
 import re
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from .config import Settings
 from .data.dhan_client import DhanClient
@@ -1042,6 +1043,49 @@ def cmd_margin_sample(args, settings: Settings) -> None:
     print(f"saved: {path}")
 
 
+def cmd_dhan_probe(args, settings: Settings) -> None:
+    """M32.0: measure the Dhan facts M32 rests on; merges a section into data/reports/dhan-probe-<date>.json (no token)."""
+    from websockets.sync.client import connect
+
+    from .clock import RealClock
+    from .data import dhan_probe as dp
+    from .data.bars_backfill import universe_targets
+    from .data.calendar import NSECalendar
+    from .data.instruments import INDEX_SEEDS
+
+    client = _client(settings)
+    secrets = [settings.dhan_access_token, settings.dhan_client_id]
+    now = RealClock().now_ist()
+    cal = NSECalendar()
+    budget = dp.Budget(cap=args.max_requests)
+    if args.step == "session":
+        window = cal.session_window(now.date())
+        if (window is None or not window[0] <= now.time() <= window[1]) and not args.force:
+            sys.exit(f"{now:%Y-%m-%d %H:%M} IST is outside market hours: the session step needs live trading (--force to run anyway)")
+        targets, unresolved = universe_targets(settings.data_dir, args.universe, now.date(), now.date())
+        inst = dp.live_instruments(targets, [s.security_id for s in INDEX_SEEDS.values()], args.instruments)
+        url = dp.FEED_URL.format(token=settings.dhan_access_token, client_id=settings.dhan_client_id)
+        print(f"V1/V2/V7: WebSocket, {len(inst)} instruments, listening {args.seconds:g} s …")
+        ws = dp.ws_probe(url, inst, seconds=args.seconds, connect=connect)
+        print("V3/V5/V6: REST checks …")
+        rest = dp.rest_session_checks(client, budget, symbols=dp.rest_symbols(targets), index_id=INDEX_SEEDS["NIFTY"].security_id,
+                                      now=now, polls=args.polls)
+        body = {"run_at": now.isoformat(), "unresolved_members": len(unresolved), "v1_v2_v7_websocket": ws, **rest,
+                "rest_requests": budget.used}
+        section = "session"
+    else:
+        session = dp.eod_session(now, cal)
+        targets, _ = universe_targets(settings.data_dir, args.universe, session, session)
+        label = now.strftime("%Y%m%d-%H%M")
+        folder = settings.data_dir / "reports" / "dhan-probe" / session.isoformat()
+        body = {"run_at": now.isoformat(), **dp.eod_snapshot(client, budget, symbols=dp.rest_symbols(targets), session=session,
+                                                             folder=folder, label=label), "rest_requests": budget.used}
+        section = f"v4_eod_{label}"
+        now = datetime.combine(session, now.time())  # file the snapshot under its session's report
+    path = dp.merge_report(settings.data_dir, now.date(), section, body, secrets)
+    print(f"{section}: {budget.used} REST request(s) · report {path}")
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1505,6 +1549,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--deltas", nargs="+", type=float, default=[0.15, 0.20, 0.25], help="|delta| of condor / put-spread shorts")
     p.add_argument("--force", action="store_true", help="sample even outside market hours")
     p.set_defaults(func=cmd_margin_sample)
+
+    p = sub.add_parser("dhan-probe", help="M32.0: measure Dhan feed/bar facts on a trading day -> data/reports/dhan-probe-<date>.json")
+    p.add_argument("step", choices=["session", "eod"], help="session: during market hours (V1-V3, V5-V7); eod: at 15:35, 16:00, 16:30, 18:00 and next 08:30 (V4)")
+    p.add_argument("--universe", default="nifty500-pit")
+    p.add_argument("--instruments", type=int, default=510, help="instruments to subscribe on the WebSocket (indices first)")
+    p.add_argument("--seconds", type=float, default=120.0, help="how long to listen to the WebSocket")
+    p.add_argument("--polls", type=int, default=2, help="intraday-API polls one minute apart (V3)")
+    p.add_argument("--max-requests", type=int, default=300, help="REST request cap for this run")
+    p.add_argument("--force", action="store_true", help="run the session step outside market hours")
+    p.set_defaults(func=cmd_dhan_probe)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
