@@ -189,3 +189,19 @@ def test_the_client_never_trips_the_servers_429():
             assert fake.rejected == 0 and feed.connects == 3
         finally:
             feed.stop()
+
+
+def test_a_failed_close_on_stop_is_logged_redacted_not_swallowed(caplog):
+    class _BadWs:
+        def close(self):
+            raise OSError("close failed for wss://api-feed.dhan.co?version=2&token=SECRET123&clientId=1")
+
+    rec = Rec()
+    feed = DhanFeed(lambda: "wss://unused", [], on_packet=rec.packet, on_event=rec.event)
+    feed._ws = _BadWs()
+    with caplog.at_level("DEBUG", logger="algo_dashboard.data.dhan_feed"):
+        feed.stop()
+    assert feed.state == "stopped"
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("OSError" in m and "[REDACTED]" in m for m in msgs), msgs
+    assert not any("SECRET123" in m for m in msgs)

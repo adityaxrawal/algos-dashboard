@@ -119,8 +119,8 @@ class DhanFeed:
         if ws is not None:
             try:
                 ws.close()
-            except Exception:  # noqa: BLE001,S110 - closing anyway
-                pass
+            except Exception as exc:  # noqa: BLE001 - stopping anyway; note why the close failed
+                logger.debug("feed close on stop failed: %s", redact(f"{type(exc).__name__}: {exc}"))
         if self._thread is not None:
             self._thread.join(timeout)
         self._set("stopped", {})
