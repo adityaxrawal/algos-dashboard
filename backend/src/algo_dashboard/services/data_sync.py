@@ -363,6 +363,17 @@ def fno_extend(data_dir: str | Path, ref, client, clock, config: dict[str, Any],
     return out
 
 
+def live_handover(data_dir: str | Path):
+    """The worker's after-task hook in the server: official 1-min bars in -> that day's live bars superseded."""
+    def hook(task: dict[str, Any], state: str) -> None:
+        from ..data.layout import DataLayout
+        from ..data.live_store import LiveStore
+
+        LiveStore(DataLayout(data_dir)).after_official(task, state, data_dir)
+
+    return hook
+
+
 def fno_step(db: Database, data_dir: str | Path):
     """The EOD scheduler's after-run step in the server: extend the option cache with a fresh client."""
     def step(config: dict[str, Any]) -> dict[str, Any]:
@@ -454,7 +465,7 @@ class SyncWorker:
     curate -> catalog -> done. Every step is idempotent, so a crash anywhere resumes on the next lease."""
 
     def __init__(self, db: Database, data_dir: str | Path, *, client_factory, clock=None, owner: str = "worker",
-                 credentials_generation=None, lane: str = "sync") -> None:
+                 credentials_generation=None, lane: str = "sync", after_task=None) -> None:
         from ..clock import RealClock
 
         self.db = db
@@ -463,6 +474,7 @@ class SyncWorker:
         self.clock = clock or RealClock()
         self.owner = owner
         self.lane = lane  # the budget lane: `sync` for the background sync, `interactive` for a UI ingest job
+        self.after_task = after_task  # (task, "done" | "failed") -> None: e.g. hand live bars over (M32.22)
         self.failures_in_a_row = 0
         self.circuit_until: datetime | None = None
         if credentials_generation is None:
@@ -489,10 +501,17 @@ class SyncWorker:
                          (self.owner, utc_iso(now + timedelta(seconds=TASK_LEASE_S)), utc_iso(now), row["id"]))
             return dict(row)
 
-    def _finish(self, task_id: int, state: str, error: str | None = None) -> None:
+    def _finish(self, task_id: int, state: str, error: str | None = None, task: dict[str, Any] | None = None) -> None:
         with self.db.transaction() as conn:
             conn.execute("UPDATE sync_tasks SET state = ?, lease_owner = NULL, lease_expires_at = NULL, last_error = ?, "
                          "updated_at = ? WHERE id = ?", (state, error, utc_iso(self._now()), task_id))
+        if task is not None and self.after_task is not None and state in ("done", "failed"):
+            try:
+                self.after_task(task, state)
+            except Exception:  # the task's outcome stands; the hook is told again by a later task of the series
+                import logging
+
+                logging.getLogger(__name__).warning("data sync: after-task hook failed", exc_info=True)
 
     def _adjusted(self, task: dict[str, Any], raw, request_id: str) -> bool:
         """M32.14: compare this fetch with the curated bars it overlaps. An adjustment turns the task into a full
@@ -565,7 +584,7 @@ class SyncWorker:
             return "budget"
         except DhanAPIError as exc:
             if not getattr(exc, "retryable", False):
-                self._finish(tid, "failed", str(exc))
+                self._finish(tid, "failed", str(exc), task)
                 return "failed"
             self._finish(tid, "queued", str(exc))
             self.failures_in_a_row += 1
@@ -574,9 +593,9 @@ class SyncWorker:
                 self.failures_in_a_row = 0
             return "network"
         except (CurateRefused, ValueError, OSError) as exc:
-            self._finish(tid, "failed", str(exc))
+            self._finish(tid, "failed", str(exc), task)
             return "failed"
-        self._finish(tid, "done")
+        self._finish(tid, "done", None, task)
         return "done"
 
     def run_forever(self, stop, is_leader=lambda: True, idle_s: float = 30.0, pause_s: float = 60.0,

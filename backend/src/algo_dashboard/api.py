@@ -174,7 +174,8 @@ async def _lifespan(_app: FastAPI):
             logger.warning("data sync: another process holds the sync leader lease; retrying every %ss", _instance.HEARTBEAT_S)
         from .services import data_sync as _ds
 
-        _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner())
+        _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner(),
+                                 after_task=_ds.live_handover(_data_dir()))
         threading.Thread(target=_worker.run_forever, args=(stop_watcher, lambda: leader.is_leader),
                          kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()))},
                          daemon=True, name="sync-worker").start()

@@ -67,6 +67,13 @@ Raw layer (M32.3): `data/raw/dhan/bars_<tf>/fetch_date=<IST date>/part-<run>-<n>
 Curated files are rebuilt from raw (`data/curate.py`). Shared state under `data/state/` (`dhan_budget.db`, `live.db`,
 `server.lock`). The nightly backup mirrors `raw/` incrementally beside its snapshots (M32.10).
 
+`data/state/live.db` (M32.22, `data/live_store.py`, own migrations in `live_schema`): `live_bars` (security id, IST
+`day`, UTC `minute`, OHLC as decimal TEXT at 2 places, `volume`, `ticks`, `gap_before`, `source` `ws` |
+`intraday_fetch`, `superseded`, `official_failed`; key (security id, minute, source)) and `live_agreement` (per day
+and series: live / official / common bars, closes within one tick, volumes). Reading a minute: official (curated) >
+`intraday_fetch` > `ws`. A finished official 1-min task supersedes that series' live bars for its days; a failed one
+flags them. Ten trading days are kept.
+
 Research data (M17): NSE archives raw `data/nse/<dataset>/raw/<date>.csv` and parsed
 `data/nse/<dataset>/parsed/<year>.parquet` (`trade_date`, dataset columns, `available_at` UTC); constituent snapshots
 and change log under `data/nse/constituents/<slug>/`; signals `data/signals/<id>/v<n>.parquet`
