@@ -15,7 +15,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -249,7 +249,7 @@ class EodScheduler:
         self.after_run = after_run  # e.g. the F&O day extension (M32.16); its failure never undoes the run
 
     def tick(self, trigger: str = "eod") -> str:
-        """off | not_due | waiting_live | ran"""
+        """off | paused (not for "manual": `algod data-sync --once` is explicit) | not_due | waiting_live | ran"""
         from . import data_sync_config
 
         cfg = data_sync_config.get(self.db)
@@ -259,6 +259,8 @@ class EodScheduler:
         session = self.calendar.last_official_session(now, _hhmm(cfg["eod_ready_time"]))
         last = get_state(self.db).get("last_eod_date")
         due = last is None or last < session.isoformat()
+        if get_state(self.db).get("paused") and trigger != "manual":
+            return "paused"
         if trigger == "eod" and not due:
             return "not_due"
         if not self.live_flushed(session):
@@ -611,6 +613,9 @@ class SyncWorker:
             if not is_leader():
                 stop.wait(idle_s)
                 continue
+            if get_state(self.db).get("paused"):
+                stop.wait(idle_s)
+                continue
             if not released:  # a restart may come with a new token: let parked tasks try once more
                 release_waiting_token(self.db, self._now())
                 released = True
@@ -621,7 +626,7 @@ class SyncWorker:
             except Exception:
                 log.warning("data sync: budget settings not applied", exc_info=True)
             try:
-                if scheduler is not None and scheduler.tick(trigger=trigger) in ("ran", "not_due", "off"):
+                if scheduler is not None and scheduler.tick(trigger=trigger) in ("ran", "not_due", "off", "paused"):
                     trigger = "eod"
             except Exception:  # a planning error must not stop the queue; it is retried next loop
                 log.exception("data sync: planning failed")
@@ -786,3 +791,115 @@ def work_task(worker: SyncWorker, task_id: int, *, wait=None, check=lambda: None
         if result in ("network", "circuit_open"):
             raise AppError(err or "Dhan is unreachable", error_code="DHAN_UNAVAILABLE", http_status=502)
         raise AppError(err or f"sync task {task_id} ended {state}", error_code="INGEST_FAILED", http_status=502)
+
+
+# ---- the API's view and controls (M32.25) ---------------------------------------------------------------------------
+
+TASK_STATES = ("queued", "leased", "done", "failed", "waiting_token", "cancelled")
+
+
+def set_paused(db: Database, paused: bool) -> dict[str, Any]:
+    set_state(db, {"paused": bool(paused)})
+    return {"paused": bool(paused)}
+
+
+def status(db: Database, data_dir: str | Path, now: datetime | None = None) -> dict[str, Any]:
+    """GET /data/sync: switches, queue counts, today's progress, budget, cooldown, last EOD run, live capture."""
+    from ..clock import utc_now
+    from ..data import dhan_budget
+    from ..data.layout import DataLayout
+    from . import data_sync_config
+    from .instance import SyncLeader
+    from .live_capture import active_status
+
+    now = now or utc_now()
+    cfg, st = data_sync_config.get(db), get_state(db)
+    midnight = utc_iso(datetime.combine(now.astimezone(IST).date(), time(0), tzinfo=IST))
+    with db.connection() as conn:
+        counts = {s: 0 for s in TASK_STATES}
+        counts.update({r["state"]: int(r["n"]) for r in conn.execute("SELECT state, COUNT(*) AS n FROM sync_tasks GROUP BY state")})
+        done_today = int(conn.execute("SELECT COUNT(*) FROM sync_tasks WHERE state = 'done' AND updated_at >= ?",
+                                      (midnight,)).fetchone()[0])
+        run = conn.execute("SELECT trigger, started_at, finished_at, planned, done, failed, state, note FROM sync_runs "
+                           "ORDER BY id DESC LIMIT 1").fetchone()
+    budget = dhan_budget.current()[0] or dhan_budget.DhanBudget(DataLayout(data_dir).budget_db())
+    b = budget.state()
+    used, allot = int(b["usage"].get("sync", 0)), int(b["allotments"].get("sync", cfg["daily_allotment"]))
+    cooldown = b.get("cooldown_until")
+    open_n = counts["queued"] + counts["leased"]
+    holder = SyncLeader(db, owner="status").holder()
+    if st.get("paused"):
+        state = "paused"
+    elif counts["waiting_token"]:
+        state = "waiting_token"
+    elif cooldown:
+        state = "cooldown"
+    elif used >= allot and open_n:
+        state = "budget_exhausted"
+    elif open_n:
+        state = "syncing"
+    elif not cfg["enabled"] and holder is None:
+        state = "off"
+    elif counts["failed"]:
+        state = "error"
+    else:
+        state = "current"
+    return {
+        "state": state, "enabled": cfg["enabled"], "live_capture": cfg["live_capture"], "paused": bool(st.get("paused")),
+        "leader": holder, "tasks": counts,
+        "progress": {"done_today": done_today, "open": open_n, "total": done_today + open_n},
+        "budget": {"used": used, "allotment": allot, "left": max(0, allot - used), "day": b.get("day")},
+        "cooldown_until": utc_iso(datetime.fromtimestamp(cooldown, tz=timezone.utc)) if cooldown else None,
+        "cooldown_reason": b.get("cooldown_reason"),
+        "last_eod_date": st.get("last_eod_date"), "last_universe_refresh": st.get("last_universe_refresh"),
+        "last_run": dict(run) if run else None, "live": active_status(),
+    }
+
+
+def list_tasks(db: Database, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    if state is not None and state not in TASK_STATES:
+        raise ValueError(f"state must be one of {', '.join(TASK_STATES)}")
+    sql = ("SELECT id, security_id, symbol, segment, instrument, tf, window_start, window_end, kind, priority, state, "
+           "attempts, last_error, created_at, updated_at FROM sync_tasks")
+    args: tuple[Any, ...] = ()
+    if state is not None:
+        sql, args = sql + " WHERE state = ?", (state,)
+    with db.connection() as conn:
+        return [dict(r) for r in conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, int(limit)))]
+
+
+def retry_task(db: Database, task_id: int, now: datetime | None = None) -> dict[str, Any]:
+    """A failed, cancelled or token-parked task back in the queue. KeyError: no such task; ValueError: not retryable."""
+    with db.transaction() as conn:
+        row = conn.execute("SELECT state FROM sync_tasks WHERE id = ?", (task_id,)).fetchone()
+        if row is None:
+            raise KeyError(task_id)
+        if row["state"] not in ("failed", "cancelled", "waiting_token"):
+            raise ValueError(f"task {task_id} is {row['state']}; only failed, cancelled or waiting_token tasks are retried")
+        conn.execute("UPDATE sync_tasks SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL, "
+                     "updated_at = ? WHERE id = ?", (utc_iso(now), task_id))
+    return {"id": task_id, "state": "queued"}
+
+
+def run_now(db: Database, data_dir: str | Path, *, owner: str, start_thread=None) -> dict[str, Any]:
+    """POST /data/sync/run: plan a catch-up now. When this process leads the sync its worker picks the tasks up;
+    otherwise a one-shot pass (`sync_once`) runs in a background thread. ValueError: paused; RuntimeError: another
+    process holds the sync."""
+    import threading
+
+    from .instance import SyncLeader
+
+    if get_state(db).get("paused"):
+        raise ValueError("the sync is paused; resume it first")
+    holder = SyncLeader(db, owner="status").holder()
+    if holder == owner:  # this process leads: plan now, its worker drains the queue
+        EodScheduler(db, data_dir).tick(trigger="manual")
+        return {"mode": "planned", "leader": holder}
+    if holder is not None:
+        raise RuntimeError(f"the sync lease is held by {holder}")
+
+    def once() -> None:
+        sync_once(db, data_dir, client_factory=dhan_client_factory, owner=owner, after_run=fno_step(db, data_dir))
+
+    (start_thread or (lambda fn: threading.Thread(target=fn, daemon=True, name="sync-run-once").start()))(once)
+    return {"mode": "started", "leader": owner}

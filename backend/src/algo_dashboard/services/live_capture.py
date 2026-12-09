@@ -190,6 +190,15 @@ REFRESH_AT = (8, 45)                   # IST: refresh the universe and start cap
 STOP_AFTER_CLOSE = timedelta(minutes=5)
 
 
+_ACTIVE: dict[str, Any] = {"supervisor": None}
+
+
+def active_status() -> dict[str, Any]:
+    """The server's live capture as the API reports it (nothing when this process runs none)."""
+    sup = _ACTIVE["supervisor"]
+    return sup.status() if sup is not None else {"running": False}
+
+
 class CaptureSupervisor:
     """Runs live capture on trading days while `data_sync.live_capture` is on: at 08:45 IST it refreshes the instrument
     master (applying symbol renames), takes today's point-in-time members + indices + deployed symbols, queues backfills
@@ -281,6 +290,15 @@ class CaptureSupervisor:
     def live_flushed(self, day: date) -> bool:
         return True if self.capture is None else self.capture.live_flushed(day)
 
+    def status(self) -> dict[str, Any]:
+        cap = self.capture
+        if cap is None:
+            return {"running": False, "last_refresh": self.last_refresh or None}
+        return {"running": True, "day": cap.day.isoformat(), "feed": getattr(cap.feed, "state", None),
+                "connected": getattr(cap.feed, "state", None) == "connected", "instruments": len(cap.instruments),
+                "last_bar": cap.last_bar_minute.isoformat() if cap.last_bar_minute else None,
+                "late_ticks": cap.builder.stats.get("late", 0), "last_refresh": self.last_refresh or None}
+
     def run_forever(self, stop: threading.Event, every_s: float = 30.0) -> None:
         while not stop.is_set():
             try:
@@ -321,7 +339,9 @@ def server_supervisor(db: Database, data_dir: str | Path) -> CaptureSupervisor:
 
         return DhanFeed(url, items, on_packet=on_packet, on_event=both, credentials_generation=credentials_generation)
 
-    return CaptureSupervisor(db, data_dir, feed_factory=feed_factory, client_factory=dhan_client_factory,
+    sup = CaptureSupervisor(db, data_dir, feed_factory=feed_factory, client_factory=dhan_client_factory,
                              refresh_master=lambda: sync_instrument_master(lambda *a, **k: None,
                                                                            {"segments": ["NSE_EQ"], "refresh": True}),
-                             on_event=lambda k, d: TELEMETRY_BUS.emit("live_capture", {"event": k, **d}, worker="live"))
+                            on_event=lambda k, d: TELEMETRY_BUS.emit("live_capture", {"event": k, **d}, worker="live"))
+    _ACTIVE["supervisor"] = sup
+    return sup

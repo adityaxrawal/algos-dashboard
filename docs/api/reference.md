@@ -129,6 +129,20 @@ metadata; `ACC-06` refreshes the local cache.
 | MD-09 | DELETE `/api/v1/market-data/corporate-actions/{id}` | delete a recorded action | — → `204` | `NOT_FOUND` | Sync |
 | MD-10 | GET `/api/v1/market-data/volume-anomalies` | suggestions: persistent steps in RAW daily volume that look like an unrecorded split/bonus `?symbol&window=10&min_ratio=1.8`; each item has `ratio`, `suggested_factor` (nearest common factor or null) and `already_recorded`. A step can also be genuine news/index inclusion — confirm before recording | — → `{symbol, items}` | `NOT_FOUND` (no daily bars) | Sync |
 
+### Data sync (`SYN-*`, M32)
+
+Background sync of Dhan bars (planner → `sync_tasks` queue → worker) and the provisional live capture (`live.db`). Both are off by default (`data_sync.enabled`, `data_sync.live_capture` in SET-*).
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| SYN-01 | GET `/api/v1/data/sync` | sync state and progress | — → `{state: off\|current\|syncing\|paused\|waiting_token\|cooldown\|budget_exhausted\|error, enabled, live_capture, paused, leader, tasks:{queued, leased, done, failed, waiting_token, cancelled}, progress:{done_today, open, total}, budget:{used, allotment, left, day}, cooldown_until, cooldown_reason, last_eod_date, last_universe_refresh, last_run:{trigger, started_at, finished_at, planned, done, failed, state, note}\|null, live:{running, day?, feed?, connected?, instruments?, last_bar?, late_ticks?, last_refresh}}` | — | Sync |
+| SYN-02 | POST `/api/v1/data/sync/run` | catch up now; header `Idempotency-Key`. The leading server plans at once (`mode: planned`); with no leader a one-shot pass starts in the background (`mode: started`) | — → `{mode, leader}` | `INVALID_PARAMS` (no key), `CONFLICT` (paused; another process holds the sync lease; key reused) | Async |
+| SYN-03 | POST `/api/v1/data/sync/pause` | stop leasing tasks and skip the EOD/start trigger (a task in flight finishes; `algod data-sync --once` still runs); header `Idempotency-Key` | — → `{paused: true}` | `INVALID_PARAMS` (no key) | Sync |
+| SYN-04 | POST `/api/v1/data/sync/resume` | undo a pause; header `Idempotency-Key` | — → `{paused: false}` | `INVALID_PARAMS` (no key) | Sync |
+| SYN-05 | GET `/api/v1/data/sync/tasks` | queue rows, newest first `?state&limit` (≤ 500) | — → `{items:[{id, security_id, symbol, segment, instrument, tf, window_start, window_end, kind, priority, state, attempts, last_error, created_at, updated_at}]}` | `INVALID_PARAMS` (unknown state) | Sync |
+| SYN-06 | POST `/api/v1/data/sync/tasks/{id}/retry` | a failed, cancelled or token-parked task back to `queued` | — → `{id, state: "queued"}` | `NOT_FOUND`, `CONFLICT` (task not retryable) | Sync |
+| SYN-07 | GET `/api/v1/data/live/bars` | today's 1-minute bars `?symbol&from` (ISO; naive = IST): official where published, else provisional | — → `{symbol, security_id, items:[{time (UTC Z), open, high, low, close, volume, source: official\|intraday_fetch\|ws, provisional, gap_before, official_failed}]}` | `NOT_FOUND` (unknown symbol), `INVALID_PARAMS` (bad `from`) | Sync |
+
 ### Market display (`MKT-*`)
 
 | ID | Endpoint | Purpose | Request → Response | Errors | Mode |

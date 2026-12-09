@@ -96,3 +96,35 @@ def test_after_run_step_runs_once_per_run_and_cannot_break_it(sched):
     clock.set_time(_ist(2026, 12, 9, 16, 20))
     assert s.tick() == "ran" and seen == [True]
     assert ds.get_state(db)["last_eod_date"] == "2026-12-09"
+
+
+def test_paused_skips_the_eod_run_but_not_a_manual_one(sched):
+    s, db, clock, _ = sched
+    clock.set_time(_ist(2026, 12, 9, 16, 20))
+    ds.set_paused(db, True)
+    assert s.tick() == "paused" and s.tick(trigger="start") == "paused" and _runs(db) == []
+    assert s.tick(trigger="manual") == "ran"
+    ds.set_paused(db, False)
+    assert s.tick() == "not_due"
+
+
+def test_a_paused_worker_leases_nothing(sched, tmp_path):
+    import threading
+
+    _, db, _, _ = sched
+    now = ds.utc_iso()
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO sync_tasks (security_id, symbol, segment, tf, window_start, window_end, created_at, "
+                     "updated_at) VALUES ('1', 'AAA', 'NSE_EQ', 'daily', '2026-12-01', '2026-12-09', ?, ?)", (now, now))
+    ds.set_paused(db, True)
+    calls = []
+    w = ds.SyncWorker(db, tmp_path, client_factory=lambda: calls.append(1), owner="t")
+    stop = threading.Event()
+    t = threading.Thread(target=w.run_forever, args=(stop,), kwargs={"idle_s": 0.01}, daemon=True)
+    t.start()
+    stop.wait(0.3)
+    stop.set()
+    t.join(5)
+    assert calls == []
+    with db.connection() as conn:
+        assert conn.execute("SELECT state FROM sync_tasks").fetchone()[0] == "queued"
