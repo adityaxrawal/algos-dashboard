@@ -37,6 +37,11 @@ testpaths = ["tests"]
 # The rule set is ruff 0.17's default (pinned above). `src` marks algo_dashboard as first-party wherever ruff runs.
 src = ["src"]
 
+[tool.python-doctor]
+# zen/dense-code counts any line with 2+ semicolons, so it flags prose/CSS in docstrings and strings; ruff E702
+# (default rule set) already catches real multi-statement lines.
+suppress = ["zen/dense-code"]
+
 [tool.mypy]
 # Advisory baseline (`make typecheck`), deliberately lenient: 261 errors at adoption, mostly pandas-stubs
 # union-attr/attr-defined noise. Not part of `make verify`; ratchet down by fixing a module at a time.
