@@ -73,6 +73,9 @@ def create_backup(
                 shutil.copy2(p, target)
                 checksums[f"journal/{p.name}"] = _sha256_file(target)
 
+    # 4) M32.10: immutable raw files, copied once into a mirror beside the snapshots (never pruned with them)
+    raw = backup_raw(data_dir, root / "raw-mirror")
+
     manifest = {
         "created_at_utc": utc_iso(),
         "snapshot_dir": str(snap_dir),
@@ -89,7 +92,38 @@ def create_backup(
             shutil.rmtree(old)
             pruned.append(old.name)
 
-    return {**manifest, "pruned": pruned}
+    return {**manifest, "pruned": pruned, "raw": raw}
+
+
+def backup_raw(data_dir: Path, mirror: Path) -> dict[str, Any]:
+    """Copy `data/raw/**` into `mirror` incrementally. Raw parquet files are immutable: one already mirrored with the
+    same size is skipped, one whose size differs is reported (`mismatched`) and the first copy kept. A `.jsonl` manifest
+    is append-only: re-copied when it grew. Only bytes not yet backed up are read."""
+    from ..data.layout import DataLayout
+
+    src_root = DataLayout(data_dir).raw_root()
+    rep: dict[str, Any] = {"copied": 0, "skipped": 0, "bytes": 0, "mismatched": []}
+    if not src_root.exists():
+        return rep
+    for src in sorted(p for p in src_root.rglob("*") if p.is_file()):
+        rel = src.relative_to(src_root).as_posix()
+        dst = mirror / rel
+        size = src.stat().st_size
+        if dst.exists():
+            have = dst.stat().st_size
+            if have == size:
+                rep["skipped"] += 1
+                continue
+            if not (src.suffix == ".jsonl" and size > have):
+                rep["mismatched"].append(rel)
+                continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".part")
+        shutil.copyfile(src, tmp)
+        tmp.replace(dst)
+        rep["copied"] += 1
+        rep["bytes"] += size
+    return rep
 
 
 def verify_backup_restore(

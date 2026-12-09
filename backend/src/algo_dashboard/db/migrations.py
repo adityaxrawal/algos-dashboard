@@ -1189,6 +1189,23 @@ _PRE_REPAIRS = {23: _repair_before_23, 30: _register_before_30, 31: _register_be
 _REBUILDS = {30}
 
 
+def _split_sql(sql: str) -> list[str]:
+    """Statements of a migration, split where SQLite says a statement is complete (M32.10): a `;` inside a string
+    literal or a trigger body does not end a statement."""
+    out: list[str] = []
+    buf = ""
+    for piece in sql.split(";"):
+        buf += piece + ";"
+        if sqlite3.complete_statement(buf):
+            stmt = buf.strip()
+            if stmt.rstrip(";").strip():
+                out.append(stmt)
+            buf = ""
+    if buf.rstrip(";").strip():
+        out.append(buf.rstrip(";").strip())
+    return out
+
+
 def apply_migrations(conn: sqlite3.Connection) -> list[int]:
     """Apply all pending migrations idempotently and return newly applied versions."""
     with _MIGRATION_LOCK:
@@ -1218,10 +1235,8 @@ def apply_migrations(conn: sqlite3.Connection) -> list[int]:
                 repair = _PRE_REPAIRS.get(version)
                 if repair is not None:
                     repair(conn)
-                for stmt in sql.split(";"):
-                    cleaned = stmt.strip()
-                    if cleaned:
-                        conn.execute(cleaned)
+                for stmt in _split_sql(sql):
+                    conn.execute(stmt)
                 if rebuild and len(conn.execute("PRAGMA foreign_key_check").fetchall()) > fk_before:
                     raise sqlite3.IntegrityError(f"migration {version} broke a foreign key")
                 conn.execute(

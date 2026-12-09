@@ -53,6 +53,9 @@ class DataLayout:
         return self._zone("reports", name)
 
     # new zones (M32)
+    def raw_root(self) -> Path:
+        return self._zone("raw")
+
     def raw(self, source: str, dataset: str) -> Path:
         validate_safe_name(source, "raw source")
         validate_safe_name(dataset, "raw dataset")
