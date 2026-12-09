@@ -158,6 +158,26 @@ with db.transaction() as conn:
         "VALUES ('fno', 500000.0, '2026-11-20', 390000.0, 22.0, 20.0, 1, '2026-12-01T05:00:00Z', '2026-12-01T05:00:00Z')"
     )
 
+# M30: one finished gate batch with a FAIL run of the reference strategy, so the library detail can be opened
+_gates = research / "gates" / "e2e-gate"
+_gates.mkdir(parents=True, exist_ok=True)
+(_gates / "trades.csv").write_text("symbol,entry_ts,exit_ts,gross_pnl,costs,net_pnl\nGOLD,2024-01-02,2024-01-09,1200,180,1020\n")
+_checks = {"oos_sharpe": {"value": 0.42, "passed": False, "label": "OOS net Sharpe (walk-forward, stitched)", "threshold": "≥ 0.8", "note": "2 folds"},
+           "pbo": {"value": 0.2, "passed": True, "label": "PBO (CSCV over the grid)", "threshold": "≤ 0.5", "note": ""}}
+_metrics = {"selected": {"fast": 5, "slow": 20}, "trials": 4, "missing_symbols": 0,
+            "folds": [{"index": 1, "train_start": "2024-01-01", "train_end": "2024-06-30", "test_start": "2024-07-01", "test_end": "2024-09-30",
+                       "params": {"fast": 5, "slow": 20}, "is_sharpe": 1.1, "oos_sharpe": 0.4}],
+            "grid": [{"params": {"fast": f, "slow": s}, "sharpe": round(0.1 * f - 0.01 * s, 3)} for f in (5, 10) for s in (20, 40)],
+            "oos_equity": [["2024-07-01", 1000000.0], ["2024-08-01", 1010000.0], ["2024-09-30", 1004000.0]],
+            "warnings": ["survivor-only universe: delisted names are missing"],
+            "costs": {"trades": 1, "gross_pnl": 1200.0, "costs": 180.0, "net_pnl": 1020.0}, "trades_path": str(_gates / "trades.csv")}
+with db.transaction() as conn:
+    _bid = conn.execute("INSERT INTO gate_batches (created_at, requested_by, strategy_ids, settings_json, settings_hash, status, finished_at) "
+                        "VALUES ('2026-12-05T05:00:00Z', 'api', '[\"reference-sma\"]', '{}', 'e2e', 'done', '2026-12-05T05:10:00Z')").lastrowid
+    conn.execute("INSERT INTO gate_runs (batch_id, strategy_id, prereg, underlying, status, verdict, checks, metrics, started_at, finished_at) "
+                 "VALUES (?, 'reference-sma', 'e2e-prereg', '', 'done', 'FAIL', ?, ?, '2026-12-05T05:00:00Z', '2026-12-05T05:10:00Z')",
+                 (_bid, json.dumps(_checks), json.dumps(_metrics)))
+
 import uvicorn  # noqa: E402
 
 uvicorn.run("algo_dashboard.api:app", host="127.0.0.1", port=port, log_level="warning")

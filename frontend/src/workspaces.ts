@@ -15,4 +15,5 @@ export const WORKSPACES: { id: WorkspaceId; fkey: string; label: string }[] = [
   { id: "F10_SYSTEM", fkey: "F10", label: "SYSTEM" },
   { id: "F11_ACCOUNT", fkey: "F11", label: "ACCOUNT" },
   { id: "F12_RESEARCH", fkey: "F12", label: "RESEARCH" },
+  { id: "F13_LIBRARY", fkey: "F13", label: "LIBRARY" },
 ];

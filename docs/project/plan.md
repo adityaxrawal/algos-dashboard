@@ -351,6 +351,8 @@ Branch `feat/m29-batch-gate`.
 
 ### M30 — Library screen (frontend)
 
+**Done 2026-12-09** (M30.1–M30.3, M30.5; M30.4's buttons are built with M31.2/M31.3, owner 2026-12-09). Stage order: promotable → gate passed → approved → gate failed → hold-out spent → draft → plugin missing.
+
 Branch `feat/m30-library-ui`. New screen **F13 LIBRARY** in the BUILD group (`frontend/src/navConfig.ts`,
 `workspaces.ts`), views in `frontend/src/views/library/`.
 

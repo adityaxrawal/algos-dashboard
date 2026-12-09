@@ -16,6 +16,7 @@ const BlotterRiskView = lazy(() => import("./views/BlotterRiskView").then((m) =>
 const BrokerView = lazy(() => import("./views/BrokerView").then((m) => ({ default: m.BrokerView })));
 const DataPipelineView = lazy(() => import("./views/DataPipelineView").then((m) => ({ default: m.DataPipelineView })));
 const AccountView = lazy(() => import("./views/AccountView").then((m) => ({ default: m.AccountView })));
+const LibraryView = lazy(() => import("./views/library/LibraryView").then((m) => ({ default: m.LibraryView })));
 const ResearchView = lazy(() => import("./views/research/ResearchView").then((m) => ({ default: m.ResearchView })));
 const FleetView = lazy(() => import("./views/FleetView").then((m) => ({ default: m.FleetView })));
 const InstrumentsView = lazy(() => import("./views/InstrumentsView").then((m) => ({ default: m.InstrumentsView })));
@@ -38,6 +39,7 @@ const WORKSPACE_VIEWS: Record<WorkspaceId, React.ComponentType> = {
   F10_SYSTEM: SystemView,
   F11_ACCOUNT: AccountView,
   F12_RESEARCH: ResearchView,
+  F13_LIBRARY: LibraryView,
 };
 
 interface ShortcutActions {

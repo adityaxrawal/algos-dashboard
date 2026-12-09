@@ -95,6 +95,17 @@ def _latest_runs(db, sid: str) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _probe_ids(strategy: str) -> set[str]:
+    """Probe ids the probe file assigns to the strategy (reports written before probes carried `strategy` lack it)."""
+    from ..data import fno_coverage
+
+    try:
+        body = json.loads(Path(fno_coverage.DEFAULT_PROBES).read_text())
+    except (OSError, ValueError):
+        return set()
+    return {p["id"] for p in body.get("probes", []) if p.get("strategy") == strategy and "id" in p}
+
+
 def data_coverage(spec: Any, data_dir: Path) -> dict[str, Any]:
     """M30.1: options -> the lowest grid-point coverage of this strategy's probes in the latest `fno-coverage` report of
     the underlying; futures only -> whether the signal bars exist; equity -> universe members with bars."""
@@ -115,10 +126,12 @@ def data_coverage(spec: Any, data_dir: Path) -> dict[str, Any]:
             probes = json.loads(reports[-1].read_text()).get("probes") or []
         except (OSError, ValueError):
             return {"kind": "option_legs", "pct": None, "report": reports[-1].name, "note": "coverage report unreadable"}
-        mine = [p.get("covered_pct") for p in probes if p.get("strategy") == spec.strategy and p.get("covered_pct") is not None]
+        ids = _probe_ids(spec.strategy)
+        mine = [p.get("covered_pct") for p in probes
+                if (p.get("strategy") == spec.strategy or p.get("id") in ids) and p.get("covered_pct") is not None]
         if not mine:
             return {"kind": "option_legs", "pct": None, "report": reports[-1].name,
-                    "note": "no probe for this strategy: legs are priced while inside the fetched window"}
+                    "note": "no coverage probe for this strategy in the report"}
         return {"kind": "option_legs", "pct": float(min(mine)), "report": reports[-1].name, "note": ""}
     from .universes import load_point_in_time
 
@@ -174,6 +187,12 @@ def library_catalog(db, repo_root: Path | None = None, research_dir: Path | None
                 spec, _ = load_prereg(research, b.prereg)
                 row["instrument"] = _instrument(spec)
                 row["lines"] = _lines(db, sid, spec, Path(data_dir), ledger, b.prereg)
+            else:  # no gate-spec (a pre-M27 prereg): still show what was gated, e.g. an imported verdict
+                from .gate_batch import already_gated
+
+                row["lines"] = [{"key": k, "label": k or b.prereg, "run": run, "gated": already_gated(ledger, b.prereg, k),
+                                 "coverage": {"kind": "unknown", "pct": None, "note": "the prereg has no loadable gate-spec"}}
+                                for k, run in _latest_runs(db, sid).items()]
             row["trials"] = ledger.trials(b.prereg)
             row["gate"] = {"status": gate_status(ledger, b.prereg), "latest": _latest_gate(ledger, b.prereg)}
         row["promotion"] = promotion.gate_status(db, sid, repo_root=root)

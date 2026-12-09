@@ -1298,3 +1298,9 @@ tr.clickable:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1p
 .md-doc pre { overflow: auto; padding: 6px; background: var(--bg-elevated, rgba(255,255,255,0.05)); }
 .md-doc blockquote { border-left: 3px solid var(--border-bright); padding-left: 8px; color: var(--text-muted); }
 .md-doc a { color: var(--cyan); }
+
+/* M30 library screen */
+.library-line-row td { border-top: none; }
+.heatmap td, .heatmap th { text-align: center; min-width: 48px; }
+.heatmap .heat-selected { outline: 1px solid var(--amber, #ffb000); outline-offset: -1px; font-weight: 600; }
+.panel-subhead { margin: 0 0 4px; font-weight: 600; letter-spacing: 0.04em; }

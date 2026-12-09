@@ -287,7 +287,29 @@ def get_run(db, run_id: int, research_dir: Path, data_dir: Path | None = None) -
         pre = Path(research_dir) / "prereg" / f"{r['prereg']}.md"
         r["prereg_markdown"] = pre.read_text(encoding="utf-8") if pre.is_file() else None
         r["ledger"] = ResearchLedger(Path(research_dir) / "ledger.md").rows(r["prereg"])
+        r["backtest_config"], r["backtest_config_error"] = backtest_config(db, research_dir, r)
     return r
+
+
+def backtest_config(db, research_dir: Path, run: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """M30.3 "open in F4": the run's spec (its underlying) with the selected parameters, as a BT-01 request over the
+    gate window (never the hold-out). F&O defaults are left to the F4 form, as for any dashboard run."""
+    from ..config import Settings
+    from .gate_runner import build_config
+
+    selected = (run.get("metrics") or {}).get("selected")
+    if not selected:
+        return None, "the run has no selected parameters"
+    try:
+        spec, _ = load_prereg(research_dir, run["prereg"])
+        spec = spec.for_underlying(run["underlying"] or None)
+        config, _ = build_config(spec, Settings.load(), app_settings.sleeve_capital(db, spec.sleeve))
+    except (GateSpecError, AppError, OSError, ValueError) as exc:
+        return None, str(exc)
+    config["params"] = {**config["params"], **selected}
+    if config.get("universe"):  # F4 resolves a universe by name; the member list would be thousands of rows
+        config["symbols"] = []
+    return json.loads(json.dumps(config, default=str)), None
 
 
 def _trades(path: str | None, data_dir: Path) -> tuple[list[dict[str, Any]] | None, int | None]:

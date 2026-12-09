@@ -16,6 +16,7 @@ const WORKSPACE_MNEMONICS = [
   { cmd: "SYSTEM", desc: "F10: Health, RT-01 alerts, jobs, workers, logs" },
   { cmd: "ACCOUNT", desc: "F11: Funds, holdings, positions, orders, trades" },
   { cmd: "RESEARCH", desc: "F12: Optimiser, walk-forward & overfitting statistics" },
+  { cmd: "LIBRARY", desc: "F13: Strategy library — preregs, data coverage, §6.2 gate batches" },
   { cmd: "KILL ALL", desc: "EMERGENCY: engage the global kill switch (pause all deployments)" },
 ];
 
@@ -33,6 +34,7 @@ const COMMAND_MAP: Record<string, WorkspaceId> = {
   SYSTEM: "F10_SYSTEM", F10: "F10_SYSTEM",
   ACCOUNT: "F11_ACCOUNT", F11: "F11_ACCOUNT",
   RESEARCH: "F12_RESEARCH", RS: "F12_RESEARCH", F12: "F12_RESEARCH",
+  LIBRARY: "F13_LIBRARY", LIB: "F13_LIBRARY", F13: "F13_LIBRARY",
 };
 
 const resolveWorkspace = (clean: string): WorkspaceId | undefined =>

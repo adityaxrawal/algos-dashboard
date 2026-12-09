@@ -134,6 +134,9 @@ def test_a_batch_is_queued_runs_and_reports_each_run(lab):
     assert run["trades"] == [{"symbol": "NIFTY-X", "entry_ts": "2024-01-02", "exit_ts": "2024-01-03", "gross_pnl": 100.0,
                               "costs": 30.0, "net_pnl": 70.0}] and run["trades_total"] == 1
     assert run["prereg_markdown"].startswith("#") and any(r["decision"] == "fail" for r in run["ledger"])
+    cfg = run["backtest_config"]  # "open in F4": the selected parameters as a normal BT-01 request
+    assert cfg["strategy_id"] == "idx-orb" and cfg["params"]["z"] == 2 and cfg["fno"]["underlyings"][0]["symbol"] == "NIFTY"
+    assert run["backtest_config_error"] is None
     lib = lab.get("/api/v1/library").json()
     assert lib["trials_total"] >= 0 and all("lines" in r for r in lib["items"])
     again = lab.post("/api/v1/library/batches", json={"strategy_ids": ["idx-orb", "stk-vwap-rev"]},

@@ -150,7 +150,7 @@ def test_coverage_says_why_when_there_is_no_report_or_no_probe(repo):
     (data / "reports").mkdir(parents=True)
     (data / "reports" / "fno-coverage-NIFTY-2026-12-08.json").write_text(json.dumps({"probes": [{"strategy": "x", "covered_pct": 1}]}))
     line = _row(library_catalog(db, repo_root=root, data_dir=data), "dummy-breakout")["lines"][0]
-    assert line["coverage"]["pct"] is None and "no probe" in line["coverage"]["note"]
+    assert line["coverage"]["pct"] is None and "no coverage probe" in line["coverage"]["note"]
 
 
 def test_a_two_underlying_spec_has_one_line_each(repo):
@@ -164,3 +164,32 @@ def test_a_two_underlying_spec_has_one_line_each(repo):
     assert [(ln["key"], ln["label"]) for ln in lines] == [("NIFTY", "NIFTY"), ("BANKNIFTY", "BANKNIFTY")]
     assert lines[0]["run"] is None and lines[1]["run"]["verdict"] == "PASS" and lines[1]["run"]["source"] == "cli"
     assert lines[0]["gated"] is False  # the fixture's ledger gate row has no underlying: it is not NIFTY's
+
+
+def test_coverage_matches_report_probes_by_id_from_the_probe_file(repo, tmp_path, monkeypatch):
+    """Reports written before probes carried `strategy` are still read: the probe file says which ids are whose."""
+    from algo_dashboard.data import fno_coverage
+
+    root, db = repo
+    probes = tmp_path / "probes.json"
+    probes.write_text(json.dumps({"probes": [{"id": "P1", "strategy": "dummy-breakout"}, {"id": "P2", "strategy": "dummy-breakout"},
+                                             {"id": "Q1", "strategy": "other"}]}))
+    monkeypatch.setattr(fno_coverage, "DEFAULT_PROBES", probes)
+    data = root / "data"
+    (data / "reports").mkdir(parents=True)
+    (data / "reports" / "fno-coverage-NIFTY-2026-12-08.json").write_text(json.dumps({"probes": [
+        {"id": "P1", "covered_pct": 96.0}, {"id": "P2", "covered_pct": 54.19}, {"id": "Q1", "covered_pct": 1.0}]}))
+    line = _row(library_catalog(db, repo_root=root, data_dir=data), "dummy-breakout")["lines"][0]
+    assert line["coverage"]["pct"] == 54.19
+
+
+def test_a_prereg_without_a_gate_spec_still_shows_its_recorded_runs(repo):
+    root, db = repo
+    path = root / "docs" / "research" / "prereg" / "lib-dummy.md"
+    path.write_text("# lib-dummy\n\nno gate-spec block\n")
+    _gate_run(db, "dummy-breakout", "", "FAIL", {}, requested_by="import")
+    row = _row(library_catalog(db, repo_root=root, data_dir=root / "data"), "dummy-breakout")
+    assert row["prereg"]["error"] and row["instrument"] is None
+    [line] = row["lines"]
+    assert line["run"]["verdict"] == "FAIL" and line["run"]["source"] == "import"
+    assert line["coverage"] == {"kind": "unknown", "pct": None, "note": "the prereg has no loadable gate-spec"}

@@ -462,6 +462,35 @@ function useCloneBacktestIntoForm(
   };
 }
 
+/** M30.3: a library gate run opened in F4 — its selected parameters as a normal backtest (counted as a trial). */
+function useLabDraft(
+  f: ReturnType<typeof useRunFormState>,
+  schemaDefaults: Record<string, unknown> | undefined,
+  pendingParams: React.MutableRefObject<{ strategyId: string; params: Record<string, unknown> } | null>,
+  presetApplied: React.MutableRefObject<boolean>,
+  set: {
+    setOosSplit: (v: string) => void;
+    setBenchmark: (v: string) => void;
+    setRisk: (v: Record<string, string>) => void;
+    setSymbolMode: (v: "typed" | "universe") => void;
+  },
+) {
+  const draft = useTerminalStore((s) => s.labDraft);
+  const setLabDraft = useTerminalStore((s) => s.setLabDraft);
+  const showToast = useTerminalStore((s) => s.showToast);
+  useEffect(() => {
+    if (!draft) return;
+    const c = draft.config as BacktestDetail["config"];
+    applyBacktestConfig(c, f, set.setOosSplit, set.setBenchmark, set.setRisk);
+    applyClonedParams(c, f, schemaDefaults, pendingParams, presetApplied);
+    set.setSymbolMode(c.universe && (c.universe as { name?: string }).name ? "universe" : "typed");
+    setLabDraft(null);
+    showToast(`Loaded ${draft.label} into the form — a run here counts as a trial of its prereg`, "ok");
+    // the draft is consumed once; the form setters are stable
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
+}
+
 function useApplyDefaultSettings(
   defaults: { default_capital: string; default_slippage_bps: number } | undefined,
   setCapital: (v: string) => void,
@@ -529,6 +558,7 @@ export function BacktestLabView() {
   const { formError, trial, runM } = useBacktestRunActions(f, risk, symbolMode, oosSplit, benchmark, setSelected);
   const deleteM = useDeleteRun((id) => v1.deleteBacktest(id), ["v1", "backtests"], selected, setSelected, (id) => setCompare((c) => c.filter((x) => x !== id)));
   const loadIntoForm = useCloneBacktestIntoForm(f, schemaQ.data?.defaults, pendingParams, presetApplied, setOosSplit, setBenchmark, setRisk);
+  useLabDraft(f, schemaQ.data?.defaults, pendingParams, presetApplied, { setOosSplit, setBenchmark, setRisk, setSymbolMode });
 
   return (
     <HGrid>

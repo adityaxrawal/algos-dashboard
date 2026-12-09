@@ -573,6 +573,34 @@ test("F12: the research pipeline shows prereg outcomes, the hold-out lock and th
   expect(errors).toEqual([]);
 });
 
+test("F13: the library lists every plugin, shows the seeded gate batch, and opens a gate run with every section (M30)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?ws=F13_LIBRARY");
+  const table = page.getByTestId("library-table");
+  await expect(table).toContainText("reference-sma");
+  // a bound prereg without a gate-spec cannot be batched: its checkbox is disabled and says why
+  await expect(page.getByRole("checkbox", { name: /Select reference-sma.*prereg does not load/ })).toBeDisabled();
+
+  const runs = page.getByTestId("batch-runs");
+  await expect(runs).toContainText("reference-sma");
+  await runs.getByRole("button", { name: /Open gate run/ }).first().click();
+
+  const detail = page.locator("[aria-label^='Gate run ']");
+  await expect(detail.getByTestId("gate-checks")).toContainText("OOS net Sharpe");
+  await expect(detail.getByTestId("gate-checks")).toContainText("≥ 0.8");
+  await expect(detail.getByTestId("gate-folds")).toContainText("2024-07-01");
+  await expect(detail.getByTestId("gate-heatmap")).toContainText("◆");
+  await expect(detail.getByRole("img", { name: "Equity curve" })).toBeVisible();
+  await expect(detail.getByTestId("gate-costs")).toContainText("NET ₹1,020");
+  await expect(detail.getByTestId("gate-trades")).toContainText("GOLD");
+  await expect(detail.getByTestId("gate-warnings")).toContainText("survivor-only");
+  await expect(detail.getByTestId("gate-prereg")).toContainText("the reference strategy is profitable");
+  // no gate-spec, so the run cannot be rebuilt as a backtest: OPEN IN F4 is disabled
+  await expect(detail.getByRole("button", { name: "OPEN IN F4" })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 // Last in this file: it releases the F&O breaker that backend/scripts/e2e_server.py seeds as tripped.
 test("F5: a tripped drawdown breaker is shown in the top bar and Monitor, and release needs the typed phrase and a reason (MIS-4)", async ({ page }) => {
   await page.goto("/");
