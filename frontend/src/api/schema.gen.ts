@@ -1646,7 +1646,8 @@ export interface paths {
         };
         /**
          * Get Library
-         * @description LIB-01 — one row per strategy: plugin, prereg, trials, gate status and funnel stage.
+         * @description LIB-01 — one row per strategy: plugin, prereg, trials, gate status, funnel stage and one line per gated underlying
+         *     (latest gate run + data coverage); `trials_total` = trials across the library (each prereg once).
          */
         get: operations["get_library_api_v1_library_get"];
         put?: never;
@@ -1770,7 +1771,8 @@ export interface paths {
         };
         /**
          * Get Run
-         * @description LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity and the report markdown.
+         * @description LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity, the report markdown, the selected parameters'
+         *     trades, the prereg text and its ledger rows.
          */
         get: operations["get_run_api_v1_library_runs__run_id__get"];
         put?: never;

@@ -9,6 +9,7 @@ when registry.json binds an id no plugin provides.
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -70,20 +71,109 @@ def _stage(row: dict[str, Any]) -> str:
     return "registered"
 
 
-def library_catalog(db, repo_root: Path | None = None, research_dir: Path | None = None) -> list[dict[str, Any]]:
+def _instrument(spec: Any) -> str:
+    if spec.sleeve == "equity":
+        return "stocks"
+    fno = spec.fno or {}
+    parts = [x for x, on in (("options", fno.get("options", True)), ("futures", fno.get("futures"))) if on]
+    return "index " + " + ".join(parts)
+
+
+def _latest_runs(db, sid: str) -> dict[str, dict[str, Any]]:
+    """underlying key -> the newest gate_runs row of the strategy (any status), with its batch's source."""
+    with db.connection() as conn:
+        rows = conn.execute(
+            "SELECT r.*, b.requested_by FROM gate_runs r JOIN gate_batches b ON b.id = r.batch_id WHERE r.strategy_id = ? "
+            "ORDER BY COALESCE(r.finished_at, r.started_at, b.created_at), r.id", (sid,)).fetchall()
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        m = json.loads(r["metrics"]) if r["metrics"] else {}
+        out[r["underlying"]] = {"run_id": r["id"], "batch_id": r["batch_id"], "status": r["status"], "verdict": r["verdict"],
+                                "checks": json.loads(r["checks"]) if r["checks"] else None, "selected": m.get("selected"),
+                                "trials": m.get("trials"), "finished_at": r["finished_at"], "error": r["error"],
+                                "source": r["requested_by"], "imported": bool(m.get("imported_from"))}
+    return out
+
+
+def data_coverage(spec: Any, data_dir: Path) -> dict[str, Any]:
+    """M30.1: options -> the lowest grid-point coverage of this strategy's probes in the latest `fno-coverage` report of
+    the underlying; futures only -> whether the signal bars exist; equity -> universe members with bars."""
+    from ..data.store import BarStore
+
+    store = BarStore(data_dir)
+    if spec.sleeve == "fno":
+        fno = spec.fno or {}
+        if not fno.get("options", True):
+            sym = (spec.signal_symbol or "").upper()
+            have = int(bool(sym) and Path(store._path(sym, spec.timeframe)).exists())
+            return {"kind": "signal", "have": have, "total": 1, "note": "" if have else f"no {spec.timeframe} bars for {sym}"}
+        ul = spec.underlyings()[0]
+        reports = sorted((Path(data_dir) / "reports").glob(f"fno-coverage-{ul}-*.json"))
+        if not reports:
+            return {"kind": "option_legs", "pct": None, "report": None, "note": f"no fno-coverage report for {ul}"}
+        try:
+            probes = json.loads(reports[-1].read_text()).get("probes") or []
+        except (OSError, ValueError):
+            return {"kind": "option_legs", "pct": None, "report": reports[-1].name, "note": "coverage report unreadable"}
+        mine = [p.get("covered_pct") for p in probes if p.get("strategy") == spec.strategy and p.get("covered_pct") is not None]
+        if not mine:
+            return {"kind": "option_legs", "pct": None, "report": reports[-1].name,
+                    "note": "no probe for this strategy: legs are priced while inside the fetched window"}
+        return {"kind": "option_legs", "pct": float(min(mine)), "report": reports[-1].name, "note": ""}
+    from .universes import load_point_in_time
+
+    try:
+        members = sorted(set(load_point_in_time(data_dir, spec.universe).members_over(spec.from_, spec.to)))
+    except Exception as exc:  # noqa: BLE001 - a missing universe is shown, not raised
+        return {"kind": "symbols", "have": 0, "total": 0, "note": f"universe {spec.universe}: {exc}"}
+    have = sum(1 for m in members if Path(store._path(m, spec.timeframe)).exists())
+    return {"kind": "symbols", "have": have, "total": len(members), "note": ""}
+
+
+def _lines(db, sid: str, spec: Any, data_dir: Path, ledger: ResearchLedger, prereg: str) -> list[dict[str, Any]]:
+    from .gate_batch import already_gated
+
+    uls = spec.underlyings() if spec.sleeve == "fno" else []
+    keys = uls if len(uls) > 1 else [""]
+    runs = _latest_runs(db, sid)
+    out = []
+    for k in keys:
+        one = spec.for_underlying(k or None)
+        label = k or (uls[0] if uls else str(spec.universe))
+        out.append({"key": k, "label": label, "run": runs.get(k), "coverage": data_coverage(one, data_dir),
+                    "gated": already_gated(ledger, prereg, k)})
+    return out
+
+
+def trials_total(rows: list[dict[str, Any]]) -> int:
+    """Library-wide trials (owner Q1: shown beside the per-prereg count): each prereg counted once."""
+    return sum({(r["prereg"] or {}).get("id"): r["trials"] for r in rows if r.get("prereg")}.values())
+
+
+def library_catalog(db, repo_root: Path | None = None, research_dir: Path | None = None,
+                    data_dir: Path | None = None) -> list[dict[str, Any]]:
     root = Path(repo_root or REPO_ROOT)
     research = Path(research_dir) if research_dir is not None else root / "docs" / "research"
     plugins.discover()
     reg = Registry.load(research / "prereg" / "registry.json")
     ledger = ResearchLedger(research / "ledger.md")
+    if data_dir is None:
+        from ..config import Settings
+
+        data_dir = Settings.load().data_dir
     out = []
     for sid in sorted(set(plugins.ids()) | set(reg.bindings)):
         row: dict[str, Any] = {"strategy_id": sid, **_plugin(plugins.get(sid), sid)}
         b = reg.binding(sid)
+        row.update({"instrument": None, "lines": []})
         if b is None:
             row.update({"prereg": None, "trials": 0, "gate": None})
         else:
             row["prereg"] = _prereg(research, b.prereg, b.holdout_start, row["version"])
+            if row["prereg"]["error"] is None:
+                spec, _ = load_prereg(research, b.prereg)
+                row["instrument"] = _instrument(spec)
+                row["lines"] = _lines(db, sid, spec, Path(data_dir), ledger, b.prereg)
             row["trials"] = ledger.trials(b.prereg)
             row["gate"] = {"status": gate_status(ledger, b.prereg), "latest": _latest_gate(ledger, b.prereg)}
         row["promotion"] = promotion.gate_status(db, sid, repo_root=root)

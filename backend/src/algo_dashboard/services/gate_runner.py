@@ -228,6 +228,24 @@ def data_hash(data: dict[str, Any]) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
+TRADE_COLUMNS = ("symbol", "side", "quantity", "entry_ts", "exit_ts", "entry_price", "exit_price", "gross_pnl", "costs", "net_pnl",
+                 "reason")
+
+
+def selected_trades(runner: Any, params: dict[str, Any], folder: Path) -> tuple[Path, dict[str, Any]]:
+    """M30.3: the selected parameters' trades over the full research window (one more engine run) as `trades.csv`, and
+    their gross P&L, costs and net P&L, for the library detail page."""
+    result = runner.full_result(params)
+    trades = result.trades
+    cols = [c for c in TRADE_COLUMNS if c in trades.columns]
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "trades.csv"
+    trades[cols].to_csv(path, index=False)
+    def total(col: str) -> float:
+        return round(float(trades[col].sum()), 2) if col in trades.columns and len(trades) else 0.0
+    return path, {"trades": len(trades), "gross_pnl": total("gross_pnl"), "costs": total("costs"), "net_pnl": total("net_pnl")}
+
+
 def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[str, Any]:
     """Run the gate for `job`; returns the summary the CLI prints (verdict, checks, trials, report path)."""
     from ..research.ledger import ResearchLedger
@@ -329,9 +347,12 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
             (f"- Trials: {report.n_trials} = {len(report.grid_results)} grid points + "
              f"{prior} earlier ledger trials of this prereg + {job.prior_trials} signal-stage trials"), ""]
     path.write_text("\n".join(head) + report.to_markdown(), encoding="utf-8")
+    trades_path, costs = selected_trades(runner, report.selected, Path(settings.data_dir) / "research" / "gates" / path.stem)
     return {"verdict": report.verdict, "selected": report.selected, "trials": report.n_trials,
-            "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4), "passed": c.passed}
+            "checks": {k: {"value": c.value if not isinstance(c.value, float) else round(c.value, 4), "passed": c.passed,
+                           "label": c.label, "threshold": c.threshold, "note": c.note}
                        for k, c in report.checks.items()},
+            "warnings": runner.warnings, "trades_path": str(trades_path), "costs": costs,
             "missing_symbols": len(missing), "report": str(path), "data_hash": data_hash(runner.data),
             "folds": [_jsonable(f) for f in report.folds], "grid": [_jsonable(g) for g in report.grid_results],
             "oos_equity": equity_points(report.oos_returns, float(capital))}

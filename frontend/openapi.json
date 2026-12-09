@@ -5246,7 +5246,7 @@
     },
     "/api/v1/library": {
       "get": {
-        "description": "LIB-01 — one row per strategy: plugin, prereg, trials, gate status and funnel stage.",
+        "description": "LIB-01 — one row per strategy: plugin, prereg, trials, gate status, funnel stage and one line per gated underlying\n(latest gate run + data coverage); `trials_total` = trials across the library (each prereg once).",
         "operationId": "get_library_api_v1_library_get",
         "responses": {
           "200": {
@@ -5551,7 +5551,7 @@
     },
     "/api/v1/library/runs/{run_id}": {
       "get": {
-        "description": "LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity and the report markdown.",
+        "description": "LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity, the report markdown, the selected parameters'\ntrades, the prereg text and its ledger rows.",
         "operationId": "get_run_api_v1_library_runs__run_id__get",
         "parameters": [
           {

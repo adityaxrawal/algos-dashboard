@@ -26,7 +26,7 @@ from ..research.ledger import ResearchLedger
 from . import app_settings
 
 RUNNABLE = ("queued", "running", "cancelled")  # what a (re)run of a batch picks up; done/refused/failed stay
-METRIC_KEYS = ("selected", "trials", "missing_symbols", "folds", "grid", "oos_equity")
+METRIC_KEYS = ("selected", "trials", "missing_symbols", "folds", "grid", "oos_equity", "warnings", "costs", "trades_path")
 
 
 def _now() -> str:
@@ -91,6 +91,32 @@ def recover_interrupted(db) -> int:
             conn.execute("UPDATE gate_batches SET status = 'cancelled', finished_at = ?, error = 'interrupted by restart' "
                          "WHERE id = ?", (now, bid))
     return len(ids)
+
+
+def record_cli_run(db, *, strategy_id: str, prereg: str, underlying: str, out: dict[str, Any], spec, spec_hash: str | None,
+                   started_at: str, data_dir: Any = None) -> int:
+    """M30: a gate run by `algod strategy-test --prereg` gets the same `gate_runs` row as a batch run (in its own one-run
+    "cli" batch with the Settings snapshot), so the library screen shows CLI and UI gates alike."""
+    from ..strategies import registry
+
+    snap, digest = app_settings.gate_settings_snapshot(db, data_dir)
+    plugin = registry.get(strategy_id)
+    try:
+        full_runs = estimate_runs(spec)["full_window_runs"]
+    except ValueError:  # a window too short to estimate: the run itself is still recorded
+        full_runs = None
+    with db.transaction() as conn:
+        cur = conn.execute(
+            "INSERT INTO gate_batches (created_at, requested_by, strategy_ids, settings_json, settings_hash, status, finished_at) "
+            "VALUES (?, 'cli', ?, ?, ?, 'done', ?)", (started_at, json.dumps([strategy_id]), json.dumps(snap, sort_keys=True), digest, _now()))
+        bid = int(cur.lastrowid)
+        cur = conn.execute(
+            "INSERT INTO gate_runs (batch_id, strategy_id, prereg, underlying, status, verdict, checks, metrics, prereg_hash, "
+            "plugin_version, data_hash, git_commit, report_path, started_at, finished_at) VALUES (?, ?, ?, ?, 'done', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (bid, strategy_id, prereg, underlying or "", out.get("verdict"), json.dumps(out.get("checks"), default=str),
+             json.dumps({**{k: out.get(k) for k in METRIC_KEYS}, "full_window_runs": full_runs}, default=str),
+             spec_hash, getattr(plugin, "version", None), out.get("data_hash"), _git_commit(), out.get("report"), started_at, _now()))
+        return int(cur.lastrowid)
 
 
 def create_batch(db, research_dir: Path, strategy_ids: list[str], *, requested_by: str) -> int:
@@ -245,7 +271,10 @@ def list_batches(db, limit: int = 20) -> list[dict[str, Any]]:
     return [get_batch(db, i) for i in ids]
 
 
-def get_run(db, run_id: int, research_dir: Path) -> dict[str, Any]:
+TRADES_SHOWN = 500
+
+
+def get_run(db, run_id: int, research_dir: Path, data_dir: Path | None = None) -> dict[str, Any]:
     with db.connection() as conn:
         r = _row(conn, "SELECT * FROM gate_runs WHERE id = ?", (run_id,))
     if r is None:
@@ -253,7 +282,26 @@ def get_run(db, run_id: int, research_dir: Path) -> dict[str, Any]:
     for k in ("checks", "metrics"):
         r[k] = json.loads(r[k]) if r[k] else None
     r["report_markdown"] = _report_text(r["report_path"], research_dir)
+    if data_dir is not None:  # M30.3: the detail page's extras
+        r["trades"], r["trades_total"] = _trades((r["metrics"] or {}).get("trades_path"), data_dir)
+        pre = Path(research_dir) / "prereg" / f"{r['prereg']}.md"
+        r["prereg_markdown"] = pre.read_text(encoding="utf-8") if pre.is_file() else None
+        r["ledger"] = ResearchLedger(Path(research_dir) / "ledger.md").rows(r["prereg"])
     return r
+
+
+def _trades(path: str | None, data_dir: Path) -> tuple[list[dict[str, Any]] | None, int | None]:
+    """The selected parameters' trades (first TRADES_SHOWN), only from under data/research/gates (the path is data)."""
+    import pandas as pd
+
+    if not path:
+        return None, None
+    base = (Path(data_dir) / "research" / "gates").resolve()
+    p = Path(path).resolve()
+    if not p.is_relative_to(base) or not p.is_file():
+        return None, None
+    frame = pd.read_csv(p)
+    return json.loads(frame.head(TRADES_SHOWN).to_json(orient="records")), len(frame)
 
 
 def _report_text(path: str | None, research_dir: Path) -> str | None:

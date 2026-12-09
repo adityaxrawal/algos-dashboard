@@ -106,3 +106,61 @@ def test_a_registry_entry_without_a_plugin_is_listed_as_missing(repo):
     reg.write_text(json.dumps(body))
     row = _row(library_catalog(db, repo_root=root), "gone-strategy")
     assert row["plugin_missing"] is True and row["stage"] == "plugin missing"
+
+
+# ---- M30: per-underlying lines (latest gate run + data coverage), instrument, library-wide trials ------------------------
+
+def _gate_run(db, sid, underlying, verdict, checks, requested_by="api"):
+    with db.transaction() as conn:
+        bid = conn.execute("INSERT INTO gate_batches (created_at, requested_by, strategy_ids, settings_json, settings_hash, status) "
+                           "VALUES ('2026-12-09T00:00:00Z', ?, '[]', '{}', 'h', 'done')", (requested_by,)).lastrowid
+        conn.execute("INSERT INTO gate_runs (batch_id, strategy_id, prereg, underlying, status, verdict, checks, metrics, finished_at) "
+                     "VALUES (?, ?, 'lib-dummy', ?, 'done', ?, ?, ?, '2026-12-09T01:00:00Z')",
+                     (bid, sid, underlying, verdict, json.dumps(checks), json.dumps({"selected": {"window": 20}, "trials": 2})))
+
+
+def test_lines_carry_the_latest_gate_run_and_option_leg_coverage(repo):
+    from algo_dashboard.services.library import trials_total
+
+    root, db = repo
+    data = root / "data"
+    (data / "reports").mkdir(parents=True)
+    (data / "reports" / "fno-coverage-NIFTY-2026-12-01.json").write_text(json.dumps({"probes": [
+        {"id": "old", "strategy": "dummy-breakout", "covered_pct": 50.0}]}))
+    (data / "reports" / "fno-coverage-NIFTY-2026-12-08.json").write_text(json.dumps({"probes": [
+        {"id": "a", "strategy": "dummy-breakout", "covered_pct": 97.5}, {"id": "b", "strategy": "dummy-breakout", "covered_pct": 81.25},
+        {"id": "c", "strategy": "someone-else", "covered_pct": 3.0}]}))
+    _gate_run(db, "dummy-breakout", "", "FAIL", {"oos_sharpe": {"value": 0.4, "passed": False, "threshold": "≥ 0.8"}})
+    rows = library_catalog(db, repo_root=root, data_dir=data)
+    row = _row(rows, "dummy-breakout")
+    assert row["instrument"] == "index options"
+    [line] = row["lines"]
+    assert line["key"] == "" and line["label"] == "NIFTY" and line["gated"] is True
+    assert line["run"]["verdict"] == "FAIL" and line["run"]["checks"]["oos_sharpe"]["threshold"] == "≥ 0.8"
+    assert line["run"]["source"] == "api" and line["run"]["selected"] == {"window": 20}
+    assert line["coverage"] == {"kind": "option_legs", "pct": 81.25, "report": "fno-coverage-NIFTY-2026-12-08.json", "note": ""}
+    assert _row(rows, "dummy-draft")["lines"] == [] and trials_total(rows) == 2
+
+
+def test_coverage_says_why_when_there_is_no_report_or_no_probe(repo):
+    root, db = repo
+    data = root / "data"
+    line = _row(library_catalog(db, repo_root=root, data_dir=data), "dummy-breakout")["lines"][0]
+    assert line["coverage"]["pct"] is None and "no fno-coverage report" in line["coverage"]["note"] and line["run"] is None
+    (data / "reports").mkdir(parents=True)
+    (data / "reports" / "fno-coverage-NIFTY-2026-12-08.json").write_text(json.dumps({"probes": [{"strategy": "x", "covered_pct": 1}]}))
+    line = _row(library_catalog(db, repo_root=root, data_dir=data), "dummy-breakout")["lines"][0]
+    assert line["coverage"]["pct"] is None and "no probe" in line["coverage"]["note"]
+
+
+def test_a_two_underlying_spec_has_one_line_each(repo):
+    root, db = repo
+    path = root / "docs" / "research" / "prereg" / "lib-dummy.md"
+    two = {**SPEC, "fno": {**SPEC["fno"], "underlyings": [{"symbol": "NIFTY", "security_id": "13"}, {"symbol": "BANKNIFTY", "security_id": "25"}]}}
+    two.pop("signal_symbol")
+    path.write_text(f"# lib-dummy\n\n```gate-spec\n{json.dumps(two)}\n```\n")
+    _gate_run(db, "dummy-breakout", "BANKNIFTY", "PASS", {}, requested_by="cli")
+    lines = _row(library_catalog(db, repo_root=root, data_dir=root / "data"), "dummy-breakout")["lines"]
+    assert [(ln["key"], ln["label"]) for ln in lines] == [("NIFTY", "NIFTY"), ("BANKNIFTY", "BANKNIFTY")]
+    assert lines[0]["run"] is None and lines[1]["run"]["verdict"] == "PASS" and lines[1]["run"]["source"] == "cli"
+    assert lines[0]["gated"] is False  # the fixture's ledger gate row has no underlying: it is not NIFTY's

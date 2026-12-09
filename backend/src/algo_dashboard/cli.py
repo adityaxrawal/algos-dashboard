@@ -468,10 +468,24 @@ def cmd_strategy_test(args, settings: Settings) -> None:
                   capital=Decimal(args.capital) if args.capital is not None else None,
                   dd_limit_pct=args.dd_limit, sleeve_stop_pct=args.sleeve_stop, prior_trials=args.prior_trials,
                   workers=args.workers, what_changed=args.what_changed)
+    from .clock import RealClock
+
+    started = RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         out = run_strategy_gate(job, settings)
     except ValueError as exc:
         raise SystemExit(f"{args.prereg}: {exc}") from exc
+    if digest:  # M30: a prereg-spec gate is also a `gate_runs` row, so the library screen lists it like a batch run
+        from .db import Database
+        from .services.gate_batch import record_cli_run
+
+        try:
+            run_id = record_cli_run(Database(settings.data_dir / "algo.db"), strategy_id=spec.strategy, prereg=args.prereg,
+                                    underlying=spec.underlying or "", out=out, spec=spec, spec_hash=digest, started_at=started,
+                                    data_dir=settings.data_dir)
+            out = {**out, "gate_run_id": run_id}
+        except Exception as exc:  # noqa: BLE001 - the ledger and report already hold the verdict
+            logger.warning("gate ran but its gate_runs row was not written (%s); `algod library import-reports` can add it", exc)
     print(json.dumps({k: v for k, v in out.items() if k not in ("folds", "grid", "oos_equity")}, indent=2, default=str))
 
 
@@ -485,6 +499,15 @@ def cmd_library(args, settings: Settings) -> None:
     from .services.library import library_catalog
 
     research, db = _Path(args.research_dir), Database(settings.data_dir / "algo.db")
+    if args.library_cmd == "import-reports":
+        from .services.gate_import import import_gate_reports
+
+        for item in import_gate_reports(db, research, dry_run=args.dry_run):
+            label = f"{item['strategy_id']}{' ' + item['underlying'] if item['underlying'] else ''} ({item['prereg']})"
+            what = (f"{'would import' if args.dry_run else 'imported'} {item['verdict']} from {_Path(item['report']).name}"
+                    if item["action"] == "import" else f"skipped: {item['why']}")
+            print(f"{label}: {what}")
+        return
     if args.library_cmd == "list":
         print(f"{'strategy':<22} {'stage':<14} {'prereg':<16} {'gate':<8} trials")
         for r in library_catalog(db, research_dir=research):
@@ -1371,6 +1394,10 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--resume", type=int, default=None, metavar="BATCH_ID", help="continue a cancelled/interrupted batch")
     q.add_argument("--estimate", action="store_true", help="print the engine runs, time and data gaps per run; run nothing")
     q.add_argument("--workers", type=int, default=None, help="processes per gate; default half the CPU cores")
+    q.add_argument("--research-dir", default="docs/research")
+    q.set_defaults(func=cmd_library)
+    q = lib.add_parser("import-reports", help="once: add gate_runs rows for §6.2 verdicts gated by the CLI before M30")
+    q.add_argument("--dry-run", action="store_true", help="list what would be imported; write nothing")
     q.add_argument("--research-dir", default="docs/research")
     q.set_defaults(func=cmd_library)
     q = lib.add_parser("show", help="one gate run: verdict, checks, report path")
