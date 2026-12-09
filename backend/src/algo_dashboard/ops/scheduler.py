@@ -10,7 +10,9 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from ..clock import ist_now
 from ..config import Settings
+from ..data.layout import DataLayout
 from ..db import Database
 from ..execution.email_outbox import AlertOutbox
 from ..execution.journal import TradeJournal
@@ -28,7 +30,7 @@ def check_token_expiry(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Inspect Dhan profile `tokenValidity` and enqueue an alert if < `warn_hours` remain."""
-    now_ist = now.astimezone(IST) if now and now.tzinfo else (now.replace(tzinfo=IST) if now else datetime.now(IST))
+    now_ist = now.astimezone(IST) if now and now.tzinfo else (now.replace(tzinfo=IST) if now else ist_now())
     prof = dhan_client.profile()
     exp = parse_dhan_token_validity(prof.tokenValidity)
     hours_left = ((exp - now_ist).total_seconds() / 3600.0) if exp is not None else None
@@ -54,7 +56,7 @@ def generate_eod_report(
     outbox: AlertOutbox | None = None,
 ) -> dict[str, Any]:
     """Generate EOD JSON & Markdown report summarizing paper and live trades, PnL, and rejects."""
-    target_d = report_date or datetime.now(IST).date()
+    target_d = report_date or ist_now().date()
     journal = TradeJournal(Path(data_dir) / "journal")
     trades = journal.trades()
     orders = journal.orders()
@@ -88,7 +90,7 @@ def generate_eod_report(
         }
         lines.append(f"- **{mode.upper()}**: {n_tr} trades ({wins} wins) | Net PnL: INR {net:,.2f} | Costs: INR {costs:,.2f} | Rejected orders: {m_rej}")
 
-    reports_dir = Path(data_dir) / "reports"
+    reports_dir = DataLayout(data_dir).reports()
     reports_dir.mkdir(parents=True, exist_ok=True)
     json_path = reports_dir / f"eod-{target_d.isoformat()}.json"
     md_path = reports_dir / f"eod-{target_d.isoformat()}.md"
@@ -118,6 +120,6 @@ def run_daily_maintenance(
     outbox = AlertOutbox(db, settings)
     eod = generate_eod_report(settings.data_dir, outbox=outbox)
     backup = create_backup(settings.data_dir, config_dir, backup_root=backup_root)
-    logs = rotate_old_logs(settings.data_dir / "logs")
+    logs = rotate_old_logs(DataLayout(settings.data_dir).logs())
     flush = outbox.flush() if flush_alerts else {"skipped": True}
     return {"eod": eod, "backup": backup, "logs": logs, "outbox_flush": flush}

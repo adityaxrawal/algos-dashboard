@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
+from ..clock import utc_iso
 from ..errors import AppError
 
 logger = logging.getLogger(__name__)
@@ -15,7 +15,7 @@ MAX_ITEMS = 500
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _validate_name(name: str) -> str:

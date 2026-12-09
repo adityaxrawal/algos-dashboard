@@ -12,7 +12,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from ..clock import RealClock
+from ..clock import utc_iso
 from ..config import Settings
 from ..data.dhan_client import DhanClient
 from ..errors import AppError
@@ -103,7 +103,7 @@ def get_indices() -> dict[str, Any]:
             _cache["error_at"] = time.monotonic()
             raise
         _cache["error"] = None
-        value = {"items": build_items(body.get("data", {})), "as_of": RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "dhan"}
+        value = {"items": build_items(body.get("data", {})), "as_of": utc_iso(), "source": "dhan"}
         _cache["value"] = value
         _cache["at"] = time.monotonic()
         return value

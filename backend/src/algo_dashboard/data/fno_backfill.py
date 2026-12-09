@@ -29,14 +29,15 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..clock import Clock, RealClock
+from ..clock import Clock, RealClock, file_stamp, utc_iso
 from .dhan_client import DhanAPIError, DhanAuthError
 from .fno_data import MissingLedger, RollingClient, _leg_frame, _strike_arg, cache_key
 from .fno_reference import FnoReference
+from .layout import DataLayout
 from .store import atomic_write_parquet
 
 logger = logging.getLogger(__name__)
-DEFAULT_MAX_REQUESTS = 95_000  # leaves 5,000 of Dhan's daily 100,000 for the nightly job and live trading
+DEFAULT_MAX_REQUESTS = 83_000  # M32.2: the bulk lane's daily allotment (sync 15,000, interactive reserve 2,000)
 MAX_CONSECUTIVE_ERRORS = 25
 TYPES = ("CE", "PE")
 BUDGET_FILE = "fno-backfill-budget.json"
@@ -195,7 +196,7 @@ def run_backfill(client: RollingClient, ref: FnoReference, data_dir: str | Path,
                  start: date, end: date, offsets: int = 10, interval: int = 1, max_requests: int = DEFAULT_MAX_REQUESTS,
                  retry_missing: bool = False, clock: Clock | None = None, log: Callable[[str], None] = print) -> BackfillResult:
     data_dir = Path(data_dir)
-    with bulk_fetch_lock(data_dir / "logs", f"fno-backfill {underlying.upper()}"):
+    with bulk_fetch_lock(DataLayout(data_dir).logs(), f"fno-backfill {underlying.upper()}"):
         return _run_backfill(client, ref, data_dir, underlying=underlying, security_id=security_id, start=start, end=end,
                              offsets=offsets, interval=interval, max_requests=max_requests, retry_missing=retry_missing,
                              clock=clock or RealClock(), log=log)
@@ -204,7 +205,7 @@ def run_backfill(client: RollingClient, ref: FnoReference, data_dir: str | Path,
 def _run_backfill(client: RollingClient, ref: FnoReference, data_dir: Path, *, underlying: str, security_id: str,
                   start: date, end: date, offsets: int, interval: int, max_requests: int, retry_missing: bool, clock: Clock,
                   log: Callable[[str], None]) -> BackfillResult:
-    cache, logs = data_dir / "fno", data_dir / "logs"
+    cache, logs = DataLayout(data_dir).fno(), DataLayout(data_dir).logs()
     cache.mkdir(parents=True, exist_ok=True)
     ledger, budget = MissingLedger(cache), RequestBudget(logs, clock)
     und = underlying.upper()
@@ -282,7 +283,7 @@ def _run_backfill(client: RollingClient, ref: FnoReference, data_dir: Path, *, u
             leg = (body.get("data") or {}).get("ce" if req.opt_type == "CE" else "pe")
             frame = _leg_frame(leg) if isinstance(leg, dict) and leg.get("timestamp") else None
             if frame is None or frame.empty:
-                ledger.add(req.key, "empty", clock.now_utc().isoformat(timespec="seconds"))
+                ledger.add(req.key, "empty", utc_iso(clock.now_utc()))
                 res.empty += 1
                 continue
             atomic_write_parquet(frame, cache / req.key)
@@ -306,7 +307,7 @@ def _run_backfill(client: RollingClient, ref: FnoReference, data_dir: Path, *, u
 
 def _write_log(logs: Path, res: BackfillResult, clock: Clock) -> Path:
     logs.mkdir(parents=True, exist_ok=True)
-    stamp = clock.now_utc().strftime("%Y%m%dT%H%M%SZ")
+    stamp = file_stamp(clock.now_utc())
     path = logs / f"fno-backfill-{res.underlying}-{stamp}.json"
     path.write_text(json.dumps(asdict(res), indent=2, default=str))
     return path

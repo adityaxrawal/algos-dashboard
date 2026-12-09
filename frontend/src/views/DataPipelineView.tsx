@@ -13,6 +13,7 @@ import { HealthPanel } from "./data/HealthPanel";
 import { IngestPanel } from "./data/IngestPanel";
 import { Nifty500HistoryPanel } from "./data/Nifty500HistoryPanel";
 import { DataSystemStrip } from "./data/DataSystemStrip";
+import { SyncPanel } from "./data/SyncPanel";
 
 /**
  * Market Data manager (F6) — docs/guides/dashboard.md page 4:
@@ -58,6 +59,7 @@ export function DataPipelineView() {
   return (
     <HGrid>
       <HCell span={12}><HealthPanel /></HCell>
+      <SyncPanel />
       <DataSystemStrip />
       <CoveragePanel onSelectCell={(sym, t) => { setChSym(sym); setChTf(t); setQSym(sym); setQTf(t); }} />
       <IngestPanel

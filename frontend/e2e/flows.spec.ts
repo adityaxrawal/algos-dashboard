@@ -643,3 +643,37 @@ test("F5: a tripped drawdown breaker is shown in the top bar and Monitor, and re
   await expect(panel.getByText("TRIPPED", { exact: true })).toHaveCount(0);
   await expect(page.getByText("BREAKER TRIPPED", { exact: true })).toHaveCount(0);
 });
+
+test("F6: the sync chip shows failed tasks; the sync panel retries one and pauses / resumes the sync (M32.27)", async ({ page }) => {
+  await page.goto("/");
+  const chip = page.getByTestId("sync-chip");
+  await expect(chip).toHaveAttribute("data-state", "error");
+  await expect(chip).toContainText("SYNC 2 FAILED");
+  await chip.click();
+  const panel = page.getByTestId("sync-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("REBASES");
+  const failed = page.getByRole("table", { name: "Failed sync tasks" });
+  await expect(failed).toContainText("DH-905: no data");
+  await failed.getByRole("button", { name: "Retry SYNCFAIL daily" }).click();
+  await expect(failed).not.toContainText("SYNCFAIL");
+  await expect(failed).toContainText("SYNCKEEP");
+
+  await page.getByRole("button", { name: "PAUSE" }).click();
+  await expect(chip).toHaveAttribute("data-state", "paused");
+  await expect(page.getByRole("button", { name: "RUN NOW" })).toBeDisabled();
+  await page.getByRole("button", { name: "RESUME" }).click();
+  await expect(chip).not.toHaveAttribute("data-state", "paused");
+
+  // settings: both switches start OFF; a field change is saved as a partial update and survives a reload
+  const settings = page.getByTestId("sync-settings");
+  await expect(settings.getByRole("button", { name: "AUTO-SYNC OFF" })).toHaveAttribute("aria-pressed", "false");
+  await expect(settings.getByRole("button", { name: "LIVE CAPTURE OFF" })).toBeVisible();
+  const cap = settings.getByLabel("BACKFILLS / DAY");
+  await cap.fill("7");
+  await settings.getByRole("button", { name: "SAVE" }).click();
+  await expect(settings.getByRole("button", { name: "SAVE" })).toBeDisabled();
+  await page.reload();
+  await page.keyboard.press("F6");
+  await expect(page.getByTestId("sync-settings").getByLabel("BACKFILLS / DAY")).toHaveValue("7");
+});

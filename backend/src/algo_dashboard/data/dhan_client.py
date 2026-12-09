@@ -150,6 +150,9 @@ class DhanClient:
                     except ValueError as exc:
                         logger.debug("Non-JSON 500 response from %s: %s", path, exc)
                 if resp.status_code == 429:
+                    limited = getattr(self.rate_limiter, "rate_limited", None)
+                    if callable(limited):  # M32.2: every process on this data dir waits the cooldown out
+                        limited(category, reason=f"HTTP 429 on {path}")
                     raise DhanAPIError(
                         f"HTTP 429: {resp.text[:200]}",
                         error_code="DHAN_RATE_LIMIT",

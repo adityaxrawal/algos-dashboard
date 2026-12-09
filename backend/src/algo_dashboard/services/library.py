@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from ..data.layout import DataLayout
 from ..paths import REPO_ROOT
 from ..research.binding import GATE_MARK, Registry, gate_status
 from ..research.gate_spec import GateSpecError, load_prereg
@@ -121,7 +122,7 @@ def data_coverage(spec: Any, data_dir: Path) -> dict[str, Any]:
             have = int(bool(sym) and Path(store._path(sym, spec.timeframe)).exists())
             return {"kind": "signal", "have": have, "total": 1, "note": "" if have else f"no {spec.timeframe} bars for {sym}"}
         ul = spec.underlyings()[0]
-        reports = sorted((Path(data_dir) / "reports").glob(f"fno-coverage-{ul}-*.json"))
+        reports = sorted((DataLayout(data_dir).reports()).glob(f"fno-coverage-{ul}-*.json"))
         if not reports:
             return {"kind": "option_legs", "pct": None, "report": None, "note": f"no fno-coverage report for {ul}"}
         try:

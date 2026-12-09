@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Settings
+from ..data.layout import DataLayout
 from ..db import Database
 from ..errors import AppError
 from ..research.gate_spec import GateSpec
@@ -145,6 +146,7 @@ def build_config(spec: GateSpec, settings: Settings, capital: Decimal,
         body = {**common, "symbols": [{"symbol": sym, "segment": "IDX_I", "instrument": "INDEX",
                                        "security_id": _signal_security_id(spec)}], "fno": spec.fno}
     config = bt.validate_request(body, enforce_limits=False)
+    config.pop("include_provisional", None)  # M32.7: a gate runs on official bars only, whatever the body says
     if config.get("fno") and fno_defaults:
         config["fno"] = bt.resolve_fno(config["fno"], fno_defaults, settings.data_dir)
     return config, symbols
@@ -166,7 +168,7 @@ def coverage_inputs(spec: GateSpec, data_dir: Path, probes_path: Path | None = N
     probes = [p for p in load_probes(probes_path or DEFAULT_PROBES) if p.strategy == spec.strategy]
     reports, missing = [], []
     for u in (spec.fno or {}).get("underlyings", []):
-        found = sorted((Path(data_dir) / "reports").glob(f"fno-coverage-{u['symbol']}-*.json"))
+        found = sorted((DataLayout(data_dir).reports()).glob(f"fno-coverage-{u['symbol']}-*.json"))
         if found:
             reports.append(json.loads(found[-1].read_text(encoding="utf-8")))
         elif probes:

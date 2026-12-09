@@ -7,6 +7,8 @@ import { usePortfolio } from "../../hooks/usePortfolio";
 import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
 import { useDataHealth } from "../../hooks/useDataHealth";
 import { topBarHealth } from "../../utils/dataHealth";
+import { useDataSync } from "../../hooks/useDataSync";
+import { syncChip } from "../../utils/dataSync";
 import { Badge, Stat } from "../ui";
 import { sumDec } from "../../utils/decimal";
 import { fmtDec } from "../../utils/decimalFormat";
@@ -99,6 +101,15 @@ function KillStripButton({ killEngaged, killReason, onClick }: { killEngaged: bo
   );
 }
 
+function SyncChip({ onClick }: { onClick: () => void }) {
+  const chip = syncChip(useDataSync().data);
+  return (
+    <button className="telem-item strip-cell strip-btn" onClick={onClick} title={chip.title} data-testid="sync-chip" data-state={chip.state}>
+      <Badge tone={chip.tone}>{chip.text}</Badge>
+    </button>
+  );
+}
+
 function TelemetryStrip() {
   const health = useTerminalStore((s) => s.health);
   const dhanStatus = useTerminalStore((s) => s.dhanStatus);
@@ -121,6 +132,7 @@ function TelemetryStrip() {
         <span className="strip-label">DATA</span>
         <Badge tone={dataBadge.tone}>{dataBadge.label.replace(/^DATA /, "")}</Badge>
       </button>
+      <SyncChip onClick={() => setWorkspace("F6_DATA")} />
       <KillStripButton killEngaged={risk.killEngaged} killReason={risk.killReason} onClick={() => setWorkspace("F5_BLOTTER")} />
       <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F9_BROKER")}>
         <DhanStripBadge status={dhanStatus} />

@@ -28,6 +28,10 @@ Commands:
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
+  data-sync --once       M32.18: one data-sync pass (catch-up plan + fetch); no-op while the server leads the sync
+  data-catalog           M32.6: refresh the series catalog (bar_series) from the curated files (--rebuild)
+  data-freeze-legacy     M32.4: copy curated daily/5m bars to data/raw/legacy as raw generation 0
+  dhan-probe             M32.0: measure Dhan feed and bar facts on a trading day (session, then eod at set times)
   margin-sample          F&O margin rates from Dhan's margin calculator (futures, naked + hedged shorts, NRML and MIS)
                          -> data/reference/margins/fno/<date>.json; backtests, gates and paper use the latest
   option-spreads         Sample index-option bid-ask spreads from Dhan's chain (run in market hours) -> ticks by moneyness
@@ -48,11 +52,13 @@ import json
 import logging
 import re
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
+from .clock import utc_iso
 from .config import Settings
 from .data.dhan_client import DhanClient
 from .data.instruments import InstrumentMaster
+from .data.layout import DataLayout
 from .data.store import BarStore
 from .errors import AppError, sanitize_text
 from .logging_setup import configure_logging
@@ -113,7 +119,7 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     to = args.to or RealClock().today_ist().isoformat()
     failed: list[str] = []
     try:
-        with bulk_fetch_lock(settings.data_dir / "logs", f"fetch-history {tf}"):
+        with bulk_fetch_lock(DataLayout(settings.data_dir).logs(), f"fetch-history {tf}"):
             for symbol, security_id in specs:
                 try:
                     _fetch_one_history(client, store, args, symbol, security_id, tf, to)
@@ -149,13 +155,13 @@ def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: 
             if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
                 full = daily(stored.index[0].date().isoformat())
                 if not full.empty:
-                    store.save(symbol, full, "daily", source="dhan")
+                    store.save(symbol, full, "daily", source="dhan", security_id=security_id)
                     logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
                     return
-            merged = store.append(symbol, frame, "daily", source="dhan")
+            merged = store.append(symbol, frame, "daily", source="dhan", security_id=security_id)
             logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
             return
-        store.save(symbol, frame, "daily", source="dhan")
+        store.save(symbol, frame, "daily", source="dhan", security_id=security_id)
         logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
         return
     frame = client.intraday_minute(security_id=security_id, exchange_segment=args.segment, instrument=args.instrument,
@@ -163,7 +169,7 @@ def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: 
     if frame.empty:
         logger.warning("no %s bars for %s", tf, symbol)
         return
-    merged = store.append(symbol, frame, tf, source="dhan")
+    merged = store.append(symbol, frame, tf, source="dhan", security_id=security_id)
     logger.info("saved %s (%s): fetched %d bars, store total %d bars", symbol, tf, len(frame), len(merged))
 
 
@@ -468,9 +474,8 @@ def cmd_strategy_test(args, settings: Settings) -> None:
                   capital=Decimal(args.capital) if args.capital is not None else None,
                   dd_limit_pct=args.dd_limit, sleeve_stop_pct=args.sleeve_stop, prior_trials=args.prior_trials,
                   workers=args.workers, what_changed=args.what_changed)
-    from .clock import RealClock
 
-    started = RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = utc_iso()
     try:
         out = run_strategy_gate(job, settings)
     except ValueError as exc:
@@ -622,10 +627,12 @@ def _symbol_changes(settings: Settings) -> list:
 def cmd_nse_prices(args, settings: Settings) -> None:
     """QS-DATA-02 prices: build daily bars from NSE bhavcopy for universe members Dhan has no history for, and repair
     level breaks / bad days in every Dhan daily series against NSE. Idempotent; run after any Dhan daily fetch."""
+    from .data import curate
     from .data import nse_prices as npx
     from .services.universes import load_point_in_time
 
     store = BarStore(settings.data_dir)
+    no_base: list[str] = []
     renames = _symbol_changes(settings)
     members = set(load_point_in_time(settings.data_dir, args.universe).members_over(date(1990, 1, 1), date(2100, 1, 1)))
     daily_dir = settings.data_dir / "daily"
@@ -640,9 +647,14 @@ def cmd_nse_prices(args, settings: Settings) -> None:
         if from_dhan:
             if len(raw) < 2 * npx.BREAK_WINDOW + 1:
                 continue  # an index, or a symbol NSE's equity files never had
-            fixed, report = npx.repair_dhan(existing, raw, symbol)
+            _, report = npx.repair_dhan(existing, raw, symbol)
             if report["breaks"] or report["patched_days"]:
-                store.save(symbol, fixed, "daily")
+                # M32.5: no in-place repair - keep the NSE reference, rebuild the curated series from raw + repair
+                curate.save_repair_ref(settings.data_dir, symbol, raw)
+                done = curate.rebuild(settings.data_dir, symbol, "daily")
+                if not done["written"]:
+                    no_base.append(symbol)
+                    continue
                 repaired += 1
                 breaks += report["breaks"]
                 patched += report["patched_days"]
@@ -656,6 +668,9 @@ def cmd_nse_prices(args, settings: Settings) -> None:
         store.save(symbol, bars, "daily", source="nse", adjusted=True)
         built += 1
     print(f"built from NSE: {built} symbols; Dhan series repaired: {repaired} ({breaks} level breaks, {patched} bad days)")
+    if no_base:
+        print(f"not repaired, no raw fetch or legacy snapshot yet ({len(no_base)}): run `algod data-freeze-legacy` first - "
+              + ", ".join(no_base[:20]))
     if no_data:
         print(f"no NSE rows ({len(no_data)}): {' '.join(no_data[:40])}{' ...' if len(no_data) > 40 else ''}")
 
@@ -743,7 +758,7 @@ def _save_report(settings: Settings, name: str, report: dict):
     """Write `data/reports/<name>-<IST date>.json` so the dashboard's F&O CHECKS panel can show the latest result."""
     from .clock import RealClock
 
-    out = settings.data_dir / "reports"
+    out = DataLayout(settings.data_dir).reports()
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}-{RealClock().today_ist().isoformat()}.json"
     path.write_text(json.dumps(report, indent=2, default=str))
@@ -830,7 +845,7 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
     start = date.fromisoformat(args.from_)
     end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())  # options of today are not expired yet
     if args.dry_run:
-        todo = pending_requests(ref, settings.data_dir / "fno", u, start, end, args.offsets, args.interval, args.retry_missing)
+        todo = pending_requests(ref, DataLayout(settings.data_dir).fno(), u, start, end, args.offsets, args.interval, args.retry_missing)
         days = sorted({r.day for r in todo})
         print(json.dumps({"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "requests": len(todo),
                           "sessions": len(days), "first": days[0].isoformat() if days else None,
@@ -952,7 +967,7 @@ def cmd_fno_coverage(args, settings: Settings) -> None:
     ref = FnoReference(Database(settings.data_dir / "algo.db"))
     start = date.fromisoformat(args.from_)
     end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())
-    report = coverage_report(settings.data_dir / "fno", ref, u, start, end, offsets=args.offsets, interval=args.interval,
+    report = coverage_report(DataLayout(settings.data_dir).fno(), ref, u, start, end, offsets=args.offsets, interval=args.interval,
                              probes=load_probes(args.probes or DEFAULT_PROBES))
     path = _save_report(settings, f"fno-coverage-{u}", report)
     s = report["sessions"]
@@ -991,7 +1006,7 @@ def cmd_fut_continuous(args, settings: Settings) -> None:
         sys.exit(f"No {u} index-future rows stored for {start}..{end}: run nse-fetch fo_bhavcopy_legacy / fo_bhavcopy first")
     cal = NSECalendar()
     res = build_continuous_futures(contracts, roll_days_before_expiry=args.roll_days, calendar=cal)
-    out = settings.data_dir / "futures"
+    out = DataLayout(settings.data_dir).futures()
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{u}_near_continuous_1d.parquet"
     res.bars.to_parquet(path)
@@ -1042,6 +1057,88 @@ def cmd_margin_sample(args, settings: Settings) -> None:
     print(f"saved: {path}")
 
 
+def cmd_dhan_probe(args, settings: Settings) -> None:
+    """M32.0: measure the Dhan facts M32 rests on; merges a section into data/reports/dhan-probe-<date>.json (no token)."""
+    from websockets.sync.client import connect
+
+    from .clock import RealClock
+    from .data import dhan_probe as dp
+    from .data.bars_backfill import universe_targets
+    from .data.calendar import NSECalendar
+    from .data.instruments import INDEX_SEEDS
+
+    client = _client(settings)
+    secrets = [settings.dhan_access_token, settings.dhan_client_id]
+    now = RealClock().now_ist()
+    cal = NSECalendar()
+    budget = dp.Budget(cap=args.max_requests)
+    if args.step == "session":
+        window = cal.session_window(now.date())
+        if (window is None or not window[0] <= now.time() <= window[1]) and not args.force:
+            sys.exit(f"{now:%Y-%m-%d %H:%M} IST is outside market hours: the session step needs live trading (--force to run anyway)")
+        targets, unresolved = universe_targets(settings.data_dir, args.universe, now.date(), now.date())
+        inst = dp.live_instruments(targets, [s.security_id for s in INDEX_SEEDS.values()], args.instruments)
+        url = dp.FEED_URL.format(token=settings.dhan_access_token, client_id=settings.dhan_client_id)
+        print(f"V1/V2/V7: WebSocket, {len(inst)} instruments, listening {args.seconds:g} s …")
+        ws = dp.ws_probe(url, inst, seconds=args.seconds, connect=connect)
+        print("V3/V5/V6: REST checks …")
+        rest = dp.rest_session_checks(client, budget, symbols=dp.rest_symbols(targets), index_id=INDEX_SEEDS["NIFTY"].security_id,
+                                      now=now, polls=args.polls)
+        body = {"run_at": now.isoformat(), "unresolved_members": len(unresolved), "v1_v2_v7_websocket": ws, **rest,
+                "rest_requests": budget.used}
+        section = "session"
+    else:
+        session = dp.eod_session(now, cal)
+        targets, _ = universe_targets(settings.data_dir, args.universe, session, session)
+        label = now.strftime("%Y%m%d-%H%M")
+        folder = DataLayout(settings.data_dir).reports() / "dhan-probe" / session.isoformat()
+        body = {"run_at": now.isoformat(), **dp.eod_snapshot(client, budget, symbols=dp.rest_symbols(targets), session=session,
+                                                             folder=folder, label=label), "rest_requests": budget.used}
+        section = f"v4_eod_{label}"
+        now = datetime.combine(session, now.time())  # file the snapshot under its session's report
+    path = dp.merge_report(settings.data_dir, now.date(), section, body, secrets)
+    print(f"{section}: {budget.used} REST request(s) · report {path}")
+
+
+def cmd_data_freeze_legacy(args, settings: Settings) -> None:
+    """M32.4: copy today's curated bars to data/raw/legacy as generation 0 (run once, by the owner)."""
+    from .data.legacy_freeze import freeze_legacy
+
+    rep = freeze_legacy(settings.data_dir, timeframes=tuple(args.timeframes), progress=print)
+    print(f"copied {rep['copied']} file(s) ({rep['bytes'] / 1e9:.2f} GB), already frozen {rep['already']}, "
+          f"mismatched {len(rep['mismatched'])} · report {rep['report']}")
+    if rep["mismatched"]:
+        print("mismatched (left as they are): " + ", ".join(rep["mismatched"][:20]))
+
+
+def cmd_data_sync(args, settings: Settings) -> None:
+    """M32.18: one sync pass (what the server runs, for the nightly job and by hand); a no-op when a server leads."""
+    import os as _os
+    import socket
+
+    from .db import Database
+    from .services import data_sync as ds
+
+    if not args.once:
+        sys.exit("data-sync: only --once is supported (the server runs the continuous sync)")
+    db = Database(settings.data_dir / "algo.db")
+    rc, rep = ds.sync_once(db, settings.data_dir, client_factory=ds.dhan_client_factory,
+                           owner=f"cli:{socket.gethostname()}:{_os.getpid()}", dry_run=args.dry_run,
+                           after_run=ds.fno_step(db, settings.data_dir))
+    print(json.dumps(rep, indent=2))
+    if rc:
+        sys.exit(rc)
+
+
+def cmd_data_catalog(args, settings: Settings) -> None:
+    """M32.6: fill / refresh the series catalog (bar_series) from the curated files."""
+    from .data import catalog
+    from .db import Database
+
+    rep = catalog.refresh(Database(settings.data_dir / "algo.db"), settings.data_dir, full=args.rebuild)
+    print(" · ".join(f"{k} {v}" for k, v in rep.items()))
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1061,7 +1158,7 @@ def cmd_option_spreads(args, settings: Settings) -> None:
             sys.exit(msg + " (use --force to sample anyway)")
         logger.warning(msg)
     client = _client(settings)
-    out_dir = settings.data_dir / "reports"
+    out_dir = DataLayout(settings.data_dir).reports()
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_path = out_dir / f"option-spreads-{now:%Y%m%d}.jsonl"
     rows: list[dict] = []
@@ -1460,7 +1557,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None, help="default: the last completed session")
     p.add_argument("--offsets", type=int, default=10, help="strike offsets each side of ATM (Dhan: up to 10 for near expiry)")
     p.add_argument("--interval", type=int, default=1, help="bar minutes")
-    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared by every run that day")
+    p.add_argument("--max-requests", type=int, default=83_000, help="requests per IST day, shared by every run that day")
     p.add_argument("--retry-missing", action="store_true", help="ask again for series Dhan answered empty before")
     p.add_argument("--rate", type=float, default=None,
                    help="data requests per second (default Dhan's 5 less 10%%); e.g. 2.5 while the dashboard runs in market hours")
@@ -1475,7 +1572,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=3, help="stocks fetched at once (requests in flight)")
     p.add_argument("--rate", type=float, default=2.5,
                    help="data requests per second across all workers (Dhan publishes 5; 2.5 has stayed clear of its 429s)")
-    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared with fno-backfill")
+    p.add_argument("--max-requests", type=int, default=83_000, help="requests per IST day, shared with fno-backfill")
     p.add_argument("--dry-run", action="store_true", help="count the stocks and requests still needed; fetch nothing")
     p.set_defaults(func=cmd_bars_backfill)
 
@@ -1505,6 +1602,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--deltas", nargs="+", type=float, default=[0.15, 0.20, 0.25], help="|delta| of condor / put-spread shorts")
     p.add_argument("--force", action="store_true", help="sample even outside market hours")
     p.set_defaults(func=cmd_margin_sample)
+
+    p = sub.add_parser("data-sync", help="M32.18: one data-sync pass (plan + fetch); a no-op while a server runs the sync")
+    p.add_argument("--once", action="store_true", help="plan, work the queue until empty or a stop, then exit")
+    p.add_argument("--dry-run", action="store_true", help="print the plan; fetch nothing")
+    p.set_defaults(func=cmd_data_sync)
+    p = sub.add_parser("data-catalog", help="M32.6: refresh the series catalog (bar_series) from data/<tf>/*.parquet")
+    p.add_argument("--rebuild", action="store_true", help="re-read every file, not only changed ones")
+    p.set_defaults(func=cmd_data_catalog)
+
+    p = sub.add_parser("data-freeze-legacy", help="M32.4: copy curated daily/5m bars to data/raw/legacy (generation 0, sha256-verified)")
+    p.add_argument("--timeframes", nargs="+", default=["daily", "5m"])
+    p.set_defaults(func=cmd_data_freeze_legacy)
+
+    p = sub.add_parser("dhan-probe", help="M32.0: measure Dhan feed/bar facts on a trading day -> data/reports/dhan-probe-<date>.json")
+    p.add_argument("step", choices=["session", "eod"], help="session: during market hours (V1-V3, V5-V7); eod: at 15:35, 16:00, 16:30, 18:00 and next 08:30 (V4)")
+    p.add_argument("--universe", default="nifty500-pit")
+    p.add_argument("--instruments", type=int, default=510, help="instruments to subscribe on the WebSocket (indices first)")
+    p.add_argument("--seconds", type=float, default=120.0, help="how long to listen to the WebSocket")
+    p.add_argument("--polls", type=int, default=2, help="intraday-API polls one minute apart (V3)")
+    p.add_argument("--max-requests", type=int, default=300, help="REST request cap for this run")
+    p.add_argument("--force", action="store_true", help="run the session step outside market hours")
+    p.set_defaults(func=cmd_dhan_probe)
 
     p = sub.add_parser("option-spreads", help="sample index-option bid-ask spreads from Dhan's chain (market hours)")
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
@@ -1572,6 +1691,9 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         settings = Settings.load()
+        from .data import dhan_budget
+
+        dhan_budget.configure_for(settings, "bulk")  # M32.2: CLI fetches share the account budget with the dashboard
         args.func(args, settings)
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)

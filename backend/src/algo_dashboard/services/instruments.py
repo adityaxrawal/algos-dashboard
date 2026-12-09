@@ -8,9 +8,9 @@ for the dashboard's instrument pickers.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
+from ..clock import utc_iso
 from ..config import Settings
 from ..data.dhan_client import DhanAPIError, DhanAuthError
 from ..data.instruments import InstrumentMaster
@@ -43,7 +43,7 @@ def sync_instrument_master(log, params: dict[str, Any]) -> dict[str, Any]:
     master = InstrumentMaster(settings.data_dir / "instruments")
     db = Database(settings.data_dir / "algo.db")
 
-    synced_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    synced_at = utc_iso()
     per_segment: list[dict[str, Any]] = []
     total_rows = 0
 

@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..clock import Clock, RealClock
+from ..clock import Clock, RealClock, file_stamp
 from ..config import ensure_within
 from .calendar import NSECalendar
 from .dhan_client import DhanAPIError, DhanAuthError
@@ -28,6 +28,7 @@ from .fno_backfill import (  # one rate-limit policy and one lock for both back-
     is_rate_limit,
     requests_sent,
 )
+from .layout import DataLayout
 from .store import BarStore
 from .universe import PointInTimeUniverse
 
@@ -152,7 +153,7 @@ def run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, target
     first, appended as they arrive, so an interrupted stock resumes from its newest bar); the client's shared rate limiter
     caps the request rate across them. A rate-limit error pauses every worker (RATE_WAITS) and retries the same request.
     Holds the bulk-fetch lock: no other bulk Dhan fetch runs meanwhile."""
-    with bulk_fetch_lock(Path(data_dir) / "logs", f"bars-backfill {timeframe}"):
+    with bulk_fetch_lock(DataLayout(data_dir).logs(), f"bars-backfill {timeframe}"):
         return _run_bars_backfill(client, store, data_dir, targets, timeframe=timeframe, start=start, end=end,
                                   workers=workers, max_requests=max_requests, clock=clock or RealClock(), log=log)
 
@@ -161,7 +162,7 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
                        start: date, end: date, workers: int, max_requests: int, clock: Clock,
                        log: Callable[[str], None]) -> BarsBackfillResult:
     interval = INTERVALS[timeframe]
-    logs = Path(data_dir) / "logs"
+    logs = DataLayout(data_dir).logs()
     budget = RequestBudget(logs, clock)
     res = BarsBackfillResult(timeframe, start.isoformat(), end.isoformat(), symbols=len(targets))
     jobs, res.skipped = plan_jobs(store, targets, timeframe, start, end)
@@ -236,7 +237,7 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
                 for a, b in chunks(job.start, job.end):
                     frame = fetch(t, a, b)
                     if frame is not None and not frame.empty:
-                        store.append(t.symbol, frame, timeframe)
+                        store.append(t.symbol, frame, timeframe, security_id=t.security_id)
             except _SkipStock as exc:
                 log(f"skipped {exc}")
                 with lock:
@@ -276,6 +277,6 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
 
 def _write_log(logs: Path, res: BarsBackfillResult, clock: Clock) -> Path:
     logs.mkdir(parents=True, exist_ok=True)
-    path = logs / f"bars-backfill-{res.timeframe}-{clock.now_utc().strftime('%Y%m%dT%H%M%SZ')}.json"
+    path = logs / f"bars-backfill-{res.timeframe}-{file_stamp(clock.now_utc())}.json"
     path.write_text(json.dumps(asdict(res), indent=2, default=str))
     return path

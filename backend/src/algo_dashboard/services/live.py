@@ -9,9 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
 
+from ..clock import utc_iso, utc_now
 from ..config import Settings
 from ..errors import AppError, sanitize_text
 from . import promotion, reconciliation
@@ -58,7 +59,7 @@ def live_checks(db, dep: dict[str, Any], *, kill_state: dict[str, Any], global_l
             if exp is None:
                 checks.append(_check("token", True, "token validity not reported by Dhan"))
             else:
-                hours = (exp - datetime.now(exp.tzinfo)).total_seconds() / 3600.0
+                hours = (exp - utc_now()).total_seconds() / 3600.0
                 checks.append(_check("token", hours >= 2.0, f"token valid for {hours:.1f}h" + ("" if hours >= 2.0 else " (< 2h: renew first)")))
         except Exception as exc:  # noqa: BLE001
             checks.append(_check("token", False, f"profile probe failed: {sanitize_text(str(exc))}"))
@@ -120,27 +121,26 @@ def issue_token(db, dep: dict[str, Any], typed: Any, actor: str) -> dict[str, An
     if str(typed or "") != want:
         raise AppError(f"type exactly {want!r} to confirm", error_code="INVALID_PARAMS", http_status=400)
     token = secrets.token_urlsafe(24)
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     exp = now + timedelta(seconds=TOKEN_TTL_S)
-    fmt = "%Y-%m-%dT%H:%M:%S.%fZ"
     with db.transaction() as conn:
         conn.execute(
             "INSERT INTO live_confirmations (token_hash, deployment_id, created_at, expires_at, actor) VALUES (?, ?, ?, ?, ?)",
-            (_hash(token), dep["deployment_id"], now.strftime(fmt), exp.strftime(fmt), actor),
+            (_hash(token), dep["deployment_id"], utc_iso(now), utc_iso(exp), actor),
         )
         conn.execute(
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, 'live.confirmation', ?, ?, ?)",
             (actor, dep["deployment_id"], json.dumps({"typed": want, "capital": dep["capital"], "params": dep["params"],
-                                                     "risk": dep["risk"], "expires_at": exp.strftime(fmt)}), now.strftime(fmt)),
+                                                     "risk": dep["risk"], "expires_at": utc_iso(exp)}), utc_iso(now)),
         )
-    return {"confirm_token": token, "expires_in_s": TOKEN_TTL_S, "expires_at": exp.strftime(fmt)}
+    return {"confirm_token": token, "expires_in_s": TOKEN_TTL_S, "expires_at": utc_iso(exp)}
 
 
 def consume_token(db, deployment_id: str, token: Any) -> None:
     """Atomically burn the token; stale, wrong-deployment, reused or unknown tokens are 412."""
     if not token or not isinstance(token, str):
         raise AppError("confirm_token is required to start a live deployment", error_code="PRECONDITION_FAILED", http_status=412)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    now = utc_iso()
     with db.transaction() as conn:
         cur = conn.execute(
             "UPDATE live_confirmations SET used_at = ? WHERE token_hash = ? AND deployment_id = ? "

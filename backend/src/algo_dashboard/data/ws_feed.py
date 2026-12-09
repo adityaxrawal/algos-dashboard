@@ -7,10 +7,11 @@ import json
 import logging
 import threading
 from collections import deque
-from datetime import datetime
 from typing import Any
 
 from fastapi import WebSocket
+
+from ..clock import utc_iso
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ class TelemetryBus:
 
     def emit(self, event_type: str, payload: dict[str, Any], worker: str = "system", level: str = "info") -> None:
         msg = {
-            "ts": datetime.now().isoformat(timespec="seconds"),
+            "ts": utc_iso(),
             "type": event_type,
             "worker": worker,
             "level": level,

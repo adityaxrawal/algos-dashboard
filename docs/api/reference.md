@@ -25,9 +25,9 @@ ops/preflight) still exists for the few screens not yet moved to `/api/v1`.
 - **Pagination**: cursor-based for all lists. Request `?limit=50&cursor=<opaque>`;
   response `{ "items": [...], "next_cursor": "…"|null, "has_more": bool }`.
   The cursor encodes the sort key (usually `(created_at, id)`); never offset.
-- **Timestamps**: ISO 8601 with offset, stored and transported in **UTC**
-  (`2026-11-30T07:28:12.334Z`); the UI renders IST. Server never sends naive
-  timestamps.
+- **Timestamps**: ISO 8601, stored and transported in **UTC** in one fixed-width form
+  `YYYY-MM-DDTHH:MM:SS.ffffffZ` (`2026-11-30T07:28:12.334000Z`; M32.9 — text order is time order); the UI renders
+  IST. Server never sends naive timestamps. Rows written before migration v31 were normalised to this form.
 - **Money**: decimal **strings** (`"18450.55"`), never floats. Quantities are
   integers. Prices are decimal strings with the instrument's tick scale.
 - **Long-running work**: `POST` that starts work returns **202** with
@@ -129,6 +129,22 @@ metadata; `ACC-06` refreshes the local cache.
 | MD-09 | DELETE `/api/v1/market-data/corporate-actions/{id}` | delete a recorded action | — → `204` | `NOT_FOUND` | Sync |
 | MD-10 | GET `/api/v1/market-data/volume-anomalies` | suggestions: persistent steps in RAW daily volume that look like an unrecorded split/bonus `?symbol&window=10&min_ratio=1.8`; each item has `ratio`, `suggested_factor` (nearest common factor or null) and `already_recorded`. A step can also be genuine news/index inclusion — confirm before recording | — → `{symbol, items}` | `NOT_FOUND` (no daily bars) | Sync |
 
+### Data sync (`SYN-*`, M32)
+
+Background sync of Dhan bars (planner → `sync_tasks` queue → worker) and the provisional live capture (`live.db`). Both are off by default (`data_sync.enabled`, `data_sync.live_capture` in SET-*).
+
+| ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
+|---|---|---|---|---|---|
+| SYN-01 | GET `/api/v1/data/sync` | sync state and progress | — → `{state: off\|current\|syncing\|paused\|waiting_token\|cooldown\|budget_exhausted\|error, enabled, live_capture, paused, leader, tasks:{queued, leased, done, failed, waiting_token, cancelled}, progress:{done_today, open, total}, budget:{used, allotment, left, day}, cooldown_until, cooldown_reason, last_eod_date, last_universe_refresh, last_run:{trigger, started_at, finished_at, planned, done, failed, state, note}\|null, live:{running, day?, feed?, connected?, instruments?, seen?, last_bar?, late_ticks?, last_refresh}, timeframes:[{tf, series, last_official, open, failed, done_today}], rebases:[{id, symbol, tf, state, updated_at}] (newest 10), provisional_days:[{day, series, bars, official_failed, gaps}], agreement:[{day, series, both_bars, close_within_tick, live_bars, official_bars, live_volume, official_volume, close_match_pct, volume_ratio}]}`. `state` precedence: paused › waiting_token › cooldown › budget_exhausted / syncing (only while a process works the queue: auto-sync on or a leader holds the lease) › error (any failed task, also when off) › off › current | — | Sync |
+| SYN-02 | POST `/api/v1/data/sync/run` | catch up now; header `Idempotency-Key`. The leading server plans at once (`mode: planned`); with no leader a one-shot pass starts in the background (`mode: started`) | — → `{mode, leader}` | `INVALID_PARAMS` (no key), `CONFLICT` (paused; another process holds the sync lease; key reused) | Async |
+| SYN-03 | POST `/api/v1/data/sync/pause` | stop leasing tasks and skip the EOD/start trigger (a task in flight finishes; `algod data-sync --once` still runs); header `Idempotency-Key` | — → `{paused: true}` | `INVALID_PARAMS` (no key) | Sync |
+| SYN-04 | POST `/api/v1/data/sync/resume` | undo a pause; header `Idempotency-Key` | — → `{paused: false}` | `INVALID_PARAMS` (no key) | Sync |
+| SYN-05 | GET `/api/v1/data/sync/tasks` | queue rows, newest first `?state&limit` (≤ 500) | — → `{items:[{id, security_id, symbol, segment, instrument, tf, window_start, window_end, kind, priority, state, attempts, last_error, created_at, updated_at}]}` | `INVALID_PARAMS` (unknown state) | Sync |
+| SYN-06 | POST `/api/v1/data/sync/tasks/{id}/retry` | a failed, cancelled or token-parked task back to `queued` | — → `{id, state: "queued"}` | `NOT_FOUND`, `CONFLICT` (task not retryable) | Sync |
+| SYN-07 | GET `/api/v1/data/live/bars` | today's 1-minute bars `?symbol&from` (ISO; naive = IST): official where published, else provisional | — → `{symbol, security_id, items:[{time (UTC Z), open, high, low, close, volume, source: official\|intraday_fetch\|ws, provisional, gap_before, official_failed}]}` | `NOT_FOUND` (unknown symbol), `INVALID_PARAMS` (bad `from`) | Sync |
+| SYN-08 | GET `/api/v1/settings/data-sync` | the `data_sync` settings | — → `{settings:{enabled, live_capture, eod_ready_time, intraday_gap_fill, fno_same_day, ltt_epoch, background_rate, daily_allotment, live_universe, timeframes, backfill_cap}, defaults:{…same keys}}` | — | Sync |
+| SYN-09 | PUT `/api/v1/settings/data-sync` | change some of them (partial body); the worker, scheduler and live capture follow at their next tick (≤ 30 s) | `{enabled?: bool, …}` → as SYN-08 | `INVALID_PARAMS` (unknown key; bool not true/false; `eod_ready_time` outside 15:30–23:59; `background_rate` outside 0.1–3; `daily_allotment` outside 0–98,000; `backfill_cap` outside 0–2,000; `timeframes` not a non-empty subset of daily/5m/1m; `ltt_epoch` not ist_as_utc/utc; bad universe name) | Sync |
+
 ### Market display (`MKT-*`)
 
 | ID | Endpoint | Purpose | Request → Response | Errors | Mode |
@@ -155,7 +171,7 @@ metadata; `ACC-06` refreshes the local cache.
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
 |---|---|---|---|---|---|
-| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` or `universe.name` is present — a universe then expands to every member over the window, at most 1,000 (a hand-picked list: 200); each symbol's segment is resolved from the instrument master, keeping the requested segment when the master has it) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data), `HOLDOUT_LOCKED` (409: a pre-registered strategy's window reaches its locked hold-out before the prereg passed §6.2) | Async |
+| BT-01 | POST `/api/v1/backtests` | queue a backtest (full config, schema-validated) | `BacktestRequest` (incl. `to` optional — default the last session whose official bars are settled (M32.7: today from 16:15 IST, else the previous trading day); `include_provisional` default false: live provisional bars are opt-in and never used by gate runs; `sizing`, `fill_model`, `adjust_volume` default true: re-base daily volume for recorded corporate actions; `universe` `{name?, min_adv_inr, min_price, adv_window}`: restrict tradable symbols by a stored point-in-time universe and/or liquidity floors; `fno` block below; `symbols` may be empty when `fno` or `universe.name` is present — a universe then expands to every member over the window, at most 1,000 (a hand-picked list: 200); each symbol's segment is resolved from the instrument master, keeping the requested segment when the master has it) → `202 {run_id, job_id}` | `INVALID_PARAMS` (field errors in `details`), `PRECONDITION_FAILED` (no data), `HOLDOUT_LOCKED` (409: a pre-registered strategy's window reaches its locked hold-out before the prereg passed §6.2) | Async |
 | BT-02 | GET `/api/v1/backtests` | run history `?strategy&status&cursor` | — → `CursorPage[BacktestRunSummary]` | — | Sync |
 | BT-03 | GET `/api/v1/backtests/{id}` | run detail incl. **stored input config, data_version_hash, code_git_hash** | — → `BacktestRunDetail` | `NOT_FOUND` | Sync |
 | BT-04 | GET `/api/v1/backtests/{id}/trades` | trade list `?cursor` | — → `CursorPage[BacktestTrade]` | `NOT_FOUND` | Sync |
@@ -290,6 +306,13 @@ Order fills expose `ref_price`, `slippage` and `slippage_bps` (positive = worse 
   `{deployment_id, realized, unrealized, equity, ts}`; `orders` → `{deployment_id, order}`. Snapshots:
   `deployment` `{items}`, `positions`/`pnl` `{by_deployment}`, `orders` `{items}`. Client rule: a snapshot
   sets the watermark; apply a delta only if `seq` > watermark (replay after a snapshot may carry older frames).
+- **Summary streams (M32.26):** `system` carries `data_sync` → `{tasks:{state:n}, open, paused, last:{id, state, symbol?, tf?, kind?}|null}`;
+  `market` carries `live_feed` → `{state, reason?, …}` (feed connection) and `live_capture` → `{event, …, status}` (`status` as
+  SYN-01 `live`). Each stream sends at most **one delta per second** (latest wins; the last message of a burst follows within
+  1 s), and the resume ring keeps only each stream's newest frame, so summary traffic can never push `orders` / `positions` /
+  `deployment` deltas out of the 2 000-frame window. Snapshots: `system` adds `data_sync` (as above); `market` is
+  `{live, feed}`. Because summary frames are coalesced, a client subscribed to them sees `seq` jumps that a resume answers
+  with no extra frames — that is not data loss.
 - **M1 note:** job progress is delivered by polling `SYS-03/04` (TanStack
   refetch while a job is active); `RT-01` itself lands with M2. The frame
   contract above still applies when it does.

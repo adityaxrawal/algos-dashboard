@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import duckdb
 
+from ..clock import utc_iso
 from ..data.calendar import NSECalendar
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ def validate_timeframe(tf: str) -> str:
 def _iso_z(dt: datetime) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso(dt)
 
 
 def parquet_path(root: Path, symbol: str, timeframe: str) -> Path:
@@ -118,7 +119,7 @@ def upsert_coverage(db, root: Path, symbol: str, timeframe: str) -> dict[str, An
     """Recompute one cell from parquet and upsert into `candle_coverage`."""
     cells = [c for c in scan_coverage(root, timeframe) if c["symbol"] == symbol.upper()]
     cell = cells[0] if cells else {"symbol": symbol.upper(), "timeframe": timeframe, "first_ts": None, "last_ts": None, "bar_count": 0}
-    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = utc_iso()
     with db.transaction() as conn:
         conn.execute(
             """
@@ -168,7 +169,7 @@ def coverage_report(
         cells = table_coverage(db, timeframe, symbol)
     return {
         "source": source,
-        "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": utc_iso(),
         "cells": cells,
     }
 

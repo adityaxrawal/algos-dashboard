@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from ..clock import utc_iso
 from ..errors import ExecutionError
 
 
@@ -145,7 +145,7 @@ class OrderRecord:
         if not self.history:
             self.history.append({
                 "state": self.state.value,
-                "ts": datetime.now(timezone.utc).isoformat(),
+                "ts": utc_iso(),
                 "reason": "created",
             })
 
@@ -227,7 +227,7 @@ class OrderStateMachine:
             rec.last_error = error
         rec.history.append({
             "state": target.value,
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": utc_iso(),
             "reason": reason,
             "filled_qty": rec.filled_qty,
         })
@@ -278,7 +278,7 @@ class OrderStateMachine:
             if delta > 0:
                 rec.history.append({
                     "state": target.value,
-                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "ts": utc_iso(),
                     "reason": reason or "partial_delta",
                     "filled_qty": rec.filled_qty,
                 })

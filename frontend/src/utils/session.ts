@@ -5,14 +5,16 @@
 
 import type { CalendarDay, MarketSession } from "./sessionTypes";
 
+const IST_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Kolkata",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
 function istParts(nowMs: number): { day: number; mins: number } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Kolkata",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date(nowMs));
+  const parts = IST_PARTS.formatToParts(new Date(nowMs));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
   const hh = Number(get("hour")) % 24;

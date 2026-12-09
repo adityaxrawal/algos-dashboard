@@ -8,12 +8,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ..clock import parse_utc, utc_iso, utc_now
 from .connection import Database
 
 
 def _utc_now(now: datetime | None = None) -> datetime:
     if now is None:
-        return datetime.now(timezone.utc)
+        return utc_now()
     return now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
 
 
@@ -44,7 +45,7 @@ class StateRepository:
                 (lock_key,),
             ).fetchone()
             if row is not None and row["run_id"] != run_id:
-                existing_exp = datetime.fromisoformat(row["expires_at"])
+                existing_exp = parse_utc(row["expires_at"])
                 if existing_exp > ts:
                     return False
             conn.execute(
@@ -57,7 +58,7 @@ class StateRepository:
                     heartbeat_at = excluded.heartbeat_at,
                     expires_at = excluded.expires_at
                 """,
-                (lock_key, run_id, pid_val, ts.isoformat(), ts.isoformat(), exp.isoformat()),
+                (lock_key, run_id, pid_val, utc_iso(ts), utc_iso(ts), utc_iso(exp)),
             )
             return True
 
@@ -74,7 +75,7 @@ class StateRepository:
         with self.db.transaction() as conn:
             cur = conn.execute(
                 "UPDATE run_locks SET heartbeat_at = ?, expires_at = ? WHERE lock_key = ? AND run_id = ?",
-                (ts.isoformat(), exp.isoformat(), lock_key, run_id),
+                (utc_iso(ts), utc_iso(exp), lock_key, run_id),
             )
             return cur.rowcount > 0
 
@@ -98,7 +99,7 @@ class StateRepository:
         now: datetime | None = None,
     ) -> tuple[str, bool]:
         """Insert a command idempotently. Returns (command_id, created_new)."""
-        ts = _utc_now(now).isoformat()
+        ts = utc_iso(_utc_now(now))
         cmd_id = str(uuid.uuid4())
         payload_str = json.dumps(payload or {}, default=str)
         with self.db.transaction() as conn:
@@ -147,7 +148,7 @@ class StateRepository:
         result: dict[str, Any] | None = None,
         now: datetime | None = None,
     ) -> None:
-        ts = _utc_now(now).isoformat()
+        ts = utc_iso(_utc_now(now))
         status = "DONE" if success else "FAILED"
         with self.db.transaction() as conn:
             conn.execute(
@@ -176,7 +177,7 @@ class StateRepository:
         severity: str = "info",
         now: datetime | None = None,
     ) -> int:
-        ts = _utc_now(now).isoformat()
+        ts = utc_iso(_utc_now(now))
         with self.db.transaction() as conn:
             cur = conn.execute(
                 "INSERT INTO events (run_id, event_type, severity, payload_json, ts_utc) VALUES (?, ?, ?, ?, ?)",
@@ -220,7 +221,7 @@ class StateRepository:
         details: dict[str, Any] | None = None,
         now: datetime | None = None,
     ) -> int:
-        ts = _utc_now(now).isoformat()
+        ts = utc_iso(_utc_now(now))
         with self.db.transaction() as conn:
             cur = conn.execute(
                 "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, ?, ?, ?, ?)",
@@ -262,7 +263,7 @@ class StateRepository:
         gate_reasons: list[str] | None = None,
         created_at: str | None = None,
     ) -> None:
-        ts = created_at or _utc_now().isoformat()
+        ts = created_at or utc_iso(_utc_now())
         with self.db.transaction() as conn:
             conn.execute(
                 """

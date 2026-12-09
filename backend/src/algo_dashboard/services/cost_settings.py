@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
 from ..backtest.costs import CostModel
+from ..clock import utc_iso
 from ..errors import AppError
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ SEGMENT_FIELDS: dict[str, list[str]] = {
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _load(db) -> dict[str, Any]:

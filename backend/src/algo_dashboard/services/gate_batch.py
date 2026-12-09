@@ -14,10 +14,12 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso
+from ..data.layout import DataLayout
 from ..errors import AppError
 from ..paths import REPO_ROOT
 from ..research.binding import GATE_MARK, Registry
@@ -30,7 +32,7 @@ METRIC_KEYS = ("selected", "trials", "missing_symbols", "folds", "grid", "oos_eq
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def default_workers(cores: int | None = None) -> int:
@@ -429,7 +431,7 @@ def data_gaps(spec, settings) -> str | None:
     if spec.sleeve == "fno":
         fno = spec.fno or {}
         if fno.get("options", True):
-            reports = Path(settings.data_dir) / "reports"
+            reports = DataLayout(settings.data_dir).reports()
             missing = [u["symbol"] for u in fno.get("underlyings", [])
                        if not any(reports.glob(f"fno-coverage-{u['symbol']}-*.json"))]
             if missing:

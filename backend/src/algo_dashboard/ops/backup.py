@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso, utc_now
+
 
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -36,7 +38,7 @@ def create_backup(
     """Create a timestamped online SQLite + config + journal backup with SHA256 manifest."""
     root = Path(backup_root) if backup_root is not None else default_backup_root()
     root.mkdir(parents=True, exist_ok=True)
-    ts = (now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%SZ")
+    ts = (now.astimezone(timezone.utc) if now else utc_now()).strftime("%Y%m%d-%H%M%S") + "Z"
     snap_dir = root / f"snapshot-{ts}"
     snap_dir.mkdir(parents=True, exist_ok=True)
 
@@ -71,8 +73,11 @@ def create_backup(
                 shutil.copy2(p, target)
                 checksums[f"journal/{p.name}"] = _sha256_file(target)
 
+    # 4) M32.10: immutable raw files, copied once into a mirror beside the snapshots (never pruned with them)
+    raw = backup_raw(data_dir, root / "raw-mirror")
+
     manifest = {
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": utc_iso(),
         "snapshot_dir": str(snap_dir),
         "file_count": len(checksums),
         "checksums": checksums,
@@ -87,7 +92,38 @@ def create_backup(
             shutil.rmtree(old)
             pruned.append(old.name)
 
-    return {**manifest, "pruned": pruned}
+    return {**manifest, "pruned": pruned, "raw": raw}
+
+
+def backup_raw(data_dir: Path, mirror: Path) -> dict[str, Any]:
+    """Copy `data/raw/**` into `mirror` incrementally. Raw parquet files are immutable: one already mirrored with the
+    same size is skipped, one whose size differs is reported (`mismatched`) and the first copy kept. A `.jsonl` manifest
+    is append-only: re-copied when it grew. Only bytes not yet backed up are read."""
+    from ..data.layout import DataLayout
+
+    src_root = DataLayout(data_dir).raw_root()
+    rep: dict[str, Any] = {"copied": 0, "skipped": 0, "bytes": 0, "mismatched": []}
+    if not src_root.exists():
+        return rep
+    for src in sorted(p for p in src_root.rglob("*") if p.is_file()):
+        rel = src.relative_to(src_root).as_posix()
+        dst = mirror / rel
+        size = src.stat().st_size
+        if dst.exists():
+            have = dst.stat().st_size
+            if have == size:
+                rep["skipped"] += 1
+                continue
+            if not (src.suffix == ".jsonl" and size > have):
+                rep["mismatched"].append(rel)
+                continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".part")
+        shutil.copyfile(src, tmp)
+        tmp.replace(dst)
+        rep["copied"] += 1
+        rep["bytes"] += size
+    return rep
 
 
 def verify_backup_restore(
@@ -151,7 +187,7 @@ def rotate_old_logs(logs_dir: Path, *, max_age_days: int = 90, now: datetime | N
     root = Path(logs_dir)
     if not root.exists():
         return {"compressed": 0, "deleted": 0}
-    ref = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    ref = now.astimezone(timezone.utc) if now else utc_now()
     compress_before = (ref - timedelta(days=1)).timestamp()
     delete_before = (ref - timedelta(days=max_age_days)).timestamp()
 

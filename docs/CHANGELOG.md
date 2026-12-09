@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### M32: data platform (background sync and live capture)
+
+- **Added:** raw layer (`data/raw/`, immutable, sha256 manifest), curated rebuilds from raw, the `bar_series` catalog
+  with generations and content hash v2 (`hash_version: 2` in run artifacts), the M32.4 legacy snapshot.
+- **Added:** shared Dhan budget across processes (`dhan_budget.db`: lanes, background rate, one cooldown).
+- **Added:** background data sync — planner, durable `sync_tasks` queue and worker, overlap check (revision vs
+  adjustment → rebase), EOD "due and not done" scheduler, F&O cache extension, token reactions, `algod data-sync --once`
+  (used by the nightly job and `make data-update`). Off by default.
+- **Added:** live capture — Dhan WebSocket client, 1-minute bar builder, `live.db` provisional store with official
+  hand-over and agreement stats, optional intraday gap fill, daily 08:45 universe refresh with symbol renames. Off by
+  default.
+- **Added:** one backend per data directory (`server.lock`) and the sync leader lease.
+- **Added:** SYN-01..09 (`/api/v1/data/sync…`, `/data/live/bars`, `/settings/data-sync`); RT-01 carries throttled sync
+  progress (`system`) and live status (`market`).
+- **Added (UI):** top-bar `SYNC` chip, red token banner, F6 DATA SYNC panel (progress, failed tasks with retry,
+  pause/resume, settings, live status, provisional days, agreement); provisional bars drawn hollow on 1-minute charts.
+- **Owner steps before switching on:** finish the M25 downloads, run `algod data-freeze-legacy` once, run the M32.0
+  probe on a trading day; then the 5-day soak (M32.28). See the runbook.
+
 ### Plan: strategy library track (M24)
 
 - **Added:** `docs/project/plan.md` — the strategy library plan (10 strategies L01–L10, data back-fill, margins/leverage/

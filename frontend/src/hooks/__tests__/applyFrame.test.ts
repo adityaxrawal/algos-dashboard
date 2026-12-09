@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../../api/stream";
 import { depKeys } from "../depKeys";
-import { applyFrame, onStreamStatus } from "../streamCache";
+import { applyFrame, isSyncFrame, onStreamStatus } from "../streamCache";
 
 const dep = (id: string, state = "running") => ({ deployment_id: id, state });
 const pos = (symbol: string) => ({ symbol, qty: 1, avg_price: "1", product: "I", opened_at: null, updated_at: "" }) as never;
@@ -68,5 +68,25 @@ describe("pnl delta", () => {
     const f: Frame = { seq: 2, channel: "pnl", ts: "", type: "delta", data: { data: { deployment_id: "a", realized: "-9", unrealized: "1", equity: "5", today_realized: "-4", ts: "t" } } };
     applyFrame(qc, f);
     expect(qc.getQueryData<{ today_realized: string; realized: string }>(depKeys.pnl("a"))).toMatchObject({ realized: "-9", today_realized: "-4" });
+  });
+});
+
+describe("data sync frames (M32.26/27)", () => {
+  const delta = (channel: string, type: string): Frame => ({ seq: 2, channel, ts: "", type: "delta", data: { type, data: {} } });
+  it("sync progress and market summaries refresh the sync status, alerts do not", () => {
+    for (const f of [delta("system", "data_sync"), delta("market", "live_capture"), snap("system", { data_sync: {} })]) {
+      const qc = new QueryClient();
+      qc.setQueryData(["v1", "data-sync"], { state: "current" });
+      applyFrame(qc, f);
+      expect(qc.getQueryState(["v1", "data-sync"])!.isInvalidated).toBe(true);
+    }
+    const qc = new QueryClient();
+    qc.setQueryData(["v1", "data-sync"], { state: "current" });
+    applyFrame(qc, delta("system", "alert"));
+    expect(qc.getQueryState(["v1", "data-sync"])!.isInvalidated).toBe(false);
+  });
+  it("only alerts count as system events", () => {
+    expect(isSyncFrame(delta("system", "data_sync"))).toBe(true);
+    expect(isSyncFrame(delta("system", "alert"))).toBe(false);
   });
 });

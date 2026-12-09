@@ -64,8 +64,11 @@ export function SubTabs<Id extends string>({ tabs, active, onChange, hotkeys = t
   const ref = useRef<HTMLDivElement>(null);
   const tabsRef = useRef(tabs);
   const cbRef = useRef(onChange);
-  tabsRef.current = tabs;
-  cbRef.current = onChange;
+  // Keep the "latest value" refs fresh after commit (not during render, which React may replay or discard).
+  useEffect(() => {
+    tabsRef.current = tabs;
+    cbRef.current = onChange;
+  });
 
   useEffect(() => {
     if (!hotkeys) return;

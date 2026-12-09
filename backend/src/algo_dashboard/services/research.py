@@ -17,7 +17,7 @@ import json
 import math
 import uuid
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -32,10 +32,12 @@ from ..backtest.metrics import (
     sharpe_ratio,
 )
 from ..backtest.repro import (
+    HASH_VERSION,
     compute_config_hash,
-    compute_data_version_hash,
+    compute_data_version_hash_v2,
     get_code_git_hash,
 )
+from ..clock import utc_iso
 from ..config import Settings, ensure_within
 from ..db import Database
 from ..errors import AppError
@@ -376,8 +378,8 @@ def run_research(log, params: dict[str, Any]) -> dict[str, Any]:
     result = {
         "run_id": run_id, "kind": rc["kind"], "objective": rc["objective"], "request": rc,
         "config_hash": compute_config_hash(rc), "code_git_hash": get_code_git_hash(),
-        "data_version_hash": compute_data_version_hash(data, inputs.settlement_closes),
-        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **body,
+        "data_version_hash": compute_data_version_hash_v2(data, inputs.settlement_closes), "hash_version": HASH_VERSION,
+        "created_at": utc_iso(), **body,
     }
     path = ensure_within(_research_dir(settings.data_dir) / f"{run_id}.json", _research_dir(settings.data_dir))
     path.write_text(json.dumps(result, default=_jsonable, sort_keys=True))

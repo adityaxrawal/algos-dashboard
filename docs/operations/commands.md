@@ -50,6 +50,9 @@ command runs.
 | `algod nse-prices` | Daily bars from NSE bhavcopy for past NIFTY 500 members Dhan has no history for (split/bonus/demerger-adjusted), and repair of breaks in Dhan's daily history. Run at the end of `data-update` and `data-dhan`; idempotent. | ~1 min |
 | `make data-check` | Quality report for every NSE dataset, holidays found in the archive, Dhan vs NSE official closes for NIFTY and BANKNIFTY. Writes `data/reports/data-check-<date>.txt`. | ~2 min |
 | `make data-fno` | NSE F&O bhavcopies 2021-12 → today (weekly + every expiry day), then checks NIFTY/BANKNIFTY expiry rules, lot sizes and NSE's settlement price against what the backtest uses. Writes `data/reports/fo-reference-check-<date>.json` and `fno-expiry-check-<UNDERLYING>-<date>.json` (the CLI saves them itself; the dashboard's F&O checks panel reads them). Add `algod fno-expiry-check --from 2021-12-01 --dhan` to cache and check Dhan's expiry-day option bars (~5,000 requests, ~30 min). | ~10 min |
+| `algod data-sync --once` | One data-sync pass without the server: plans the missing official bars (catalog series, live universe, indices, deployed symbols) and fetches them in the sync budget lane. `--dry-run` only plans. A no-op while a running server leads the sync. Exit 0 done / budget used, 1 failed / network, 2 token. | minutes |
+| `algod data-freeze-legacy` | Once, before the first sync: copies the curated daily/5-minute bars to `data/raw/legacy` as generation 0 (sha256-verified). | ~1 min |
+| `algod dhan-probe` | On a trading day: measures the Dhan feed and bar facts the data sync settings depend on, `data/reports/dhan-probe-<date>.json`. | trading day |
 | `make data-everything` | `data-nse`, `data-dhan`, `data-releases` one after another, then `data-check`. | ~18 h |
 
 ## Typical use

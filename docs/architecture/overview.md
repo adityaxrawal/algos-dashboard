@@ -14,13 +14,19 @@ backend/src/algo_dashboard/
                       risk alerts settings realtime         ← thin; logic lives in services/
   services/           backtest deployments(state machine) orders live promotion reconciliation alerts
                       alert_worker app_settings presets cost_settings coverage ingest …
+                      data_sync (planner, queue worker, EOD scheduler, status) data_sync_config
+                      live_capture (capture + daily supervisor) instance (server lock, sync leader lease)
   execution/          risk.py (the gate) runner.py (TradingLoop) paper.py dhan_live.py (DhanBroker) feed.py
                       paper_worker.py live_worker.py db_journal.py killswitch.py order_fsm.py
   backtest/           engine.py (no-lookahead) costs.py (Decimal) metrics.py repro.py (hashes, artifacts)
-  data/               dhan_client.py rate_limiter.py store.py (parquet) calendar.py instruments.py
+  data/               dhan_client.py rate_limiter.py dhan_budget.py (shared, cross-process) store.py (parquet)
+                      layout.py (every data path) raw_store.py curate.py catalog.py calendar.py instruments.py
+                      dhan_feed.py (live WebSocket client) live_bars.py (1-min builder) live_store.py (live.db)
+                      renames.py
   strategies/         base.py registry.py  <plugin>/  ← the ONLY place strategy code may live
-  db/                 connection.py (WAL, retry) migrations.py (append-only, v1–v10) repository.py
+  db/                 connection.py (WAL, retry) migrations.py (append-only, v1–v32) money.py repository.py
   testing/fake_dhan.py   in-process Dhan v2 fake with fault injection (401/429/DH-904/slow ack/rate limits)
+  testing/fake_dhan_feed.py  Dhan live-feed WebSocket fake (quotes, 805, token expiry, silence, connect limit)
 backend/scripts/      e2e_server.py (isolated seeded stack) · check_no_strategy_names.py · check_openapi.py
 ```
 
@@ -59,6 +65,22 @@ Boot: any active deployment becomes `stopped` with `error="interrupted by restar
 switch, **fresh reconciliation**, promotion) → `consume_token` (atomic, single use, 60 s) → worker. Any failure raises
 before a state change. `RiskManager` additionally enforces the minimum-size caps for live.
 
+## Data platform (M32)
+
+```
+Dhan REST ──(sync lane, budget)──► raw/ (immutable, manifest) ──curate──► daily/ 5m/ 1m/ (official) ──► bar_series catalog
+   ▲  planner → sync_tasks (durable queue) → SyncWorker                     ▲
+   └─ EodScheduler: catch-up on start, "due and not done" after 16:15 IST    │ supersedes after EOD
+Dhan feed (WebSocket) ─► DhanFeed ─► LiveBarBuilder ─► live.db (provisional 1-min) ─► SYN-07 / charts (merged, flagged)
+```
+
+One server per data directory (`server.lock`); the sync runs only in the holder of the `data_sync_leader` lease, so
+`algod data-sync --once` and a server never work the queue together. Every Dhan request goes through the shared budget
+(`dhan_budget.db`: per-lane allotments, a background rate, one cooldown for every caller). Raw files are never
+rewritten; curated files are rebuilt from raw; an increment that would shrink a curated file is refused. Summary
+real-time streams (sync progress, live status) are coalesced to one frame a second and kept out of the resume ring's
+capacity.
+
 ## Concurrency & failure rules
 
 | Concern | Rule |
@@ -68,7 +90,8 @@ before a state change. `RiskManager` additionally enforces the minimum-size caps
 | Idempotency | `Idempotency-Key` on deployment start/pause/stop/confirm, order cancel, flatten, risk engage/release; replay returns the stored response, a different body → 409 |
 | Broker `correlationId` | unique per order (Dhan de-duplicates on it; a reused strategy tag silently turned an exit into a no-op) |
 | WS | state-based deltas after DB commit; a snapshot sets the client watermark, deltas apply only if `seq` > watermark |
-| Secrets | credentials write-only; `.env` never read by tests/e2e; logs/errors pass `sanitize_text` |
+| Secrets | credentials write-only; `.env` never read by tests/e2e; logs/errors pass `sanitize_text`; the live-feed URL carries the token, so its errors pass `dhan_feed.redact` |
+| Data sync | one server per data dir (flock); the sync leader lease gates the queue; tasks are leased (120 s) and idempotent (raw → curate → catalog, a crash resumes); one curate lock (`data/state/curate.lock`) serialises curated writes between the worker and ingest jobs |
 
 ## Testing pyramid
 

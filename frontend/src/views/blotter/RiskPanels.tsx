@@ -8,6 +8,7 @@ import { HCell } from "../../components/ui";
 import { depKeys } from "../../hooks/depKeys";
 import { useUrlState } from "../../hooks/useUrlState";
 import { useTerminalStore } from "../../store/terminalStore";
+import { downloadCsv } from "../../utils/csv";
 
 type LimitKey = "max_daily_loss" | "max_open_positions" | "max_orders_per_day" | "max_position_value" | "max_total_capital" | "max_symbol_concentration_pct";
 const LIMIT_FIELDS: { key: LimitKey; label: string }[] = [
@@ -26,19 +27,6 @@ const EVENT_LABEL: Record<string, (e: RiskEvent) => string> = {
 };
 
 const lbl = (t: string) => <span className="muted mono fs-micro">{t}</span>;
-
-function csv(rows: Record<string, unknown>[]) {
-  if (rows.length === 0) return "";
-  const keys = Object.keys(rows[0]);
-  return [keys.join(","), ...rows.map((r) => keys.map((k) => JSON.stringify(r[k] ?? "")).join(","))].join("\n");
-}
-
-function download(name: string, body: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" }));
-  a.download = name;
-  a.click();
-}
 
 function formatEventLabel(e: RiskEvent) {
   const labelFn = EVENT_LABEL[e.type];
@@ -96,7 +84,7 @@ export function RiskEventsPanel() {
             <select className="select" aria-label="event type" value={evType} onChange={(e) => setEvType(e.target.value)}>
               <option value="">ALL</option><option value="kill_switch">KILL SWITCH</option><option value="limit_breach">LIMIT BREACH</option><option value="risk_reject">RISK REJECT</option>
             </select>
-            <button className="btn btn-xs" disabled={events.length === 0} onClick={() => download("risk-events.csv", csv(events as unknown as Record<string, unknown>[]))}>EXPORT CSV</button>
+            <button className="btn btn-xs" disabled={events.length === 0} onClick={() => downloadCsv("risk-events.csv", events as unknown as Record<string, unknown>[])}>EXPORT CSV</button>
           </div>
         </div>
         <div className="panel-body u-ov-auto u-maxh-240px">

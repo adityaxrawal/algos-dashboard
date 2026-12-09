@@ -7,6 +7,7 @@ import { ErrorCard } from "../../components/terminal/QueryStates";
 import { HCell } from "../../components/ui";
 import { Loading } from "../../components/ui/States";
 import type { BarPoint } from "../../types/terminal";
+import { mergeLiveBars } from "../../utils/dataSync";
 
 function CandlesChartArea({
   hasData,
@@ -71,20 +72,33 @@ export function CandlesPanel({
     enabled: hasSym,
   });
 
+  // M32: on 1m, today's minutes not yet official come from live capture (SYN-07), drawn hollow
+  const liveQ = useQuery({
+    queryKey: ["v1", "live-bars", chSym],
+    queryFn: () => v1.liveBars({ symbol: chSym }),
+    enabled: hasSym && chTf === "1m",
+    refetchInterval: 60_000,
+    retry: false,
+  });
+
   const chartBars: BarPoint[] = useMemo(
     () =>
-      (candlesQ.data?.items ?? []).map((c) => ({
-        time: c.ts, open: Number(c.open), high: Number(c.high),
-        low: Number(c.low), close: Number(c.close), volume: c.volume,
-      })),
-    [candlesQ.data],
+      mergeLiveBars(
+        (candlesQ.data?.items ?? []).map((c) => ({
+          time: c.ts, open: Number(c.open), high: Number(c.high),
+          low: Number(c.low), close: Number(c.close), volume: c.volume,
+        })),
+        chTf === "1m" ? liveQ.data?.items : undefined,
+      ),
+    [candlesQ.data, liveQ.data, chTf],
   );
+  const provisional = chartBars.filter((b) => b.provisional).length;
 
   return (
     <HCell span={8}>
       <div className="panel u-d-flex u-fd-column">
         <div className="panel-head">
-          <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}</span>
+          <span>CANDLES {chSym ? `(${chSym} · ${chTf})` : ""}{provisional > 0 && <span className="amber" title="Live bars not yet replaced by the official EOD fetch are drawn hollow"> · {provisional} PROVISIONAL</span>}</span>
           <div className="row">
             <Search size={11} className="muted" />
             <label className="u-d-flex u-gap-4px u-ai-center"><span className="muted mono fs-micro">SYMBOL</span>

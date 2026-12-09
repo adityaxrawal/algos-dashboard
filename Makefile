@@ -1,4 +1,4 @@
-.PHONY: doctor help setup demo app app-dev api api-dev ui ui-test e2e algod db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
+.PHONY: doctor typecheck help setup demo app app-dev api api-dev ui ui-test e2e algod db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -156,10 +156,7 @@ data-update:
 	@mkdir -p data/logs
 	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
 	  $(ALGOD) nse-fetch $(NSE_DAILY) --days 7; \
-	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from $(WEEK_AGO); \
-	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from $(WEEK_AGO); \
-	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from $(WEEK_AGO); \
-	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from $(WEEK_AGO); \
+	  $(ALGOD) data-sync --once; \
 	  $(ALGOD) nse-prices; \
 	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY); exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
@@ -247,3 +244,7 @@ data-everything: data-nse data-dhan data-releases data-check
 # Advisory health score (security/lint/complexity/structure/zen); not part of verify
 doctor:
 	.venv/bin/python-doctor backend --verbose --no-cache
+
+# Advisory type check (baseline 261 errors; not part of verify)
+typecheck:
+	cd backend && ../.venv/bin/mypy

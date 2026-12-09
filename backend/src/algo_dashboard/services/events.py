@@ -10,10 +10,11 @@ import csv
 import hashlib
 import io
 import json
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso
 from ..errors import AppError, atomic_write_text
 
 TYPES = ("budget", "rbi_policy", "fomc", "election", "other")
@@ -120,6 +121,6 @@ def save(path: Path, items: list[dict[str, Any]], db: Any, *, actor: str = "api"
     with db.transaction() as conn:
         conn.execute(
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, 'events.update', ?, ?, ?)",
-            (actor, "config/events.csv", json.dumps(details), datetime.now(timezone.utc).isoformat()),
+            (actor, "config/events.csv", json.dumps(details), utc_iso()),
         )
     return rows

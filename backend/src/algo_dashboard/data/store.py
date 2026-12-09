@@ -13,12 +13,12 @@ import fcntl
 import hashlib
 import os
 from collections.abc import Iterator
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
-from ..config import ensure_within, validate_safe_name, validate_symbol
+from ..clock import utc_iso
 from .quality import (
     QualityReport,
     analyze_frame_quality,
@@ -65,10 +65,9 @@ class BarStore:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, symbol: str, timeframe: str) -> Path:
-        validate_symbol(symbol)
-        validate_safe_name(timeframe, "timeframe")
-        path = self.root / timeframe / f"{symbol}.parquet"
-        return ensure_within(path, self.root)
+        from .layout import DataLayout  # M32.1: the one owner of data paths
+
+        return DataLayout(self.root).bars(symbol, timeframe)
 
     def save(
         self,
@@ -78,8 +77,11 @@ class BarStore:
         *,
         source: str = "dhan",
         adjusted: bool = False,
+        raw: bool = True,
+        security_id: str = "",
     ) -> Path:
         path = self._path(symbol, timeframe)
+        self._write_raw(symbol, frame, timeframe, source=source, raw=raw, security_id=security_id, kind="rebase")
         lock_path = path.with_suffix(".parquet.lock")
         cleaned = validate_ohlcv(sanitize_intraday_frame(frame, timeframe))
         utc_frame = ensure_utc_index(cleaned)
@@ -87,12 +89,22 @@ class BarStore:
         if "source" not in utc_frame.columns:
             utc_frame["source"] = source
         if "fetched_at" not in utc_frame.columns:
-            utc_frame["fetched_at"] = datetime.now(timezone.utc).isoformat()
+            utc_frame["fetched_at"] = utc_iso()
         if "adjusted" not in utc_frame.columns:
             utc_frame["adjusted"] = bool(adjusted)
         with _file_lock(lock_path):
             _atomic_write_parquet(utc_frame, path)
         return path
+
+    def _write_raw(self, symbol: str, frame: pd.DataFrame, timeframe: str, *, source: str, raw: bool,
+                   security_id: str, kind: str = "increment") -> None:
+        """M32.3: a Dhan response goes to the immutable raw layer before the curated file is touched. A repair of an
+        existing series (`raw=False`, e.g. `nse-prices`) or a non-Dhan source writes no raw file."""
+        if not raw or source != "dhan" or "source" in frame.columns:
+            return
+        from .raw_store import RawStore
+
+        RawStore(self.root).write_bars(timeframe, symbol, frame, security_id=security_id, kind=kind)
 
     def load_raw(self, symbol: str, timeframe: str = "daily") -> pd.DataFrame | None:
         path = self._path(symbol, timeframe)
@@ -119,15 +131,18 @@ class BarStore:
         *,
         source: str = "dhan",
         adjusted: bool = False,
+        raw: bool = True,
+        security_id: str = "",
     ) -> pd.DataFrame:
         """Merge new bars into existing history (locked, atomic, idempotent on timestamp)."""
         path = self._path(symbol, timeframe)
+        self._write_raw(symbol, new_bars, timeframe, source=source, raw=raw, security_id=security_id)
         lock_path = path.with_suffix(".parquet.lock")
         cleaned_new = ensure_utc_index(validate_ohlcv(sanitize_intraday_frame(new_bars, timeframe)))
         if "source" not in cleaned_new.columns:
             cleaned_new["source"] = source
         if "fetched_at" not in cleaned_new.columns:
-            cleaned_new["fetched_at"] = datetime.now(timezone.utc).isoformat()
+            cleaned_new["fetched_at"] = utc_iso()
         if "adjusted" not in cleaned_new.columns:
             cleaned_new["adjusted"] = bool(adjusted)
 

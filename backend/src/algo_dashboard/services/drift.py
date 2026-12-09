@@ -120,6 +120,9 @@ def _live_frames(db: Database, deployment_id: str) -> tuple[pd.DataFrame, pd.Dat
         trades = pd.DataFrame([dict(r) for r in conn.execute(
             "SELECT symbol, side, qty AS quantity, entry_price, exit_price, entry_ts, exit_ts, gross_pnl, costs, net_pnl "
             "FROM trades WHERE run_id = ? ORDER BY exit_ts", (deployment_id,))])
+        for col in ("entry_price", "exit_price", "gross_pnl", "costs", "net_pnl"):  # M32.8: stored as decimal strings
+            if col in trades:
+                trades[col] = pd.to_numeric(trades[col])
         rows = [dict(r) for r in conn.execute(
             "SELECT side, qty, price, costs_json, ts_utc FROM fills WHERE run_id = ? ORDER BY ts_utc", (deployment_id,))]
     recs = []
@@ -127,7 +130,7 @@ def _live_frames(db: Database, deployment_id: str) -> tuple[pd.DataFrame, pd.Dat
         raw = json.loads(r["costs_json"] or "{}")
         ref = raw.pop("_ref_price", None)
         touch = bool(raw.pop("_touch", False))
-        recs.append({"side": r["side"], "quantity": r["qty"], "price": r["price"], "ref_price": ref, "touch": touch,
+        recs.append({"side": r["side"], "quantity": r["qty"], "price": float(r["price"]), "ref_price": ref, "touch": touch,
                      "costs": float(sum(v for k, v in raw.items() if not k.startswith("_") and isinstance(v, (int, float)))),
                      "ts": r["ts_utc"]})
     fills = pd.DataFrame(recs, columns=["side", "quantity", "price", "ref_price", "touch", "costs", "ts"])

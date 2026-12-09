@@ -12,6 +12,7 @@ from fastapi.responses import PlainTextResponse
 from ..clock import RealClock
 from ..data import nse_archives
 from ..data.calendar import NSECalendar
+from ..data.layout import DataLayout
 from ..errors import AppError
 from ..services import data_health, events
 from .common import data_dir, db
@@ -51,7 +52,7 @@ def data_health_dataset(dataset: str, days: int = Query(60, ge=7, le=400)) -> di
 @router.get("/data/reports/{name}", response_class=PlainTextResponse)
 def data_report(name: str) -> str:
     """DHL-03 — text of one `data-check-YYYY-MM-DD.txt` report."""
-    path = data_dir() / "reports" / name
+    path = DataLayout(data_dir()).reports() / name
     if not _REPORT_NAME.match(name) or not path.is_file():
         raise AppError("report not found", error_code="NOT_FOUND", http_status=404)
     return path.read_text(errors="replace")

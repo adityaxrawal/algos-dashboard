@@ -121,7 +121,7 @@ def test_db_journal_mirrors_orders_fills_trades(tmp_path):
     assert any(v[0] == "rejected" and "max positions" in (v[1] or "") for v in states.values())
     assert [t["to_state"] for t in trans] == ["submitted", "filled"]
     assert len(fills) == 1 and fills[0]["order_uid"] == "dep-1:paper-1" and fills[0]["qty"] == 5
-    assert len(trades) == 1 and trades[0]["net_pnl"] == 9.0
+    assert len(trades) == 1 and trades[0]["net_pnl"] == "9.0"  # M32.8: a decimal string
 
 
 # ---- read endpoints + logs + pnl over HTTP -------------------------------------

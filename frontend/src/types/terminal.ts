@@ -94,6 +94,8 @@ export interface BarPoint {
   low: number;
   close: number;
   volume: number;
+  /** M32: a live (not yet official) bar — charts draw it hollow. */
+  provisional?: boolean;
 }
 
 

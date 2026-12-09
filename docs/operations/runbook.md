@@ -44,6 +44,59 @@ active one and marks the older errored rows `stopped` (error text "stopped by mi
 2. F5: global limits set; kill switch off. F10: no failed jobs; RT LIVE in the top bar.
 3. F1: start deployments (paper: START; live: GO LIVE flow). Watch heartbeat age and the log tab.
 4. After the close: F5 events, F7 alert history, `algod eod-report` (summary, backup, log rotation).
+5. With the data sync on: the top-bar `SYNC` chip reads `CURRENT` before 09:15 (yesterday's official bars are in) and,
+   with live capture on, `LIVE n/m · HH:MM` keeps moving during the session. Anything else: see the next section.
+
+## Data sync and live capture (M32)
+
+One backend per data directory: the server takes `data/state/server.lock` at start, and a second one refuses with
+"another algo-dashboard backend already uses this data directory (…pid … on …)". Inside it:
+
+- **Sync** (`data_sync.enabled`): on start and after each session's EOD-ready time (16:15 IST by default) it plans the
+  missing official bars of every series in the catalog plus the live universe, indices and deployed symbols, queues them
+  in `sync_tasks`, and a worker fetches them (raw → curate → catalog) in its own budget lane (≤ 3 req/s, 15,000 requests
+  a day by default, new full-history backfills capped at 50 series a day). A Mac asleep at 16:15 runs it on wake.
+- **Live capture** (`data_sync.live_capture`): trading days from 08:45 IST (universe refresh, renames, subscribe) to
+  five minutes after the close, the Dhan WebSocket feed is turned into provisional 1-minute bars in `data/state/live.db`.
+  The EOD sync waits for the last bar, then replaces the day with official bars and records how well they agreed.
+
+**Switching on** (both are off by default). First, once: the M25 downloads have finished (they use the old limiter;
+both together could exceed Dhan's 5 req/s), and `algod data-freeze-legacy` has been run (without it, increments of a
+series with no raw history are refused, see the table). The M32.0 probe (`algod dhan-probe` on a trading day) decides the
+probe-dependent settings. Then F6 → DATA SYNC → `AUTO-SYNC ON`, `LIVE CAPTURE ON` (or `PUT /api/v1/settings/data-sync`).
+Changes apply within 30 s; no restart.
+
+**Without the server** (cron, or the server stopped): `algod data-sync --once` plans and works the queue once (the
+nightly job and `make data-update` use it); `--dry-run` only plans. Exit code 0 = done or today's budget is used up (the
+next run continues), 1 = failed tasks or network, 2 = token. While a server leads the sync it is a no-op with a note.
+
+**Token**: when Dhan refuses the token, the sync parks after one failed request and live capture stops reconnecting. A
+red banner on every screen says so and the chip turns red. Save a new token in F9: both resume by themselves within a
+minute (no restart, no retry storm).
+
+| Chip / state | Meaning | Do |
+|---|---|---|
+| `SYNC OFF` | auto-sync off and nothing failed | nothing, or switch it on (above) |
+| `SYNC CURRENT` | every series has the last official session | — |
+| `SYNC 1,204/3,812` (syncing) | tasks done today / total, worker running | wait; F6 shows per-timeframe progress |
+| `SYNC WAITING TOKEN` (red, banner) | Dhan refused the token | F9: renew or replace the token |
+| `SYNC BUDGET USED` | the day's sync allotment is spent | nothing: the rest runs tomorrow; or raise `daily_allotment` in F6 (≤ 98,000) |
+| `SYNC COOLDOWN` | Dhan answered 429 or similar; every caller backs off until the time in the tooltip | nothing; if it repeats, lower `background_rate` |
+| `SYNC n FAILED` (error) | tasks failed (also shown with auto-sync off) | F6 → failed tasks: read the error, RETRY. "run algod data-freeze-legacy" → run it once, then RETRY |
+| `SYNC PAUSED` | paused from F6 | RESUME (a manual `--once` still runs while paused) |
+| `LIVE n/m · HH:MM` | m instruments subscribed, n have ticked today, last finished minute | — |
+| `LIVE DOWN · HH:MM` | the feed dropped and is reconnecting (backoff 6 s → 2 min) | wait; with `intraday_gap_fill` on the missed minutes are fetched after the reconnect, otherwise they stay a visible gap until the EOD replacement |
+
+| Alert / event | Meaning | Do |
+|---|---|---|
+| `LIVE_FEED_COOLDOWN` | Dhan closed the feed with 805 (too many connections) | the feed waits 5 min and retries; check no other app or session uses the same Dhan feed |
+| `LIVE_FEED_WAITING_TOKEN` | the feed was refused (807–809, 401/403) | F9: renew the token |
+| `data_sync.rebase` (F6 REBASES) | the overlap session changed by a constant ratio: a split/bonus or a re-adjustment | nothing: the series is refetched in full as a new generation; backtests pinned to the old generation stay reproducible |
+| official 1-min fetch failed (F6 provisional days, "official failed") | the day keeps its provisional bars, flagged | nothing: the next catch-up retries; RETRY in F6 to do it now |
+
+On 1-minute charts, today's provisional minutes are drawn hollow amber until the official bars replace them; F6 lists the
+provisional days and the live-vs-official agreement (share of minutes whose close is within one tick, volume ratio).
+`live.db` keeps ten trading days. A symbol renamed by NSE keeps its history (files renamed, `data/reference/symbol_renames.jsonl`).
 
 ## Research data (M17)
 
@@ -142,6 +195,9 @@ pre-flight shows `fno_master` and `fno_underlyings` and blocks the start if eith
 | `RT OFF` in the top bar | WebSocket down | the UI reconnects with backoff and resumes; REST data stays correct |
 | Alerts not arriving | SMTP not configured / failing | F8 → Alerts (status chip, send test); F7 shows attempts and the last error |
 | Unknown working broker orders | orders the platform does not know | cancel them at the broker; they cannot be acknowledged |
+| Backend refuses to start: "another algo-dashboard backend already uses this data directory" | a second server on the same `data/` | stop the other one (pid/host in the message), or set `ALGO_DATA_DIR` |
+| Red "DHAN TOKEN REFUSED" banner | data sync and/or live capture waiting for a token | F9: renew the token; both resume by themselves |
+| `SYNC n FAILED` chip | sync tasks failed | F6 → failed tasks, read the error, RETRY (see "Data sync and live capture") |
 
 ## Backup and restore
 

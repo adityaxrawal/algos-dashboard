@@ -111,3 +111,65 @@ class SimulatedClock:
     def sleep(self, seconds: float) -> None:
         if seconds > 0:
             self.advance(timedelta(seconds=seconds))
+
+
+# ---- M32.9: one timestamp format ------------------------------------------------------------------------------------
+# Every stored / transported timestamp is `YYYY-MM-DDTHH:MM:SS.ffffffZ` in UTC: fixed width, so text order = time
+# order and a SQL range on a TEXT column is right. Code outside this module never calls `datetime.now(` or formats
+# `%SZ` itself (tests/test_m32_9_timestamps.py).
+
+UTC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def ist_now() -> datetime:
+    return datetime.now(UTC).astimezone(IST)
+
+
+def utc_iso(dt: datetime | None = None) -> str:
+    """`dt` (aware; default now) as fixed-width UTC text. A naive datetime is refused: its zone would be a guess."""
+    if dt is None:
+        dt = datetime.now(UTC)
+    elif dt.tzinfo is None or dt.tzinfo.utcoffset(dt) is None:
+        raise ValueError(f"naive datetime {dt!r}: give it a zone before storing it")
+    return dt.astimezone(UTC).strftime(UTC_FORMAT)
+
+
+def parse_utc(text: str) -> datetime:
+    """Any stored ISO timestamp (old `%SZ`, `+00:00`, other offsets, milliseconds, a space for `T`) as aware UTC. A value
+    without a zone is taken as UTC (stored values are UTC by rule)."""
+    dt = datetime.fromisoformat(str(text).strip().replace(" ", "T", 1))
+    return (dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt).astimezone(UTC)
+
+
+def normalise_ts(text: str | None) -> str | None:
+    """A stored timestamp in the one format; a value without a zone, or not a timestamp, is returned unchanged."""
+    if text is None:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(text).strip().replace(" ", "T", 1))
+    except ValueError:
+        return text
+    if dt.tzinfo is None:
+        return text
+    return utc_iso(dt)
+
+
+def file_stamp(dt: datetime | None = None) -> str:
+    """Compact UTC stamp for file names: `YYYYMMDDTHHMMSSZ`."""
+    return (dt or datetime.now(UTC)).astimezone(UTC).strftime("%Y%m%dT%H%M%S") + "Z"
+
+
+def bar_ts_iso(ts) -> str | None:
+    """An engine / bar time (datetime, pandas Timestamp or ISO text; naive = IST, the bar convention of `_as_utc`) as
+    fixed-width UTC text; None or '' stays None."""
+    if ts is None or (isinstance(ts, str) and not ts.strip()):
+        return None
+    if isinstance(ts, str):
+        dt = datetime.fromisoformat(ts.strip().replace(" ", "T", 1))
+    else:
+        dt = ts.to_pydatetime() if hasattr(ts, "to_pydatetime") else ts
+    return utc_iso(_as_utc(dt))

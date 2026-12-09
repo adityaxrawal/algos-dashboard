@@ -23,6 +23,7 @@ from ..backtest.costs import CostModel
 from ..backtest.engine import BacktestEngine
 from ..backtest.fillmodel import FillModel, FillModelError
 from ..backtest.repro import save_backtest_run
+from ..clock import utc_iso
 from ..config import Settings
 from ..data.calendar import NSECalendar
 from ..data.store import BarStore
@@ -43,10 +44,15 @@ MAX_UNIVERSE_SYMBOLS = 1000  # a stored point-in-time universe expanded over the
 MAX_RANGE_DAYS = {"daily": 3653, "intraday": 1827}
 
 
-def _now() -> str:
-    from datetime import datetime, timezone
+def _now_utc():
+    from ..clock import RealClock
 
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return RealClock().now_utc()
+
+
+def _now() -> str:
+
+    return utc_iso()
 
 
 def _parse_date(value: str, field: str) -> date:
@@ -250,7 +256,8 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
         raise AppError("no valid symbols", error_code="INVALID_PARAMS", http_status=400)
 
     from_d = _parse_date(body.get("from"), "from")
-    to_d = _parse_date(body.get("to"), "to")
+    # M32.7: no `to` = the last session whose official bars are settled (a run never ends on a half-built day)
+    to_d = _parse_date(body["to"], "to") if body.get("to") else NSECalendar().last_official_session(_now_utc())
     if from_d > to_d:
         raise AppError("from must be <= to", error_code="INVALID_PARAMS", http_status=400)
     trade_start = None
@@ -377,6 +384,8 @@ def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> di
         "sizing": sizing,
         "fill_model": fill_model,
         "adjust_volume": bool(body.get("adjust_volume", True)),
+        # M32.7: provisional (live) bars are opt-in; the key is absent when off so earlier config hashes stay the same
+        **({"include_provisional": True} if body.get("include_provisional") else {}),
         "universe": universe,
         "fno": fno,
         **({"trade_start": trade_start.isoformat()} if trade_start else {}),  # absent = the hash of every earlier run
@@ -553,23 +562,61 @@ def _build_strategy(config: dict[str, Any]):
 # ---- the job ---------------------------------------------------------------
 
 
-def load_run_data(config: dict[str, Any], settings: Settings, db: Database) -> dict[str, Any]:
-    """Bars for a run. Dhan daily VOLUME is raw across splits/bonuses (prices are adjusted), so daily volume is re-based
-    from the recorded corporate actions unless the request opts out (`adjust_volume: false`). Empty -> 412."""
+PIN_ATTEMPTS = 3
+
+
+def _pin(store: BarStore, db: Database, symbol: str, timeframe: str) -> tuple[Any, ...]:
+    """What identifies the file a symbol is read from: the catalog generation and the file's stat (the catalog may lag)."""
+    from ..data.catalog import generation
+
+    path = store._path(symbol, timeframe)
+    st = path.stat() if path.exists() else None
+    return generation(db, symbol, timeframe), (st.st_mtime_ns, st.st_size) if st else None
+
+
+def load_run_data_pinned(config: dict[str, Any], settings: Settings,
+                         db: Database) -> tuple[dict[str, Any], dict[str, int | None], list[str]]:
+    """Bars for a run, each pinned to the catalog generation it was read from (M32.7). A symbol whose file changes while
+    it is read (a sync rebase) is read again, up to 3 times. Returns (bars, symbol -> generation, re-read symbols).
+    Dhan daily VOLUME is raw across splits/bonuses (prices are adjusted), so daily volume is re-based from the recorded
+    corporate actions unless the request opts out (`adjust_volume: false`). Empty -> 412."""
     store = BarStore(settings.data_dir)
-    data = store.load_many([s["symbol"] for s in config["symbols"]], config["timeframe"], config["from"], config["to"])
+    tf = config["timeframe"]
+    data: dict[str, Any] = {}
+    pins: dict[str, int | None] = {}
+    reread: list[str] = []
+    for sym in (s["symbol"] for s in config["symbols"]):
+        for attempt in range(PIN_ATTEMPTS):
+            before = _pin(store, db, sym, tf)
+            got = store.load_many([sym], tf, config["from"], config["to"])
+            after = _pin(store, db, sym, tf)
+            if before == after:
+                break
+            if attempt == 0:
+                reread.append(sym)
+        else:
+            raise AppError(f"{sym} {tf} bars kept changing while they were read (a data sync is rewriting them) - retry the run",
+                           error_code="CONFLICT", http_status=409)
+        if sym in got:
+            data[sym] = got[sym]
+            pins[sym] = after[0]
     if not data:
         raise AppError(
             f"No bars in store for {config['from']}..{config['to']} (run a market-data ingest first)",
             error_code="PRECONDITION_FAILED",
             http_status=412,
         )
-    if config.get("adjust_volume", True) and config["timeframe"] == "daily":
+    if config.get("adjust_volume", True) and tf == "daily":
         from ..data.corporate_actions import CorporateActionStore, adjust_daily_volume
 
         actions = CorporateActionStore(db)
         data = {sym: adjust_daily_volume(df, actions.actions_for(sym)) for sym, df in data.items()}
-    return data
+    return data, pins, reread
+
+
+def load_run_data(config: dict[str, Any], settings: Settings, db: Database) -> dict[str, Any]:
+    """Bars for a run (see `load_run_data_pinned`)."""
+    return load_run_data_pinned(config, settings, db)[0]
 
 
 def make_dhan_client(settings: Settings):
@@ -586,6 +633,8 @@ class RunInputs:
     warnings: list[str]
     # index underlying -> {date -> NSE official close}: the settlement price of index F&O (QS-DATA-07)
     settlement_closes: dict[str, dict[date, float]] = field(default_factory=dict)
+    # M32.7: symbol -> catalog generation the bars were read from (store symbols only; F&O contracts are not catalogued)
+    pins: dict[str, int | None] = field(default_factory=dict)
 
 
 def resolve_intraday_margin(config: dict[str, Any], db: Database) -> str | None:
@@ -620,9 +669,11 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
     from ..data.fno_data import FnoDataService
     from ..data.fno_reference import FnoReference
 
-    data = load_run_data(config, settings, db) if config["symbols"] else {}
+    data, pins, reread = load_run_data_pinned(config, settings, db) if config["symbols"] else ({}, {}, [])
     instruments = _instruments_for(config) if config["symbols"] else {}
     warnings: list[str] = []
+    if reread:
+        warnings.append(f"re-read {len(reread)} symbol(s) rewritten while loading ({', '.join(reread[:5])}) - the run used the new bars")
     lev_warning = resolve_intraday_margin(config, db)
     if lev_warning:
         warnings.append(lev_warning)
@@ -677,7 +728,7 @@ def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) ->
                                     "settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)")
     if not data:
         raise AppError("No bars to run on", error_code="PRECONDITION_FAILED", http_status=412)
-    return RunInputs(data, instruments, list(dict.fromkeys(warnings)), settlement)
+    return RunInputs(data, instruments, list(dict.fromkeys(warnings)), settlement, pins)
 
 
 def bhavcopy_futures(settings: Settings, db: Database, underlying: str, instrument: str, start: date, end: date):
@@ -753,7 +804,7 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
     log("Waiting for a backtest slot…", 25)
     with backtest_slot():
         return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings,
-                           settlement_closes=inputs.settlement_closes)
+                           settlement_closes=inputs.settlement_closes, data_pins=inputs.pins)
 
 
 def load_benchmark(config: dict[str, Any], settings: Settings, store: BarStore | None = None) -> pd.DataFrame | None:
@@ -815,7 +866,8 @@ def _fno_margin_rates(fno: dict[str, Any]):
     return FnoMarginRates.from_fno(fno)
 
 
-def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=(), settlement_closes=None):
+def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=(), settlement_closes=None,
+                data_pins=None):
     log(f"Running engine over {len(data)} symbol(s)…", 30)
     engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir),
                           settlement_closes=settlement_closes)
@@ -836,6 +888,7 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         run_id=run_id,
         warnings=run_warnings(result, list(input_warnings)) + ([HOLDOUT_WARNING] if params.get("holdout_read") else []),
         settlement_closes=settlement_closes,
+        data_pins=data_pins,
     )
     log("Backtest complete", 100)
     return {

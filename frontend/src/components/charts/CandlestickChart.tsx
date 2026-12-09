@@ -52,6 +52,8 @@ export function CandlestickChart({ bars, overlays = NO_OVERLAYS, height }: Props
         low: b.low,
         close: b.close,
         volume: Number(b.volume) || 0,
+        // M32: provisional (live, not yet official) bars are hollow amber
+        ...(b.provisional ? { color: "rgba(0, 0, 0, 0)", borderColor: CHART_COLORS.accent, wickColor: CHART_COLORS.accent } : {}),
       }))
       .sort((a, b) => Number(a.time) - Number(b.time));
     candles.setData(mapped);

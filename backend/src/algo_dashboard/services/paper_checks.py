@@ -22,6 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso
 from ..errors import AppError
 from . import drift
 
@@ -31,9 +32,8 @@ EXPLANATION_MIN = 20
 
 
 def _now() -> str:
-    from datetime import datetime, timezone
 
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def gated_deployments(db, strategy_id: str, repo_root: Any = None) -> tuple[bool, list[dict[str, Any]]]:

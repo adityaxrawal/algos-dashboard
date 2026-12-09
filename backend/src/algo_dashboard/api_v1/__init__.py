@@ -11,6 +11,7 @@ from .alerts import router as alerts_router
 from .backtests import router as backtests_router
 from .broker import router as broker_router
 from .data_health import router as data_health_router
+from .data_sync import router as data_sync_router
 from .deployments import get_service
 from .deployments import router as deployments_router
 from .fno import router as fno_router
@@ -34,6 +35,7 @@ router.include_router(system_router)
 router.include_router(instruments_router)
 router.include_router(market_data_router)
 router.include_router(data_health_router)
+router.include_router(data_sync_router)
 router.include_router(market_router)
 router.include_router(broker_router)
 router.include_router(account_router)
@@ -52,7 +54,24 @@ router.include_router(realtime_router)
 
 # RT-01 snapshot providers (state as-of-current-seq on connect/resume)
 hub.set_snapshot_provider("jobs", list_jobs)
-hub.set_snapshot_provider("system", system_status)
+
+
+def _system_snapshot() -> dict:
+    from ..services import data_sync
+    from .common import db
+
+    return {**system_status(), "data_sync": data_sync.progress(db())}
+
+
+def _market_snapshot() -> dict:
+    from ..services.live_capture import active_status
+
+    feed = hub.latest("live_feed")
+    return {"live": active_status(), "feed": feed["data"] if feed else None}
+
+
+hub.set_snapshot_provider("system", _system_snapshot)
+hub.set_snapshot_provider("market", _market_snapshot)
 for _channel in ("deployment", "positions", "pnl", "orders"):
     hub.set_snapshot_provider(_channel, lambda c=_channel: get_service().stream_snapshot(c))
 

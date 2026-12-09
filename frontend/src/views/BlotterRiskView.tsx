@@ -8,26 +8,13 @@ import { OrderDrawer } from "./blotter/OrderDrawer";
 import { GlobalLimitsPanel, KillSwitchPanel, RiskEventsPanel } from "./blotter/RiskPanels";
 import { HCell, HGrid } from "../components/ui";
 import { DataTable } from "../components/ui/DataTable";
+import { downloadCsv } from "../utils/csv";
 import { OrderCoreCells } from "./shared/OrderCells";
 
 /**
  * Blotter & Risk (F5) — DASHBOARD_SPEC §9/§10 on ORD-01..03, RSK-01..05.
  * Filters live in the URL (shareable); engage/release are typed-confirmation flows.
  */
-
-function csv(rows: Record<string, unknown>[]): string {
-  if (rows.length === 0) return "";
-  const cols = Object.keys(rows[0]);
-  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n");
-}
-function download(name: string, text: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
 
 function BlotterFilters({
   mode, setMode, status, setStatus, symbol, setSymbol, from, setFrom, to, setTo, rows,
@@ -51,7 +38,7 @@ function BlotterFilters({
       <input className="input u-w-90px" aria-label="symbol" placeholder="SYMBOL" value={symbol} onChange={(e) => setSymbol(e.target.value)} />
       <input className="input" aria-label="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
       <input className="input" aria-label="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-      <button className="btn btn-xs" disabled={rows.length === 0} onClick={() => download("orders.csv", csv(rows as unknown as Record<string, unknown>[]))}>EXPORT CSV</button>
+      <button className="btn btn-xs" disabled={rows.length === 0} onClick={() => downloadCsv("orders.csv", rows as unknown as Record<string, unknown>[])}>EXPORT CSV</button>
     </div>
   );
 }
@@ -66,7 +53,8 @@ function modeBadgeProps(mode: string | null | undefined) {
 function BlotterOrderRow({ o, selected, onSelect }: { o: OrderRow; selected: boolean; onSelect: () => void }) {
   const { modeCls, modeText } = modeBadgeProps(o.mode);
   return (
-    <tr className={selected ? "active" : ""} style={{ cursor: "pointer" }} onClick={onSelect}>
+    <tr className={selected ? "active" : ""} style={{ cursor: "pointer" }} tabIndex={0} onClick={onSelect}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); } }}>
       <td className="mono muted">{o.created_at.slice(0, 19).replace("T", " ")}</td>
       <td><span className={`badge ${modeCls}`}>{modeText}</span></td>
       <td className="mono muted">{o.deployment_id}</td>

@@ -13,10 +13,8 @@ import math
 import threading
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 from fastapi import (
@@ -31,6 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .clock import ist_now, utc_iso
 from .config import Settings
 from .data.ws_feed import TELEMETRY_BUS
 from .db import Database, StateRepository
@@ -52,6 +51,14 @@ _BODY_EMPTY = Body(default={})
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    # M32.11: one backend per data directory (raises AlreadyRunning, so a second backend refuses to start)
+    from .data.layout import DataLayout as _Layout
+    from .services import instance as _instance
+
+    server_lock = None
+    if _instance.enabled_by_env():
+        server_lock = _instance.ServerLock(_Layout(_data_dir()).server_lock())
+        server_lock.acquire()
     TELEMETRY_BUS.bind_loop(asyncio.get_running_loop())
     # Strategy plugins register themselves on import (STRATEGY_PLUGIN_CONTRACT: discovered on app start).
     try:
@@ -60,6 +67,14 @@ async def _lifespan(_app: FastAPI):
         _strategy_registry.discover()
     except Exception:
         logger.warning("strategy plugin discovery failed", exc_info=True)
+
+    try:  # M32.2: the dashboard's Dhan data calls share one budget with CLI fetches (interactive lane)
+        from .config import Settings as _Settings
+        from .data import dhan_budget as _budget
+
+        _budget.configure_for(_Settings.load(), "interactive")
+    except Exception:
+        logger.warning("shared Dhan budget not configured", exc_info=True)
 
     # Crash recovery: jobs left queued/running by a previous process are dead.
     try:
@@ -146,7 +161,35 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("alerts worker not started", exc_info=True)
 
+    # M32.11: the sync leader lease, held while auto-sync is on (off by default, owner 2026-12-09)
+    leader = None
+    try:
+        from .services import data_sync_config as _ds_cfg
+
+        _ldb = Database(_data_dir() / "algo.db")
+        # both threads always run and follow `data_sync.enabled` at their next tick (M32.17); off = no lease, no work
+        leader = _instance.LeaderHeartbeat(_instance.SyncLeader(_ldb, _instance.server_owner()),
+                                           wanted=lambda: bool(_ds_cfg.get(_ldb)["enabled"]))
+        if not leader.start() and _ds_cfg.get(_ldb)["enabled"]:
+            logger.warning("data sync: another process holds the sync leader lease; retrying every %ss", _instance.HEARTBEAT_S)
+        from .services import data_sync as _ds
+        from .services import live_capture as _lc
+
+        # M32.24: live capture follows `data_sync.live_capture` (off by default); its flush gates the EOD run
+        _supervisor = _lc.server_supervisor(_ldb, _data_dir())
+        threading.Thread(target=_supervisor.run_forever, args=(stop_watcher,), daemon=True, name="live-capture").start()
+        _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner(),
+                                 after_task=_ds.live_handover(_data_dir()))
+        threading.Thread(target=_worker.run_forever, args=(stop_watcher, lambda: leader.is_leader),
+                         kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()),
+                                                               live_flushed=_supervisor.live_flushed)},
+                         daemon=True, name="sync-worker").start()
+    except Exception:
+        logger.warning("data sync not started", exc_info=True)
+
     yield
+    if leader is not None:
+        leader.stop()
     if alerts_worker is not None:
         alerts_worker.stop()
     stop_watcher.set()
@@ -157,6 +200,11 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("deployment shutdown skipped", exc_info=True)
     TELEMETRY_BUS.remove_listener(stream_hub.on_telemetry)
+    from .data import dhan_budget as _budget_end
+
+    _budget_end.reset()
+    if server_lock is not None:
+        server_lock.release()
 
 
 app = FastAPI(title="algo-dashboard bridge", version="0.2.0", lifespan=_lifespan)
@@ -445,8 +493,8 @@ def health() -> dict:
         manager_ok = False
     return {
         "status": "ok" if (db_ok and manager_ok) else "degraded",
-        "server_time_ist": datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(),
-        "utc_time": datetime.now(timezone.utc).isoformat(),
+        "server_time_ist": ist_now().isoformat(),
+        "utc_time": utc_iso(),
         "db_ok": db_ok,
         "manager_ok": manager_ok,
         "live_trading_enabled": settings.live_trading_enabled,

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { StreamClient } from "../api/stream";
 import { useTerminalStore } from "../store/terminalStore";
-import { applyFrame, onStreamStatus } from "./streamCache";
+import { applyFrame, isSyncFrame, onStreamStatus } from "./streamCache";
 
 /** Mounts the RT-01 connection once (App level) and keeps TanStack Query caches in sync. */
 export function useDeploymentStream(): void {
@@ -13,10 +13,11 @@ export function useDeploymentStream(): void {
   const setStreamSeq = useTerminalStore((s) => s.setStreamSeq);
   useEffect(() => {
     const client = new StreamClient({
-      channels: ["deployment", "positions", "pnl", "orders", "jobs", "system"],
+      channels: ["deployment", "positions", "pnl", "orders", "jobs", "system", "market"],
       onFrame: (f) => {
         applyFrame(qc, f);
-        if (f.channel === "system" && f.type === "delta") pushSystemEvent(f as unknown as Parameters<typeof pushSystemEvent>[0]);
+        // sync progress is not an alert: it drives the chip, not the System view's alert list
+        if (f.channel === "system" && f.type === "delta" && !isSyncFrame(f)) pushSystemEvent(f as unknown as Parameters<typeof pushSystemEvent>[0]);
         setStreamSeq(client.state.lastSeq);
       },
       onStatus: (up) => {

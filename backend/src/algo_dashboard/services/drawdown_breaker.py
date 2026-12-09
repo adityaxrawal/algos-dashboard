@@ -9,15 +9,18 @@ import json
 from decimal import Decimal
 from typing import Any
 
-from ..clock import RealClock
+from ..clock import utc_iso
+from ..db.money import from_db, to_db
 from ..errors import AppError
 
 LIMITS: dict[str, float] = {"account": 15.0, "equity": 15.0, "fno": 20.0}
+_ZERO = Decimal(0)
+_HUNDRED = Decimal(100)
 LABELS: dict[str, str] = {"account": "ACCOUNT", "equity": "EQUITY SLEEVE", "fno": "F&O SLEEVE"}
 
 
 def _now() -> str:
-    return RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _dec(v: float | Decimal) -> str:
@@ -34,29 +37,29 @@ def sleeve_for_config(cfg: dict[str, Any]) -> str:
     return "equity"
 
 
-def _compute_scope_equity(conn, scopes_by_dep: dict[str, str], target_scope: str) -> tuple[float, str | None, float]:
+def _compute_scope_equity(conn, scopes_by_dep: dict[str, str], target_scope: str) -> tuple[Decimal, str | None, Decimal]:
     """Return (peak_equity, peak_date, current_equity) across deployments in `target_scope`."""
     deps = [d for d, s in scopes_by_dep.items() if target_scope == "account" or s == target_scope]
     if not deps:
-        return 0.0, None, 0.0
+        return _ZERO, None, _ZERO
     marks = ",".join("?" for _ in deps)
     rows = conn.execute(
         f"SELECT deployment_id, ts, equity FROM deployment_pnl WHERE deployment_id IN ({marks}) ORDER BY ts",  # nosec B608 - placeholders / constant identifiers only
         deps,
     ).fetchall()
     if not rows:
-        return 0.0, None, 0.0
-    latest_by_dep: dict[str, float] = {}
-    peak_eq = 0.0
+        return _ZERO, None, _ZERO
+    latest_by_dep: dict[str, Decimal] = {}
+    peak_eq = _ZERO
     peak_date: str | None = None
     for r in rows:
-        eq = float(r["equity"])
+        eq = from_db(r["equity"]) or _ZERO
         latest_by_dep[r["deployment_id"]] = eq
-        total_at_ts = sum(latest_by_dep.values())
+        total_at_ts = sum(latest_by_dep.values(), _ZERO)
         if total_at_ts > peak_eq:
             peak_eq = total_at_ts
             peak_date = str(r["ts"])[:10]
-    current_eq = sum(latest_by_dep.values())
+    current_eq = sum(latest_by_dep.values(), _ZERO)
     return peak_eq, peak_date, current_eq
 
 
@@ -74,16 +77,18 @@ def evaluate_trips(db) -> tuple[list[dict[str, Any]], list[str]]:
         dep_rows = conn.execute("SELECT deployment_id, config_json FROM deployments WHERE mode = 'live'").fetchall()
         scopes_by_dep = {r["deployment_id"]: sleeve_for_config(json.loads(r["config_json"] or "{}")) for r in dep_rows}
 
-        for scope, limit_pct in LIMITS.items():
+        for scope, limit_f in LIMITS.items():
+            limit_pct = Decimal(str(limit_f))
             existing = conn.execute("SELECT * FROM drawdown_breakers WHERE scope = ?", (scope,)).fetchone()
             peak_eq, peak_date, cur_eq = _compute_scope_equity(conn, scopes_by_dep, scope)
-            if existing and existing["released_at"] and not existing["tripped"] and float(existing["peak_equity"]) > 0 and cur_eq > 0:
-                peak_eq = max(cur_eq, float(existing["peak_equity"]))
+            prev_peak = from_db(existing["peak_equity"]) or _ZERO if existing else _ZERO
+            if existing and existing["released_at"] and not existing["tripped"] and prev_peak > 0 and cur_eq > 0:
+                peak_eq = max(cur_eq, prev_peak)
                 peak_date = existing["peak_date"] or peak_date
 
-            dd_pct = max(0.0, (peak_eq - cur_eq) / peak_eq * 100.0) if peak_eq > 0 else 0.0
-            stop_equity = peak_eq * (1.0 - limit_pct / 100.0)
-            inr_to_stop = max(0.0, cur_eq - stop_equity) if peak_eq > 0 else 0.0
+            dd_pct = max(_ZERO, (peak_eq - cur_eq) / peak_eq * _HUNDRED) if peak_eq > 0 else _ZERO
+            stop_equity = peak_eq * (1 - limit_pct / _HUNDRED)
+            inr_to_stop = max(_ZERO, cur_eq - stop_equity) if peak_eq > 0 else _ZERO
             was_tripped = bool(existing and existing["tripped"])
             tripped = was_tripped or (peak_eq > 0 and dd_pct >= limit_pct)
             tripped_at = (existing["tripped_at"] if existing and existing["tripped_at"] else now) if tripped else None
@@ -92,32 +97,32 @@ def evaluate_trips(db) -> tuple[list[dict[str, Any]], list[str]]:
                 conn.execute(
                     "INSERT INTO drawdown_breakers (scope, peak_equity, peak_date, current_equity, drawdown_pct, limit_pct, tripped, tripped_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (scope, peak_eq, peak_date, cur_eq, dd_pct, limit_pct, 1 if tripped else 0, tripped_at, now),
+                    (scope, to_db(peak_eq), peak_date, to_db(cur_eq), to_db(dd_pct), to_db(limit_pct), 1 if tripped else 0, tripped_at, now),
                 )
             else:
                 if was_tripped:
-                    peak_eq = max(peak_eq, float(existing["peak_equity"]))
+                    peak_eq = max(peak_eq, prev_peak)
                     peak_date = existing["peak_date"] or peak_date
-                    dd_pct = max(float(existing["drawdown_pct"]), dd_pct)
+                    dd_pct = max(from_db(existing["drawdown_pct"]) or _ZERO, dd_pct)
                 conn.execute(
                     "UPDATE drawdown_breakers SET peak_equity=?, peak_date=?, current_equity=?, drawdown_pct=?, limit_pct=?, tripped=?, tripped_at=?, updated_at=? WHERE scope=?",
-                    (peak_eq, peak_date, cur_eq, dd_pct, limit_pct, 1 if tripped else 0, tripped_at, now, scope),
+                    (to_db(peak_eq), peak_date, to_db(cur_eq), to_db(dd_pct), to_db(limit_pct), 1 if tripped else 0, tripped_at, now, scope),
                 )
             if tripped and not was_tripped:
                 newly.append(scope)
                 conn.execute(
                     "INSERT INTO drawdown_breaker_events (scope, action, drawdown_pct, reason, actor, ts_utc) VALUES (?, 'trip', ?, ?, 'system', ?)",
-                    (scope, dd_pct, f"drawdown {dd_pct:.2f}% >= {limit_pct:.1f}% limit", now),
+                    (scope, to_db(dd_pct), f"drawdown {dd_pct:.2f}% >= {limit_pct:.1f}% limit", now),
                 )
 
             out.append({
                 "scope": scope,
                 "label": LABELS[scope],
-                "limit_pct": limit_pct,
+                "limit_pct": limit_f,
                 "peak_equity": _dec(peak_eq),
                 "peak_date": peak_date,
                 "current_equity": _dec(cur_eq),
-                "drawdown_pct": round(dd_pct, 2),
+                "drawdown_pct": float(round(dd_pct, 2)),
                 "inr_to_stop": _dec(inr_to_stop),
                 "tripped": tripped,
                 "tripped_at": tripped_at,
@@ -166,18 +171,18 @@ def release(db, scope: str, *, typed: str, reason: str, actor: str = "api") -> d
         row = conn.execute("SELECT * FROM drawdown_breakers WHERE scope = ?", (sc,)).fetchone()
         if row is None or not row["tripped"]:
             raise AppError(f"{sc} drawdown breaker is not tripped", error_code="CONFLICT", http_status=409)
-        cur_eq = float(row["current_equity"]) if row else 0.0
-        dd_pct = float(row["drawdown_pct"]) if row else 0.0
+        cur_eq = from_db(row["current_equity"]) or _ZERO
+        dd_pct = from_db(row["drawdown_pct"]) or _ZERO
         conn.execute(
-            "UPDATE drawdown_breakers SET tripped = 0, peak_equity = ?, drawdown_pct = 0.0, released_at = ?, release_reason = ?, updated_at = ? WHERE scope = ?",
-            (cur_eq, now, clean_reason, now, sc),
+            "UPDATE drawdown_breakers SET tripped = 0, peak_equity = ?, drawdown_pct = '0', released_at = ?, release_reason = ?, updated_at = ? WHERE scope = ?",
+            (to_db(cur_eq), now, clean_reason, now, sc),
         )
         conn.execute(
             "INSERT INTO drawdown_breaker_events (scope, action, drawdown_pct, reason, actor, ts_utc) VALUES (?, 'release', ?, ?, ?, ?)",
-            (sc, dd_pct, clean_reason, actor, now),
+            (sc, to_db(dd_pct), clean_reason, actor, now),
         )
         conn.execute(
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, 'breaker.release', ?, ?, ?)",
-            (actor, sc, json.dumps({"reason": clean_reason, "prev_drawdown_pct": dd_pct}), now),
+            (actor, sc, json.dumps({"reason": clean_reason, "prev_drawdown_pct": float(dd_pct)}), now),
         )
     return next(b for b in evaluate(db) if b["scope"] == sc)

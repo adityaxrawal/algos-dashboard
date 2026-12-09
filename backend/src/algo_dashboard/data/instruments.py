@@ -34,6 +34,10 @@ INDEX_SEEDS = {
 }
 
 
+# Indices that are data only (no F&O on them here): kept current by the data sync like the tradable ones.
+REFERENCE_INDICES = {"INDIAVIX": "21"}
+
+
 class InstrumentResolutionError(LookupError):
     """Raised when a symbol cannot be resolved unambiguously."""
 
