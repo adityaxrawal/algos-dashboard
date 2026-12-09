@@ -12,6 +12,8 @@ from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from typing import Any
 
+from .clock import utc_iso
+
 run_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("run_id", default="")
 order_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("order_id", default="")
 correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("correlation_id", default="")
@@ -48,7 +50,7 @@ class JsonLogFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "ts_utc": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "ts_utc": utc_iso(datetime.fromtimestamp(record.created, tz=timezone.utc)),
             "level": record.levelname,
             "logger": record.name,
             "msg": record.getMessage(),

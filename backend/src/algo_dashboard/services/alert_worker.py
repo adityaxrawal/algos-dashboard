@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from ..clock import ist_now, utc_iso
 from ..config import Settings
 from ..db import Database
 from ..execution.email_outbox import AlertOutbox
@@ -19,8 +20,8 @@ IST = ZoneInfo("Asia/Kolkata")
 def compose_daily_summary(db: Database, day: date) -> tuple[str, str]:
     """Plain-text end-of-day summary built from the local DB (paper/live deployments)."""
     d = day.isoformat()
-    lo = datetime.combine(day, datetime.min.time(), tzinfo=IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    hi = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=IST).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    lo = utc_iso(datetime.combine(day, datetime.min.time(), tzinfo=IST))
+    hi = utc_iso(datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=IST))
     with db.connection() as conn:
         deps = conn.execute("SELECT strategy_id, mode, state FROM deployments ORDER BY created_at").fetchall()
         pnl = conn.execute(
@@ -51,7 +52,7 @@ class AlertsWorker:
         self._summary_sent_for: date | None = None
 
     def run_once(self, now: datetime | None = None) -> dict[str, object]:
-        now = (now or datetime.now(IST)).astimezone(IST)
+        now = (now or ist_now()).astimezone(IST)
         outbox = AlertOutbox(self.db, Settings.load())
         result: dict[str, object] = {}
         cfg = alerts_svc.get_config(self.db)

@@ -5,11 +5,11 @@ from __future__ import annotations
 import base64
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .. import paths
+from ..clock import utc_iso, utc_now
 from ..config import Settings
 from ..db import Database
 
@@ -36,7 +36,7 @@ def runner():
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 # ---- cursor pagination ---------------------------------------------------
@@ -169,4 +169,4 @@ def idempotent(key: str | None, route: str, body: dict[str, Any], fn):
 def _iso_ago(hours: int) -> str:
     from datetime import timedelta
 
-    return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso(utc_now() - timedelta(hours=hours))

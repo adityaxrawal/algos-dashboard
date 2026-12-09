@@ -112,7 +112,7 @@ def test_migration_fresh_and_upgrade(tmp_path):
     fresh = tmp_path / "fresh.db"
     conn = sqlite3.connect(fresh)
     conn.row_factory = sqlite3.Row
-    assert apply_migrations(conn) == list(range(1, 31))
+    assert apply_migrations(conn) == list(range(1, 32))
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"instruments", "candle_coverage"} <= tables
     assert "configs" not in tables
@@ -146,7 +146,7 @@ def test_migration_fresh_and_upgrade(tmp_path):
         "VALUES ('bt_x', 'legacy-strategy', 'h', 'g', 'd', '2026-01-01', '2026-02-01', '5m', 'completed', 'x')"
     )
     conn.commit()
-    assert apply_migrations(conn) == list(range(2, 31))
+    assert apply_migrations(conn) == list(range(2, 32))
     assert conn.execute("SELECT COUNT(*) FROM backtest_runs").fetchone()[0] == 0
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"instruments", "candle_coverage", "watchlists", "settings"} <= tables
@@ -368,14 +368,14 @@ def test_gap_detector_golden(tmp_path):
 
     missing_day = [g for g in gaps if g["kind"] == "missing_day"]
     assert len(missing_day) == 1
-    assert missing_day[0]["gap_start"] == "2025-01-07T03:45:00Z"  # 09:15 IST
-    assert missing_day[0]["gap_end"] == "2025-01-07T10:00:00Z"  # 15:30 IST
+    assert missing_day[0]["gap_start"] == "2025-01-07T03:45:00.000000Z"  # 09:15 IST (M32.9 format)
+    assert missing_day[0]["gap_end"] == "2025-01-07T10:00:00.000000Z"  # 15:30 IST
 
     intraday = [g for g in gaps if g["kind"] == "intraday"]
     assert len(intraday) == 1
     assert intraday[0]["missing_bars"] == 3
-    assert intraday[0]["gap_start"] == "2025-01-08T04:30:00Z"  # 10:00 IST
-    assert intraday[0]["gap_end"] == "2025-01-08T04:40:00Z"  # 10:10 IST
+    assert intraday[0]["gap_start"] == "2025-01-08T04:30:00.000000Z"  # 10:00 IST
+    assert intraday[0]["gap_end"] == "2025-01-08T04:40:00.000000Z"  # 10:10 IST
 
 
 # --------------------------------------------------------------------------

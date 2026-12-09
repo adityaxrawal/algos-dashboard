@@ -20,7 +20,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..clock import IST, RealClock
+from ..clock import IST, RealClock, normalise_ts, utc_iso
 from .layout import DataLayout
 from .quality import ensure_utc_index
 
@@ -61,7 +61,7 @@ class RawStore:
         rows = pd.DataFrame({"symbol": symbol, "security_id": str(security_id), "ts": pd.DatetimeIndex(utc.index)})
         for c in BAR_COLUMNS:
             rows[c] = utc[c].to_numpy() if c in utc.columns else None
-        rows["fetched_at"] = at.isoformat()
+        rows["fetched_at"] = utc_iso(at)
         rows["request_id"] = request_id or uuid.uuid4().hex[:12]
         rows["kind"] = kind
         ist_day = at.astimezone(IST).date()
@@ -79,7 +79,7 @@ class RawStore:
             tmp.unlink(missing_ok=True)
         os.chmod(final, 0o444)
         entry = {"file": final.relative_to(self.dataset_dir(timeframe)).as_posix(), "sha256": _sha256(final),
-                 "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": at.isoformat(), "kind": kind}
+                 "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": utc_iso(at), "kind": kind}
         self._append_manifest(timeframe, entry)
         return final
 
@@ -99,11 +99,15 @@ class RawStore:
 
     def read_bars(self, timeframe: str, symbol: str, *, as_of: str | None = None) -> pd.DataFrame:
         """Every raw row of `symbol` (fetched no later than `as_of`, an ISO UTC time), in fetch order."""
-        parts = [e for e in self.manifest(timeframe) if e["symbol"] == symbol and (as_of is None or e["fetched_at"] <= as_of)]
+        # M32.9: files written before the one timestamp format carry `+00:00` text; normalise before comparing as text
+        cutoff = normalise_ts(as_of) if as_of is not None else None
+        parts = [e for e in self.manifest(timeframe)
+                 if e["symbol"] == symbol and (cutoff is None or normalise_ts(e["fetched_at"]) <= cutoff)]
         frames = [pd.read_parquet(self.dataset_dir(timeframe) / e["file"]) for e in parts]
         if not frames:
             return pd.DataFrame(columns=["symbol", "security_id", "ts", *BAR_COLUMNS, "fetched_at", "request_id"])
         out = pd.concat(frames, ignore_index=True)
+        out["fetched_at"] = out["fetched_at"].map(normalise_ts)
         return out.sort_values(["fetched_at", "ts"], kind="stable").reset_index(drop=True)
 
     def verify(self, timeframe: str) -> list[str]:

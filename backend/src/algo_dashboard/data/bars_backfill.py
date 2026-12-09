@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..clock import Clock, RealClock
+from ..clock import Clock, RealClock, file_stamp
 from ..config import ensure_within
 from .calendar import NSECalendar
 from .dhan_client import DhanAPIError, DhanAuthError
@@ -277,6 +277,6 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
 
 def _write_log(logs: Path, res: BarsBackfillResult, clock: Clock) -> Path:
     logs.mkdir(parents=True, exist_ok=True)
-    path = logs / f"bars-backfill-{res.timeframe}-{clock.now_utc().strftime('%Y%m%dT%H%M%SZ')}.json"
+    path = logs / f"bars-backfill-{res.timeframe}-{file_stamp(clock.now_utc())}.json"
     path.write_text(json.dumps(asdict(res), indent=2, default=str))
     return path

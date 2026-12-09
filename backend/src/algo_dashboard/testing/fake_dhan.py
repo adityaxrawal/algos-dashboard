@@ -25,6 +25,8 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 
+from ..clock import ist_now
+
 
 @dataclass
 class FaultConfig:
@@ -208,7 +210,7 @@ class FakeDhanState:
         order["tradedPrice"] = fill_price
         order["tradedQuantity"] = filled_so_far
         order["orderStatus"] = "TRADED" if order["remainingQuantity"] == 0 else "PART_TRADED"
-        order["updateTime"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        order["updateTime"] = ist_now().strftime("%Y-%m-%d %H:%M:%S")  # Dhan answers in IST
 
         self.trades.append(
             {
@@ -396,7 +398,7 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
 
             oid = st.next_order_id()
             qty = int(body["quantity"])
-            now_s = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_s = ist_now().strftime("%Y-%m-%d %H:%M:%S")
             order = {
                 "dhanClientId": st.client_id,
                 "orderId": oid,
@@ -723,7 +725,7 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
             "dhanClientUcc": "TEST001",
             "givenPowerOfAttorney": False,
             "accessToken": st.access_token,
-            "expiryTime": (datetime.now() + timedelta(hours=24)).isoformat(timespec="seconds"),
+            "expiryTime": (ist_now() + timedelta(hours=24)).replace(tzinfo=None).isoformat(timespec="seconds"),
         }
 
     @app.websocket("/ws/order-update")

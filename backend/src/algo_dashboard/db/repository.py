@@ -8,12 +8,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ..clock import utc_now
 from .connection import Database
 
 
 def _utc_now(now: datetime | None = None) -> datetime:
     if now is None:
-        return datetime.now(timezone.utc)
+        return utc_now()
     return now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
 
 

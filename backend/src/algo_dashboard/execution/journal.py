@@ -10,12 +10,12 @@ from __future__ import annotations
 import csv
 import fcntl
 import threading
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from ..clock import utc_iso
 from ..types import Fill
 
 FILL_FIELDS = ["ts", "strategy", "mode", "symbol", "side", "quantity", "price", "costs", "tag", "reason"]
@@ -114,4 +114,4 @@ class TradeJournal:
 
 
 def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    return utc_iso()

@@ -9,7 +9,7 @@ import json
 from decimal import Decimal
 from typing import Any
 
-from ..clock import RealClock
+from ..clock import utc_iso
 from ..db.money import from_db, to_db
 from ..errors import AppError
 
@@ -20,7 +20,7 @@ LABELS: dict[str, str] = {"account": "ACCOUNT", "equity": "EQUITY SLEEVE", "fno"
 
 
 def _now() -> str:
-    return RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _dec(v: float | Decimal) -> str:

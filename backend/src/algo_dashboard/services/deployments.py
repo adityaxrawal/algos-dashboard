@@ -15,11 +15,11 @@ import sqlite3
 import threading
 import time
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
-from ..clock import IST, Clock, RealClock
+from ..clock import IST, Clock, RealClock, bar_ts_iso, utc_iso
 from ..db import Database
 from ..db.money import from_db, to_db
 from ..errors import AppError, sanitize_text
@@ -59,7 +59,7 @@ WorkerFactory = Any  # Callable[[dict], Worker]
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
+    return utc_iso()
 
 
 # RiskManager rejection reasons that mean a configured limit was hit (vs a validity/session reject)
@@ -777,7 +777,8 @@ class DeploymentService:
                         "INSERT INTO positions (run_id, symbol, security_id, product, qty, avg_price, realized_pnl, opened_at, updated_at, ltp, ltp_ts, spot, leg_group_id) "
                         "VALUES (?, ?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?, ?)",
                         (deployment_id, p["symbol"], p.get("security_id", ""), p.get("product", ""), int(p["qty"]),
-                         to_db(p["avg_price"]), p.get("opened_at"), now, to_db(p.get("ltp")), p.get("ltp_ts"), to_db(p.get("spot")), lg),
+                         to_db(p["avg_price"]), bar_ts_iso(p.get("opened_at")), now, to_db(p.get("ltp")), bar_ts_iso(p.get("ltp_ts")),
+                         to_db(p.get("spot")), lg),
                     )
             pnl = (_money(realized), _money(snap.get("unrealized", 0)), _money(snap.get("equity", 0)))
             if time.monotonic() - self._last_pnl_row.get(deployment_id, -1e9) >= self._snapshot_every_s:

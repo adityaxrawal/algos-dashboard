@@ -12,6 +12,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso, utc_now
 from ..config import Settings
 from ..db import Database
 
@@ -75,8 +76,8 @@ class AlertOutbox:
 
             if not event_enabled(self.db, event):
                 return None
-        now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
-        iso = now_utc.isoformat()
+        now_utc = now.astimezone(timezone.utc) if now else utc_now()
+        iso = utc_iso(now_utc)
         with self.db.transaction() as conn:
             if dedupe_key:
                 existing = conn.execute(
@@ -115,8 +116,8 @@ class AlertOutbox:
         if not (cfg.smtp_user and cfg.smtp_password and recipients) and transport is None:
             return {"sent": 0, "retried": 0, "failed": 0, "skipped_no_smtp": 1}
 
-        now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
-        iso = now_utc.isoformat()
+        now_utc = now.astimezone(timezone.utc) if now else utc_now()
+        iso = utc_iso(now_utc)
         lease_until = (now_utc + timedelta(seconds=60)).isoformat()
         send_fn = transport or _default_smtp_transport
         sent = retried = failed = 0

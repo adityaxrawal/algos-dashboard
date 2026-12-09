@@ -15,12 +15,13 @@ from __future__ import annotations
 import math
 import sqlite3
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from ..clock import utc_iso
 from ..db import Database
 from ..errors import AppError
 
@@ -113,7 +114,7 @@ class CorporateActionStore:
         except (ValueError, TypeError) as exc:
             raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400) from exc
         rid = f"ca-{uuid.uuid4().hex[:10]}"
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = utc_iso()
         try:
             with self.db.transaction() as conn:
                 conn.execute(

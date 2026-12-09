@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import datetime, timezone
+
+from ..clock import utc_iso
 
 _MIGRATION_LOCK = threading.Lock()
 
@@ -993,6 +994,56 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE drawdown_breaker_events_v30 RENAME TO drawdown_breaker_events;
         """,
     ),
+    (
+        31,
+        "one_timestamp_format",
+        # M32.9: every stored timestamp in `V31_TIMESTAMP_COLUMNS` becomes fixed-width UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`
+        # (`_ts_text`, registered by the pre-step), so text order = time order across old and new rows. Date-only
+        # columns (`*_date`, `date_from/to`, `ex_date`, `effective_from`, `valid_from/to`, `window_start/end`, `expiry`)
+        # are not listed; a value without a zone is left as it is. `deployment_pnl` is keyed by `ts`: two snapshots of
+        # one deployment at the same instant in two formats collapse into one row.
+        """
+        UPDATE alerts_outbox SET next_retry_at = _ts_text(next_retry_at), created_at = _ts_text(created_at), sent_at = _ts_text(sent_at);
+        UPDATE audit_log SET ts_utc = _ts_text(ts_utc);
+        UPDATE backtest_runs SET created_at = _ts_text(created_at);
+        UPDATE bar_series SET first_ts = _ts_text(first_ts), last_official_ts = _ts_text(last_official_ts), last_checked_at = _ts_text(last_checked_at), updated_at = _ts_text(updated_at);
+        UPDATE candle_coverage SET first_ts = _ts_text(first_ts), last_ts = _ts_text(last_ts), updated_at = _ts_text(updated_at);
+        UPDATE commands SET created_at = _ts_text(created_at), processed_at = _ts_text(processed_at);
+        UPDATE corporate_actions SET created_at = _ts_text(created_at);
+        UPDATE deployment_logs SET ts = _ts_text(ts);
+        UPDATE OR REPLACE deployment_pnl SET ts = _ts_text(ts);
+        UPDATE deployments SET created_at = _ts_text(created_at), started_at = _ts_text(started_at), stopped_at = _ts_text(stopped_at), last_heartbeat_at = _ts_text(last_heartbeat_at), updated_at = _ts_text(updated_at);
+        UPDATE drawdown_breaker_events SET ts_utc = _ts_text(ts_utc);
+        UPDATE drawdown_breakers SET tripped_at = _ts_text(tripped_at), released_at = _ts_text(released_at), updated_at = _ts_text(updated_at);
+        UPDATE events SET ts_utc = _ts_text(ts_utc);
+        UPDATE fills SET ts_utc = _ts_text(ts_utc);
+        UPDATE gate_batches SET created_at = _ts_text(created_at), finished_at = _ts_text(finished_at);
+        UPDATE gate_runs SET started_at = _ts_text(started_at), finished_at = _ts_text(finished_at);
+        UPDATE idempotency_keys SET created_at = _ts_text(created_at);
+        UPDATE instruments SET master_synced_at = _ts_text(master_synced_at);
+        UPDATE jobs SET created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
+        UPDATE kill_switch_events SET ts_utc = _ts_text(ts_utc);
+        UPDATE live_confirmations SET created_at = _ts_text(created_at), expires_at = _ts_text(expires_at), used_at = _ts_text(used_at);
+        UPDATE nse_ingests SET fetched_at = _ts_text(fetched_at);
+        UPDATE order_transitions SET ts_utc = _ts_text(ts_utc);
+        UPDATE orders SET created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
+        UPDATE paper_sessions SET first_seen = _ts_text(first_seen), last_seen = _ts_text(last_seen);
+        UPDATE positions SET opened_at = _ts_text(opened_at), updated_at = _ts_text(updated_at), ltp_ts = _ts_text(ltp_ts);
+        UPDATE promotion_reviews SET created_at = _ts_text(created_at);
+        UPDATE risk_limits SET updated_at = _ts_text(updated_at);
+        UPDATE run_locks SET acquired_at = _ts_text(acquired_at), heartbeat_at = _ts_text(heartbeat_at), expires_at = _ts_text(expires_at);
+        UPDATE runs SET started_at = _ts_text(started_at), ended_at = _ts_text(ended_at);
+        UPDATE schema_migrations SET applied_at = _ts_text(applied_at);
+        UPDATE settings SET updated_at = _ts_text(updated_at);
+        UPDATE signal_versions SET created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
+        UPDATE strategy_presets SET created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
+        UPDATE sync_runs SET started_at = _ts_text(started_at), finished_at = _ts_text(finished_at);
+        UPDATE sync_tasks SET lease_expires_at = _ts_text(lease_expires_at), created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
+        UPDATE trades SET entry_ts = _ts_text(entry_ts), exit_ts = _ts_text(exit_ts);
+        UPDATE watchlist_items SET added_at = _ts_text(added_at);
+        UPDATE watchlists SET created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
+        """,
+    ),
 ]
 
 
@@ -1020,7 +1071,7 @@ def _repair_before_23(conn: sqlite3.Connection) -> None:
     fail and the app refuse to start. Keep one row per (strategy, mode) — the non-errored active one, else the most
     recently updated errored one — and mark the older errored rows `stopped`, each audited. Migration 23 itself stays as
     applied (append-only rule)."""
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = utc_iso()
     groups = conn.execute(
         "SELECT strategy_id, mode FROM deployments WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored') "
         "GROUP BY strategy_id, mode HAVING COUNT(*) > 1"
@@ -1067,8 +1118,72 @@ def _register_before_30(conn: sqlite3.Connection) -> None:
     conn.create_function("_money_text", 1, _money_text, deterministic=True)
 
 
+def _ts_text(x):
+    """v31's timestamp -> fixed-width UTC text, frozen here (not `clock`) so the migration never changes after it shipped.
+    A value without a zone, or not a timestamp, is returned unchanged."""
+    from datetime import datetime as _dt
+    from datetime import timezone as _tz
+
+    if x is None:
+        return None
+    try:
+        dt = _dt.fromisoformat(str(x).strip().replace(" ", "T", 1))
+    except ValueError:
+        return x
+    if dt.tzinfo is None:
+        return x
+    return dt.astimezone(_tz.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
+
+
+def _register_before_31(conn: sqlite3.Connection) -> None:
+    conn.create_function("_ts_text", 1, _ts_text, deterministic=True)
+
+
+V31_TIMESTAMP_COLUMNS: dict[str, tuple[str, ...]] = {
+    'alerts_outbox': ('next_retry_at', 'created_at', 'sent_at'),
+    'audit_log': ('ts_utc',),
+    'backtest_runs': ('created_at',),
+    'bar_series': ('first_ts', 'last_official_ts', 'last_checked_at', 'updated_at'),
+    'candle_coverage': ('first_ts', 'last_ts', 'updated_at'),
+    'commands': ('created_at', 'processed_at'),
+    'corporate_actions': ('created_at',),
+    'deployment_logs': ('ts',),
+    'deployment_pnl': ('ts',),
+    'deployments': ('created_at', 'started_at', 'stopped_at', 'last_heartbeat_at', 'updated_at'),
+    'drawdown_breaker_events': ('ts_utc',),
+    'drawdown_breakers': ('tripped_at', 'released_at', 'updated_at'),
+    'events': ('ts_utc',),
+    'fills': ('ts_utc',),
+    'gate_batches': ('created_at', 'finished_at'),
+    'gate_runs': ('started_at', 'finished_at'),
+    'idempotency_keys': ('created_at',),
+    'instruments': ('master_synced_at',),
+    'jobs': ('created_at', 'updated_at'),
+    'kill_switch_events': ('ts_utc',),
+    'live_confirmations': ('created_at', 'expires_at', 'used_at'),
+    'nse_ingests': ('fetched_at',),
+    'order_transitions': ('ts_utc',),
+    'orders': ('created_at', 'updated_at'),
+    'paper_sessions': ('first_seen', 'last_seen'),
+    'positions': ('opened_at', 'updated_at', 'ltp_ts'),
+    'promotion_reviews': ('created_at',),
+    'risk_limits': ('updated_at',),
+    'run_locks': ('acquired_at', 'heartbeat_at', 'expires_at'),
+    'runs': ('started_at', 'ended_at'),
+    'schema_migrations': ('applied_at',),
+    'settings': ('updated_at',),
+    'signal_versions': ('created_at', 'updated_at'),
+    'strategy_presets': ('created_at', 'updated_at'),
+    'sync_runs': ('started_at', 'finished_at'),
+    'sync_tasks': ('lease_expires_at', 'created_at', 'updated_at'),
+    'trades': ('entry_ts', 'exit_ts'),
+    'watchlist_items': ('added_at',),
+    'watchlists': ('created_at', 'updated_at'),
+}
+
+
 # Data repairs run in the same transaction, just before the named migration's SQL (only when it is pending).
-_PRE_REPAIRS = {23: _repair_before_23, 30: _register_before_30}
+_PRE_REPAIRS = {23: _repair_before_23, 30: _register_before_30, 31: _register_before_31}
 # Migrations that rebuild a table referenced by a foreign key: run with foreign keys off (SQLite's table-rebuild
 # procedure; the pragma is a no-op inside a transaction, so it is set before BEGIN) and checked before COMMIT.
 _REBUILDS = {30}
@@ -1111,7 +1226,7 @@ def apply_migrations(conn: sqlite3.Connection) -> list[int]:
                     raise sqlite3.IntegrityError(f"migration {version} broke a foreign key")
                 conn.execute(
                     "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-                    (version, name, datetime.now(timezone.utc).isoformat()),
+                    (version, name, utc_iso()),
                 )
                 conn.execute("COMMIT")
                 applied.add(version)

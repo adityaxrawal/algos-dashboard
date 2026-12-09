@@ -23,6 +23,7 @@ from ..backtest.costs import CostModel
 from ..backtest.engine import BacktestEngine
 from ..backtest.fillmodel import FillModel, FillModelError
 from ..backtest.repro import save_backtest_run
+from ..clock import utc_iso
 from ..config import Settings
 from ..data.calendar import NSECalendar
 from ..data.store import BarStore
@@ -50,9 +51,8 @@ def _now_utc():
 
 
 def _now() -> str:
-    from datetime import datetime, timezone
 
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _parse_date(value: str, field: str) -> date:

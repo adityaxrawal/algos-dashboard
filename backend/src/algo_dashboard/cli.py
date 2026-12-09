@@ -53,6 +53,7 @@ import re
 import sys
 from datetime import date, datetime, timedelta
 
+from .clock import utc_iso
 from .config import Settings
 from .data.dhan_client import DhanClient
 from .data.instruments import InstrumentMaster
@@ -472,9 +473,8 @@ def cmd_strategy_test(args, settings: Settings) -> None:
                   capital=Decimal(args.capital) if args.capital is not None else None,
                   dd_limit_pct=args.dd_limit, sleeve_stop_pct=args.sleeve_stop, prior_trials=args.prior_trials,
                   workers=args.workers, what_changed=args.what_changed)
-    from .clock import RealClock
 
-    started = RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = utc_iso()
     try:
         out = run_strategy_gate(job, settings)
     except ValueError as exc:

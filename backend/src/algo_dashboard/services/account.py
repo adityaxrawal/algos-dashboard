@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
+from ..clock import utc_iso
 from ..config import Settings
 from ..data.dhan_client import DhanClient
 from ..errors import AppError
@@ -24,7 +24,7 @@ CACHE_KEY = "account_cache"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _client() -> DhanClient:

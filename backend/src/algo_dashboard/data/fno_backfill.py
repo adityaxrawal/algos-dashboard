@@ -29,7 +29,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..clock import Clock, RealClock
+from ..clock import Clock, RealClock, file_stamp, utc_iso
 from .dhan_client import DhanAPIError, DhanAuthError
 from .fno_data import MissingLedger, RollingClient, _leg_frame, _strike_arg, cache_key
 from .fno_reference import FnoReference
@@ -283,7 +283,7 @@ def _run_backfill(client: RollingClient, ref: FnoReference, data_dir: Path, *, u
             leg = (body.get("data") or {}).get("ce" if req.opt_type == "CE" else "pe")
             frame = _leg_frame(leg) if isinstance(leg, dict) and leg.get("timestamp") else None
             if frame is None or frame.empty:
-                ledger.add(req.key, "empty", clock.now_utc().isoformat(timespec="seconds"))
+                ledger.add(req.key, "empty", utc_iso(clock.now_utc()))
                 res.empty += 1
                 continue
             atomic_write_parquet(frame, cache / req.key)
@@ -307,7 +307,7 @@ def _run_backfill(client: RollingClient, ref: FnoReference, data_dir: Path, *, u
 
 def _write_log(logs: Path, res: BackfillResult, clock: Clock) -> Path:
     logs.mkdir(parents=True, exist_ok=True)
-    stamp = clock.now_utc().strftime("%Y%m%dT%H%M%SZ")
+    stamp = file_stamp(clock.now_utc())
     path = logs / f"fno-backfill-{res.underlying}-{stamp}.json"
     path.write_text(json.dumps(asdict(res), indent=2, default=str))
     return path

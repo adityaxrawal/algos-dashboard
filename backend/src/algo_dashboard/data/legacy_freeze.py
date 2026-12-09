@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from ..clock import RealClock
+from ..clock import RealClock, utc_iso
 from .layout import DataLayout
 
 
@@ -67,7 +67,7 @@ def freeze_legacy(data_dir: str | Path, *, timeframes: Iterable[str] = ("daily",
                 if i % 200 == 0:
                     progress(f"{tf}: {i}/{len(files)}")
         out["timeframes"][tf] = {"files": len(files), "copied": n}
-    out["finished_at"] = RealClock().now_utc().isoformat()
+    out["finished_at"] = utc_iso()
     report = lay.reports() / f"legacy-freeze-{now.date().isoformat()}.json"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(out, indent=2), encoding="utf-8")

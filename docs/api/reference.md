@@ -25,9 +25,9 @@ ops/preflight) still exists for the few screens not yet moved to `/api/v1`.
 - **Pagination**: cursor-based for all lists. Request `?limit=50&cursor=<opaque>`;
   response `{ "items": [...], "next_cursor": "…"|null, "has_more": bool }`.
   The cursor encodes the sort key (usually `(created_at, id)`); never offset.
-- **Timestamps**: ISO 8601 with offset, stored and transported in **UTC**
-  (`2026-11-30T07:28:12.334Z`); the UI renders IST. Server never sends naive
-  timestamps.
+- **Timestamps**: ISO 8601, stored and transported in **UTC** in one fixed-width form
+  `YYYY-MM-DDTHH:MM:SS.ffffffZ` (`2026-11-30T07:28:12.334000Z`; M32.9 — text order is time order); the UI renders
+  IST. Server never sends naive timestamps. Rows written before migration v31 were normalised to this form.
 - **Money**: decimal **strings** (`"18450.55"`), never floats. Quantities are
   integers. Prices are decimal strings with the instrument's tick scale.
 - **Long-running work**: `POST` that starts work returns **202** with

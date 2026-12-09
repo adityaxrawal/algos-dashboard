@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..clock import RealClock
+from ..clock import utc_iso
 from .layout import DataLayout
 from .nse_prices import repair_dhan
 from .raw_store import BAR_COLUMNS, RawStore
@@ -70,7 +70,7 @@ def save_repair_ref(data_dir: str | Path, symbol: str, ref: pd.DataFrame) -> Pat
         path.chmod(0o444)
     with (folder / "manifest.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"symbol": symbol, "file": path.name, "sha256": digest,
-                             "saved_at": RealClock().now_utc().isoformat()}, sort_keys=True) + "\n")
+                             "saved_at": utc_iso()}, sort_keys=True) + "\n")
     return path
 
 

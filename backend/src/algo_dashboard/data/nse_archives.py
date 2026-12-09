@@ -39,7 +39,7 @@ from typing import Protocol
 import pandas as pd
 import requests
 
-from ..clock import IST, UTC, Clock, RealClock
+from ..clock import IST, UTC, Clock, RealClock, utc_iso
 from ..config import ensure_within
 from ..db import Database
 from .store import _atomic_write_parquet, _file_lock
@@ -617,7 +617,7 @@ class NSEArchive:
                     res.sha256,
                     str(raw_path or ""),
                     res.error,
-                    self.clock.now_utc().isoformat(),
+                    utc_iso(self.clock.now_utc()),
                 ),
             )
         return res

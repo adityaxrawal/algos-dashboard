@@ -6,12 +6,12 @@ import hashlib
 import json
 import subprocess
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from ..clock import utc_iso
 from ..db import Database, StateRepository
 from ..errors import atomic_write_text
 from .costs import CostModel
@@ -183,7 +183,7 @@ def save_backtest_run(
     all_ends = [df.index[-1] for df in data.values() if not df.empty]
     date_from = str(min(all_starts).date()) if all_starts else ""
     date_to = str(max(all_ends).date()) if all_ends else ""
-    created_at = datetime.now(timezone.utc).isoformat()
+    created_at = utc_iso()
     label = "MODELLED" if is_modelled else ("SYNTHETIC" if is_synthetic else "REAL_OR_CUSTOM")
     metrics_payload = metrics if metrics is not None else result.summary()
 

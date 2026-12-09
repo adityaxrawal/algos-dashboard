@@ -13,11 +13,12 @@ import fcntl
 import hashlib
 import os
 from collections.abc import Iterator
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
+from ..clock import utc_iso
 from .quality import (
     QualityReport,
     analyze_frame_quality,
@@ -88,7 +89,7 @@ class BarStore:
         if "source" not in utc_frame.columns:
             utc_frame["source"] = source
         if "fetched_at" not in utc_frame.columns:
-            utc_frame["fetched_at"] = datetime.now(timezone.utc).isoformat()
+            utc_frame["fetched_at"] = utc_iso()
         if "adjusted" not in utc_frame.columns:
             utc_frame["adjusted"] = bool(adjusted)
         with _file_lock(lock_path):
@@ -141,7 +142,7 @@ class BarStore:
         if "source" not in cleaned_new.columns:
             cleaned_new["source"] = source
         if "fetched_at" not in cleaned_new.columns:
-            cleaned_new["fetched_at"] = datetime.now(timezone.utc).isoformat()
+            cleaned_new["fetched_at"] = utc_iso()
         if "adjusted" not in cleaned_new.columns:
             cleaned_new["adjusted"] = bool(adjusted)
 

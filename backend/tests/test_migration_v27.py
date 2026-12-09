@@ -17,6 +17,9 @@ def _db_at(version: int) -> sqlite3.Connection:
     m._ensure_migrations_table(conn)
     for v, name, sql in m.MIGRATIONS:
         if v <= version:
+            pre = m._PRE_REPAIRS.get(v)
+            if pre is not None and v >= 30:  # v30+: the migration's SQL calls a function the pre-step registers
+                pre(conn)
             conn.executescript(sql)
             conn.execute("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, 'x')", (v, name))
     conn.commit()

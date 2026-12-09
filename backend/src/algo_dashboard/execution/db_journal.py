@@ -12,10 +12,10 @@ import itertools
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..clock import bar_ts_iso, utc_iso
 from ..db import Database
 from ..db.money import to_db
 from ..types import Fill, Instrument
@@ -23,11 +23,20 @@ from .journal import TradeJournal
 
 logger = logging.getLogger(__name__)
 
+
+def _bar_ts(value: Any) -> str | None:
+    """A fill/trade time in the one stored format (M32.9); text that is not a timestamp is kept as given, so the mirror
+    never drops a row over a bad stamp."""
+    try:
+        return bar_ts_iso(value)
+    except (TypeError, ValueError):
+        return None if value is None else str(value)
+
 _STATE = {"filled": "filled", "pending": "submitted", "rejected": "rejected", "error": "rejected"}
 
 
 def _ts() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return utc_iso()
 
 
 class DbJournal(TradeJournal):
@@ -69,7 +78,7 @@ class DbJournal(TradeJournal):
                     "broker_trade_id, ts_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                     (
                         f"fill-{uuid.uuid4().hex[:12]}", uid, self.deployment_id, fill.symbol, fill.side.value,
-                        int(fill.quantity), to_db(fill.price), json.dumps({**(fill.costs or {}), **({'_ref_price': fill.ref_price} if fill.ref_price else {}), **({'_touch': 1} if getattr(fill, 'touch', False) else {})}), str(fill.timestamp.isoformat()),
+                        int(fill.quantity), to_db(fill.price), json.dumps({**(fill.costs or {}), **({'_ref_price': fill.ref_price} if fill.ref_price else {}), **({'_touch': 1} if getattr(fill, 'touch', False) else {})}), _bar_ts(fill.timestamp),
                     ),
                 )
         except Exception:
@@ -86,7 +95,7 @@ class DbJournal(TradeJournal):
                     (
                         f"tr-{uuid.uuid4().hex[:12]}", self.deployment_id, trade.get("symbol"), str(trade.get("side")),
                         int(trade.get("quantity") or 0), to_db(trade.get("entry_price") or 0), to_db(trade.get("exit_price") or 0),
-                        str(trade.get("entry_ts")), str(trade.get("exit_ts")), to_db(trade.get("gross_pnl") or 0),
+                        _bar_ts(trade.get("entry_ts")), _bar_ts(trade.get("exit_ts")), to_db(trade.get("gross_pnl") or 0),
                         to_db(trade.get("costs") or 0), to_db(trade.get("net_pnl") or 0), trade.get("tag"), trade.get("reason"),
                     ),
                 )

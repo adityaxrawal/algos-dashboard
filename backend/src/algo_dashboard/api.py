@@ -13,10 +13,8 @@ import math
 import threading
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 from fastapi import (
@@ -31,6 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .clock import ist_now, utc_iso
 from .config import Settings
 from .data.ws_feed import TELEMETRY_BUS
 from .db import Database, StateRepository
@@ -456,8 +455,8 @@ def health() -> dict:
         manager_ok = False
     return {
         "status": "ok" if (db_ok and manager_ok) else "degraded",
-        "server_time_ist": datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(),
-        "utc_time": datetime.now(timezone.utc).isoformat(),
+        "server_time_ist": ist_now().isoformat(),
+        "utc_time": utc_iso(),
         "db_ok": db_ok,
         "manager_ok": manager_ok,
         "live_trading_enabled": settings.live_trading_enabled,

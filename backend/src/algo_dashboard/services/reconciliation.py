@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
+from ..clock import parse_utc, utc_iso, utc_now
 from .kv import kv_get, kv_put
 
 KEY = "live_reconciliation"
@@ -17,7 +18,7 @@ STALE_AFTER_S = 300
 
 
 def _parse(ts: str) -> datetime:
-    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return parse_utc(ts)
 
 
 def _local_live_positions(db) -> dict[tuple[str, str], int]:
@@ -75,7 +76,7 @@ def reconcile(db, broker_positions: list[dict[str, Any]], broker_open_orders: li
     state = {
         "status": status, "diffs": diffs, "signature": sig,
         "unknown_open_orders": [{"order_id": o.get("orderId"), "status": o.get("orderStatus")} for o in open_orders],
-        "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "checked_at": utc_iso(),
         "acknowledged_signature": prev.get("acknowledged_signature") if status == "acknowledged" else None,
         "acknowledged_by": prev.get("acknowledged_by") if status == "acknowledged" else None,
     }
@@ -87,7 +88,7 @@ def get_state(db) -> dict[str, Any]:
     state, _ = kv_get(db, KEY)
     if not state:
         return {"status": "pending", "diffs": [], "checked_at": None, "stale": True}
-    age = (datetime.now(timezone.utc) - _parse(state["checked_at"])).total_seconds()
+    age = (utc_now() - _parse(state["checked_at"])).total_seconds()
     return {**state, "age_s": int(age), "stale": age > STALE_AFTER_S}
 
 

@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso
 from ..config import ensure_within
 from ..data.universe import PointInTimeUniverse
 from ..errors import AppError
@@ -59,12 +60,11 @@ def _read_only(name: str, meta: dict[str, Any]) -> AppError:
 
 
 def _write_meta(data_dir: Path, name: str, generated_by: str) -> None:
-    from ..clock import RealClock
 
     content = _path(data_dir, name).read_bytes()
     _meta_path(data_dir, name).write_text(json.dumps({
         "generated_by": generated_by, "content_hash": hashlib.sha256(content).hexdigest(),
-        "built_at": RealClock().now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "built_at": utc_iso(),
     }, indent=2) + "\n")
 
 

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..backtest.costs import CostModel
+from ..clock import utc_iso
 from ..db import Database
 from ..errors import AppError
 from ..strategies import registry as strategy_registry
@@ -368,11 +369,10 @@ class PaperWorker:
         if loop is None:
             return {}
         with loop._state_lock:
-            from datetime import datetime, timezone
 
             prices = dict(loop.prices)
             margins = {s: i.margin_pct for s, i in loop.instruments.items()}
-            now_iso = datetime.now(timezone.utc).isoformat()
+            now_iso = utc_iso()
             positions = []
             for sym, p in loop.portfolio.positions.items():
                 if not p.is_open:

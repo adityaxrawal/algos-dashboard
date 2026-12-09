@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso, utc_now
+
 
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -36,7 +38,7 @@ def create_backup(
     """Create a timestamped online SQLite + config + journal backup with SHA256 manifest."""
     root = Path(backup_root) if backup_root is not None else default_backup_root()
     root.mkdir(parents=True, exist_ok=True)
-    ts = (now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%SZ")
+    ts = (now.astimezone(timezone.utc) if now else utc_now()).strftime("%Y%m%d-%H%M%S") + "Z"
     snap_dir = root / f"snapshot-{ts}"
     snap_dir.mkdir(parents=True, exist_ok=True)
 
@@ -72,7 +74,7 @@ def create_backup(
                 checksums[f"journal/{p.name}"] = _sha256_file(target)
 
     manifest = {
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": utc_iso(),
         "snapshot_dir": str(snap_dir),
         "file_count": len(checksums),
         "checksums": checksums,
@@ -151,7 +153,7 @@ def rotate_old_logs(logs_dir: Path, *, max_age_days: int = 90, now: datetime | N
     root = Path(logs_dir)
     if not root.exists():
         return {"compressed": 0, "deleted": 0}
-    ref = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    ref = now.astimezone(timezone.utc) if now else utc_now()
     compress_before = (ref - timedelta(days=1)).timestamp()
     delete_before = (ref - timedelta(days=max_age_days)).timestamp()
 

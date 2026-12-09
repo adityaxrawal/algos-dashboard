@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from ..clock import ist_now
 from ..config import Settings
 from ..data.dhan_client import DhanAPIError, DhanClient
 
@@ -72,7 +73,7 @@ def run_live_preflight(
     now: datetime | None = None,
 ) -> LivePreflightReport:
     """Verify all preconditions required before unlocking real-money live orders."""
-    now_ist = (now.astimezone(IST) if now and now.tzinfo else (now.replace(tzinfo=IST) if now else datetime.now(IST)))
+    now_ist = (now.astimezone(IST) if now and now.tzinfo else (now.replace(tzinfo=IST) if now else ist_now()))
     checks: dict[str, bool] = {
         "dhan_credentials_present": settings.has_dhan_credentials,
         "live_flag_enabled": bool(settings.live_trading_enabled),

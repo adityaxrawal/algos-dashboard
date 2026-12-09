@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from ..clock import ist_now
 from ..config import Settings
 from ..data.layout import DataLayout
 from ..db import Database
@@ -29,7 +30,7 @@ def check_token_expiry(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Inspect Dhan profile `tokenValidity` and enqueue an alert if < `warn_hours` remain."""
-    now_ist = now.astimezone(IST) if now and now.tzinfo else (now.replace(tzinfo=IST) if now else datetime.now(IST))
+    now_ist = now.astimezone(IST) if now and now.tzinfo else (now.replace(tzinfo=IST) if now else ist_now())
     prof = dhan_client.profile()
     exp = parse_dhan_token_validity(prof.tokenValidity)
     hours_left = ((exp - now_ist).total_seconds() / 3600.0) if exp is not None else None
@@ -55,7 +56,7 @@ def generate_eod_report(
     outbox: AlertOutbox | None = None,
 ) -> dict[str, Any]:
     """Generate EOD JSON & Markdown report summarizing paper and live trades, PnL, and rejects."""
-    target_d = report_date or datetime.now(IST).date()
+    target_d = report_date or ist_now().date()
     journal = TradeJournal(Path(data_dir) / "journal")
     trades = journal.trades()
     orders = journal.orders()

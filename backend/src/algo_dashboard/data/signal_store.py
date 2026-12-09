@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..clock import IST, UTC, Clock, RealClock
+from ..clock import IST, UTC, Clock, RealClock, utc_iso
 from ..config import ensure_within
 from ..db import Database
 from .store import _atomic_write_parquet, _file_lock
@@ -79,7 +79,7 @@ class SignalStore:
             merged = merged.sort_values(KEY).reset_index(drop=True)
             path.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write_parquet(merged, path)
-        now = self.clock.now_utc().isoformat()
+        now = utc_iso(self.clock.now_utc())
         with self.db.transaction() as conn:
             conn.execute(
                 """INSERT INTO signal_versions (signal_id, version, code_hash, params_json, description, rows,

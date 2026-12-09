@@ -11,9 +11,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 
+from .clock import ist_now, utc_iso
 from .config import Settings
 from .data.dhan_client import DhanAuthError, DhanClient
 from .data.instruments import InstrumentMaster
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 # Cooperative cancellation: JobRunner binds the current job's event here so
 # long-running job functions can poll `cancel_requested()` between chunks.
@@ -303,7 +304,7 @@ class JobRunner:
 
         def _log(msg: str, progress: int | None = None) -> None:
             with self._lock:
-                rec.logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+                rec.logs.append(f"[{ist_now().strftime('%H:%M:%S')}] {msg}")
                 if progress is not None:
                     rec.progress = progress
                 payload = rec.to_dict()

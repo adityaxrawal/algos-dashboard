@@ -14,7 +14,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..clock import RealClock
+from ..clock import utc_iso
 from .layout import DataLayout
 
 TIMEFRAMES = ("daily", "1m", "5m", "15m", "25m", "60m")
@@ -57,7 +57,7 @@ def refresh(db, data_dir: str | Path, *, timeframes: tuple[str, ...] = TIMEFRAME
             symbols: set[str] | None = None) -> dict[str, Any]:
     lay = DataLayout(data_dir)
     ids = security_map(data_dir)
-    now = RealClock().now_utc().isoformat()
+    now = utc_iso()
     rep = {"scanned": 0, "unchanged": 0, "updated": 0, "new": 0, "generation_bumps": 0, "renamed": 0}
     with db.transaction() as conn:
         for tf in timeframes:

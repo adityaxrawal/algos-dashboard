@@ -14,10 +14,11 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..clock import utc_iso
 from ..data.layout import DataLayout
 from ..errors import AppError
 from ..paths import REPO_ROOT
@@ -31,7 +32,7 @@ METRIC_KEYS = ("selected", "trials", "missing_symbols", "folds", "grid", "oos_eq
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def default_workers(cores: int | None = None) -> int:

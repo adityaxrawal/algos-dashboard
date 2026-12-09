@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..clock import parse_utc, utc_iso, utc_now
 from ..errors import AppError
 from ..paths import REPO_ROOT
 
@@ -26,13 +27,13 @@ def min_minutes() -> int:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def record_heartbeat(db, *, strategy_id: str, deployment_id: str, errored: bool = False, now: datetime | None = None) -> None:
-    now = now or datetime.now(timezone.utc)
+    now = now or utc_now()
     day = now.astimezone(IST).date().isoformat()
-    ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = utc_iso(now)
     with db.transaction() as conn:
         conn.execute(
             "INSERT INTO paper_sessions (strategy_id, session_date, deployment_id, first_seen, last_seen, errored) "
@@ -114,8 +115,8 @@ def session_counts(db, strategy_id: str, repo_root: Any = None) -> tuple[int, in
     for r in rows:
         if r["errored"]:
             continue
-        a = datetime.strptime(r["first_seen"], "%Y-%m-%dT%H:%M:%SZ")
-        b = datetime.strptime(r["last_seen"], "%Y-%m-%dT%H:%M:%SZ")
+        a = parse_utc(r["first_seen"])
+        b = parse_utc(r["last_seen"])
         if (b - a).total_seconds() / 60.0 < min_minutes():
             continue
         if has_prereg and r["config_hash"] not in expected:

@@ -19,11 +19,11 @@ import os
 import tempfile
 import threading
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..clock import Clock, RealClock
+from ..clock import Clock, RealClock, parse_utc, utc_iso, utc_now
 from ..config import Settings, _mask
 from ..data.dhan_client import DhanClient
 from ..errors import AppError
@@ -37,7 +37,7 @@ _cache_lock = threading.Lock()
 
 
 def _utc_iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso(dt)
 
 
 def invalidate_cache() -> None:
@@ -55,7 +55,7 @@ def get_status(*, refresh: bool = False, now: float | None = None) -> dict[str, 
     import time as _time
 
     settings = Settings.load()
-    checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    checked_at = utc_iso()
     if not settings.has_dhan_credentials:
         return {
             "credentials_configured": False,
@@ -89,7 +89,7 @@ def get_status(*, refresh: bool = False, now: float | None = None) -> dict[str, 
         exp = parse_dhan_token_validity(validity_raw)
         token: dict[str, Any] = {"configured": True, "valid": exp is not None, "validity": validity_raw}
         if exp is not None:
-            hours_left = (exp - datetime.now(exp.tzinfo)).total_seconds() / 3600.0
+            hours_left = (exp - utc_now()).total_seconds() / 3600.0
             token["expires_at"] = _utc_iso(exp)
             token["hours_until_expiry"] = round(hours_left, 2)
             token["valid"] = hours_left > 0
@@ -191,7 +191,7 @@ def store_credentials(
     return {
         "stored": True,
         "client_id_masked": _mask(cid),
-        "applied_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "applied_at": utc_iso(),
     }
 
 
@@ -270,7 +270,7 @@ def ip_status(resolver: Callable[[], str | None] | None = None) -> dict[str, Any
         "orders_allowed": orders_allowed,
         "registered_ips": registered,
         "whitelisted": whitelisted,
-        "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "checked_at": utc_iso(),
         "note": "Static IPs are managed on web.dhan.co → Profile → Trading & Data APIs",
     }
 
@@ -314,7 +314,7 @@ class TokenExpiryWatcher:
         if not expires_at or not token.get("configured"):
             return None
         try:
-            exp = datetime.strptime(expires_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            exp = parse_utc(expires_at)
         except ValueError:
             return None
         now = self._clock.now_utc()

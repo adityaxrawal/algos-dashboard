@@ -16,13 +16,14 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from ..clock import utc_iso
 from ..data.layout import DataLayout
 from ..errors import AppError
 from ..research.binding import GATE_MARK, Registry, row_underlying, underlying_states
@@ -201,7 +202,7 @@ def judge(equity: pd.Series, start: pd.Timestamp, *, capital: float, dd_limit_pc
 # ---- the run --------------------------------------------------------------------------------------------------------------
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _report(plan: HoldoutPlan, out: dict[str, Any], capital: Decimal, dd_limit: float, research: Path) -> Path:

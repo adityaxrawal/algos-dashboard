@@ -5,15 +5,15 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
+from ..clock import utc_iso
 from ..errors import AppError
 from ..strategies import registry as strategy_registry
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_iso()
 
 
 def _row(r: sqlite3.Row) -> dict[str, Any]:
