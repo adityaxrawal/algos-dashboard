@@ -76,6 +76,26 @@ def _live_enabled() -> bool:
     return Settings.load().live_trading_enabled
 
 
+_TIMEFRAMES = ("1m", "5m", "15m", "25m", "60m", "daily")
+
+
+def default_timeframe(strategy_id: str) -> str:
+    """M31.3: the plugin's only timeframe when it declares one, else 5m (what every deployment ran before the field)."""
+    cls = strategy_registry.get(strategy_id)
+    tfs = tuple(getattr(cls, "timeframes", ()) or ())
+    return tfs[0] if len(tfs) == 1 else "5m"
+
+
+def _timeframe(cls: Any, strategy_id: str, raw: Any) -> str:
+    if raw in (None, ""):
+        return default_timeframe(strategy_id)
+    tfs = tuple(getattr(cls, "timeframes", ()) or ()) or _TIMEFRAMES
+    if not isinstance(raw, str) or raw not in _TIMEFRAMES or raw not in tfs:
+        raise AppError(f"timeframe must be one of {', '.join(tfs)} for {strategy_id}", error_code="INVALID_PARAMS",
+                       http_status=400, details={"field": "timeframe"})
+    return raw
+
+
 def _risk_fields() -> frozenset[str]:
     from .backtest import RISK_FIELDS
 
@@ -128,6 +148,7 @@ class DeploymentService:
             "sizing": cfg.get("sizing") or SizingConfig().to_dict(),
             "fno": cfg.get("fno") or {},
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
+            "timeframe": cfg.get("timeframe") or default_timeframe(row["strategy_id"]),
             "capital": row["capital"],
             "sleeve": sleeve_for_config(cfg),  # M21: which drawdown breaker (besides `account`) governs it
             "source_run_id": src_run,
@@ -336,6 +357,7 @@ class DeploymentService:
         allow_overnight = body.get("allow_overnight", False)
         if not isinstance(allow_overnight, bool):
             raise AppError("allow_overnight must be true or false", error_code="INVALID_PARAMS", http_status=400)
+        timeframe = _timeframe(cls, strategy_id, body.get("timeframe"))
 
         source_run_id = str(body.get("source_run_id") or "").strip() or None
         config_hash = gate_hash
@@ -353,7 +375,8 @@ class DeploymentService:
                     deployment_id,
                     strategy_id,
                     mode,
-                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno, "allow_overnight": allow_overnight}),
+                    json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno,
+                                "allow_overnight": allow_overnight, "timeframe": timeframe}),
                     json.dumps(params),
                     str(capital),
                     source_run_id,

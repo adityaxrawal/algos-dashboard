@@ -289,6 +289,7 @@
             "type": "object"
           },
           "instrument_ids": {
+            "default": [],
             "items": {
               "type": "string"
             },
@@ -324,14 +325,46 @@
             "title": "Sizing",
             "type": "object"
           },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
           "strategy_id": {
             "title": "Strategy Id",
             "type": "string"
+          },
+          "timeframe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeframe"
+          },
+          "universe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Universe"
           }
         },
         "required": [
           "strategy_id",
-          "instrument_ids",
           "capital"
         ],
         "title": "DeploymentCreate",

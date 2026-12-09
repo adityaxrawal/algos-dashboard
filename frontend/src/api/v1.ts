@@ -45,6 +45,8 @@ interface StrategySummary {
   version: string;
   summary: string;
   has_params_schema: boolean;
+  /** M31.3: bar timeframes the plugin supports ([] = any). */
+  timeframes?: string[];
 }
 
 export interface JsonSchemaProp {
@@ -159,6 +161,8 @@ export interface DeploymentV1 {
   source_run_id?: string | null;
   config_hash?: string | null;
   tested?: boolean;
+  /** M31.3: the bar timeframe the loop runs ("daily", "5m", …). */
+  timeframe?: string;
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
@@ -179,7 +183,7 @@ interface DeploymentCreateBody {
   allow_overnight?: boolean;
   session?: Record<string, string>;
   source_run_id?: string;
-  config_hash?: string;
+  timeframe?: string;
 }
 
 export interface ResearchBody {

@@ -3178,7 +3178,10 @@ export interface components {
             fno: {
                 [key: string]: unknown;
             };
-            /** Instrument Ids */
+            /**
+             * Instrument Ids
+             * @default []
+             */
             instrument_ids: string[];
             /**
              * Mode
@@ -3213,8 +3216,14 @@ export interface components {
             sizing: {
                 [key: string]: unknown;
             };
+            /** Source Run Id */
+            source_run_id?: string | null;
             /** Strategy Id */
             strategy_id: string;
+            /** Timeframe */
+            timeframe?: string | null;
+            /** Universe */
+            universe?: string | null;
         };
         /** ExpiryRuleBody */
         ExpiryRuleBody: {

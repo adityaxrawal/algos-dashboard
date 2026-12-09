@@ -19,6 +19,15 @@ export function deploymentFormError(args: {
   return sizingError(args.sizing) ?? fnoDeployError(args.fno, args.picked.map((p) => p.symbol));
 }
 
+const ALL_TIMEFRAMES = ["1m", "5m", "15m", "25m", "60m", "daily"];
+
+/** M31.3: the deployment's timeframe — one of the plugin's, its only one by default, else 5m (as the server does). */
+export function timeframeChoice(pluginTfs: string[] | undefined, picked: string): { options: string[]; value: string } {
+  const options = pluginTfs && pluginTfs.length ? pluginTfs : ALL_TIMEFRAMES;
+  if (options.includes(picked)) return { options, value: picked };
+  return { options, value: options.length === 1 ? options[0] : options.includes("5m") ? "5m" : options[0] };
+}
+
 export function buildDeploymentBody(args: {
   strategyId: string;
   mode: "paper" | "live";
@@ -32,7 +41,7 @@ export function buildDeploymentBody(args: {
   allowOvernight: boolean;
   session: Record<string, string>;
   sourceRunId?: string;
-  configHash?: string;
+  timeframe?: string;
 }): Parameters<typeof v1.createDeployment>[0] {
   const riskNum: Record<string, number> = {};
   for (const [k, v] of Object.entries(args.risk)) if (v !== "") riskNum[k] = Number(v);
@@ -49,6 +58,6 @@ export function buildDeploymentBody(args: {
     allow_overnight: args.allowOvernight,
     ...(Object.keys(sess).length ? { session: sess } : {}),
     ...(args.sourceRunId ? { source_run_id: args.sourceRunId } : {}),
-    ...(args.configHash ? { config_hash: args.configHash } : {}),
+    ...(args.timeframe ? { timeframe: args.timeframe } : {}),
   } as Parameters<typeof v1.createDeployment>[0];
 }

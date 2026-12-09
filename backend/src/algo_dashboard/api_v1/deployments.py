@@ -102,13 +102,16 @@ class DeploymentCreate(BaseModel):
     strategy_id: str
     mode: str = "paper"
     params: dict[str, Any] = {}
-    instrument_ids: list[str]
+    instrument_ids: list[str] = []  # or `universe`: today's members of a point-in-time universe
+    universe: str | None = None
+    source_run_id: str | None = None  # PRC-4: the backtest run this deploys (its config hash is looked up, never sent)
     capital: str
     session: dict[str, Any] = {}
     risk: dict[str, Any] = {}
     sizing: dict[str, Any] = {}
     fno: dict[str, Any] = {}
     allow_overnight: bool = False
+    timeframe: str | None = None  # M31.3: one of the plugin's `timeframes`; None = its only one, else 5m
 
 
 @router.post("/deployments", status_code=201)

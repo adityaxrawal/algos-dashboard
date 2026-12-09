@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InstrumentV1 } from "../../../api/v1";
 import { DEFAULT_FNO } from "../../fnoTypes";
 import { DEFAULT_SIZING } from "../../sizingTypes";
-import { buildDeploymentBody, deploymentFormError } from "../createDeploymentForm";
+import { buildDeploymentBody, deploymentFormError, timeframeChoice } from "../createDeploymentForm";
 
 const sampleInst = {
   instrument_id: "NSE_EQ:RELIANCE",
@@ -49,7 +49,7 @@ describe("createDeploymentForm", () => {
       allowOvernight: true,
       session: { entry_start: "09:20", entry_end: "" },
       sourceRunId: "bt_123",
-      configHash: "abc123",
+      timeframe: "15m",
     });
 
     expect(body).toMatchObject({
@@ -62,7 +62,17 @@ describe("createDeploymentForm", () => {
       allow_overnight: true,
       session: { entry_start: "09:20" },
       source_run_id: "bt_123",
-      config_hash: "abc123",
+      timeframe: "15m",
     });
+    expect(body).not.toHaveProperty("config_hash"); // M31.3: the server looks the hash up from the run, never trusts one sent
+  });
+
+  it("offers the plugin's timeframes, defaulting to its only one, else 5m (M31.3)", () => {
+    expect(timeframeChoice(["daily"], "")).toEqual({ options: ["daily"], value: "daily" });
+    expect(timeframeChoice(["1m", "5m", "daily"], "")).toEqual({ options: ["1m", "5m", "daily"], value: "5m" });
+    expect(timeframeChoice(["1m", "5m", "daily"], "daily").value).toBe("daily");
+    expect(timeframeChoice(["5m"], "daily").value).toBe("5m"); // a choice left from another strategy is dropped
+    expect(timeframeChoice([], "").options).toContain("daily"); // a plugin that states none accepts any
+    expect(timeframeChoice(undefined, "").value).toBe("5m");
   });
 });

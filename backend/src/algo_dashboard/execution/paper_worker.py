@@ -88,6 +88,20 @@ def _instrument_from_row(row: dict[str, Any]) -> Instrument:
     )
 
 
+def loop_timing(deployment: dict[str, Any], symbols: list[str]) -> dict[str, Any]:
+    """M31.3: the loop's clock from the deployment's timeframe — `daily` decides once a day on daily bars, `Nm` builds
+    N-minute bars. Option contracts at a finer interval than the strategy (M27.1) keep the signal symbols at N."""
+    tf = str(deployment.get("timeframe") or "5m")
+    if tf == "daily":
+        return {"timeframe": "daily", "bar_interval_min": 5, "bar_intervals": None}
+    n = int(tf.removesuffix("m"))
+    fno = deployment.get("fno") or {}
+    step = int(fno.get("interval") or n) if fno.get("options") else n
+    if step != n:
+        return {"timeframe": "intraday", "bar_interval_min": step, "bar_intervals": dict.fromkeys(symbols, n)}
+    return {"timeframe": "intraday", "bar_interval_min": n, "bar_intervals": None}
+
+
 class PaperWorker:
     def __init__(
         self,
@@ -225,7 +239,7 @@ class PaperWorker:
                 mode=self._mode,
                 poll_seconds=self.poll_seconds,
                 sizing=self.d.get("sizing") or None,
-                bar_intervals=self.d.get("bar_intervals") or None,  # M27.1: e.g. {"NIFTY": 5} with 1-min contracts
+                **loop_timing(self.d, list(instruments)),  # M31.3: the deployment's timeframe (M27.1 mixed intervals)
                 intraday_margin=lev.rates if lev is not None else None,
                 store_root=str(self._data_dir()),  # M31.1: warm up from the local bar store, Dhan tops up the tail
                 **self._session_cfg(),

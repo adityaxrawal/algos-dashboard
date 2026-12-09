@@ -78,6 +78,8 @@ def summaries() -> list[dict[str, Any]]:
                 "version": str(getattr(cls, "version", "0.0.0")),
                 "summary": str(getattr(cls, "summary", "") or ""),
                 "has_params_schema": getattr(cls, "params_model", None) is not None,
+                # M31.3: the bar timeframes it supports ([] = any); a deployment picks one, default its only one else 5m
+                "timeframes": list(getattr(cls, "timeframes", ()) or ()),
             }
         )
     return out
