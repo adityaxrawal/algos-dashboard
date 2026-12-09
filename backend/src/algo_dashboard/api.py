@@ -173,11 +173,16 @@ async def _lifespan(_app: FastAPI):
         if not leader.start() and _ds_cfg.get(_ldb)["enabled"]:
             logger.warning("data sync: another process holds the sync leader lease; retrying every %ss", _instance.HEARTBEAT_S)
         from .services import data_sync as _ds
+        from .services import live_capture as _lc
 
+        # M32.24: live capture follows `data_sync.live_capture` (off by default); its flush gates the EOD run
+        _supervisor = _lc.server_supervisor(_ldb, _data_dir())
+        threading.Thread(target=_supervisor.run_forever, args=(stop_watcher,), daemon=True, name="live-capture").start()
         _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner(),
                                  after_task=_ds.live_handover(_data_dir()))
         threading.Thread(target=_worker.run_forever, args=(stop_watcher, lambda: leader.is_leader),
-                         kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()))},
+                         kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()),
+                                                               live_flushed=_supervisor.live_flushed)},
                          daemon=True, name="sync-worker").start()
     except Exception:
         logger.warning("data sync not started", exc_info=True)

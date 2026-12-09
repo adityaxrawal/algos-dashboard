@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import re
 import threading
 import time
 from collections import deque
@@ -42,6 +43,13 @@ COOLDOWN_805_S = 300.0
 SILENCE_S = 30.0
 WALL_JUMP_S = 30.0
 TOKEN_REASONS = (807, 808, 809)
+
+
+def redact(text: str) -> str:
+    """The feed URL carries the access token: never let it reach an event, a log or the UI."""
+    from ..errors import sanitize_text
+
+    return sanitize_text(re.sub(r"(token=)[^&\s]+", r"\1[REDACTED]", str(text)))
 
 
 class _Conn(ClientConnection):
@@ -194,7 +202,7 @@ class DhanFeed:
                 return "token", {"reason": f"HTTP {status}"}
             return "error", {"reason": f"HTTP {status}"}
         except Exception as exc:  # noqa: BLE001 - any connect failure is retried with backoff
-            return "error", {"reason": f"{type(exc).__name__}: {exc}"}
+            return "error", {"reason": redact(f"{type(exc).__name__}: {exc}")}
         with ws:
             return self._listen(ws)
 
@@ -247,6 +255,6 @@ class DhanFeed:
                         logger.exception("feed consumer failed on a packet")
             return "stopped", {}
         except ConnectionClosed as exc:
-            return ("was_up" if up else "error"), {"reason": f"closed: {exc}"}
+            return ("was_up" if up else "error"), {"reason": redact(f"closed: {exc}")}
         finally:
             self._ws = None

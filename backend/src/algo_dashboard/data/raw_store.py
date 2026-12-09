@@ -98,12 +98,15 @@ class RawStore:
             return []
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
-    def read_bars(self, timeframe: str, symbol: str, *, as_of: str | None = None) -> pd.DataFrame:
-        """Every raw row of `symbol` (fetched no later than `as_of`, an ISO UTC time), in fetch order."""
+    def read_bars(self, timeframe: str, symbol: str, *, as_of: str | None = None,
+                  aliases: tuple[str, ...] | list[str] = ()) -> pd.DataFrame:
+        """Every raw row of `symbol` (and of its earlier names, M32.24) fetched no later than `as_of` (ISO UTC), in
+        fetch order."""
         # M32.9: files written before the one timestamp format carry `+00:00` text; normalise before comparing as text
         cutoff = normalise_ts(as_of) if as_of is not None else None
+        names = {symbol, *aliases}
         parts = [e for e in self.manifest(timeframe)
-                 if e["symbol"] == symbol and (cutoff is None or normalise_ts(e["fetched_at"]) <= cutoff)]
+                 if e["symbol"] in names and (cutoff is None or normalise_ts(e["fetched_at"]) <= cutoff)]
         frames = [pd.read_parquet(self.dataset_dir(timeframe) / e["file"]) for e in parts]
         if not frames:
             return pd.DataFrame(columns=["symbol", "security_id", "ts", *BAR_COLUMNS, "fetched_at", "request_id"])

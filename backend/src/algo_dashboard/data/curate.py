@@ -121,8 +121,11 @@ def load_repair_ref(data_dir: str | Path, symbol: str, as_of: str | None = None)
 def build(data_dir: str | Path, symbol: str, tf: str = "daily", *, as_of: str | None = None
           ) -> tuple[pd.DataFrame | None, dict[str, Any]]:
     """The curated series of `symbol` from raw (None when there is nothing to build it from)."""
+    from .renames import aliases
+
     lay = DataLayout(data_dir)
-    rows = RawStore(lay).read_bars(tf, symbol, as_of=as_of)
+    earlier = aliases(data_dir, symbol)
+    rows = RawStore(lay).read_bars(tf, symbol, as_of=as_of, aliases=earlier)
     rep: dict[str, Any] = {"symbol": symbol, "timeframe": tf, "raw_rows": len(rows)}
     base: pd.DataFrame | None = None
     if len(rows) and "kind" in rows.columns and (rows["kind"] == "rebase").any():
@@ -130,7 +133,7 @@ def build(data_dir: str | Path, symbol: str, tf: str = "daily", *, as_of: str | 
         rows = rows[rows["fetched_at"] >= last]
         rep["base"] = "rebase"
     else:
-        base = _legacy(lay, symbol, tf, as_of)
+        base = next((b for b in (_legacy(lay, name, tf, as_of) for name in (symbol, *earlier)) if b is not None), None)
         rep["base"] = "legacy" if base is not None else None
     if base is None and not len(rows):
         return None, {**rep, "why": "no raw fetch and no legacy snapshot (run `algod data-freeze-legacy` first, M32.4)"}

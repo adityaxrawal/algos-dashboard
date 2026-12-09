@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -182,3 +182,146 @@ class LiveCapture:
             rep["bars"] += self.store.write_bars(bars, source="intraday_fetch", now=self.clock.now_utc())
             rep["instruments"] += 1
         self.fills.append(rep)
+
+
+# ---- M32.24: the daily supervisor ---------------------------------------------------------------------------------
+
+REFRESH_AT = (8, 45)                   # IST: refresh the universe and start capturing (pre-open starts 09:00)
+STOP_AFTER_CLOSE = timedelta(minutes=5)
+
+
+class CaptureSupervisor:
+    """Runs live capture on trading days while `data_sync.live_capture` is on: at 08:45 IST it refreshes the instrument
+    master (applying symbol renames), takes today's point-in-time members + indices + deployed symbols, queues backfills
+    for new members and starts (or re-subscribes) the feed; five minutes after the close it finalises, stops and prunes
+    live.db. `tick()` is called every ~30 s by a server thread; it is idempotent."""
+
+    def __init__(self, db: Database, data_dir: str | Path, *, feed_factory, client_factory=None, clock=None,
+                 calendar: NSECalendar | None = None, refresh_master: Callable[[], None] = lambda: None,
+                 on_event: Callable[[str, dict[str, Any]], None] = lambda k, d: None) -> None:
+        self.db, self.data_dir = db, Path(data_dir)
+        self.feed_factory, self.client_factory = feed_factory, client_factory
+        self.clock = clock or RealClock()
+        self.calendar = calendar or NSECalendar()
+        self.refresh_master = refresh_master
+        self.on_event = on_event
+        self.capture: LiveCapture | None = None
+        self.last_refresh: dict[str, Any] = {}
+
+    def tick(self) -> str:
+        from . import data_sync_config
+
+        cfg = data_sync_config.get(self.db)
+        now = self.clock.now_utc().astimezone(IST)
+        today = now.date()
+        if not cfg["live_capture"]:
+            self._stop()
+            return "off"
+        w = self.calendar.session_window(today)
+        if w is None:
+            self._stop()
+            return "closed"
+        close = datetime.combine(today, w[1], tzinfo=IST)
+        if now < datetime.combine(today, time(*REFRESH_AT), tzinfo=IST):
+            return "waiting"
+        if now >= close + STOP_AFTER_CLOSE:
+            self._stop(final=close + STOP_AFTER_CLOSE)
+            return "after_close"
+        from .data_sync import get_state
+
+        if get_state(self.db).get("last_universe_refresh") != today.isoformat():
+            self.daily_refresh(today, cfg)
+        if self.capture is None or self.capture.day != today:
+            self._stop()
+            self.capture = LiveCapture(self.db, self.data_dir, cfg, feed_factory=self.feed_factory, day=today,
+                                       instruments=instruments_for(self.db, self.data_dir, cfg, today),
+                                       client_factory=self.client_factory, clock=self.clock, calendar=self.calendar,
+                                       on_event=self.on_event)
+            self.capture.start()
+        return "running"
+
+    def daily_refresh(self, today: date, cfg: dict[str, Any]) -> dict[str, Any]:
+        from ..data import renames
+        from ..data.catalog import security_map
+        from .data_sync import enqueue, plan_from_db, set_state
+
+        before = security_map(self.data_dir)
+        try:
+            self.refresh_master()
+        except (RuntimeError, OSError, ValueError) as exc:  # the cached master still works; renames wait for a good one
+            logger.warning("live capture: instrument master refresh failed: %s", exc)
+        moved = [renames.apply(self.data_dir, self.db, sid, old, new, on=today.isoformat())
+                 for sid, old, new in renames.detect(before, security_map(self.data_dir))]
+        instruments = instruments_for(self.db, self.data_dir, cfg, today)
+        diff = {"subscribe": 0, "unsubscribe": 0}
+        if self.capture is not None and self.capture.day == today:
+            diff = self.capture.feed.set_instruments(instruments)
+            self.capture.instruments = instruments
+        backfills = [t for t in plan_from_db(self.db, self.data_dir, self.clock.now_utc(), cfg, self.calendar)
+                     if t.kind == "backfill"]
+        queued = enqueue(self.db, backfills, self.clock.now_utc())
+        set_state(self.db, {"last_universe_refresh": today.isoformat()})
+        self.last_refresh = {"day": today.isoformat(), "instruments": len(instruments), "renames": moved,
+                             "backfills_queued": queued, **diff}
+        self.on_event("universe_refreshed", self.last_refresh)
+        return self.last_refresh
+
+    def _stop(self, final: datetime | None = None) -> None:
+        cap, self.capture = self.capture, None
+        if cap is None:
+            return
+        if final is not None:
+            cap.tick(final)
+        cap.stop()
+        try:
+            cap.store.prune(cap.day)
+        except Exception:  # retention is housekeeping; tomorrow's prune catches up
+            logger.warning("live capture: prune failed", exc_info=True)
+
+    def live_flushed(self, day: date) -> bool:
+        return True if self.capture is None else self.capture.live_flushed(day)
+
+    def run_forever(self, stop: threading.Event, every_s: float = 30.0) -> None:
+        while not stop.is_set():
+            try:
+                self.tick()
+            except Exception:  # the supervisor must outlive one bad tick
+                logger.exception("live capture: supervisor tick failed")
+            stop.wait(every_s)
+        self._stop()
+
+
+def server_supervisor(db: Database, data_dir: str | Path) -> CaptureSupervisor:
+    """The supervisor as the server runs it: the real Dhan feed (URL and token read from settings at every connect,
+    so a renewed token is used), events on the telemetry bus (805 / token problems as alerts)."""
+    from ..data.dhan_feed import DhanFeed
+    from ..data.dhan_probe import FEED_URL
+    from ..data.ws_feed import TELEMETRY_BUS
+    from .broker import credentials_generation
+    from .data_sync import dhan_client_factory
+    from .instruments import sync_instrument_master
+
+    def url() -> str:
+        from ..config import Settings
+
+        st = Settings.load()
+        return FEED_URL.format(token=st.dhan_access_token, client_id=st.dhan_client_id)
+
+    def emit(kind: str, detail: dict[str, Any]) -> None:
+        level = "error" if kind in ("cooldown", "waiting_token") else "info"
+        TELEMETRY_BUS.emit("live_feed", {"state": kind, **detail}, worker="live", level=level)
+        if kind in ("cooldown", "waiting_token"):
+            TELEMETRY_BUS.emit("alert", {"code": f"LIVE_FEED_{kind.upper()}", "message": f"live feed {kind}: "
+                                         f"{detail.get('reason')}"}, worker="live", level="error")
+
+    def feed_factory(items, on_packet, on_event):
+        def both(kind: str, detail: dict[str, Any]) -> None:
+            on_event(kind, detail)
+            emit(kind, detail)
+
+        return DhanFeed(url, items, on_packet=on_packet, on_event=both, credentials_generation=credentials_generation)
+
+    return CaptureSupervisor(db, data_dir, feed_factory=feed_factory, client_factory=dhan_client_factory,
+                             refresh_master=lambda: sync_instrument_master(lambda *a, **k: None,
+                                                                           {"segments": ["NSE_EQ"], "refresh": True}),
+                             on_event=lambda k, d: TELEMETRY_BUS.emit("live_capture", {"event": k, **d}, worker="live"))

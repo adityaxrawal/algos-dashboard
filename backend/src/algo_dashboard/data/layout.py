@@ -61,6 +61,10 @@ class DataLayout:
         validate_safe_name(dataset, "raw dataset")
         return self._zone("raw", source, dataset)
 
+    def reference(self, name: str) -> Path:
+        validate_safe_name(name, "reference file")
+        return self._zone("reference", name)
+
     def state(self, name: str) -> Path:
         validate_safe_name(name, "state file")
         return self._zone("state", name)
