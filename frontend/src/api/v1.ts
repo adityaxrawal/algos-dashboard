@@ -1120,6 +1120,20 @@ export interface SyncStatus {
   }[];
 }
 
+export interface DataSyncSettings {
+  enabled: boolean;
+  live_capture: boolean;
+  eod_ready_time: string;
+  intraday_gap_fill: boolean;
+  fno_same_day: boolean;
+  ltt_epoch: "ist_as_utc" | "utc";
+  background_rate: number;
+  daily_allotment: number;
+  live_universe: string;
+  timeframes: ("daily" | "5m" | "1m")[];
+  backfill_cap: number;
+}
+
 export interface SyncTask {
   id: number;
   security_id: string;
@@ -1465,6 +1479,11 @@ export const v1 = {
     req<{ paused: boolean }>("/api/v1/data/sync/pause", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
   dataSyncResume: () =>
     req<{ paused: boolean }>("/api/v1/data/sync/resume", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
+  dataSyncSettings: () => req<{ settings: DataSyncSettings; defaults: DataSyncSettings }>("/api/v1/settings/data-sync"),
+  putDataSyncSettings: (body: Partial<DataSyncSettings>) =>
+    req<{ settings: DataSyncSettings; defaults: DataSyncSettings }>("/api/v1/settings/data-sync", {
+      method: "PUT", body: JSON.stringify(body),
+    }),
   dataSyncTasks: (params: { state?: SyncTaskState; limit?: number } = {}) =>
     req<{ items: SyncTask[] }>(`/api/v1/data/sync/tasks${qs(params)}`),
   dataSyncRetry: (id: number) =>

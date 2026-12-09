@@ -8464,6 +8464,68 @@
         "summary": "Put Cost Model Segment"
       }
     },
+    "/api/v1/settings/data-sync": {
+      "get": {
+        "description": "SYN-08 — the `data_sync` settings and their defaults.",
+        "operationId": "sync_settings_get_api_v1_settings_data_sync_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Sync Settings Get Api V1 Settings Data Sync Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sync Settings Get"
+      },
+      "put": {
+        "description": "SYN-09 — change some `data_sync` settings (partial); the sync and live capture follow at their next tick.",
+        "operationId": "sync_settings_put_api_v1_settings_data_sync_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Sync Settings Put Api V1 Settings Data Sync Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Settings Put"
+      }
+    },
     "/api/v1/strategies": {
       "get": {
         "description": "STR-01 — registered strategies (empty list by design until M6).",

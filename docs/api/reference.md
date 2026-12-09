@@ -142,6 +142,8 @@ Background sync of Dhan bars (planner → `sync_tasks` queue → worker) and the
 | SYN-05 | GET `/api/v1/data/sync/tasks` | queue rows, newest first `?state&limit` (≤ 500) | — → `{items:[{id, security_id, symbol, segment, instrument, tf, window_start, window_end, kind, priority, state, attempts, last_error, created_at, updated_at}]}` | `INVALID_PARAMS` (unknown state) | Sync |
 | SYN-06 | POST `/api/v1/data/sync/tasks/{id}/retry` | a failed, cancelled or token-parked task back to `queued` | — → `{id, state: "queued"}` | `NOT_FOUND`, `CONFLICT` (task not retryable) | Sync |
 | SYN-07 | GET `/api/v1/data/live/bars` | today's 1-minute bars `?symbol&from` (ISO; naive = IST): official where published, else provisional | — → `{symbol, security_id, items:[{time (UTC Z), open, high, low, close, volume, source: official\|intraday_fetch\|ws, provisional, gap_before, official_failed}]}` | `NOT_FOUND` (unknown symbol), `INVALID_PARAMS` (bad `from`) | Sync |
+| SYN-08 | GET `/api/v1/settings/data-sync` | the `data_sync` settings | — → `{settings:{enabled, live_capture, eod_ready_time, intraday_gap_fill, fno_same_day, ltt_epoch, background_rate, daily_allotment, live_universe, timeframes, backfill_cap}, defaults:{…same keys}}` | — | Sync |
+| SYN-09 | PUT `/api/v1/settings/data-sync` | change some of them (partial body); the worker, scheduler and live capture follow at their next tick (≤ 30 s) | `{enabled?: bool, …}` → as SYN-08 | `INVALID_PARAMS` (unknown key; bool not true/false; `eod_ready_time` outside 15:30–23:59; `background_rate` outside 0.1–3; `daily_allotment` outside 0–98,000; `backfill_cap` outside 0–2,000; `timeframes` not a non-empty subset of daily/5m/1m; `ltt_epoch` not ist_as_utc/utc; bad universe name) | Sync |
 
 ### Market display (`MKT-*`)
 

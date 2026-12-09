@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LiveBar, SyncStatus } from "../../api/v1";
-import { mergeLiveBars, syncChip } from "../dataSync";
+import { mergeLiveBars, syncChip, tokenBlocked } from "../dataSync";
 
 const base = (over: Partial<SyncStatus> = {}): SyncStatus =>
   ({
@@ -25,7 +25,7 @@ describe("syncChip", () => {
     expect(syncChip(base())).toMatchObject({ tone: "pos", text: "SYNC CURRENT" });
   });
   it.each([
-    ["waiting_token", "SYNC WAITING TOKEN", "amber"],
+    ["waiting_token", "SYNC WAITING TOKEN", "neg"],
     ["budget_exhausted", "SYNC BUDGET USED 1,204/3,812", "amber"],
     ["cooldown", "SYNC COOLDOWN", "amber"],
     ["paused", "SYNC PAUSED", "amber"],
@@ -69,5 +69,15 @@ describe("mergeLiveBars", () => {
   it("returns the official list untouched without live bars", () => {
     const off = [bar("2026-12-10T03:45:00Z", 1)];
     expect(mergeLiveBars(off, undefined)).toBe(off);
+  });
+});
+
+describe("tokenBlocked", () => {
+  it("flags the sync, the live feed, or neither", () => {
+    expect(tokenBlocked(base({ state: "waiting_token" }))).toEqual({ sync: true, live: false });
+    expect(tokenBlocked(base({ live: { ...live, connected: false, feed: "waiting_token" } }))).toEqual({ sync: false, live: true });
+    expect(syncChip(base({ live: { ...live, connected: false, feed: "waiting_token" } })).tone).toBe("neg");
+    expect(tokenBlocked(base())).toBeNull();
+    expect(tokenBlocked(undefined)).toBeNull();
   });
 });

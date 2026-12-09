@@ -664,4 +664,16 @@ test("F6: the sync chip shows failed tasks; the sync panel retries one and pause
   await expect(page.getByRole("button", { name: "RUN NOW" })).toBeDisabled();
   await page.getByRole("button", { name: "RESUME" }).click();
   await expect(chip).not.toHaveAttribute("data-state", "paused");
+
+  // settings: both switches start OFF; a field change is saved as a partial update and survives a reload
+  const settings = page.getByTestId("sync-settings");
+  await expect(settings.getByRole("button", { name: "AUTO-SYNC OFF" })).toHaveAttribute("aria-pressed", "false");
+  await expect(settings.getByRole("button", { name: "LIVE CAPTURE OFF" })).toBeVisible();
+  const cap = settings.getByLabel("BACKFILLS / DAY");
+  await cap.fill("7");
+  await settings.getByRole("button", { name: "SAVE" }).click();
+  await expect(settings.getByRole("button", { name: "SAVE" })).toBeDisabled();
+  await page.reload();
+  await page.keyboard.press("F6");
+  await expect(page.getByTestId("sync-settings").getByLabel("BACKFILLS / DAY")).toHaveValue("7");
 });

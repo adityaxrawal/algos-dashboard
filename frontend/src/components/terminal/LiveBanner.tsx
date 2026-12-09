@@ -1,4 +1,6 @@
+import { useDataSync } from "../../hooks/useDataSync";
 import { usePortfolio } from "../../hooks/usePortfolio";
+import { tokenBlocked } from "../../utils/dataSync";
 import { useRiskHeadroom } from "../../hooks/useRiskHeadroom";
 import { useTerminalStore } from "../../store/terminalStore";
 import { Stat } from "../ui";
@@ -9,8 +11,19 @@ export function LiveBanner() {
   const { killEngaged, killReason } = useRiskHeadroom();
   const setWorkspace = useTerminalStore((s) => s.setWorkspace);
   const live = portfolio.live;
+  const blocked = tokenBlocked(useDataSync().data);
   return (
     <>
+      {blocked && (
+        <div className="live-banner kill-banner" role="alert" data-testid="token-banner">
+          <b>DHAN TOKEN REFUSED</b>
+          <span>
+            {[blocked.sync && "data sync", blocked.live && "live capture"].filter(Boolean).join(" and ")} waiting for a new token
+            — it resumes by itself once one is saved
+          </span>
+          <button className="btn btn-xs btn-neg" onClick={() => setWorkspace("F9_BROKER")}>OPEN BROKER</button>
+        </div>
+      )}
       {killEngaged && (
         <div className="live-banner kill-banner" role="alert">
           <b>KILL SWITCH ENGAGED</b>

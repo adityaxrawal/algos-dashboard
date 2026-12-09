@@ -134,3 +134,16 @@ def test_live_store_summary_reports_agreement(tmp_path):
     assert s["provisional_days"] == []  # superseded by the official bars
     (row,) = s["agreement"]
     assert (row["both_bars"], row["close_match_pct"], row["volume_ratio"]) == (4, 75.0, 0.5)
+
+
+def test_settings_read_and_partial_update(api):
+    base, _, _ = api
+    got = requests.get(f"{base}/settings/data-sync", timeout=10).json()
+    assert got["settings"]["enabled"] is False and got["defaults"]["eod_ready_time"] == "16:15"
+    r = requests.put(f"{base}/settings/data-sync", json={"enabled": True, "backfill_cap": 10}, timeout=10)
+    assert r.status_code == 200 and r.json()["settings"]["enabled"] is True and r.json()["settings"]["backfill_cap"] == 10
+    assert r.json()["settings"]["live_capture"] is False  # untouched keys keep their values
+    bad = requests.put(f"{base}/settings/data-sync", json={"background_rate": 9}, timeout=10)
+    assert bad.status_code == 400 and "background_rate" in bad.json()["error"]["message"]
+    assert requests.put(f"{base}/settings/data-sync", json={"nope": 1}, timeout=10).status_code == 400
+    assert requests.get(f"{base}/settings/data-sync", timeout=10).json()["settings"]["backfill_cap"] == 10

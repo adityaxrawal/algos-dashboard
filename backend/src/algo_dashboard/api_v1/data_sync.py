@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Body, Header, Query
 
 from ..clock import IST, utc_now
 from ..data.calendar import NSECalendar
@@ -14,6 +14,28 @@ from ..services import data_sync
 from .common import data_dir, db, idempotent
 
 router = APIRouter(prefix="/api/v1")
+_BODY = Body(...)
+
+
+@router.get("/settings/data-sync")
+def sync_settings_get() -> dict[str, Any]:
+    """SYN-08 — the `data_sync` settings and their defaults."""
+    from ..services import data_sync_config
+
+    return {"settings": data_sync_config.get(db()), "defaults": data_sync_config.defaults()}
+
+
+@router.put("/settings/data-sync")
+def sync_settings_put(body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """SYN-09 — change some `data_sync` settings (partial); the sync and live capture follow at their next tick."""
+    from ..services import data_sync_config
+
+    try:
+        data_sync_config.put(db(), body, actor="api")
+    except ValueError as exc:
+        raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400) from exc
+    data_sync.emit_progress(db())
+    return {"settings": data_sync_config.get(db()), "defaults": data_sync_config.defaults()}
 
 
 @router.get("/data/sync")

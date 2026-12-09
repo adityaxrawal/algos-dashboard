@@ -15,7 +15,7 @@ function syncPart(s: SyncStatus): { tone: ChipTone; text: string; title: string 
     case "current":
       return { tone: "pos", text: "SYNC CURRENT", title: `Every series is up to date${s.last_eod_date ? ` (last EOD ${s.last_eod_date})` : ""}` };
     case "waiting_token":
-      return { tone: "amber", text: "SYNC WAITING TOKEN", title: "The Dhan token was refused: renew it in F9 BROKER and the sync resumes by itself" };
+      return { tone: "neg", text: "SYNC WAITING TOKEN", title: "The Dhan token was refused: renew it in F9 BROKER and the sync resumes by itself" };
     case "budget_exhausted":
       return { tone: "amber", text: `SYNC BUDGET USED ${n(done_today)}/${n(total)}`, title: `Today's sync allotment (${n(s.budget.allotment)} requests) is used; the rest continues tomorrow` };
     case "cooldown":
@@ -34,7 +34,7 @@ function livePart(s: SyncStatus): { tone: ChipTone; text: string; title: string 
   if (!l?.running) return null;
   const last = l.last_bar ? fmtIstTime(l.last_bar).slice(0, 5) : "—";
   if (!l.connected)
-    return { tone: "amber", text: `LIVE DOWN · ${last}`, title: `Live feed ${l.feed ?? "not connected"}; last bar ${last} IST` };
+    return { tone: l.feed === "waiting_token" ? "neg" : "amber", text: `LIVE DOWN · ${last}`, title: `Live feed ${l.feed ?? "not connected"}; last bar ${last} IST` };
   return {
     tone: "pos",
     text: `LIVE ${n(l.seen ?? 0)}/${n(l.instruments ?? 0)} · ${last}`,
@@ -58,4 +58,12 @@ export function mergeLiveBars(official: BarPoint[], live: LiveBar[] | undefined)
     .filter((b) => b.provisional && !have.has(new Date(b.time).getTime()))
     .map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume, provisional: true }));
   return extra.length ? [...official, ...extra].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime()) : official;
+}
+
+/** The red banner (M32.17): sync or live capture stopped because Dhan refused the token. */
+export function tokenBlocked(s: SyncStatus | undefined): { sync: boolean; live: boolean } | null {
+  if (!s) return null;
+  const sync = s.state === "waiting_token";
+  const live = Boolean(s.live?.running && s.live.feed === "waiting_token");
+  return sync || live ? { sync, live } : null;
 }
