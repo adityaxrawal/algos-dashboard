@@ -20,7 +20,7 @@ from typing import Any
 
 import pandas as pd
 
-from ..clock import IST
+from ..clock import IST, RealClock
 from .layout import DataLayout
 from .quality import ensure_utc_index
 
@@ -53,7 +53,7 @@ class RawStore:
         """One immutable file for one response; returns its path (None for an empty response)."""
         if frame is None or len(frame.index) == 0:
             return None
-        at = (fetched_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        at = (fetched_at or RealClock().now_utc()).astimezone(timezone.utc)
         utc = ensure_utc_index(frame)
         rows = pd.DataFrame({"symbol": symbol, "security_id": str(security_id), "ts": pd.DatetimeIndex(utc.index)})
         for c in BAR_COLUMNS:
