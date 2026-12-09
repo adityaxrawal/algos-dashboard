@@ -153,7 +153,9 @@ def trade_excursions(trades: pd.DataFrame, bars: dict[str, pd.DataFrame]) -> pd.
                 realised = ((float(row["exit_price"]) - entry) if long else (entry - float(row["exit_price"]))) / entry * 100
                 m_a, m_f = max(adverse, 0.0) / entry * 100, max(favourable, 0.0) / entry * 100
                 res = (m_a, m_f, (realised / m_f * 100) if m_f > 0 else np.nan)
-        mae.append(res[0]); mfe.append(res[1]); cap.append(res[2])
+        mae.append(res[0])
+        mfe.append(res[1])
+        cap.append(res[2])
     out["mae_pct"], out["mfe_pct"], out["capture_pct"] = mae, mfe, cap
     return out
 
