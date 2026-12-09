@@ -79,7 +79,8 @@ class RawStore:
             tmp.unlink(missing_ok=True)
         os.chmod(final, 0o444)
         entry = {"file": final.relative_to(self.dataset_dir(timeframe)).as_posix(), "sha256": _sha256(final),
-                 "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": utc_iso(at), "kind": kind}
+                 "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": utc_iso(at), "kind": kind,
+                 "request_id": str(rows["request_id"].iloc[0])}
         self._append_manifest(timeframe, entry)
         return final
 

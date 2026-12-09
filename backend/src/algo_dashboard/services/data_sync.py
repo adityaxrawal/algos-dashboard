@@ -199,3 +199,170 @@ def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None)
                 (t.security_id, t.symbol, t.segment, t.tf, start, t.window_end, t.kind, t.priority, ts, ts))
             added += cur.rowcount
     return added
+
+
+# ---- durable queue + worker (M32.13) --------------------------------------------------------------------------------
+
+TASK_LEASE_S = 120      # a leased task whose worker died is retaken after this
+CIRCUIT_FAILURES = 5    # network failures in a row before the circuit opens
+CIRCUIT_OPEN_S = 300    # ... for 5 minutes; the tasks stay queued (network trouble is not a task failure)
+_INTERVAL = {"1m": 1, "5m": 5, "15m": 15, "25m": 25, "60m": 60}
+_INSTRUMENT = {"NSE_EQ": "EQUITY", "IDX_I": "INDEX"}
+
+
+class CurateRefused(RuntimeError):
+    """The curated build from raw would lose history the curated file has (no legacy snapshot yet)."""
+
+
+def release_waiting_token(db: Database, now: datetime | None = None) -> int:
+    """A fresh token: every task parked on the old one goes back to the queue (M32.17 calls this)."""
+    with db.transaction() as conn:
+        return conn.execute("UPDATE sync_tasks SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL, "
+                            "updated_at = ? WHERE state = 'waiting_token'", (utc_iso(now),)).rowcount
+
+
+def _fetch(client: Any, task: dict[str, Any]):
+    sid, seg, tf = task["security_id"], task["segment"], task["tf"]
+    instrument = _INSTRUMENT.get(seg, "EQUITY")
+    if tf == "daily":
+        return client.historical_daily(sid, seg, instrument, task["window_start"], task["window_end"])
+    return client.intraday_minute(sid, seg, instrument, task["window_start"], task["window_end"], interval=_INTERVAL[tf])
+
+
+def _curate(data_dir: str | Path, symbol: str, tf: str) -> dict[str, Any]:
+    """Rebuild the curated file from raw, refusing a build that would start later or hold fewer bars than the file has
+    now (an increment over a series that has no legacy snapshot and no rebase: `algod data-freeze-legacy` first)."""
+    import pandas as pd
+
+    from ..data import curate
+    from ..data.store import BarStore
+
+    frame, rep = curate.build(data_dir, symbol, tf)
+    if frame is None:
+        return {**rep, "written": False}
+    store = BarStore(data_dir)
+    existing = store.load(symbol, tf)
+    if existing is not None and len(existing):
+        old_first = pd.DatetimeIndex(pd.to_datetime(existing.index, utc=True)).min()
+        if len(frame) < len(existing) or pd.DatetimeIndex(frame.index).min() > old_first:
+            raise CurateRefused(
+                f"{symbol} {tf}: the build from raw ({len(frame)} bars) would replace {len(existing)} curated bars "
+                f"(base {rep.get('base')}); run `algod data-freeze-legacy` (M32.4) first, then retry")
+    store.save(symbol, frame, tf, raw=False)
+    return {**rep, "written": True}
+
+
+def _catalog(db: Database, data_dir: str | Path, symbol: str, tf: str) -> None:
+    from ..data.catalog import refresh
+
+    refresh(db, data_dir, timeframes=(tf,), symbols={symbol})
+
+
+class SyncWorker:
+    """Works the queue one task at a time: lease -> fetch (unless this task's raw file is already there) -> raw ->
+    curate -> catalog -> done. Every step is idempotent, so a crash anywhere resumes on the next lease."""
+
+    def __init__(self, db: Database, data_dir: str | Path, *, client_factory, clock=None, owner: str = "worker") -> None:
+        from ..clock import RealClock
+
+        self.db = db
+        self.data_dir = Path(data_dir)
+        self.client_factory = client_factory
+        self.clock = clock or RealClock()
+        self.owner = owner
+        self.failures_in_a_row = 0
+        self.circuit_until: datetime | None = None
+
+    def _now(self) -> datetime:
+        return self.clock.now_utc()
+
+    def lease_next(self) -> dict[str, Any] | None:
+        now = self._now()
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE sync_tasks SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL "
+                         "WHERE state = 'leased' AND lease_expires_at < ?", (utc_iso(now),))
+            row = conn.execute("SELECT * FROM sync_tasks WHERE state = 'queued' ORDER BY priority, id LIMIT 1").fetchone()
+            if row is None:
+                return None
+            conn.execute("UPDATE sync_tasks SET state = 'leased', lease_owner = ?, lease_expires_at = ?, "
+                         "attempts = attempts + 1, updated_at = ? WHERE id = ?",
+                         (self.owner, utc_iso(now + timedelta(seconds=TASK_LEASE_S)), utc_iso(now), row["id"]))
+            return dict(row)
+
+    def _finish(self, task_id: int, state: str, error: str | None = None) -> None:
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE sync_tasks SET state = ?, lease_owner = NULL, lease_expires_at = NULL, last_error = ?, "
+                         "updated_at = ? WHERE id = ?", (state, error, utc_iso(self._now()), task_id))
+
+    def run_once(self) -> str:
+        """Work one task. Returns done | failed | waiting_token | network | budget | circuit_open | idle."""
+        from ..data import dhan_budget
+        from ..data.dhan_client import DhanAPIError, DhanAuthError
+        from ..data.raw_store import RawStore
+
+        if self.circuit_until is not None and self._now() < self.circuit_until:
+            return "circuit_open"
+        task = self.lease_next()
+        if task is None:
+            return "idle"
+        tid, symbol, tf = task["id"], task["symbol"], task["tf"]
+        request_id = f"sync-{tid}"
+        raw = RawStore(self.data_dir)
+        try:
+            if not any(e.get("request_id") == request_id for e in raw.manifest(tf)):
+                with dhan_budget.lane("sync"):
+                    frame = _fetch(self.client_factory(), task)
+                raw.write_bars(tf, symbol, frame, security_id=task["security_id"], request_id=request_id,
+                               fetched_at=self._now(), kind="rebase" if task["kind"] in ("backfill", "rebase") else "increment")
+            self.failures_in_a_row = 0
+            _curate(self.data_dir, symbol, tf)
+            _catalog(self.db, self.data_dir, symbol, tf)
+        except DhanAuthError as exc:
+            self._finish(tid, "waiting_token", str(exc))
+            return "waiting_token"
+        except dhan_budget.BudgetExhausted as exc:
+            self._finish(tid, "queued", str(exc))
+            return "budget"
+        except DhanAPIError as exc:
+            if not getattr(exc, "retryable", False):
+                self._finish(tid, "failed", str(exc))
+                return "failed"
+            self._finish(tid, "queued", str(exc))
+            self.failures_in_a_row += 1
+            if self.failures_in_a_row >= CIRCUIT_FAILURES:
+                self.circuit_until = self._now() + timedelta(seconds=CIRCUIT_OPEN_S)
+                self.failures_in_a_row = 0
+            return "network"
+        except (CurateRefused, ValueError, OSError) as exc:
+            self._finish(tid, "failed", str(exc))
+            return "failed"
+        self._finish(tid, "done")
+        return "done"
+
+    def run_forever(self, stop, is_leader=lambda: True, idle_s: float = 30.0, pause_s: float = 60.0) -> None:
+        """The server's worker thread: works while this process holds the sync leader lease, until `stop` is set."""
+        import logging
+
+        log = logging.getLogger(__name__)
+        while not stop.is_set():
+            if not is_leader():
+                stop.wait(idle_s)
+                continue
+            try:
+                result = self.run_once()
+            except Exception:  # the thread must outlive one bad task; its lease expires and it is retried
+                log.exception("data sync worker: task crashed")
+                result = "crashed"
+            if result in ("idle", "circuit_open", "budget", "crashed"):
+                stop.wait(idle_s if result == "idle" else pause_s)
+
+
+def dhan_client_factory():
+    """A Dhan data client from the current settings (re-read per task, so a fresh token is picked up)."""
+    from ..config import Settings
+    from ..data.dhan_client import DhanAuthError, DhanClient
+
+    s = Settings.load()
+    if not s.has_dhan_credentials:
+        raise DhanAuthError("no Dhan credentials configured")
+    return DhanClient(s.dhan_client_id, s.dhan_access_token, s.api_base)
