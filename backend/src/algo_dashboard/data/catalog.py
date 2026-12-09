@@ -49,7 +49,7 @@ def _describe(path: Path) -> dict[str, Any]:
     frame = pd.read_parquet(path)
     idx = pd.DatetimeIndex(pd.to_datetime(frame.index, utc=True))
     src = str(frame["source"].astype(str).mode().iloc[0]) if "source" in frame.columns and len(frame) else "dhan"
-    return {"first_ts": idx.min().isoformat() if len(idx) else None, "last_ts": idx.max().isoformat() if len(idx) else None,
+    return {"first_ts": utc_iso(idx.min()) if len(idx) else None, "last_ts": utc_iso(idx.max()) if len(idx) else None,
             "bars": len(frame), "source": "nse" if src == "nse" else "dhan", "content_hash": frame_hash_v2(frame)}
 
 

@@ -57,6 +57,7 @@ def _data_sandbox() -> None:
 
     tmp = tempfile.mkdtemp(prefix="algo-data-")
     os.environ.setdefault("ALGO_DATA_DIR", tmp)
+    os.environ.setdefault("ALGO_SERVER_LOCK", "0")  # M32.11: many app instances share this dir in one process
     atexit.register(shutil.rmtree, tmp, True)
 
 

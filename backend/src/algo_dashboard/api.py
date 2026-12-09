@@ -51,6 +51,14 @@ _BODY_EMPTY = Body(default={})
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    # M32.11: one backend per data directory (raises AlreadyRunning, so a second backend refuses to start)
+    from .data.layout import DataLayout as _Layout
+    from .services import instance as _instance
+
+    server_lock = None
+    if _instance.enabled_by_env():
+        server_lock = _instance.ServerLock(_Layout(_data_dir()).server_lock())
+        server_lock.acquire()
     TELEMETRY_BUS.bind_loop(asyncio.get_running_loop())
     # Strategy plugins register themselves on import (STRATEGY_PLUGIN_CONTRACT: discovered on app start).
     try:
@@ -153,7 +161,22 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("alerts worker not started", exc_info=True)
 
+    # M32.11: the sync leader lease, held while auto-sync is on (off by default, owner 2026-12-09)
+    leader = None
+    try:
+        from .services import data_sync_config as _ds_cfg
+
+        _ldb = Database(_data_dir() / "algo.db")
+        if _ds_cfg.get(_ldb)["enabled"]:
+            leader = _instance.LeaderHeartbeat(_instance.SyncLeader(_ldb, _instance.server_owner()))
+            if not leader.start():
+                logger.warning("data sync: another process holds the sync leader lease; retrying every %ss", _instance.HEARTBEAT_S)
+    except Exception:
+        logger.warning("sync leader lease not taken", exc_info=True)
+
     yield
+    if leader is not None:
+        leader.stop()
     if alerts_worker is not None:
         alerts_worker.stop()
     stop_watcher.set()
@@ -167,6 +190,8 @@ async def _lifespan(_app: FastAPI):
     from .data import dhan_budget as _budget_end
 
     _budget_end.reset()
+    if server_lock is not None:
+        server_lock.release()
 
 
 app = FastAPI(title="algo-dashboard bridge", version="0.2.0", lifespan=_lifespan)

@@ -118,7 +118,7 @@ class AlertOutbox:
 
         now_utc = now.astimezone(timezone.utc) if now else utc_now()
         iso = utc_iso(now_utc)
-        lease_until = (now_utc + timedelta(seconds=60)).isoformat()
+        lease_until = utc_iso(now_utc + timedelta(seconds=60))
         send_fn = transport or _default_smtp_transport
         sent = retried = failed = 0
 
@@ -177,7 +177,7 @@ class AlertOutbox:
                     else:
                         status = "PENDING"
                         delay = self.base_backoff_s * (2 ** (attempts - 1))
-                        next_retry = (now_utc + timedelta(seconds=delay)).isoformat()
+                        next_retry = utc_iso(now_utc + timedelta(seconds=delay))
                         retried += 1
                     with self.db.transaction() as conn:
                         conn.execute(
