@@ -244,6 +244,21 @@ class LiveStore:
         with self._conn() as conn:
             return [dict(r) for r in conn.execute("SELECT * FROM live_agreement WHERE day = ? ORDER BY security_id", (day,))]
 
+    def summary(self, days: int = KEEP_TRADING_DAYS) -> dict[str, Any]:
+        """Per day of the newest `days`: provisional bars still in use (not superseded) and live-vs-official agreement."""
+        with self._conn() as conn:
+            prov = [dict(r) for r in conn.execute(
+                "SELECT day, COUNT(DISTINCT security_id) AS series, COUNT(*) AS bars, SUM(official_failed) AS official_failed, "
+                "SUM(gap_before) AS gaps FROM live_bars WHERE superseded = 0 GROUP BY day ORDER BY day DESC LIMIT ?", (days,))]
+            agree = [dict(r) for r in conn.execute(
+                "SELECT day, COUNT(*) AS series, SUM(both_bars) AS both_bars, SUM(close_within_tick) AS close_within_tick, "
+                "SUM(live_bars) AS live_bars, SUM(official_bars) AS official_bars, SUM(live_volume) AS live_volume, "
+                "SUM(official_volume) AS official_volume FROM live_agreement GROUP BY day ORDER BY day DESC LIMIT ?", (days,))]
+        for a in agree:
+            a["close_match_pct"] = round(100.0 * a["close_within_tick"] / a["both_bars"], 2) if a["both_bars"] else None
+            a["volume_ratio"] = round(a["live_volume"] / a["official_volume"], 4) if a["official_volume"] else None
+        return {"provisional_days": prov, "agreement": agree}
+
     def prune(self, today: date, keep: int = KEEP_TRADING_DAYS) -> int:
         """Drop live bars (and agreement rows) older than the last `keep` trading days."""
         d = today

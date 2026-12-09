@@ -852,20 +852,21 @@ def status(db: Database, data_dir: str | Path, now: datetime | None = None) -> d
     cooldown = b.get("cooldown_until")
     open_n = counts["queued"] + counts["leased"]
     holder = SyncLeader(db, owner="status").holder()
+    active = bool(cfg["enabled"]) or holder is not None  # someone is (or will be) working the queue
     if st.get("paused"):
         state = "paused"
     elif counts["waiting_token"]:
         state = "waiting_token"
     elif cooldown:
         state = "cooldown"
-    elif used >= allot and open_n:
+    elif active and used >= allot and open_n:
         state = "budget_exhausted"
-    elif open_n:
+    elif active and open_n:
         state = "syncing"
-    elif not cfg["enabled"] and holder is None:
-        state = "off"
     elif counts["failed"]:
-        state = "error"
+        state = "error"  # failures matter even with auto-sync off (a manual `--once` run leaves them too)
+    elif not active:
+        state = "off"
     else:
         state = "current"
     return {
@@ -877,7 +878,31 @@ def status(db: Database, data_dir: str | Path, now: datetime | None = None) -> d
         "cooldown_reason": b.get("cooldown_reason"),
         "last_eod_date": st.get("last_eod_date"), "last_universe_refresh": st.get("last_universe_refresh"),
         "last_run": dict(run) if run else None, "live": active_status(),
+        **_detail(db, data_dir, midnight),
     }
+
+
+def _detail(db: Database, data_dir: str | Path, midnight: str) -> dict[str, Any]:
+    """The F6 panel's view: per timeframe progress and last official bar, recent rebases, provisional days, agreement."""
+    from ..data.layout import DataLayout
+    from ..data.live_store import LiveStore
+
+    with db.connection() as conn:
+        tfs: dict[str, dict[str, Any]] = {}
+        for r in conn.execute("SELECT tf, COUNT(*) AS series, MAX(last_official_ts) AS last_official FROM bar_series "
+                              "GROUP BY tf"):
+            tfs[r["tf"]] = {"series": int(r["series"]), "last_official": r["last_official"], "open": 0, "failed": 0,
+                            "done_today": 0}
+        for r in conn.execute("SELECT tf, SUM(state IN ('queued', 'leased')) AS open, SUM(state = 'failed') AS failed, "
+                              "SUM(state = 'done' AND updated_at >= ?) AS done_today FROM sync_tasks GROUP BY tf",
+                              (midnight,)):
+            row = tfs.setdefault(r["tf"], {"series": 0, "last_official": None})
+            row.update(open=int(r["open"] or 0), failed=int(r["failed"] or 0), done_today=int(r["done_today"] or 0))
+        rebases = [dict(r) for r in conn.execute("SELECT id, symbol, tf, state, updated_at FROM sync_tasks WHERE kind = "
+                                                 "'rebase' ORDER BY id DESC LIMIT 10")]
+    lay = DataLayout(data_dir)
+    live = LiveStore(lay).summary() if lay.live_db().exists() else {"provisional_days": [], "agreement": []}
+    return {"timeframes": [{"tf": tf, **v} for tf, v in sorted(tfs.items())], "rebases": rebases, **live}
 
 
 def list_tasks(db: Database, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:

@@ -158,6 +158,16 @@ with db.transaction() as conn:
         "VALUES ('fno', 500000.0, '2026-11-20', 390000.0, 22.0, 20.0, 1, '2026-12-01T05:00:00Z', '2026-12-01T05:00:00Z')"
     )
 
+# M32.27: two failed sync tasks (one is retried by the flows test) and a rebase, for the F6 sync panel
+with db.transaction() as conn:
+    for _sym, _sid, _kind in (("SYNCFAIL", "90001", "increment"), ("SYNCKEEP", "90002", "increment"),
+                              ("SYNCREBASE", "90003", "rebase")):
+        conn.execute("INSERT INTO sync_tasks (security_id, symbol, segment, tf, window_start, window_end, kind, state, "
+                     "attempts, last_error, created_at, updated_at) VALUES (?, ?, 'NSE_EQ', 'daily', '2026-12-01', "
+                     "'2026-12-09', ?, ?, 3, ?, '2026-12-09T11:00:00Z', '2026-12-09T11:00:00Z')",
+                     (_sid, _sym, _kind, "done" if _kind == "rebase" else "failed",
+                      None if _kind == "rebase" else "DH-905: no data"))
+
 # M30: one finished gate batch with a FAIL run of the reference strategy, so the library detail can be opened
 _gates = research / "gates" / "e2e-gate"
 _gates.mkdir(parents=True, exist_ok=True)

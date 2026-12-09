@@ -74,11 +74,21 @@ function applyOrderDelta(qc: QueryClient, id: string, d: Record<string, unknown>
   void qc.invalidateQueries({ queryKey: depKeys.orders(id) }); // fills/costs come from REST
 }
 
+/** A coalesced data-sync progress delta (or a system snapshot, which carries `data_sync`) — not an alert. */
+export function isSyncFrame(frame: Frame): boolean {
+  if (frame.type === "snapshot") return frame.channel === "system";
+  return (frame.data as { type?: string } | undefined)?.type === "data_sync";
+}
+
 export function applyFrame(qc: QueryClient, frame: Frame): void {
   const d = payload(frame);
   if (frame.channel === "jobs") {
     void qc.invalidateQueries({ queryKey: ["v1", "jobs"] }); // JobsPanel refetches; frames just make it prompt
     void qc.invalidateQueries({ queryKey: ["v1", "library"] }); // M30.2: gate batches move with their job
+    return;
+  }
+  if (frame.channel === "market" || (frame.channel === "system" && isSyncFrame(frame))) {
+    void qc.invalidateQueries({ queryKey: ["v1", "data-sync"], exact: true }); // M32.26: ≤ 1 frame/s per stream
     return;
   }
   if (frame.channel === "system") return; // surfaced in the System view via the store (see useDeploymentStream)

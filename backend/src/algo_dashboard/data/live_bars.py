@@ -84,6 +84,10 @@ class LiveBarBuilder:
         self._windows: dict[date, tuple[datetime, datetime] | None] = {}
 
     # ---- inputs -----------------------------------------------------------------------------------------------------
+    def seen(self) -> int:
+        """Instruments that sent at least one packet this session."""
+        return len(self._inst)
+
     def on_connect(self) -> None:
         """A new connection: every instrument takes a new volume baseline from its first packet."""
         self.epoch += 1

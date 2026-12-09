@@ -1071,6 +1071,86 @@ export interface GateRunDetail extends GateRunSummary {
   backtest_config_error: string | null;
 }
 
+// ---- SYN-* (M32): background data sync and provisional live capture ----
+export type SyncState = "off" | "current" | "syncing" | "paused" | "waiting_token" | "cooldown" | "budget_exhausted" | "error";
+export type SyncTaskState = "queued" | "leased" | "done" | "failed" | "waiting_token" | "cancelled";
+
+export interface LiveCaptureStatus {
+  running: boolean;
+  day?: string;
+  feed?: string | null;
+  connected?: boolean;
+  instruments?: number;
+  seen?: number;
+  last_bar?: string | null;
+  late_ticks?: number;
+  last_refresh?: Record<string, unknown> | null;
+}
+
+export interface SyncTimeframe {
+  tf: string;
+  series: number;
+  last_official: string | null;
+  open: number;
+  failed: number;
+  done_today: number;
+}
+
+export interface SyncStatus {
+  state: SyncState;
+  enabled: boolean;
+  live_capture: boolean;
+  paused: boolean;
+  leader: string | null;
+  tasks: Record<SyncTaskState, number>;
+  progress: { done_today: number; open: number; total: number };
+  budget: { used: number; allotment: number; left: number; day: string | null };
+  cooldown_until: string | null;
+  cooldown_reason: string | null;
+  last_eod_date: string | null;
+  last_universe_refresh: string | null;
+  last_run: { trigger: string; started_at: string; finished_at: string | null; planned: number; done: number; failed: number; state: string; note: string | null } | null;
+  live: LiveCaptureStatus;
+  timeframes: SyncTimeframe[];
+  rebases: { id: number; symbol: string; tf: string; state: SyncTaskState; updated_at: string }[];
+  provisional_days: { day: string; series: number; bars: number; official_failed: number; gaps: number }[];
+  agreement: {
+    day: string; series: number; both_bars: number; close_within_tick: number; live_bars: number; official_bars: number;
+    live_volume: number; official_volume: number; close_match_pct: number | null; volume_ratio: number | null;
+  }[];
+}
+
+export interface SyncTask {
+  id: number;
+  security_id: string;
+  symbol: string;
+  segment: string;
+  instrument: string | null;
+  tf: string;
+  window_start: string;
+  window_end: string;
+  kind: "increment" | "rebase" | "backfill";
+  priority: number;
+  state: SyncTaskState;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LiveBar {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  source: "official" | "intraday_fetch" | "ws";
+  provisional: boolean;
+  gap_before: boolean;
+  official_failed: boolean;
+}
+
 export const v1 = {
   // MKT
   marketIndices: () => req<IndicesResp>("/api/v1/market/indices"),
@@ -1376,6 +1456,21 @@ export const v1 = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  dataSync: () => req<SyncStatus>("/api/v1/data/sync"),
+  dataSyncRun: () =>
+    req<{ mode: "planned" | "started"; leader: string }>("/api/v1/data/sync/run", {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+    }),
+  dataSyncPause: () =>
+    req<{ paused: boolean }>("/api/v1/data/sync/pause", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
+  dataSyncResume: () =>
+    req<{ paused: boolean }>("/api/v1/data/sync/resume", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }),
+  dataSyncTasks: (params: { state?: SyncTaskState; limit?: number } = {}) =>
+    req<{ items: SyncTask[] }>(`/api/v1/data/sync/tasks${qs(params)}`),
+  dataSyncRetry: (id: number) =>
+    req<{ id: number; state: "queued" }>(`/api/v1/data/sync/tasks/${id}/retry`, { method: "POST" }),
+  liveBars: (params: { symbol: string; from?: string }) =>
+    req<{ symbol: string; security_id: string; items: LiveBar[] }>(`/api/v1/data/live/bars${qs(params)}`),
   candles: (params: { symbol: string; timeframe: string; limit?: number; from?: string; to?: string }) =>
     req<Page<Candle> & { symbol: string; timeframe: string; generated_at: string }>(
       `/api/v1/market-data/candles${qs(params)}`,

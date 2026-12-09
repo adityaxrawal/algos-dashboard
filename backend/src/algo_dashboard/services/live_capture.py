@@ -298,6 +298,7 @@ class CaptureSupervisor:
             return {"running": False, "last_refresh": self.last_refresh or None}
         return {"running": True, "day": cap.day.isoformat(), "feed": getattr(cap.feed, "state", None),
                 "connected": getattr(cap.feed, "state", None) == "connected", "instruments": len(cap.instruments),
+                "seen": cap.builder.seen(),
                 "last_bar": cap.last_bar_minute.isoformat() if cap.last_bar_minute else None,
                 "late_ticks": cap.builder.stats.get("late", 0), "last_refresh": self.last_refresh or None}
 

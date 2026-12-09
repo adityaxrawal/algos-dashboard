@@ -38,7 +38,14 @@ def test_status_shape(api):
     base, _, db = api
     _task(db, "queued")
     body = requests.get(f"{base}/data/sync", timeout=10).json()
-    assert body["state"] == "syncing" and body["tasks"]["queued"] == 1 and body["progress"]["open"] == 1
+    assert body["state"] == "off" and body["tasks"]["queued"] == 1 and body["progress"]["open"] == 1  # nobody works it
+    from algo_dashboard.services import data_sync_config
+
+    data_sync_config.put(db, {"enabled": True})
+    assert requests.get(f"{base}/data/sync", timeout=10).json()["state"] == "syncing"
+    data_sync_config.put(db, {"enabled": False})
+    _task(db, "failed", sym="CCC", sid="3")
+    assert requests.get(f"{base}/data/sync", timeout=10).json()["state"] == "error"  # failures show even when off
     assert {"used", "allotment", "left"} <= set(body["budget"]) and body["enabled"] is False
     assert body["live"] == {"running": False, "last_refresh": None} or body["live"]["running"] is False
 
@@ -94,3 +101,36 @@ def test_live_bars_merge_official_and_provisional(api):
     assert items[0]["close"] == 9.0 and items[0]["time"].endswith("Z")
     assert requests.get(f"{base}/data/live/bars", params={"symbol": "ZZZ"}, timeout=10).status_code == 404
     assert requests.get(f"{base}/data/live/bars", params={"symbol": "AAA", "from": "x"}, timeout=10).status_code == 400
+
+
+def test_status_detail_for_the_f6_panel(api):
+    base, data_dir, db = api
+    _task(db, "failed")
+    _task(db, "queued", sym="BBB", sid="2")
+    with db.transaction() as conn:
+        conn.execute("UPDATE sync_tasks SET kind = 'rebase' WHERE symbol = 'BBB'")
+        conn.execute("INSERT INTO bar_series (security_id, symbol, tf, last_official_ts, updated_at) VALUES "
+                     "('1', 'AAA', 'daily', '2026-12-08T10:00:00Z', 'x')")
+    store = LiveStore(data_dir / "state" / "live.db")
+    store.write_bars([{"security_id": "1", "segment": "NSE_EQ", "minute": datetime(2026, 12, 9, 9, 15, tzinfo=IST),
+                       "open": 1, "high": 1, "low": 1, "close": 1, "volume": 1, "ticks": 1}], source="ws")
+    body = requests.get(f"{base}/data/sync", timeout=10).json()
+    assert body["timeframes"] == [{"tf": "daily", "series": 1, "last_official": "2026-12-08T10:00:00Z", "open": 1,
+                                   "failed": 1, "done_today": 0}]
+    assert [r["symbol"] for r in body["rebases"]] == ["BBB"]
+    assert body["provisional_days"][0]["day"] == "2026-12-09" and body["provisional_days"][0]["bars"] == 1
+    assert body["agreement"] == []
+
+
+def test_live_store_summary_reports_agreement(tmp_path):
+    store = LiveStore(tmp_path / "live.db")
+    mins = [datetime(2026, 12, 9, 9, 15 + i, tzinfo=IST) for i in range(4)]
+    store.write_bars([{"security_id": "1", "segment": "NSE_EQ", "minute": t, "open": 10, "high": 10, "low": 10,
+                       "close": 10 + (i == 3), "volume": 5, "ticks": 1} for i, t in enumerate(mins)], source="ws")
+    official = pd.DataFrame({"open": 10.0, "high": 10.0, "low": 10.0, "close": 10.0, "volume": 10},
+                            index=pd.DatetimeIndex([pd.Timestamp(t) for t in mins]).tz_convert("Asia/Kolkata"))
+    store.official_done("1", ["2026-12-09"], official)
+    s = store.summary()
+    assert s["provisional_days"] == []  # superseded by the official bars
+    (row,) = s["agreement"]
+    assert (row["both_bars"], row["close_match_pct"], row["volume_ratio"]) == (4, 75.0, 0.5)
