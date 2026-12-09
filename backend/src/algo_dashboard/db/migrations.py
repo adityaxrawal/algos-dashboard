@@ -1044,6 +1044,14 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         UPDATE watchlists SET created_at = _ts_text(created_at), updated_at = _ts_text(updated_at);
         """,
     ),
+    (
+        32,
+        "sync_task_instrument",
+        # M32.18: a manual (UI ingest) task names Dhan's `instrument` (e.g. FUTIDX); NULL = derived from the segment.
+        """
+        ALTER TABLE sync_tasks ADD COLUMN instrument TEXT;
+        """,
+    ),
 ]
 
 

@@ -10,15 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from ..config import Settings
 from ..data.dhan_client import DhanClient
-from ..data.store import BarStore
 from ..errors import AppError
 from ..jobs import check_cancelled
-from .coverage import TF_MINUTES, upsert_coverage, validate_timeframe
+from .coverage import upsert_coverage, validate_timeframe
 
 logger = logging.getLogger(__name__)
 
@@ -107,24 +106,14 @@ def validate_ingest_request(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _windows(from_d: date, to_d: date, timeframe: str) -> list[tuple[date, date]]:
-    """Fetch windows: 30 days for minute data, 1 year for daily (progress granularity)."""
-    step = 365 if timeframe == "daily" else 30
-    out: list[tuple[date, date]] = []
-    cur = from_d
-    while cur <= to_d:
-        end = min(cur + timedelta(days=step - 1), to_d)
-        out.append((cur, end))
-        cur = end + timedelta(days=1)
-    return out
-
-
 def run_ingest(log, params: dict[str, Any]) -> dict[str, Any]:
-    """Job fn: fetch [from..to] candles for each symbol into the parquet store.
+    """Job fn: fetch [from..to] candles for each symbol. M32.18: through the data sync's own path — one priority-0 sync
+    task per symbol, worked by this job (raw first, curated rebuilt from raw, catalog), whether auto-sync is on or not.
+    Re-running the same request reuses its tasks, so resume/retry stays safe."""
+    import uuid
 
-    Append is idempotent on timestamp, so resume/retry with the same params is
-    always safe (re-fetches the remaining/full window and merges).
-    """
+    from . import data_sync as ds
+
     settings = Settings.load()
     if not settings.has_dhan_credentials:
         raise AppError(
@@ -136,48 +125,31 @@ def run_ingest(log, params: dict[str, Any]) -> dict[str, Any]:
     validated = validate_ingest_request(params)  # re-validate (resume path)
     symbols = validated["symbols"]
     timeframe = validated["timeframe"]
-    from_d = date.fromisoformat(validated["from"])
-    to_d = date.fromisoformat(validated["to"])
 
     client = DhanClient(settings.dhan_client_id, settings.dhan_access_token, settings.api_base)
-    store = BarStore(settings.data_dir)
     from ..db import Database
 
     db = Database(settings.data_dir / "algo.db")
-
-    windows = _windows(from_d, to_d, timeframe)
-    total_steps = max(1, len(windows) * len(symbols))
-    step = 0
+    worker = ds.SyncWorker(db, settings.data_dir, client_factory=lambda: client, owner=f"ingest:{uuid.uuid4().hex[:8]}",
+                           lane="interactive")
+    ids = ds.enqueue_manual(db, [
+        {"security_id": str(spec["security_id"]), "symbol": spec["symbol"], "segment": spec["segment"],
+         "instrument": spec["instrument"], "tf": timeframe, "window_start": validated["from"], "window_end": validated["to"]}
+        for spec in symbols])
     per_symbol: dict[str, Any] = {}
-
-    for spec in symbols:
-        fetched = 0
-        for w0, w1 in windows:
+    try:
+        for n, (spec, tid) in enumerate(zip(symbols, ids, strict=True), start=1):
             check_cancelled()
-            if timeframe == "daily":
-                frame = client.historical_daily(
-                    spec["security_id"], spec["segment"], spec["instrument"],
-                    w0.isoformat(), w1.isoformat(),
-                )
-            else:
-                frame = client.intraday_minute(
-                    spec["security_id"], spec["segment"], spec["instrument"],
-                    w0.isoformat(), w1.isoformat(), interval=TF_MINUTES[timeframe],
-                )
-            if frame is not None and not frame.empty:
-                store.append(spec["symbol"], frame, timeframe, security_id=str(spec["security_id"]))
-                fetched += len(frame)
-            step += 1
-            log(
-                f"{spec['symbol']} {w0}..{w1}: +{fetched} bars",
-                min(95, 5 + int(90 * step / total_steps)),
-            )
-        cell = upsert_coverage(db, settings.data_dir, spec["symbol"], timeframe)
-        per_symbol[spec["symbol"]] = {
-            "bars_fetched": fetched,
-            "bar_count": (cell or {}).get("bar_count", 0),
-        }
-        check_cancelled()  # honour cancel even after the final window
+            ds.work_task(worker, tid, check=check_cancelled)
+            fetched = ds.fetched_rows(settings.data_dir, timeframe, tid)
+            cell = upsert_coverage(db, settings.data_dir, spec["symbol"], timeframe)
+            per_symbol[spec["symbol"]] = {"bars_fetched": fetched, "bar_count": (cell or {}).get("bar_count", 0)}
+            log(f"{spec['symbol']} {validated['from']}..{validated['to']}: +{fetched} bars",
+                min(95, 5 + int(90 * n / max(1, len(symbols)))))
+        check_cancelled()  # honour cancel even after the final symbol
+    except BaseException:
+        ds.cancel_queued(db, ids, "ingest job stopped")
+        raise
 
     log(f"Ingest complete: {sum(v['bars_fetched'] for v in per_symbol.values())} bars", 100)
     return {

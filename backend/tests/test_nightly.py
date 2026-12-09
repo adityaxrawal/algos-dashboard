@@ -29,25 +29,20 @@ class FakeRunner:
         return 1 if any(f in argv for f in self.fail) else 0
 
 
-def test_steps_mirror_the_evening_routine_and_include_dhan_bars():
-    names = [s.name for s in build_steps("algod", TODAY, ["AAA:1", "BBB:2"])]
-    assert names == [
-        "nse-fetch", "dhan indices daily", "dhan indices 5m", "dhan stocks daily", "dhan stocks 5m", "nse-prices", "constituents-scan",
-        "margins-import",
-    ]
-    assert build_steps("algod", TODAY, [])[-1].argv == ["algod", "margins-import"]
-    nse = build_steps("algod", TODAY, [])[0].argv
+def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync():
+    steps = build_steps("algod", TODAY)
+    assert [s.name for s in steps] == ["nse-fetch", "data-sync", "nse-prices", "constituents-scan", "margins-import"]
+    assert steps[1].argv == ["algod", "data-sync", "--once"]  # M32.18: one code path with the server's sync
+    assert steps[-1].argv == ["algod", "margins-import"]
+    nse = steps[0].argv
     assert nse[:2] == ["algod", "nse-fetch"] and set(nse[2:-2]) == set(NIGHTLY_NSE_DATASETS) and nse[-2:] == ["--days", "7"]
-    stocks = build_steps("algod", TODAY, ["AAA:1", "BBB:2"])[3].argv
-    assert "AAA:1" in stocks and "--timeframe" not in stocks and stocks[stocks.index("--from") + 1] == "2026-11-27"
-    five = build_steps("algod", TODAY, ["AAA:1"])[4].argv
-    assert five[five.index("--timeframe") + 1] == "5m"
+    assert not any(a == "fetch-history" for st in steps for a in st.argv)
 
 
 def test_run_writes_status_log_and_exit_code(tmp_path):
     r = FakeRunner()
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY)
-    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 8
+    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 5
     saved = json.loads((tmp_path / "logs" / "nightly-status.json").read_text())
     assert saved["state"] == "ok" and saved["log"] == "nightly-2026-12-04.log"
     assert "nse-fetch" in (tmp_path / "logs" / saved["log"]).read_text()
@@ -61,10 +56,10 @@ def test_a_failing_step_does_not_stop_the_rest_and_marks_the_run_failed(tmp_path
     assert st["steps"][-1]["name"] == "margins-import"  # ran after the failure
 
 
-def test_no_dhan_ids_means_the_stock_steps_fail_visibly(tmp_path):
-    st = run_nightly(tmp_path, "algod", FakeRunner(ids=""), now=lambda: NOW, today=TODAY)
+def test_a_failed_sync_marks_the_run_failed(tmp_path):
+    st = run_nightly(tmp_path, "algod", FakeRunner(fail={"data-sync"}), now=lambda: NOW, today=TODAY)
     by = {s["name"]: s["rc"] for s in st["steps"]}
-    assert by["dhan stocks daily"] != 0 and by["dhan stocks 5m"] != 0 and st["state"] == "failed"
+    assert by["data-sync"] == 1 and by["nse-prices"] == 0 and st["state"] == "failed"
 
 
 def test_status_says_running_while_it_runs(tmp_path):

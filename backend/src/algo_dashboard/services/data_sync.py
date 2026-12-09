@@ -12,6 +12,8 @@ the rest. The plan is a pure function of its inputs (deterministic)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -26,6 +28,7 @@ DAILY_HISTORY_START = date(2000, 1, 1)  # Dhan's daily history: ask from here; i
 INTRADAY_HISTORY_YEARS = 5              # Dhan serves 5 years of minute bars (dhan_client.INTRADAY_MAX_HISTORY_YEARS)
 
 PRIORITY = {"deployed": 10, "index": 20, "live_intraday": 30, "daily": 40, "rest": 50}
+MANUAL_PRIORITY = 0  # UI ingest tasks: first in the queue, worked by their own job (M32.18)
 OPEN_STATES = ("queued", "waiting_token")
 
 
@@ -131,7 +134,7 @@ def targets(db: Database, data_dir: str | Path, config: dict[str, Any], today: d
     """security id -> what the sync must keep current: the live universe's members today, the indices, and every
     active deployment's NSE cash / index instruments (deployed wins over the other roles)."""
     from ..data.catalog import security_map
-    from ..data.instruments import INDEX_SEEDS
+    from ..data.instruments import INDEX_SEEDS, REFERENCE_INDICES
     from .deployments import ACTIVE_STATES
     from .universes import load_point_in_time
 
@@ -148,6 +151,8 @@ def targets(db: Database, data_dir: str | Path, config: dict[str, Any], today: d
                 out[ids[sym][0]] = Target(sym, "NSE_EQ", "live")
     for sym, inst in sorted(INDEX_SEEDS.items()):
         out[inst.security_id] = Target(sym, "IDX_I", "index")
+    for sym, sid in sorted(REFERENCE_INDICES.items()):
+        out[sid] = Target(sym, "IDX_I", "index")
     marks = ",".join("?" for _ in ACTIVE_STATES)
     with db.connection() as conn:
         rows = conn.execute(f"SELECT config_json FROM deployments WHERE state IN ({marks})", ACTIVE_STATES).fetchall()  # nosec B608 - placeholders only
@@ -184,7 +189,8 @@ def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None,
         for t in tasks:
             open_rows = conn.execute(
                 "SELECT id, state, window_start, window_end FROM sync_tasks WHERE security_id = ? AND tf = ? "
-                "AND state IN ('queued', 'leased', 'waiting_token')", (t.security_id, t.tf)).fetchall()
+                "AND state IN ('queued', 'leased', 'waiting_token') AND priority > ?",
+                (t.security_id, t.tf, MANUAL_PRIORITY)).fetchall()  # a manual task (UI ingest) is its job's: never folded
             if any(r["state"] == "leased" for r in open_rows):
                 continue
             if retry_failed:
@@ -247,7 +253,7 @@ class EodScheduler:
         from . import data_sync_config
 
         cfg = data_sync_config.get(self.db)
-        if not cfg["enabled"]:
+        if not cfg["enabled"] and trigger != "manual":  # `algod data-sync --once` runs with auto-sync off too
             return "off"
         now = self.clock.now_utc()
         session = self.calendar.last_official_session(now, _hhmm(cfg["eod_ready_time"]))
@@ -390,7 +396,7 @@ def release_waiting_token(db: Database, now: datetime | None = None) -> int:
 
 def _fetch(client: Any, task: dict[str, Any]):
     sid, seg, tf = task["security_id"], task["segment"], task["tf"]
-    instrument = _INSTRUMENT.get(seg, "EQUITY")
+    instrument = task.get("instrument") or _INSTRUMENT.get(seg, "EQUITY")
     if tf == "daily":
         return client.historical_daily(sid, seg, instrument, task["window_start"], task["window_end"])
     return client.intraday_minute(sid, seg, instrument, task["window_start"], task["window_end"], interval=_INTERVAL[tf])
@@ -419,6 +425,24 @@ def _curate(data_dir: str | Path, symbol: str, tf: str, *, guard: bool = True) -
     return {**rep, "written": True}
 
 
+@contextmanager
+def _curate_lock(data_dir: str | Path) -> Iterator[None]:
+    """One curated rebuild at a time across threads and processes (an ingest job and the sync worker may both finish a
+    task of one series; each build must see the other's raw file)."""
+    import fcntl
+
+    from ..data.layout import DataLayout
+
+    path = DataLayout(data_dir).state("curate.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
 def _catalog(db: Database, data_dir: str | Path, symbol: str, tf: str) -> None:
     from ..data.catalog import refresh
 
@@ -430,7 +454,7 @@ class SyncWorker:
     curate -> catalog -> done. Every step is idempotent, so a crash anywhere resumes on the next lease."""
 
     def __init__(self, db: Database, data_dir: str | Path, *, client_factory, clock=None, owner: str = "worker",
-                 credentials_generation=None) -> None:
+                 credentials_generation=None, lane: str = "sync") -> None:
         from ..clock import RealClock
 
         self.db = db
@@ -438,6 +462,7 @@ class SyncWorker:
         self.client_factory = client_factory
         self.clock = clock or RealClock()
         self.owner = owner
+        self.lane = lane  # the budget lane: `sync` for the background sync, `interactive` for a UI ingest job
         self.failures_in_a_row = 0
         self.circuit_until: datetime | None = None
         if credentials_generation is None:
@@ -448,12 +473,15 @@ class SyncWorker:
     def _now(self) -> datetime:
         return self.clock.now_utc()
 
-    def lease_next(self) -> dict[str, Any] | None:
+    def lease_next(self, task_id: int | None = None) -> dict[str, Any] | None:
         now = self._now()
         with self.db.transaction() as conn:
             conn.execute("UPDATE sync_tasks SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL "
                          "WHERE state = 'leased' AND lease_expires_at < ?", (utc_iso(now),))
-            row = conn.execute("SELECT * FROM sync_tasks WHERE state = 'queued' ORDER BY priority, id LIMIT 1").fetchone()
+            if task_id is None:
+                row = conn.execute("SELECT * FROM sync_tasks WHERE state = 'queued' ORDER BY priority, id LIMIT 1").fetchone()
+            else:
+                row = conn.execute("SELECT * FROM sync_tasks WHERE id = ? AND state = 'queued'", (task_id,)).fetchone()
             if row is None:
                 return None
             conn.execute("UPDATE sync_tasks SET state = 'leased', lease_owner = ?, lease_expires_at = ?, "
@@ -496,8 +524,9 @@ class SyncWorker:
                                  "task_id": task["id"], **verdict}, severity="warning", now=self._now())
         return True
 
-    def run_once(self) -> str:
-        """Work one task. Returns done | rebase | failed | waiting_token | network | budget | circuit_open | idle."""
+    def run_once(self, task_id: int | None = None) -> str:
+        """Work one task (the next by priority, or `task_id` if it is queued). Returns done | rebase | failed |
+        waiting_token | network | budget | circuit_open | idle (nothing to lease)."""
         from ..data import dhan_budget
         from ..data.dhan_client import DhanAPIError, DhanAuthError
         from ..data.raw_store import RawStore
@@ -509,7 +538,7 @@ class SyncWorker:
                 return "waiting_token"  # no request until new credentials: one failure, not one per task
             self.token_blocked_at = None
             release_waiting_token(self.db, self._now())
-        task = self.lease_next()
+        task = self.lease_next(task_id)
         if task is None:
             return "idle"
         tid, symbol, tf = task["id"], task["symbol"], task["tf"]
@@ -517,15 +546,16 @@ class SyncWorker:
         raw = RawStore(self.data_dir)
         try:
             if not any(e.get("request_id") == request_id for e in raw.manifest(tf)):
-                with dhan_budget.lane("sync"):
+                with dhan_budget.lane(self.lane):
                     frame = _fetch(self.client_factory(), task)
                 raw.write_bars(tf, symbol, frame, security_id=task["security_id"], request_id=request_id,
                                fetched_at=self._now(), kind="rebase" if task["kind"] in ("backfill", "rebase") else "increment")
             self.failures_in_a_row = 0
-            if task["kind"] == "increment" and self._adjusted(task, raw, request_id):
-                return "rebase"
-            _curate(self.data_dir, symbol, tf, guard=task["kind"] == "increment")
-            _catalog(self.db, self.data_dir, symbol, tf)
+            with _curate_lock(self.data_dir):
+                if task["kind"] == "increment" and self._adjusted(task, raw, request_id):
+                    return "rebase"
+                _curate(self.data_dir, symbol, tf, guard=task["kind"] == "increment")
+                _catalog(self.db, self.data_dir, symbol, tf)
         except DhanAuthError as exc:
             self._finish(tid, "waiting_token", str(exc))
             self.token_blocked_at = self.credentials_generation()
@@ -606,3 +636,134 @@ def dhan_client_factory():
     if not s.has_dhan_credentials:
         raise DhanAuthError("no Dhan credentials configured")
     return DhanClient(s.dhan_client_id, s.dhan_access_token, s.api_base)
+
+
+# ---- one code path for nightly and manual runs (M32.18) -------------------------------------------------------------
+
+STOP_RESULTS = ("idle", "budget", "circuit_open", "waiting_token")
+
+
+def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str, clock=None, dry_run: bool = False,
+              after_run=None) -> tuple[int, dict[str, Any]]:
+    """`algod data-sync --once`: take the sync leader lease (or do nothing, with a note, when a server holds it), plan
+    like a catch-up, then work the queue until it is empty or the budget / token / network says stop. Returns (exit
+    code, report): 0 = done or budget used up for today (the next run continues), 1 = failed tasks or the network,
+    2 = waiting for a new Dhan token."""
+    from collections import Counter
+
+    from .instance import LeaderHeartbeat, SyncLeader
+
+    leader = SyncLeader(db, owner, clock=clock)
+    if not leader.try_acquire():
+        return 0, {"state": "skipped", "note": f"the sync lease is held by {leader.holder()}; that process runs the sync"}
+    hb = LeaderHeartbeat(leader)
+    hb.start()
+    try:
+        if dry_run:
+            from ..clock import utc_now
+            from . import data_sync_config
+
+            now = clock.now_utc() if clock is not None else utc_now()
+            tasks = plan_from_db(db, data_dir, now, data_sync_config.get(db))
+            return 0, {"state": "dry_run", "planned": len(tasks),
+                       "tasks": [{"symbol": t.symbol, "tf": t.tf, "from": t.window_start, "to": t.window_end, "kind": t.kind}
+                                 for t in tasks[:50]]}
+        EodScheduler(db, data_dir, clock=clock, after_run=after_run).tick(trigger="manual")
+        worker = SyncWorker(db, data_dir, client_factory=client_factory, clock=clock, owner=owner)
+        counts: Counter[str] = Counter()
+        result = "idle"
+        while hb.is_leader:
+            result = worker.run_once()
+            counts[result] += 1
+            if result in STOP_RESULTS:
+                break
+        report = {"state": "done" if result == "idle" else result, "results": dict(counts)}
+        if result == "waiting_token":
+            return 2, {**report, "note": "Dhan rejected the token: store a new one, then run again"}
+        if result == "budget":
+            return 0, {**report, "note": "today's sync budget is used up; the next run continues"}
+        return (1 if counts["failed"] or result == "circuit_open" else 0), report
+    finally:
+        hb.stop()
+
+
+def enqueue_manual(db: Database, items: list[dict[str, Any]], now: datetime | None = None) -> list[int]:
+    """Queue UI-ingest windows as priority-0 `increment` tasks and return their ids, in order. A task already there for
+    the same series and window end is reused (requeued unless a worker holds it, which the job then waits for)."""
+    ts = utc_iso(now)
+    ids: list[int] = []
+    with db.transaction() as conn:
+        for it in items:
+            key = (it["security_id"], it["tf"], it["window_end"])
+            row = conn.execute("SELECT id, state, window_start FROM sync_tasks WHERE security_id = ? AND tf = ? "
+                               "AND window_end = ?", key).fetchone()
+            if row is None:
+                cur = conn.execute(
+                    "INSERT INTO sync_tasks (security_id, symbol, segment, instrument, tf, window_start, window_end, kind, "
+                    "priority, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'increment', ?, 'queued', ?, ?)",
+                    (it["security_id"], it["symbol"], it["segment"], it.get("instrument"), it["tf"], it["window_start"],
+                     it["window_end"], MANUAL_PRIORITY, ts, ts))
+                ids.append(int(cur.lastrowid))
+                continue
+            if row["state"] != "leased":
+                start = min(row["window_start"], it["window_start"]) if row["state"] == "queued" else it["window_start"]
+                conn.execute("UPDATE sync_tasks SET state = 'queued', priority = ?, kind = 'increment', window_start = ?, "
+                             "instrument = ?, last_error = NULL, updated_at = ? WHERE id = ?",
+                             (MANUAL_PRIORITY, start, it.get("instrument"), ts, row["id"]))
+            ids.append(int(row["id"]))
+    return ids
+
+
+def cancel_queued(db: Database, ids: list[int], reason: str) -> int:
+    if not ids:
+        return 0
+    marks = ",".join("?" for _ in ids)
+    with db.transaction() as conn:
+        return conn.execute(f"UPDATE sync_tasks SET state = 'cancelled', last_error = ?, updated_at = ? "  # nosec B608 - placeholders only
+                            f"WHERE state = 'queued' AND id IN ({marks})", (reason, utc_iso(), *ids)).rowcount
+
+
+def task_state(db: Database, task_id: int) -> tuple[str, str | None]:
+    with db.connection() as conn:
+        row = conn.execute("SELECT state, last_error FROM sync_tasks WHERE id = ?", (task_id,)).fetchone()
+    return (row["state"], row["last_error"]) if row else ("missing", None)
+
+
+def fetched_rows(data_dir: str | Path, tf: str, task_id: int) -> int:
+    """Bars Dhan returned for this task (all its raw files: an increment, and a rebase if the overlap asked for one)."""
+    from ..data.raw_store import RawStore
+
+    return sum(int(e.get("rows") or 0) for e in RawStore(data_dir).manifest(tf)
+               if str(e.get("request_id", "")).startswith(f"sync-{task_id}-"))
+
+
+def work_task(worker: SyncWorker, task_id: int, *, wait=None, check=lambda: None, poll_s: float = 1.0) -> str:
+    """Work one known task to an end state through the worker (the ingest job's path). Waits while another worker
+    holds it. Returns `done`, or raises AppError saying why not."""
+    import threading
+
+    from ..errors import AppError
+
+    wait = wait or threading.Event().wait
+    while True:
+        check()
+        result = worker.run_once(task_id)
+        if result == "done":
+            return "done"
+        if result == "rebase":
+            continue  # the overlap moved: the same task now fetches the full history
+        state, err = task_state(worker.db, task_id)
+        if result == "idle":
+            if state == "done":
+                return "done"
+            if state == "leased":
+                wait(poll_s)
+                continue
+        if result == "waiting_token" or state == "waiting_token":
+            raise AppError(f"Dhan rejected the token: {err or 'store a new one'}", error_code="DHAN_AUTH_ERROR",
+                           http_status=401)
+        if result == "budget":
+            raise AppError(err or "today's Dhan request budget is used up", error_code="BUDGET_EXHAUSTED", http_status=429)
+        if result in ("network", "circuit_open"):
+            raise AppError(err or "Dhan is unreachable", error_code="DHAN_UNAVAILABLE", http_status=502)
+        raise AppError(err or f"sync task {task_id} ended {state}", error_code="INGEST_FAILED", http_status=502)

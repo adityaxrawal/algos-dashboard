@@ -205,3 +205,123 @@ def test_run_forever_works_only_as_leader_and_stops(env):
         stop.set()
         t.join(timeout=2)
     assert not t.is_alive()
+
+
+# ---- M32.18: `algod data-sync --once` ------------------------------------------------------------------------------
+
+
+def test_sync_once_is_a_noop_with_a_note_while_a_server_leads(env):
+    from algo_dashboard.services.instance import SyncLeader
+
+    tmp, db, clock = env
+    assert SyncLeader(db, owner="server:x", clock=clock).try_acquire()
+    client = FakeClient(_bars(["2026-12-01"]))
+    rc, rep = ds.sync_once(db, tmp, client_factory=lambda: client, owner="cli:1", clock=clock)
+    assert rc == 0 and rep["state"] == "skipped" and "server:x" in rep["note"] and client.calls == []
+
+
+def test_sync_once_plans_works_the_queue_and_lets_go(env):
+    from algo_dashboard.services import data_sync_config
+    from algo_dashboard.services.instance import SyncLeader
+
+    tmp, db, clock = env
+    data_sync_config.put(db, {"live_universe": "", "timeframes": ["daily"], "backfill_cap": 0})  # auto-sync stays off
+    BarStore(tmp).save("AAA", _bars(["2026-12-01", "2026-12-02"]), "daily", raw=False)
+    legacy = tmp / "raw" / "legacy" / "bars_daily"
+    legacy.mkdir(parents=True)
+    BarStore(tmp).load("AAA", "daily").to_parquet(legacy / "AAA.parquet")
+    refresh(db, tmp)
+    client = FakeClient(_bars(["2026-12-02", "2026-12-03"]))
+    rc, rep = ds.sync_once(db, tmp, client_factory=lambda: client, owner="cli:1", clock=clock)
+    assert rc == 0 and rep["state"] == "done" and rep["results"]["done"] == 1
+    assert client.calls[0][4:] == ("2026-12-02", "2026-12-09")
+    assert len(BarStore(tmp).load("AAA", "daily")) == 3
+    assert SyncLeader(db, owner="x", clock=clock).holder() is None  # released
+
+
+def test_sync_once_reports_a_token_problem(env):
+    tmp, db, clock = env
+    ds.enqueue(db, [_task()])
+    from algo_dashboard.services import data_sync_config
+
+    data_sync_config.put(db, {"live_universe": ""})
+    rc, rep = ds.sync_once(db, tmp, client_factory=lambda: FakeClient(error=DhanAuthError("expired")), owner="cli:1",
+                           clock=clock)
+    assert rc == 2 and rep["state"] == "waiting_token"
+
+
+def test_reference_index_is_catalogued_under_its_real_id_and_planned(env):
+    tmp, db, _ = env
+    BarStore(tmp).save("INDIAVIX", _bars(["2026-12-01"]), "daily", raw=False)
+    with db.transaction() as conn:  # a row from before INDIAVIX had an id here
+        conn.execute("INSERT INTO bar_series (security_id, symbol, segment, tf, generation, updated_at) "
+                     "VALUES ('NSE:INDIAVIX', 'INDIAVIX', 'NSE_EQ', 'daily', 4, 'x')")
+    refresh(db, tmp, full=True)
+    rows = {(s.security_id, s.segment) for s in ds.load_series(db) if s.symbol == "INDIAVIX"}
+    assert rows == {("21", "IDX_I")}
+    with db.connection() as conn:
+        assert conn.execute("SELECT generation FROM bar_series WHERE security_id = '21'").fetchone()[0] >= 4
+    from algo_dashboard.services import data_sync_config
+
+    tg = ds.targets(db, tmp, {**data_sync_config.defaults(), "live_universe": ""}, NOW.date())
+    assert tg["21"] == ds.Target("INDIAVIX", "IDX_I", "index")
+
+
+# ---- M32.18: the UI ingest job works its own sync tasks -------------------------------------------------------------
+
+
+def _manual(window_end="2026-12-05", instrument="FUTIDX"):
+    return {"security_id": "1", "symbol": "AAA", "segment": "NSE_EQ", "instrument": instrument, "tf": "daily",
+            "window_start": "2026-12-01", "window_end": window_end}
+
+
+def test_a_manual_task_carries_its_instrument_and_is_worked_by_id(env):
+    tmp, db, _ = env
+    ds.enqueue(db, [_task(end="2026-12-09")])  # the planner's task is first by id but not by priority
+    [tid] = ds.enqueue_manual(db, [_manual()])
+    client = FakeClient(_bars(["2026-12-01", "2026-12-02"]))
+    assert ds.work_task(_worker(env, client), tid) == "done"
+    assert client.calls == [("daily", "1", "NSE_EQ", "FUTIDX", "2026-12-01", "2026-12-05")]
+    assert ds.fetched_rows(tmp, "daily", tid) == 2
+    assert _states(db) == ["queued", "done"]
+
+
+def test_the_planner_never_folds_a_manual_task(env):
+    _, db, _ = env
+    [tid] = ds.enqueue_manual(db, [_manual()])
+    assert ds.enqueue(db, [_task(kind="increment", start="2026-12-08", end="2026-12-09")]) == 1
+    assert ds.task_state(db, tid)[0] == "queued"
+
+
+def test_a_rerun_reuses_the_task_and_cancel_drops_only_queued_ones(env):
+    _, db, _ = env
+    first = ds.enqueue_manual(db, [_manual()])
+    with db.transaction() as conn:
+        conn.execute("UPDATE sync_tasks SET state = 'done'")
+    assert ds.enqueue_manual(db, [_manual()]) == first and ds.task_state(db, first[0])[0] == "queued"
+    assert ds.cancel_queued(db, first, "stopped") == 1 and ds.task_state(db, first[0])[0] == "cancelled"
+
+
+def test_the_job_waits_while_another_worker_holds_its_series_task(env):
+    _, db, _ = env
+    [tid] = ds.enqueue_manual(db, [_manual()])
+    with db.transaction() as conn:
+        conn.execute("UPDATE sync_tasks SET state = 'leased', lease_owner = 'server', lease_expires_at = '2999-01-01T00:00:00.000000Z'")
+    waits = []
+
+    def fake_wait(s):
+        waits.append(s)
+        with db.transaction() as conn:
+            conn.execute("UPDATE sync_tasks SET state = 'done'")
+
+    assert ds.work_task(_worker(env, FakeClient()), tid, wait=fake_wait) == "done" and waits == [1.0]
+
+
+def test_the_job_fails_with_the_reason(env):
+    from algo_dashboard.errors import AppError
+
+    _, db, _ = env
+    [tid] = ds.enqueue_manual(db, [_manual()])
+    with pytest.raises(AppError) as e:
+        ds.work_task(_worker(env, FakeClient(error=DhanAuthError("expired"))), tid)
+    assert e.value.error_code == "DHAN_AUTH_ERROR"

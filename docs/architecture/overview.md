@@ -20,7 +20,7 @@ backend/src/algo_dashboard/
   data/               dhan_client.py rate_limiter.py dhan_budget.py (shared, cross-process) store.py (parquet)
                       layout.py (every data path) raw_store.py curate.py catalog.py calendar.py instruments.py
   strategies/         base.py registry.py  <plugin>/  ← the ONLY place strategy code may live
-  db/                 connection.py (WAL, retry) migrations.py (append-only, v1–v31) money.py repository.py
+  db/                 connection.py (WAL, retry) migrations.py (append-only, v1–v32) money.py repository.py
   testing/fake_dhan.py   in-process Dhan v2 fake with fault injection (401/429/DH-904/slow ack/rate limits)
 backend/scripts/      e2e_server.py (isolated seeded stack) · check_no_strategy_names.py · check_openapi.py
 ```

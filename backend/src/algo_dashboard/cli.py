@@ -28,6 +28,7 @@ Commands:
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
+  data-sync --once       M32.18: one data-sync pass (catch-up plan + fetch); no-op while the server leads the sync
   data-catalog           M32.6: refresh the series catalog (bar_series) from the curated files (--rebuild)
   data-freeze-legacy     M32.4: copy curated daily/5m bars to data/raw/legacy as raw generation 0
   dhan-probe             M32.0: measure Dhan feed and bar facts on a trading day (session, then eod at set times)
@@ -1110,6 +1111,25 @@ def cmd_data_freeze_legacy(args, settings: Settings) -> None:
         print("mismatched (left as they are): " + ", ".join(rep["mismatched"][:20]))
 
 
+def cmd_data_sync(args, settings: Settings) -> None:
+    """M32.18: one sync pass (what the server runs, for the nightly job and by hand); a no-op when a server leads."""
+    import os as _os
+    import socket
+
+    from .db import Database
+    from .services import data_sync as ds
+
+    if not args.once:
+        sys.exit("data-sync: only --once is supported (the server runs the continuous sync)")
+    db = Database(settings.data_dir / "algo.db")
+    rc, rep = ds.sync_once(db, settings.data_dir, client_factory=ds.dhan_client_factory,
+                           owner=f"cli:{socket.gethostname()}:{_os.getpid()}", dry_run=args.dry_run,
+                           after_run=ds.fno_step(db, settings.data_dir))
+    print(json.dumps(rep, indent=2))
+    if rc:
+        sys.exit(rc)
+
+
 def cmd_data_catalog(args, settings: Settings) -> None:
     """M32.6: fill / refresh the series catalog (bar_series) from the curated files."""
     from .data import catalog
@@ -1583,6 +1603,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="sample even outside market hours")
     p.set_defaults(func=cmd_margin_sample)
 
+    p = sub.add_parser("data-sync", help="M32.18: one data-sync pass (plan + fetch); a no-op while a server runs the sync")
+    p.add_argument("--once", action="store_true", help="plan, work the queue until empty or a stop, then exit")
+    p.add_argument("--dry-run", action="store_true", help="print the plan; fetch nothing")
+    p.set_defaults(func=cmd_data_sync)
     p = sub.add_parser("data-catalog", help="M32.6: refresh the series catalog (bar_series) from data/<tf>/*.parquet")
     p.add_argument("--rebuild", action="store_true", help="re-read every file, not only changed ones")
     p.set_defaults(func=cmd_data_catalog)

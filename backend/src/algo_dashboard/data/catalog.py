@@ -31,9 +31,10 @@ def frame_hash_v2(frame: pd.DataFrame) -> str:
 
 def security_map(data_dir: str | Path) -> dict[str, tuple[str, str]]:
     """symbol -> (security id, segment)."""
-    from .instruments import INDEX_SEEDS
+    from .instruments import INDEX_SEEDS, REFERENCE_INDICES
 
     out = {sym: (inst.security_id, "IDX_I") for sym, inst in INDEX_SEEDS.items()}
+    out.update({sym: (sid, "IDX_I") for sym, sid in REFERENCE_INDICES.items()})
     path = DataLayout(data_dir).instruments() / "NSE_EQ.csv"
     if path.exists():
         eq = pd.read_csv(path, dtype=str, low_memory=False)
@@ -72,6 +73,11 @@ def refresh(db, data_dir: str | Path, *, timeframes: tuple[str, ...] = TIMEFRAME
                 sid, seg = ids.get(sym, (f"NSE:{sym}", "NSE_EQ"))
                 st = path.stat()
                 row = conn.execute("SELECT * FROM bar_series WHERE security_id = ? AND tf = ?", (sid, tf)).fetchone()
+                # the symbol now resolves to a real id: move its placeholder row (keeps the generation)
+                if row is None and not sid.startswith("NSE:") and conn.execute(
+                        "UPDATE bar_series SET security_id = ?, segment = ? WHERE security_id = ? AND tf = ?",
+                        (sid, seg, f"NSE:{sym}", tf)).rowcount:
+                    row = conn.execute("SELECT * FROM bar_series WHERE security_id = ? AND tf = ?", (sid, tf)).fetchone()
                 if row is not None and not full and row["file_mtime_ns"] == st.st_mtime_ns and row["file_size"] == st.st_size \
                         and row["symbol"] == sym:
                     rep["unchanged"] += 1
