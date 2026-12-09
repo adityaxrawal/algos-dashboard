@@ -138,6 +138,12 @@ this — **never hardcode security IDs or lot sizes.**
 
 - **Rate limits** are enforced by Dhan; our client retries with backoff and
   keeps poll intervals conservative (1 quote poll / 2–5 s max).
+- **Shared budget (M32.2):** every process on one data directory that talks to `*.dhan.co` (the dashboard, every
+  `algod` command) takes its data / market-feed / option-chain requests from `data/state/dhan_budget.db`: 4.5 data
+  req/s in total (burst 1), background lanes (`sync`, CLI `bulk`) ≤ 3 req/s so the dashboard keeps ≥ 1.5 req/s, and
+  per-IST-day allotments that survive restarts — sync 15,000, bulk 83,000 (the CLI `--max-requests` default), all
+  together 100,000. A 429 in any process starts a 30 s cooldown every process waits out. Orders stay on the
+  in-process limiter. A process started before this change (e.g. a long backfill) does not see the budget.
 - **Access token expiry:** regenerate from the Dhan web console; store in
   `.env` (`DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN`) — never commit it.
 - **Errors:** treat any non-`success` `status` in the response body as a failed

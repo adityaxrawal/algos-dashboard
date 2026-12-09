@@ -72,11 +72,32 @@ class DhanRateLimiter:
             b = self._buckets[category]
             b.rate_per_sec, b.capacity, b.tokens = rate_per_sec, 1.0, min(b.tokens, 1.0)
 
+    SHARED: ClassVar[frozenset[str]] = frozenset({"data", "marketfeed", "optionchain"})
+
     def acquire(self, category: str = "data") -> None:
         if not self.enabled:
             return
         if category not in self._buckets:
             raise ValueError(f"unknown rate-limit category: {category!r}")
+        self._acquire_local(category)
+        if category in self.SHARED:  # M32.2: then the account-wide budget every process on this data dir shares
+            from . import dhan_budget
+
+            budget, lane = dhan_budget.current()
+            if budget is not None:
+                budget.acquire(category, lane)
+
+    def rate_limited(self, category: str = "data", reason: str = "") -> None:
+        """Dhan answered 429: start the shared cooldown (every process waits), when a shared budget is configured."""
+        if category not in self.SHARED:
+            return
+        from . import dhan_budget
+
+        budget, _ = dhan_budget.current()
+        if budget is not None:
+            budget.rate_limited(category, reason=reason)
+
+    def _acquire_local(self, category: str) -> None:
         while True:
             wait_s = 0.0
             with self._lock:

@@ -1505,7 +1505,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", default=None, help="default: the last completed session")
     p.add_argument("--offsets", type=int, default=10, help="strike offsets each side of ATM (Dhan: up to 10 for near expiry)")
     p.add_argument("--interval", type=int, default=1, help="bar minutes")
-    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared by every run that day")
+    p.add_argument("--max-requests", type=int, default=83_000, help="requests per IST day, shared by every run that day")
     p.add_argument("--retry-missing", action="store_true", help="ask again for series Dhan answered empty before")
     p.add_argument("--rate", type=float, default=None,
                    help="data requests per second (default Dhan's 5 less 10%%); e.g. 2.5 while the dashboard runs in market hours")
@@ -1520,7 +1520,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=3, help="stocks fetched at once (requests in flight)")
     p.add_argument("--rate", type=float, default=2.5,
                    help="data requests per second across all workers (Dhan publishes 5; 2.5 has stayed clear of its 429s)")
-    p.add_argument("--max-requests", type=int, default=95_000, help="requests per IST day, shared with fno-backfill")
+    p.add_argument("--max-requests", type=int, default=83_000, help="requests per IST day, shared with fno-backfill")
     p.add_argument("--dry-run", action="store_true", help="count the stocks and requests still needed; fetch nothing")
     p.set_defaults(func=cmd_bars_backfill)
 
@@ -1627,6 +1627,9 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         settings = Settings.load()
+        from .data import dhan_budget
+
+        dhan_budget.configure_for(settings, "bulk")  # M32.2: CLI fetches share the account budget with the dashboard
         args.func(args, settings)
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)

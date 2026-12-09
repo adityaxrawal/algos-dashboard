@@ -61,6 +61,14 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("strategy plugin discovery failed", exc_info=True)
 
+    try:  # M32.2: the dashboard's Dhan data calls share one budget with CLI fetches (interactive lane)
+        from .config import Settings as _Settings
+        from .data import dhan_budget as _budget
+
+        _budget.configure_for(_Settings.load(), "interactive")
+    except Exception:
+        logger.warning("shared Dhan budget not configured", exc_info=True)
+
     # Crash recovery: jobs left queued/running by a previous process are dead.
     try:
         from .jobs import JobRunner
@@ -157,6 +165,9 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.warning("deployment shutdown skipped", exc_info=True)
     TELEMETRY_BUS.remove_listener(stream_hub.on_telemetry)
+    from .data import dhan_budget as _budget_end
+
+    _budget_end.reset()
 
 
 app = FastAPI(title="algo-dashboard bridge", version="0.2.0", lifespan=_lifespan)

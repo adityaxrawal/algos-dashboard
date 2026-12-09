@@ -37,7 +37,7 @@ from .layout import DataLayout
 from .store import atomic_write_parquet
 
 logger = logging.getLogger(__name__)
-DEFAULT_MAX_REQUESTS = 95_000  # leaves 5,000 of Dhan's daily 100,000 for the nightly job and live trading
+DEFAULT_MAX_REQUESTS = 83_000  # M32.2: the bulk lane's daily allotment (sync 15,000, interactive reserve 2,000)
 MAX_CONSECUTIVE_ERRORS = 25
 TYPES = ("CE", "PE")
 BUDGET_FILE = "fno-backfill-budget.json"
