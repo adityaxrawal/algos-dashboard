@@ -204,6 +204,21 @@ The top of F6 answers "is yesterday's data in?" without a terminal:
 - The top bar's **DATA** badge is amber when any monitored dataset is stale or the nightly run failed (red is reserved for trading risk) and opens this screen.
 - Email: one message per stale dataset (or failed nightly run) per day through the alert outbox (Settings → Alerts → "Stale or failed data"); sent after each nightly run and by `algod eod-report`.
 
+## F6 data sync and live capture (M32, SYN-01..09)
+Under the health panel, **DATA SYNC** shows the background sync and the live capture (both off until switched on here):
+- **State and controls** — the same text as the top-bar chip, budget used of the day's allotment, last EOD date and run;
+  **RUN NOW** (catch up now), **PAUSE / RESUME**.
+- **Per timeframe** — series in the catalog, last official bar, tasks done today, open and failed.
+- **Rebases** — series whose history changed by a constant ratio (split/bonus/re-adjustment) and were refetched in full.
+- **Failed tasks** — symbol, window, attempts and the error, each with **RETRY**.
+- **Live** — feed state, instruments that ticked / subscribed, last finished minute, late ticks; **provisional days**
+  (live bars not yet replaced by official ones, gaps, official fetch failures) and **agreement** (minutes in both, share
+  of closes within one tick, volume ratio).
+- **Settings** — **AUTO-SYNC** and **LIVE CAPTURE** switches (saved at once); rate, daily allotment, EOD-ready time, live
+  universe, timeframes and backfills per day (SAVE / DISCARD); the probe-dependent settings are folded away.
+- The top bar's **SYNC** chip (`SYNC 1,204/3,812 · LIVE 509/510 · 10:42`) opens this screen; a refused Dhan token also shows
+  a red banner on every screen. On 1-minute candles, today's provisional minutes are drawn hollow amber.
+
 ## F6 data integrity (MD-07..10, UNI-01..05)
 Below the market-data panels, F6 has a **Data integrity** grid (corporate actions, universes and liquidity scan side by side, no tabs):
 - **Corporate actions** — Dhan prices are split/bonus-adjusted but DAILY volume is raw, so record each event (factor = new

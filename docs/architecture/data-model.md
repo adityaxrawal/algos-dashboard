@@ -74,6 +74,11 @@ and series: live / official / common bars, closes within one tick, volumes). Rea
 `intraday_fetch` > `ws`. A finished official 1-min task supersedes that series' live bars for its days; a failed one
 flags them. Ten trading days are kept.
 
+Data sync settings (M32, table `settings`): key `data_sync` (switches and limits, SYN-08/09, defaults in
+`services/data_sync_config.py`) and key `data_sync_state` (`last_eod_date`, `last_universe_refresh`, `paused`). Symbol
+renames: `data/reference/symbol_renames.jsonl` (security id, old, new, IST date; the curated build of a symbol also
+reads raw rows and the legacy snapshot of every earlier name).
+
 Research data (M17): NSE archives raw `data/nse/<dataset>/raw/<date>.csv` and parsed
 `data/nse/<dataset>/parsed/<year>.parquet` (`trade_date`, dataset columns, `available_at` UTC); constituent snapshots
 and change log under `data/nse/constituents/<slug>/`; signals `data/signals/<id>/v<n>.parquet`

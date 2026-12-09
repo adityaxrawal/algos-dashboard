@@ -504,7 +504,7 @@ immutable, backed up incrementally); `live.db` ≈ 200k rows/day, kept 10 tradin
 | Task | What | Done when |
 |---|---|---|
 | M32.28 | **Soak: 5 trading days** with the app running (you) | every day: catch-up done before 09:15, live capture ≥ 99 % of official minutes present for the live universe, close within 1 tick on ≥ 99 % of minutes, EOD replacement done, no 429 cooldown, no budget overrun; numbers recorded in status |
-| M32.29 | **Docs** | runbook (start, token, sync states, what to do on each alert), `data-model.md`, `overview.md`, CHANGELOG |
+| M32.29 | **Docs** | runbook (start, token, sync states, what to do on each alert), `data-model.md`, `overview.md`, CHANGELOG — **Done 2026-12-10:** runbook §Data sync and live capture (what runs, switching on and its prerequisites, `--once`, token, a state table and an alert table, incident rows); `commands.md` rows (`data-sync --once`, `data-freeze-legacy`, `dhan-probe`); `overview.md` (modules, data-platform diagram, concurrency rows); `data-model.md` (`data_sync` / `data_sync_state` keys, renames file); `dashboard.md` F6 data sync; CHANGELOG M32 entry |
 
 **Race conditions and edge cases — each one has a mechanism, a task and a test.**
 
