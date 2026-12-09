@@ -138,7 +138,7 @@ class AlertOutbox:
                     ids = [r["alert_id"] for r in due]
                     placeholders = ",".join("?" for _ in ids)
                     conn.execute(
-                        f"UPDATE alerts_outbox SET next_retry_at = ? WHERE alert_id IN ({placeholders}) AND status = 'PENDING'",
+                        f"UPDATE alerts_outbox SET next_retry_at = ? WHERE alert_id IN ({placeholders}) AND status = 'PENDING'",  # nosec B608 - placeholders / constant identifiers only
                         [lease_until, *ids],
                     )
 

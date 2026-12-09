@@ -217,7 +217,7 @@ class DeploymentService:
         if after:
             where.append("(created_at < ? OR (created_at = ? AND deployment_id < ?))")
             args += [after[0], after[0], after[1]]
-        sql = "SELECT * FROM deployments" + (" WHERE " + " AND ".join(where) if where else "")
+        sql = "SELECT * FROM deployments" + (" WHERE " + " AND ".join(where) if where else "")  # nosec B608 - placeholders / constant identifiers only
         sql += " ORDER BY created_at DESC, deployment_id DESC LIMIT ?"
         with self.db.connection() as conn:
             rows = conn.execute(sql, [*args, limit + 1]).fetchall()
@@ -241,7 +241,7 @@ class DeploymentService:
         try:
             with self.db.transaction() as conn:
                 cur = conn.execute(
-                    f"UPDATE deployments SET {', '.join(sets)} WHERE deployment_id = ? AND state IN ({marks})",
+                    f"UPDATE deployments SET {', '.join(sets)} WHERE deployment_id = ? AND state IN ({marks})",  # nosec B608 - placeholders / constant identifiers only
                     [*args, deployment_id, *allowed_from],
                 )
                 if cur.rowcount == 1:
@@ -315,7 +315,7 @@ class DeploymentService:
                         for r in conn.execute(
                             # point-in-time universes are NSE cash members: one NSE_EQ instrument per symbol, never
                             # the BSE listing or a derivative that shares the symbol
-                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) AND upper(segment) = 'NSE_EQ' "
+                            f"SELECT instrument_id FROM instruments WHERE symbol IN ({marks}) AND upper(segment) = 'NSE_EQ' "  # nosec B608 - placeholders / constant identifiers only
                             "ORDER BY instrument_id",
                             members,
                         ).fetchall()
@@ -749,13 +749,13 @@ class DeploymentService:
             marks = ",".join("?" for _ in STREAM_STATES)
             with self.db.connection() as conn:
                 extra = [r["deployment_id"] for r in conn.execute(
-                    f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES) if r["deployment_id"] not in have]
+                    f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES) if r["deployment_id"] not in have]  # nosec B608 - placeholders / constant identifiers only
             items.extend(self.get(i) for i in extra)
             return {"items": items, "complete": not more}
         marks = ",".join("?" for _ in STREAM_STATES)
         with self.db.connection() as conn:
             ids = [r["deployment_id"] for r in conn.execute(
-                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES)]
+                f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", STREAM_STATES)]  # nosec B608 - placeholders / constant identifiers only
         if channel == "positions":
             return {"by_deployment": {i: self.positions(i) for i in ids}}
         if channel == "pnl":
@@ -847,7 +847,7 @@ class DeploymentService:
         marks = ",".join("?" for _ in ACTIVE_STATES)
         with self.db.connection() as conn:
             live_active = conn.execute(
-                f"SELECT COUNT(*) AS n FROM deployments WHERE mode='live' AND state IN ({marks})", ACTIVE_STATES
+                f"SELECT COUNT(*) AS n FROM deployments WHERE mode='live' AND state IN ({marks})", ACTIVE_STATES  # nosec B608 - placeholders / constant identifiers only
             ).fetchone()["n"]
             broker_layers = conn.execute(
                 "SELECT COUNT(*) AS n FROM kill_switch_events WHERE layer > 1 AND action='engage' AND event_id > "
@@ -904,7 +904,7 @@ class DeploymentService:
         with self.db.connection() as conn:
             row = conn.execute("SELECT * FROM risk_limits WHERE scope='global' AND scope_id=''").fetchone()
             active = conn.execute(
-                f"SELECT COUNT(*) AS n FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
+                f"SELECT COUNT(*) AS n FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES  # nosec B608 - placeholders / constant identifiers only
             ).fetchone()["n"]
             committed = self._committed_capital(conn)
         limits = {k: (str(row[k]) if row is not None and row[k] is not None else None) for k in self._LIMIT_FIELDS}
@@ -956,7 +956,7 @@ class DeploymentService:
     @staticmethod
     def _committed_capital(conn: sqlite3.Connection, exclude: str | None = None) -> Decimal:
         rows = conn.execute(
-            f"SELECT deployment_id, capital FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES
+            f"SELECT deployment_id, capital FROM deployments WHERE state IN ({','.join('?' for _ in ACTIVE_STATES)})", ACTIVE_STATES  # nosec B608 - placeholders / constant identifiers only
         ).fetchall()
         return sum((Decimal(str(r["capital"])) for r in rows if r["deployment_id"] != exclude), Decimal(0))
 
@@ -1024,7 +1024,7 @@ class DeploymentService:
             args += [after[0], after[0], after[1]]
         with self.db.connection() as conn:
             rows = conn.execute(
-                f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY created_at DESC, order_uid DESC LIMIT ?",
+                f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY created_at DESC, order_uid DESC LIMIT ?",  # nosec B608 - placeholders / constant identifiers only
                 [*args, limit + 1],
             ).fetchall()
             out = []
@@ -1127,7 +1127,7 @@ class DeploymentService:
         with self.db.connection() as conn:
             if series:
                 rows = conn.execute(
-                    "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "
+                    "SELECT ts, realized, unrealized, equity FROM deployment_pnl WHERE deployment_id = ? "  # nosec B608 - placeholders / constant identifiers only
                     + ("AND ts > ? " if since else "") + "ORDER BY ts",
                     [deployment_id, since] if since else [deployment_id],
                 ).fetchall()
@@ -1180,7 +1180,7 @@ class DeploymentService:
         marks = ",".join("?" for _ in STREAM_STATES)
         with self.db.connection() as conn:
             rows = conn.execute(
-                f"SELECT deployment_id, mode, state FROM deployments WHERE state IN ({marks}) ORDER BY deployment_id", STREAM_STATES
+                f"SELECT deployment_id, mode, state FROM deployments WHERE state IN ({marks}) ORDER BY deployment_id", STREAM_STATES  # nosec B608 - placeholders / constant identifiers only
             ).fetchall()
             out: list[dict[str, Any]] = []
             worst_pos = 0
@@ -1224,7 +1224,7 @@ class DeploymentService:
             args.append(after_id)
         with self.db.connection() as conn:
             rows = conn.execute(
-                f"SELECT id, ts, level, message FROM deployment_logs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",
+                f"SELECT id, ts, level, message FROM deployment_logs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",  # nosec B608 - placeholders / constant identifiers only
                 [*args, limit + 1],
             ).fetchall()
         return [dict(r) for r in rows[:limit]], len(rows) > limit
@@ -1329,7 +1329,7 @@ class DeploymentService:
         """No worker survives a restart: active rows become `stopped` (interrupted)."""
         marks = ",".join("?" for _ in ACTIVE_STATES)
         with self.db.transaction() as conn:
-            rows = conn.execute(f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", ACTIVE_STATES).fetchall()
+            rows = conn.execute(f"SELECT deployment_id FROM deployments WHERE state IN ({marks})", ACTIVE_STATES).fetchall()  # nosec B608 - placeholders / constant identifiers only
             now = _now()
             for r in rows:
                 conn.execute(
@@ -1351,7 +1351,7 @@ class DeploymentService:
                 with self.db.transaction() as conn:
                     marks = ",".join("?" for _ in ACTIVE_STATES)
                     conn.execute(
-                        f"UPDATE deployments SET state='stopped', error='interrupted by shutdown', stopped_at=?, updated_at=? "
+                        f"UPDATE deployments SET state='stopped', error='interrupted by shutdown', stopped_at=?, updated_at=? "  # nosec B608 - placeholders / constant identifiers only
                         f"WHERE deployment_id=? AND state IN ({marks})",
                         [_now(), _now(), dep_id, *ACTIVE_STATES],
                     )

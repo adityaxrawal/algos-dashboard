@@ -648,13 +648,50 @@ interface OrderDetail extends OrderRow {
 }
 
 export interface PresetRow { preset_id: string; strategy_id: string; name: string; params: Record<string, unknown>; updated_at: string }
+export interface DriftFlag {
+  id: string;
+  level: "info" | "warn" | "bad";
+  text: string;
+}
+
+/** M31.4: the newest gated paper deployment of one line, as the promotion review judges it. */
+export interface PaperCheckRow {
+  deployment_id: string;
+  gate: { prereg: string; underlying: string } | null;
+  state: string;
+  trades: number;
+  measured_fills: number;
+  window: string | null;
+  baseline: { run_id: string; job_id: string; window: string; state: string; error: string | null } | null;
+  paper_slippage_bps: number | null;
+  model_slippage_bps: number | null;
+  slippage_ratio: number | null;
+  flags: DriftFlag[];
+  blocked: string[];
+}
+
+export interface PaperChecks {
+  applies: boolean;
+  deployments: PaperCheckRow[];
+  blocked: string[];
+  bad_flags: (DriftFlag & { deployment_id: string })[];
+  needs_explanation: boolean;
+  slippage_limit?: number;
+  min_trades?: number;
+  explanation_min?: number;
+}
+
 export interface PromotionStatus {
   strategy_id: string;
   sessions: number;
   required_sessions: number;
   min_session_minutes: number;
-  review: { decision: string; reviewer: string; notes: string; created_at: string; sessions_counted: number } | null;
+  review: {
+    decision: string; reviewer: string; notes: string; created_at: string; sessions_counted: number;
+    drift_explanation?: string | null;
+  } | null;
   passed: boolean;
+  paper_checks?: PaperChecks;
 }
 
 interface ReconciliationState {
@@ -1257,7 +1294,10 @@ export const v1 = {
   deletePreset: (sid: string, pid: string) =>
     req<void>(`/api/v1/strategies/${encodeURIComponent(sid)}/presets/${pid}`, { method: "DELETE" }),
   promotion: (sid: string) => req<PromotionStatus>(`/api/v1/strategies/${encodeURIComponent(sid)}/promotion`),
-  promotionReview: (sid: string, body: { decision: "approve" | "reject"; reviewer: string; notes: string }) =>
+  promotionBaseline: (sid: string) =>
+    req<{ items: { deployment_id: string; queued: boolean; run_id?: string; why?: string }[] }>(
+      `/api/v1/strategies/${encodeURIComponent(sid)}/promotion/baseline`, { method: "POST" }),
+  promotionReview: (sid: string, body: { decision: "approve" | "reject"; reviewer: string; notes: string; drift_explanation?: string }) =>
     req<PromotionStatus>(`/api/v1/strategies/${encodeURIComponent(sid)}/promotion/review`, { method: "POST", body: JSON.stringify(body) }),
 
   // live reconciliation

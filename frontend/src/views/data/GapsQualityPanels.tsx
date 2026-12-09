@@ -21,7 +21,8 @@ export function GapsPanel({ onFill }: { onFill: (gap: GapInput) => void }) {
         <div className="panel-head">
           <span>GAPS</span>
           <div className="u-d-flex u-gap-6px">
-            <input className="input u-w-110px" placeholder="symbol (opt)" value={gapSym} onChange={(e) => setGapSym(e.target.value.toUpperCase())} />
+            <label className="u-d-flex u-gap-4px u-ai-center"><span className="muted mono fs-micro">SYMBOL</span>
+              <input className="input u-w-110px" placeholder="optional" value={gapSym} onChange={(e) => setGapSym(e.target.value.toUpperCase())} /></label>
             <select className="select" value={gapTf} onChange={(e) => setGapTf(e.target.value)}>
               {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -130,7 +131,8 @@ export function DataQualityPanel({
         <div className="panel-head">
           <span>DATA QUALITY</span>
           <div className="u-d-flex u-gap-6px">
-            <input className="input u-w-110px" placeholder="symbol" value={qSym} onChange={(e) => setQSym(e.target.value.toUpperCase())} />
+            <label className="u-d-flex u-gap-4px u-ai-center"><span className="muted mono fs-micro">SYMBOL</span>
+              <input className="input u-w-110px" placeholder="e.g. RELIANCE" value={qSym} onChange={(e) => setQSym(e.target.value.toUpperCase())} /></label>
             <select className="select" value={qTf} onChange={(e) => setQTf(e.target.value)}>
               {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>

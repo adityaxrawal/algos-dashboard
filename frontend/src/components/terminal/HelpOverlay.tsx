@@ -1,19 +1,12 @@
-import { useEffect } from "react";
 import { useTerminalStore } from "../../store/terminalStore";
 import { WORKSPACES } from "../../workspaces";
+import { ModalDialog } from "../ui/ModalDialog";
 
 export function HelpOverlay() {
   const { helpOpen, setHelpOpen } = useTerminalStore();
-  useEffect(() => {
-    if (!helpOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setHelpOpen(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [helpOpen, setHelpOpen]);
   if (!helpOpen) return null;
   return (
-    <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setHelpOpen(false); }}>
-      <div className="modal-box u-mw-560px" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+    <ModalDialog ariaLabel="Keyboard shortcuts" onClose={() => setHelpOpen(false)} className="u-mw-560px">
         <div className="panel-head"><span>KEYBOARD SHORTCUTS</span><button className="btn btn-xs" onClick={() => setHelpOpen(false)}>ESC</button></div>
         <div className="panel-body stack-sm">
           <div className="help-grid">
@@ -28,7 +21,6 @@ export function HelpOverlay() {
             <div className="help-row"><kbd>Esc</kbd><span>Close dialogs</span></div>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

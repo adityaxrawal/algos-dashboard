@@ -140,6 +140,17 @@
             "title": "To",
             "type": "string"
           },
+          "trade_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Start"
+          },
           "universe": {
             "additionalProperties": true,
             "default": {},
@@ -8400,6 +8411,48 @@
           }
         },
         "summary": "Promotion Status"
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/promotion/baseline": {
+      "post": {
+        "description": "M31.4 — queue the baseline backtest (the gated config over the paper window) of each gated paper deployment whose\nbaseline is missing, failed or stale; already fresh or running ones are left alone.",
+        "operationId": "promotion_baseline_api_v1_strategies__strategy_id__promotion_baseline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy_id",
+            "required": true,
+            "schema": {
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Promotion Baseline Api V1 Strategies  Strategy Id  Promotion Baseline Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Promotion Baseline"
       }
     },
     "/api/v1/strategies/{strategy_id}/promotion/review": {

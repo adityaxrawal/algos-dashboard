@@ -2725,6 +2725,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/{strategy_id}/promotion/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promotion Baseline
+         * @description M31.4 — queue the baseline backtest (the gated config over the paper window) of each gated paper deployment whose
+         *     baseline is missing, failed or stale; already fresh or running ones are left alone.
+         */
+        post: operations["promotion_baseline_api_v1_strategies__strategy_id__promotion_baseline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/strategies/{strategy_id}/promotion/review": {
         parameters: {
             query?: never;
@@ -3113,6 +3134,8 @@ export interface components {
             timeframe: string;
             /** To */
             to: string;
+            /** Trade Start */
+            trade_start?: string | null;
             /**
              * Universe
              * @default {}
@@ -8562,6 +8585,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promotion_baseline_api_v1_strategies__strategy_id__promotion_baseline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -130,14 +130,23 @@ def qualifying_sessions(db, strategy_id: str, repo_root: Any = None) -> int:
 
 
 def latest_review(db, strategy_id: str) -> dict[str, Any] | None:
+    """The newest review, with the paper checks and drift explanation recorded with it (M31.4, in its audit row)."""
+    import json
+
     with db.connection() as conn:
         r = conn.execute(
             "SELECT * FROM promotion_reviews WHERE strategy_id = ? ORDER BY rowid DESC LIMIT 1", (strategy_id,)
         ).fetchone()
-    return dict(r) if r else None
+        if r is None:
+            return None
+        a = conn.execute("SELECT details_json FROM audit_log WHERE action = 'promotion.review' AND target = ? "
+                         "AND json_extract(details_json, '$.review_id') = ? ORDER BY id DESC LIMIT 1",
+                         (strategy_id, r["review_id"])).fetchone()
+    extra = json.loads(a["details_json"]) if a else {}
+    return {**dict(r), "drift_explanation": extra.get("drift_explanation"), "paper_checks": extra.get("paper_checks")}
 
 
-def gate_status(db, strategy_id: str, repo_root: Any = None) -> dict[str, Any]:
+def gate_status(db, strategy_id: str, repo_root: Any = None, data_dir: Any = None) -> dict[str, Any]:
     sessions, untested = session_counts(db, strategy_id, repo_root=repo_root)
     review = latest_review(db, strategy_id)
     approved = bool(review and review["decision"] == "approve")
@@ -149,10 +158,20 @@ def gate_status(db, strategy_id: str, repo_root: Any = None) -> dict[str, Any]:
         "min_session_minutes": min_minutes(),
         "review": review,
         "passed": sessions >= min_sessions() and approved,
+        **({"paper_checks": _checks(db, strategy_id, data_dir, repo_root)} if data_dir is not None else {}),
     }
 
 
-def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any) -> dict[str, Any]:
+def _checks(db, strategy_id: str, data_dir: Any, repo_root: Any) -> dict[str, Any]:
+    from .paper_checks import paper_checks
+
+    return paper_checks(db, data_dir, strategy_id, repo_root=repo_root)
+
+
+def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any, *, drift_explanation: Any = None,
+                  data_dir: Any = None, repo_root: Any = None) -> dict[str, Any]:
+    """M31.4: approving a strategy with a prereg also needs its paper checks (measured slippage within 1.5× the model
+    over ≥ 5 trades, a fresh baseline) and, for every 'bad' drift flag, the reviewer's written explanation."""
     if decision not in ("approve", "reject"):
         raise AppError("decision must be 'approve' or 'reject'", error_code="INVALID_PARAMS", http_status=400)
     reviewer, notes = str(reviewer or "").strip(), str(notes or "").strip()
@@ -164,9 +183,29 @@ def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any
             f"cannot approve: {sessions} qualifying paper sessions < {min_sessions()} required",
             error_code="PRECONDITION_FAILED", http_status=412,
         )
+    import json
+
+    checks, explanation = None, str(drift_explanation or "").strip() or None
+    if decision == "approve":
+        from ..config import Settings
+        from .paper_checks import EXPLANATION_MIN
+
+        checks = _checks(db, strategy_id, data_dir if data_dir is not None else Settings.load().data_dir, repo_root)
+        if checks["blocked"]:
+            raise AppError("cannot approve: " + "; ".join(checks["blocked"]), error_code="PRECONDITION_FAILED",
+                           http_status=412, details={"blocked": checks["blocked"]})
+        if checks["bad_flags"] and len(explanation or "") < EXPLANATION_MIN:
+            raise AppError(f"cannot approve: {len(checks['bad_flags'])} 'bad' drift flag(s) — write why they are acceptable "
+                           f"(drift_explanation, ≥ {EXPLANATION_MIN} characters)", error_code="PRECONDITION_FAILED",
+                           http_status=412, details={"bad_flags": checks["bad_flags"]})
     rid = f"rev-{uuid.uuid4().hex[:10]}"
     ts = _now_iso()
-    import json
+    summary = None if not checks or not checks["applies"] else {
+        "deployments": [{k: d[k] for k in ("deployment_id", "trades", "measured_fills", "paper_slippage_bps",
+                                           "model_slippage_bps", "slippage_ratio", "window")} | {"flags": d["flags"],
+                                                                                              "baseline_run": (d["baseline"] or {}).get("run_id")}
+                        for d in checks["deployments"]],
+        "bad_flags": checks["bad_flags"]}
 
     with db.transaction() as conn:
         conn.execute(
@@ -176,6 +215,7 @@ def submit_review(db, strategy_id: str, decision: Any, reviewer: Any, notes: Any
         )
         conn.execute(
             "INSERT INTO audit_log (actor, action, target, details_json, ts_utc) VALUES (?, 'promotion.review', ?, ?, ?)",
-            (reviewer, strategy_id, json.dumps({"decision": decision, "sessions": sessions, "notes": notes}), ts),
+            (reviewer, strategy_id, json.dumps({"decision": decision, "sessions": sessions, "notes": notes, "review_id": rid,
+                                                "drift_explanation": explanation, "paper_checks": summary}, default=str), ts),
         )
     return gate_status(db, strategy_id)

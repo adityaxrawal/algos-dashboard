@@ -254,7 +254,8 @@ function InstrumentSearchPanel({ onAdd }: { onAdd: (inst: InstrumentV1) => void 
         </div>
         <div className="panel-body">
           <div className="u-d-flex u-gap-6px u-mb-8px">
-            <input className="input u-flex-1" placeholder="symbol or name…" value={q} onChange={(e) => setQ(e.target.value.toUpperCase())} />
+            <label className="u-d-flex u-gap-6px u-ai-center u-flex-1"><span className="muted mono fs-micro">SEARCH</span>
+              <input className="input u-flex-1" placeholder="symbol or name…" value={q} onChange={(e) => setQ(e.target.value.toUpperCase())} /></label>
             <span className="mono muted u-fs-micro u-as-center">{countLabel}</span>
           </div>
           <DataTable
@@ -335,7 +336,8 @@ function WatchlistsPanel({
         <div className="panel-head"><span>WATCHLISTS</span></div>
         <div className="panel-body u-d-flex u-fd-column u-gap-8px">
           <div className="u-d-flex u-gap-6px">
-            <input className="input u-flex-1" placeholder="new watchlist name…" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <label className="u-d-flex u-gap-6px u-ai-center u-flex-1"><span className="muted mono fs-micro">NAME</span>
+              <input className="input u-flex-1" placeholder="new watchlist name…" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
             <button className="btn btn-amber" disabled={createDisabled} onClick={() => onCreate(newName.trim())}>CREATE</button>
           </div>
           <WatchlistsBody wlQ={wlQ} activeWl={activeWl} onSelect={onSelect} onDelete={onDelete} />

@@ -159,13 +159,13 @@ def _git_commit() -> str | None:
 def _update(db, run_id: int, **cols: Any) -> None:
     keys = ", ".join(f"{k} = ?" for k in cols)
     with db.transaction() as conn:
-        conn.execute(f"UPDATE gate_runs SET {keys} WHERE id = ?", (*cols.values(), run_id))
+        conn.execute(f"UPDATE gate_runs SET {keys} WHERE id = ?", (*cols.values(), run_id))  # nosec B608 - placeholders / constant identifiers only
 
 
 def _set_batch(db, batch_id: int, **cols: Any) -> None:
     keys = ", ".join(f"{k} = ?" for k in cols)
     with db.transaction() as conn:
-        conn.execute(f"UPDATE gate_batches SET {keys} WHERE id = ?", (*cols.values(), batch_id))
+        conn.execute(f"UPDATE gate_batches SET {keys} WHERE id = ?", (*cols.values(), batch_id))  # nosec B608 - placeholders / constant identifiers only
 
 
 def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int, settings=None,

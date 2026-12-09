@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceId } from "../../types/terminal";
 import { useTerminalStore } from "../../store/terminalStore";
+import { ModalDialog } from "../ui/ModalDialog";
 
 const WORKSPACE_MNEMONICS = [
   { cmd: "MONITOR", desc: "`: Cockpit — P&L, positions, orders, risk headroom, what needs attention" },
@@ -90,17 +91,17 @@ export function CommandPalette() {
   };
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setCommandOpen(false); }}>
-      <div className="modal-box" role="dialog" aria-modal="true" aria-label="Command palette">
+    <ModalDialog ariaLabel="Command palette" onClose={() => setCommandOpen(false)}>
         <div className="panel-head">
           <span>BLOOMBERG COMMAND &lt;GO&gt;</span>
           <span className="muted">ESC TO CLOSE</span>
         </div>
         <div className="u-p-8px u-bb-1px-solid-border">
+          <label htmlFor="command-palette-input" className="muted mono u-fs-chrome">COMMAND</label>
           <input
+            id="command-palette-input"
             ref={inputRef}
             className="input u-w-100 u-fs-table u-p-6px-8px"
-
             placeholder="Type mnemonic e.g. FLEET, BT, BLOTTER, KILL ALL..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -119,7 +120,6 @@ export function CommandPalette() {
             </button>
           ))}
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

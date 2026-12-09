@@ -23,7 +23,7 @@ OPEN_STATES = ("created", "preflight", "running", "pausing", "paused", "stopping
 def _open_deployment(db, config_hash: str) -> str | None:
     marks = ",".join("?" for _ in OPEN_STATES)
     with db.connection() as conn:
-        row = conn.execute(f"SELECT deployment_id FROM deployments WHERE config_hash = ? AND mode = 'paper' AND state IN ({marks}) "
+        row = conn.execute(f"SELECT deployment_id FROM deployments WHERE config_hash = ? AND mode = 'paper' AND state IN ({marks}) "  # nosec B608 - placeholders / constant identifiers only
                            "ORDER BY created_at DESC LIMIT 1", (config_hash, *OPEN_STATES)).fetchone()
     return row["deployment_id"] if row else None
 

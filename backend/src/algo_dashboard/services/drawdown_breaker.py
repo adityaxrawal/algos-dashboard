@@ -41,7 +41,7 @@ def _compute_scope_equity(conn, scopes_by_dep: dict[str, str], target_scope: str
         return 0.0, None, 0.0
     marks = ",".join("?" for _ in deps)
     rows = conn.execute(
-        f"SELECT deployment_id, ts, equity FROM deployment_pnl WHERE deployment_id IN ({marks}) ORDER BY ts",
+        f"SELECT deployment_id, ts, equity FROM deployment_pnl WHERE deployment_id IN ({marks}) ORDER BY ts",  # nosec B608 - placeholders / constant identifiers only
         deps,
     ).fetchall()
     if not rows:

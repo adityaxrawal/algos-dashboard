@@ -84,7 +84,7 @@ def _latest_runs(db, sid: str, holdout: bool = False) -> dict[str, dict[str, Any
     or with `holdout` the §6.3 hold-out runs (batches requested by 'holdout' / 'holdout-cli', M31.2)."""
     with db.connection() as conn:
         rows = conn.execute(
-            "SELECT r.*, b.requested_by FROM gate_runs r JOIN gate_batches b ON b.id = r.batch_id WHERE r.strategy_id = ? "
+            "SELECT r.*, b.requested_by FROM gate_runs r JOIN gate_batches b ON b.id = r.batch_id WHERE r.strategy_id = ? "  # nosec B608 - placeholders / constant identifiers only
             f"AND b.requested_by {'' if holdout else 'NOT '}LIKE 'holdout%' "
             "ORDER BY COALESCE(r.finished_at, r.started_at, b.created_at), r.id", (sid,)).fetchall()
     out: dict[str, dict[str, Any]] = {}

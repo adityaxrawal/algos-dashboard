@@ -256,6 +256,11 @@ the §6.2 check values (hover for the threshold). The header shows the trials ac
 - **Paper fills at the quote (M31.4):** with a Dhan feed, a paper order fills at the best ask (buy) or bid (sell) from
   Dhan's 5-level quote, walked for its size, so F1's slippage column shows a measured value; without depth (or on the
   simulated feed) the cost model prices it and the fill is not counted in the promotion slippage check.
+- **Promotion review paper checks (M31.4):** for a strategy with a prereg, the PROMOTION GATE panel lists the newest
+  gated paper deployment of each line: trades, measured fills, measured vs modelled slippage and their ratio, the
+  baseline run and its drift flags. **RUN BASELINE** re-runs the gated config over the paper window (warmed up on
+  earlier bars). APPROVE needs ≥ 5 trades and measured fills per line, a finished baseline that covers the paper
+  window, slippage ≤ 1.5× the model and, for any 'bad' drift flag, a written explanation (stored with the review).
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

@@ -574,6 +574,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   overflow: hidden;
 }
 
+/* Native <dialog> variant of .modal-box (top layer + ::backdrop replace .modal-backdrop) */
+.modal-dialog {
+  padding: 0;
+  margin: 80px auto 0;
+  color: var(--text-primary);
+}
+.modal-dialog[open] {
+  display: flex;
+}
+.modal-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.78);
+}
+
 /* ============================================================
    Grid Helpers
    ============================================================ */
@@ -1038,6 +1051,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .modal-backdrop {
     padding-top: 40px;
+  }
+  .modal-dialog {
+    margin-top: 40px;
   }
 }
 

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ModalDialog } from "../ui/ModalDialog";
 
-function useFocusAndEscape(inputRef: React.RefObject<HTMLInputElement>, onCancel: () => void) {
+/** Escape is handled by ModalDialog (native `cancel`); here we only pick the initial focus. */
+function useInitialFocus(inputRef: React.RefObject<HTMLInputElement>) {
   useEffect(() => {
     inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [inputRef, onCancel]);
+  }, [inputRef]);
 }
 
 /**
@@ -34,11 +33,10 @@ export function TypedConfirm({
 }) {
   const [typed, setTyped] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  useFocusAndEscape(inputRef, onCancel);
+  useInitialFocus(inputRef);
   const dangerColor = danger ? "var(--neg)" : undefined;
   return (
-    <div className="modal-backdrop" role="presentation" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="modal-box" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: 520, borderColor: dangerColor }}>
+    <ModalDialog ariaLabel={title} onClose={onCancel} style={{ maxWidth: 520, borderColor: dangerColor }}>
         <div className="panel-head" style={{ color: dangerColor }}><span>{title}</span></div>
         <div className="panel-body stack">
           {children}
@@ -51,7 +49,6 @@ export function TypedConfirm({
             <button className={`btn ${danger ? "btn-neg" : "btn-amber"}`} disabled={typed !== phrase || busy} onClick={onConfirm}>{actionLabel}</button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

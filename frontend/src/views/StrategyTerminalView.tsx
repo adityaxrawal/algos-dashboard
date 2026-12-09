@@ -11,6 +11,7 @@ import { PipelinePanel } from "./strategy/PipelinePanel";
 import type { WorkspaceId } from "../types/terminal";
 import { HCell, HGrid } from "../components/ui";
 import { Loading } from "../components/ui/States";
+import { approveBlocker, fmtBps } from "../utils/promotion";
 
 /** Strategy library (F2) — STR-01..07 + the promotion gate (20 paper sessions + approved review before live). */
 
@@ -26,6 +27,57 @@ function LatestReviewLine({ review }: { review: PromotionData["review"] }) {
   );
 }
 
+/** M31.4: the newest gated paper deployment of each line — measured slippage vs the baseline's model, and drift. */
+function PaperChecksTable({ strategyId, c }: { strategyId: string; c: NonNullable<PromotionData["paper_checks"]> }) {
+  const qc = useQueryClient();
+  const showToast = useTerminalStore((s) => s.showToast);
+  const base = useMutation({
+    mutationFn: () => v1.promotionBaseline(strategyId),
+    onSuccess: (r) => {
+      const n = r.items.filter((i) => i.queued).length;
+      showToast(n ? `${n} baseline backtest(s) queued` : r.items[0]?.why ?? "nothing to re-run", n ? "ok" : "info");
+      void qc.invalidateQueries({ queryKey: ["v1", "promotion", strategyId] });
+    },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  const limit = c.slippage_limit ?? 1.5;
+  return (
+    <div className="u-d-flex u-fd-column u-gap-6px" data-testid="paper-checks">
+      <div className="u-d-flex u-gap-6px u-ai-center">
+        <span className="mono fs-chrome">PAPER CHECKS (§6.4): measured slippage ≤ {limit}× the baseline&apos;s model over ≥ {c.min_trades ?? 5} trades; drift vs the gated config re-run</span>
+        <span className="u-flex-1" />
+        <button type="button" className="btn btn-xs" disabled={base.isPending || c.deployments.length === 0} onClick={() => base.mutate()}>
+          {base.isPending ? "QUEUEING…" : "RUN BASELINE"}
+        </button>
+      </div>
+      {c.deployments.length > 0 && (
+        <table className="term-table">
+          <thead><tr><th>DEPLOYMENT</th><th>LINE</th><th>TRADES</th><th>MEASURED</th><th>PAPER</th><th>MODEL</th><th>RATIO</th><th>BASELINE</th><th>DRIFT</th></tr></thead>
+          <tbody>
+            {c.deployments.map((d) => (
+              <tr key={d.deployment_id}>
+                <td className="mono">{d.deployment_id}</td>
+                <td className="mono">{d.gate ? `${d.gate.prereg}${d.gate.underlying ? ` ${d.gate.underlying}` : ""}` : "—"}</td>
+                <td className="mono">{d.trades}</td>
+                <td className="mono">{d.measured_fills}</td>
+                <td className="mono">{fmtBps(d.paper_slippage_bps)}</td>
+                <td className="mono">{fmtBps(d.model_slippage_bps)}</td>
+                <td className={`mono ${d.slippage_ratio != null && d.slippage_ratio > limit ? "neg" : ""}`}>{d.slippage_ratio == null ? "—" : `${d.slippage_ratio.toFixed(2)}×`}</td>
+                <td className="mono" title={d.baseline?.error ?? d.baseline?.window ?? ""}>{d.baseline ? `${d.baseline.state} ${d.baseline.run_id}` : "not run"}</td>
+                <td>{d.flags.length === 0 ? <span className="muted">—</span> : d.flags.map((f) => (
+                  <span key={f.id} className={`badge ${f.level === "bad" ? "badge-neg" : f.level === "warn" ? "badge-amber" : "badge-muted"}`} title={f.text}>{f.id}</span>
+                ))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {c.blocked.map((b) => <div key={b} className="mono amber fs-chrome">✕ {b}</div>)}
+      {c.bad_flags.map((f) => <div key={`${f.deployment_id}-${f.id}`} className="mono neg fs-chrome">BAD · {f.deployment_id} · {f.text}</div>)}
+    </div>
+  );
+}
+
 function PromotionBody({
   p,
   reviewer,
@@ -34,6 +86,8 @@ function PromotionBody({
   setNotes,
   busy,
   onReview,
+  explanation,
+  setExplanation,
 }: {
   p: PromotionData;
   reviewer: string;
@@ -42,18 +96,31 @@ function PromotionBody({
   setNotes: (v: string) => void;
   busy: boolean;
   onReview: (decision: "approve" | "reject") => void;
+  explanation: string;
+  setExplanation: (v: string) => void;
 }) {
   const formInvalid = !reviewer.trim() || notes.trim().length < 10 || busy;
+  const blocker = approveBlocker(p, explanation);
   return (
     <>
       <div className="mono fs-chrome">
         Qualifying paper sessions: <b>{p.sessions}/{p.required_sessions}</b> (a trading day with the deployment running ≥ {p.min_session_minutes} min and no error).<br />
         Latest review: <LatestReviewLine review={p.review} />
+        {p.review?.drift_explanation && <><br />Drift explanation: {p.review.drift_explanation}</>}
       </div>
+      {p.paper_checks?.applies && <PaperChecksTable strategyId={p.strategy_id} c={p.paper_checks} />}
+      {p.paper_checks?.needs_explanation && (
+        <label className="u-d-flex u-fd-column u-gap-3px"><span className="muted mono fs-micro">DRIFT EXPLANATION</span>
+          <textarea className="input" rows={2}
+            placeholder={`why the 'bad' drift flags are acceptable (≥ ${p.paper_checks.explanation_min ?? 20} chars) — stored with the review`}
+            value={explanation} onChange={(e) => setExplanation(e.target.value)} /></label>
+      )}
       <div className="u-d-flex u-gap-6px u-fw-wrap">
-        <input className="input u-w-140px" placeholder="reviewer" value={reviewer} onChange={(e) => setReviewer(e.target.value)} />
-        <input className="input u-flex-1 u-minw-240px" placeholder="review notes (≥ 10 chars)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        <button className="btn btn-xs btn-amber" disabled={formInvalid || p.sessions < p.required_sessions} onClick={() => onReview("approve")}>APPROVE</button>
+        <label className="u-d-flex u-fd-column u-gap-3px u-w-140px"><span className="muted mono fs-micro">REVIEWER</span>
+          <input className="input" placeholder="your name" value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></label>
+        <label className="u-d-flex u-fd-column u-gap-3px u-flex-1 u-minw-240px"><span className="muted mono fs-micro">REVIEW NOTES</span>
+          <input className="input" placeholder="≥ 10 chars" value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+        <button className="btn btn-xs btn-amber" disabled={formInvalid || blocker !== null} title={blocker ?? ""} onClick={() => onReview("approve")}>APPROVE</button>
         <button className="btn btn-xs btn-neg" disabled={formInvalid} onClick={() => onReview("reject")}>REJECT</button>
       </div>
     </>
@@ -70,9 +137,17 @@ function Promotion({ strategyId }: { strategyId: string }) {
   const q = useQuery({ queryKey: ["v1", "promotion", strategyId], queryFn: () => v1.promotion(strategyId) });
   const [reviewer, setReviewer] = useState("");
   const [notes, setNotes] = useState("");
+  const [explanation, setExplanation] = useState("");
   const review = useMutation({
-    mutationFn: (decision: "approve" | "reject") => v1.promotionReview(strategyId, { decision, reviewer: reviewer.trim(), notes: notes.trim() }),
-    onSuccess: (s) => { qc.setQueryData(["v1", "promotion", strategyId], s); setNotes(""); showToast(`Review recorded (${s.review?.decision})`, "ok"); },
+    mutationFn: (decision: "approve" | "reject") => v1.promotionReview(strategyId, {
+      decision, reviewer: reviewer.trim(), notes: notes.trim(), ...(explanation.trim() ? { drift_explanation: explanation.trim() } : {}),
+    }),
+    onSuccess: (s) => {
+      void qc.invalidateQueries({ queryKey: ["v1", "promotion", strategyId] });
+      setNotes("");
+      setExplanation("");
+      showToast(`Review recorded (${s.review?.decision})`, "ok");
+    },
     onError: (e) => showToast(formatError(e), "err"),
   });
   const p = q.data;
@@ -87,7 +162,7 @@ function Promotion({ strategyId }: { strategyId: string }) {
           <PromotionBody
             p={p} reviewer={reviewer} setReviewer={setReviewer}
             notes={notes} setNotes={setNotes} busy={review.isPending}
-            onReview={(d) => review.mutate(d)}
+            onReview={(d) => review.mutate(d)} explanation={explanation} setExplanation={setExplanation}
           />
         )}
       </div>

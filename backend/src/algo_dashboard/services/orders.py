@@ -108,7 +108,7 @@ def count_orders(db, *, mode=None, status=None, deployment_id=None, date_from=No
     if hi_utc:
         where.append("o.created_at < ?")
         args.append(hi_utc)
-    sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(o.state = 'rejected'), 0) AS rej FROM orders o "
+    sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(o.state = 'rejected'), 0) AS rej FROM orders o "  # nosec B608 - placeholders / constant identifiers only
            "LEFT JOIN deployments d ON d.deployment_id = o.run_id" + (" WHERE " + " AND ".join(where) if where else ""))
     with db.connection() as conn:
         r = conn.execute(sql, args).fetchone()

@@ -36,9 +36,9 @@ class IntradayMargins:
 
 def latest_snapshot_date(conn, table: str, on_or_before: date | None = None) -> date | None:
     if on_or_before is None:
-        row = conn.execute(f"SELECT MAX(snapshot_date) FROM {table}").fetchone()
+        row = conn.execute(f"SELECT MAX(snapshot_date) FROM {table}").fetchone()  # nosec B608 - placeholders / constant identifiers only
     else:
-        row = conn.execute(f"SELECT MAX(snapshot_date) FROM {table} WHERE snapshot_date <= ?", (on_or_before.isoformat(),)).fetchone()
+        row = conn.execute(f"SELECT MAX(snapshot_date) FROM {table} WHERE snapshot_date <= ?", (on_or_before.isoformat(),)).fetchone()  # nosec B608 - placeholders / constant identifiers only
     return date.fromisoformat(row[0]) if row and row[0] else None
 
 
@@ -54,7 +54,7 @@ def intraday_margin_rates(db, symbols: list[str], cap: float, on_or_before: date
             for i in range(0, len(wanted), 500):
                 chunk = wanted[i:i + 500]
                 rows = conn.execute(
-                    f"SELECT symbol, intraday FROM equity_leverage WHERE snapshot_date = ? AND symbol IN ({','.join('?' * len(chunk))})",
+                    f"SELECT symbol, intraday FROM equity_leverage WHERE snapshot_date = ? AND symbol IN ({','.join('?' * len(chunk))})",  # nosec B608 - placeholders / constant identifiers only
                     (day.isoformat(), *chunk)).fetchall()
                 for sym, raw in rows:
                     x = Decimal(raw) if raw else Decimal(1)

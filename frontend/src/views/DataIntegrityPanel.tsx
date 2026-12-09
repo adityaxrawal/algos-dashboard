@@ -59,9 +59,10 @@ function AnomalyChecker({
   });
   return (
     <div>
-      {lbl("CHECK A SYMBOL FOR UNRECORDED EVENTS (looks for persistent steps in raw daily volume)")}
+      <label htmlFor="anomaly-symbol" className="muted mono fs-micro">CHECK A SYMBOL FOR UNRECORDED EVENTS (looks for persistent steps in raw daily volume)</label>
       <div className="u-d-flex u-gap-6px">
         <input
+          id="anomaly-symbol"
           className="input"
           placeholder="TATASTEEL"
           data-testid="anomaly-symbol"

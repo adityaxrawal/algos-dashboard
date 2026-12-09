@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./components/terminal/ErrorBoundary";
 import { Chrome } from "./components/terminal/Chrome";
 import { HelpOverlay } from "./components/terminal/HelpOverlay";
 import { StatusBar } from "./components/terminal/StatusBar";
+import { ModalDialog } from "./components/ui/ModalDialog";
 import { Loading } from "./components/ui/States";
 import { useDeploymentStream } from "./hooks/useDeploymentStream";
 import { useTerminalStore } from "./store/terminalStore";
@@ -112,12 +113,7 @@ function KillSwitchModal({
   onKillLayer3: (txt: string) => Promise<void>;
 }) {
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="modal-box u-mw-480px u-bc-neg" role="dialog" aria-modal="true" aria-label="Emergency 3-Layer Kill Switch">
+    <ModalDialog ariaLabel="Emergency 3-Layer Kill Switch" onClose={onClose} className="u-mw-480px u-bc-neg">
         <div className="panel-head u-c-neg">
           <span>EMERGENCY 3-LAYER KILL SWITCH</span>
         </div>
@@ -134,8 +130,10 @@ function KillSwitchModal({
             <div className="mono muted u-fs-chrome">
               <b>Layer 3 (Dhan Account Kill Switch):</b> Disables Dhan trading for the entire day. Type <b>KILL</b> to unlock.
             </div>
+            <label className="mono muted u-fs-chrome" htmlFor="kill-layer3-confirm">LAYER 3 CONFIRMATION</label>
             <div className="u-d-flex u-gap-6px">
               <input
+                id="kill-layer3-confirm"
                 className="input u-flex-1"
                 placeholder="Type KILL for Layer 3"
                 value={layer3ConfirmText}
@@ -155,8 +153,7 @@ function KillSwitchModal({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 

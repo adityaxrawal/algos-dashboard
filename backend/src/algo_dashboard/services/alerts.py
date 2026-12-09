@@ -86,7 +86,7 @@ def list_alerts(
     if after:
         where.append("(created_at < ? OR (created_at = ? AND alert_id < ?))")
         args += [after[0], after[0], after[1]]
-    sql = "SELECT * FROM alerts_outbox" + (" WHERE " + " AND ".join(where) if where else "")
+    sql = "SELECT * FROM alerts_outbox" + (" WHERE " + " AND ".join(where) if where else "")  # nosec B608 - placeholders / constant identifiers only
     with db.connection() as conn:
         rows = conn.execute(sql + " ORDER BY created_at DESC, alert_id DESC LIMIT ?", [*args, limit + 1]).fetchall()
     return [dict(r) for r in rows[:limit]], len(rows) > limit

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Response
 from ..errors import AppError
 from ..services import presets as preset_svc
 from ..strategies import registry as strategy_registry
-from .common import db, page
+from .common import data_dir, db, page, research_dir, runner
 
 router = APIRouter(prefix="/api/v1")
 _BODY_REQ = Body(...)
@@ -99,7 +99,18 @@ def promotion_status(strategy_id: str) -> dict[str, Any]:
 
     if strategy_registry.get(strategy_id) is None:
         raise AppError(f"Unknown strategy {strategy_id!r}", error_code="NOT_FOUND", http_status=404)
-    return promotion.gate_status(db(), strategy_id)
+    return promotion.gate_status(db(), strategy_id, data_dir=data_dir())  # M31.4: with the paper checks
+
+
+@router.post("/strategies/{strategy_id}/promotion/baseline", status_code=202)
+def promotion_baseline(strategy_id: str) -> dict[str, Any]:
+    """M31.4 — queue the baseline backtest (the gated config over the paper window) of each gated paper deployment whose
+    baseline is missing, failed or stale; already fresh or running ones are left alone."""
+    from ..services import paper_checks
+
+    if strategy_registry.get(strategy_id) is None:
+        raise AppError(f"Unknown strategy {strategy_id!r}", error_code="NOT_FOUND", http_status=404)
+    return {"items": paper_checks.start_baselines(db(), research_dir(), strategy_id, runner())}
 
 
 @router.post("/strategies/{strategy_id}/promotion/review", status_code=201)
@@ -109,4 +120,5 @@ def promotion_review(strategy_id: str, body: dict[str, Any] = _BODY_REQ) -> dict
 
     if strategy_registry.get(strategy_id) is None:
         raise AppError(f"Unknown strategy {strategy_id!r}", error_code="NOT_FOUND", http_status=404)
-    return promotion.submit_review(db(), strategy_id, body.get("decision"), body.get("reviewer"), body.get("notes"))
+    return promotion.submit_review(db(), strategy_id, body.get("decision"), body.get("reviewer"), body.get("notes"),
+                                   drift_explanation=body.get("drift_explanation"), data_dir=data_dir())

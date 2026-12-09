@@ -27,10 +27,10 @@ class SymbolConcentrationGuard:
         marks = ",".join("?" for _ in ACTIVE)
         with self.db.connection() as conn:
             others = conn.execute(
-                f"SELECT COALESCE(SUM(ABS(p.qty) * p.avg_price), 0) AS v FROM positions p JOIN deployments d ON d.deployment_id = p.run_id "
+                f"SELECT COALESCE(SUM(ABS(p.qty) * p.avg_price), 0) AS v FROM positions p JOIN deployments d ON d.deployment_id = p.run_id "  # nosec B608 - placeholders / constant identifiers only
                 f"WHERE p.symbol = ? AND d.state IN ({marks}) AND d.deployment_id != ?", (symbol, *ACTIVE, self.deployment_id)).fetchone()["v"]
             capital = conn.execute(
-                f"SELECT COALESCE(SUM(CAST(capital AS REAL)), 0) AS c FROM deployments WHERE state IN ({marks}) OR deployment_id = ?",
+                f"SELECT COALESCE(SUM(CAST(capital AS REAL)), 0) AS c FROM deployments WHERE state IN ({marks}) OR deployment_id = ?",  # nosec B608 - placeholders / constant identifiers only
                 (*ACTIVE, self.deployment_id)).fetchone()["c"]
         return float(others), float(capital)
 

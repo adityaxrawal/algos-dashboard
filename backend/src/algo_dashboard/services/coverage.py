@@ -426,7 +426,7 @@ def quality_findings(
                       FROM read_parquet(?)
                      WHERE {cond}
                      ORDER BY ts LIMIT ?
-                    """,
+                    """,  # nosec B608 - cond/detail_expr come from the constant _CHECK_SQL table
                     [str(path), int(limit)],
                 ).fetchall()
             for ts, detail in rows:

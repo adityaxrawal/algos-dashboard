@@ -239,3 +239,13 @@ def test_paper_from_a_gated_line_is_refused_until_its_hold_out_passed(lab, tmp_p
     r = lab.post("/api/v1/library/paper", json={"strategy_id": "idx-orb", "underlying": "NIFTY"}, headers={"Idempotency-Key": "p2"})
     assert r.status_code == 409 and "F3" in r.json()["error"]["message"]  # no instrument master in this lab
     assert lab.post("/api/v1/library/paper", json={"strategy_id": "idx-orb"}).status_code == 400  # no key
+
+
+def test_promotion_shows_paper_checks_and_queues_baselines(lab):
+    """STR-08/STR-11 (M31.4): the review status carries the paper checks; the baseline route queues nothing without a
+    gated paper deployment."""
+    r = lab.get("/api/v1/strategies/idx-orb/promotion")
+    assert r.status_code == 200 and "paper_checks" in r.json()
+    r = lab.post("/api/v1/strategies/idx-orb/promotion/baseline")
+    assert r.status_code == 202 and r.json() == {"items": []}
+    assert lab.post("/api/v1/strategies/nope/promotion/baseline").status_code == 404
