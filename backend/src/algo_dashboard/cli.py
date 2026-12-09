@@ -28,6 +28,7 @@ Commands:
   fno-coverage           Option cache coverage per session and per grid-point probe -> data/reports/fno-coverage-<UL>-<date>.json
   fut-continuous         Continuous near-month index future from NSE F&O bhavcopies (roll 3 sessions before expiry) + gap check
   margins-import         Dhan's margin sheet: equity leverage + ASM/GSM/ESM/SMS lists -> data/reference/margins/<date>/ + diff
+  data-catalog           M32.6: refresh the series catalog (bar_series) from the curated files (--rebuild)
   data-freeze-legacy     M32.4: copy curated daily/5m bars to data/raw/legacy as raw generation 0
   dhan-probe             M32.0: measure Dhan feed and bar facts on a trading day (session, then eod at set times)
   margin-sample          F&O margin rates from Dhan's margin calculator (futures, naked + hedged shorts, NRML and MIS)
@@ -1109,6 +1110,15 @@ def cmd_data_freeze_legacy(args, settings: Settings) -> None:
         print("mismatched (left as they are): " + ", ".join(rep["mismatched"][:20]))
 
 
+def cmd_data_catalog(args, settings: Settings) -> None:
+    """M32.6: fill / refresh the series catalog (bar_series) from the curated files."""
+    from .data import catalog
+    from .db import Database
+
+    rep = catalog.refresh(Database(settings.data_dir / "algo.db"), settings.data_dir, full=args.rebuild)
+    print(" · ".join(f"{k} {v}" for k, v in rep.items()))
+
+
 def cmd_option_spreads(args, settings: Settings) -> None:
     """Sample the nearest expiry's chain for each underlying `--samples` times, `--interval` seconds apart, and report the
     bid-ask spread in ticks by moneyness. Raw rows go to data/reports/option-spreads-<date>.jsonl (appended)."""
@@ -1572,6 +1582,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--deltas", nargs="+", type=float, default=[0.15, 0.20, 0.25], help="|delta| of condor / put-spread shorts")
     p.add_argument("--force", action="store_true", help="sample even outside market hours")
     p.set_defaults(func=cmd_margin_sample)
+
+    p = sub.add_parser("data-catalog", help="M32.6: refresh the series catalog (bar_series) from data/<tf>/*.parquet")
+    p.add_argument("--rebuild", action="store_true", help="re-read every file, not only changed ones")
+    p.set_defaults(func=cmd_data_catalog)
 
     p = sub.add_parser("data-freeze-legacy", help="M32.4: copy curated daily/5m bars to data/raw/legacy (generation 0, sha256-verified)")
     p.add_argument("--timeframes", nargs="+", default=["daily", "5m"])

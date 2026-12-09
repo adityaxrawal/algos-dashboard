@@ -786,6 +786,69 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored');
         """,
     ),
+    (
+        29,
+        "series_catalog_and_sync_queue",
+        # M32.6: the series catalog replaces the stale `candle_coverage` (kept, no longer written). Keyed by the Dhan
+        # security id + timeframe, so a rename updates `symbol` without losing history; `generation` bumps on every
+        # curated rewrite; file stat columns let a refresh skip unchanged files. `sync_tasks` is the durable queue of
+        # M32.13 (one task per series and window end, leased), `sync_runs` one row per planner/worker run.
+        """
+        CREATE TABLE IF NOT EXISTS bar_series (
+            security_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            segment TEXT NOT NULL DEFAULT 'NSE_EQ',
+            tf TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'dhan',
+            first_ts TEXT,
+            last_official_ts TEXT,
+            bars INTEGER NOT NULL DEFAULT 0,
+            generation INTEGER NOT NULL DEFAULT 0,
+            content_hash TEXT,
+            file_mtime_ns INTEGER,
+            file_size INTEGER,
+            last_checked_at TEXT,
+            state TEXT NOT NULL DEFAULT 'ok',
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (security_id, tf)
+        );
+        CREATE INDEX IF NOT EXISTS ix_bar_series_symbol ON bar_series(symbol, tf);
+        CREATE TABLE IF NOT EXISTS sync_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            security_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            segment TEXT NOT NULL,
+            tf TEXT NOT NULL,
+            window_start TEXT NOT NULL,
+            window_end TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'increment' CHECK (kind IN ('increment', 'rebase', 'backfill')),
+            priority INTEGER NOT NULL DEFAULT 100,
+            state TEXT NOT NULL DEFAULT 'queued'
+                CHECK (state IN ('queued', 'leased', 'done', 'failed', 'waiting_token', 'cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            lease_owner TEXT,
+            lease_expires_at TEXT,
+            last_error TEXT,
+            run_id INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (security_id, tf, window_end)
+        );
+        CREATE INDEX IF NOT EXISTS ix_sync_tasks_state ON sync_tasks(state, priority, id);
+        CREATE TABLE IF NOT EXISTS sync_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            trigger TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            planned INTEGER NOT NULL DEFAULT 0,
+            done INTEGER NOT NULL DEFAULT 0,
+            failed INTEGER NOT NULL DEFAULT 0,
+            requests INTEGER NOT NULL DEFAULT 0,
+            state TEXT NOT NULL DEFAULT 'running',
+            note TEXT
+        );
+        """,
+    ),
 ]
 
 
