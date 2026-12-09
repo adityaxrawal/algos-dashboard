@@ -88,6 +88,9 @@ symbol), orders (fill price, **slippage**, per-charge costs, cancel), drift, log
   hint). All green → type `<strategy> LIVE` → one-time token (60 s countdown) → start. The dialog states capital,
   params, the global max daily loss and the minimum-size caps.
 - **Stop** asks: stop & hold positions, or stop & square off.
+- **Reasons (M23.3):** pause, resume, stop and **SIZE ×f** each open a dialog that needs a written reason (≥ 5 characters); it is
+  stored in the deployment's log and the audit log. SIZE sets the factor (×1, ×0.75, ×0.5, ×0.25) that scales **new entries** only — exits are
+  never cut; an amber `SIZE ×0.5` badge shows a reduced deployment (the edge-decay monitor halves it the same way).
 - A reconciliation banner appears when live deployments exist and broker/local differ or the check is stale.
 - States: empty ("no deployments yet"), kill-switch banner (start/resume blocked), `errored` with its reason.
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Header, Query
 from pydantic import BaseModel, ConfigDict
 
 from ..config import Settings
+from ..errors import AppError
 from ..services.deployments import DeploymentService
 from .common import data_dir, db, decode_cursor, encode_cursor, idempotent, page
 
@@ -139,18 +140,30 @@ def get_deployment(deployment_id: str) -> dict[str, Any]:
     return get_service().get(deployment_id)
 
 
+def require_reason(payload: dict[str, Any] | None) -> str:
+    """M23.3 (QS-MON-05): a manual pause, stop, resume or size change carries a written reason (journal + audit)."""
+    why = str((payload or {}).get("reason") or "").strip()
+    if len(why) < 5:
+        raise AppError("a reason is required for a manual intervention (≥ 5 characters)", error_code="INVALID_PARAMS",
+                       http_status=400, details={"field": "reason"})
+    return why
+
+
 @router.post("/deployments/{deployment_id}/start")
 def start_deployment(
     deployment_id: str,
     body: dict[str, Any] | None = _BODY_NONE,
     idempotency_key: str | None = Header(default=None),
 ):
-    """DEP-04 — start (paper); also resumes a paused deployment."""
+    """DEP-04 — start (paper); also resumes a paused deployment (a resume needs a `reason`, M23.3)."""
     payload = body or {}
-    return idempotent(
-        idempotency_key, f"start:{deployment_id}", payload,
-        lambda: get_service().start(deployment_id, confirm_token=payload.get("confirm_token")),
-    )
+
+    def run():
+        svc = get_service()
+        why = require_reason(payload) if svc.get(deployment_id)["state"] == "paused" else None
+        return svc.start(deployment_id, confirm_token=payload.get("confirm_token"), reason=why)
+
+    return idempotent(idempotency_key, f"start:{deployment_id}", payload, run)
 
 
 @router.post("/deployments/{deployment_id}/confirmations")
@@ -170,9 +183,10 @@ def pause_deployment(
     body: dict[str, Any] | None = _BODY_NONE,
     idempotency_key: str | None = Header(default=None),
 ):
-    """DEP-05 — pause new entries; open positions stay managed."""
+    """DEP-05 — pause new entries; open positions stay managed. Needs a `reason` (M23.3)."""
     return idempotent(
-        idempotency_key, f"pause:{deployment_id}", body or {}, lambda: get_service().pause(deployment_id)
+        idempotency_key, f"pause:{deployment_id}", body or {},
+        lambda: get_service().pause(deployment_id, reason=require_reason(body)),
     )
 
 
@@ -188,7 +202,20 @@ def stop_deployment(
         idempotency_key,
         f"stop:{deployment_id}",
         payload,
-        lambda: get_service().stop(deployment_id, square_off=bool(payload.get("square_off", True))),
+        lambda: get_service().stop(deployment_id, square_off=bool(payload.get("square_off", True)), reason=require_reason(payload)),
+    )
+
+
+@router.post("/deployments/{deployment_id}/size")
+def size_deployment(
+    deployment_id: str,
+    body: dict[str, Any] = _BODY_REQ,
+    idempotency_key: str | None = Header(default=None),
+):
+    """DEP-14 (M23.3) — set the size factor (0, 1] new entries are scaled by, with a `reason`; exits are never cut."""
+    return idempotent(
+        idempotency_key, f"size:{deployment_id}", body,
+        lambda: get_service().set_size_factor(deployment_id, body.get("size_factor"), require_reason(body)),
     )
 
 

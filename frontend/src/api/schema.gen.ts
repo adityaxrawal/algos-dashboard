@@ -1301,7 +1301,7 @@ export interface paths {
         put?: never;
         /**
          * Pause Deployment
-         * @description DEP-05 — pause new entries; open positions stay managed.
+         * @description DEP-05 — pause new entries; open positions stay managed. Needs a `reason` (M23.3).
          */
         post: operations["pause_deployment_api_v1_deployments__deployment_id__pause_post"];
         delete?: never;
@@ -1370,6 +1370,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deployments/{deployment_id}/size": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Size Deployment
+         * @description DEP-14 (M23.3) — set the size factor (0, 1] new entries are scaled by, with a `reason`; exits are never cut.
+         */
+        post: operations["size_deployment_api_v1_deployments__deployment_id__size_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deployments/{deployment_id}/start": {
         parameters: {
             query?: never;
@@ -1381,7 +1401,7 @@ export interface paths {
         put?: never;
         /**
          * Start Deployment
-         * @description DEP-04 — start (paper); also resumes a paused deployment.
+         * @description DEP-04 — start (paper); also resumes a paused deployment (a resume needs a `reason`, M23.3).
          */
         post: operations["start_deployment_api_v1_deployments__deployment_id__start_post"];
         delete?: never;
@@ -5982,6 +6002,45 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    size_deployment_api_v1_deployments__deployment_id__size_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

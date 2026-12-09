@@ -4312,7 +4312,7 @@
     },
     "/api/v1/deployments/{deployment_id}/pause": {
       "post": {
-        "description": "DEP-05 — pause new entries; open positions stay managed.",
+        "description": "DEP-05 — pause new entries; open positions stay managed. Needs a `reason` (M23.3).",
         "operationId": "pause_deployment_api_v1_deployments__deployment_id__pause_post",
         "parameters": [
           {
@@ -4534,9 +4534,75 @@
         "summary": "Deployment Preflight"
       }
     },
+    "/api/v1/deployments/{deployment_id}/size": {
+      "post": {
+        "description": "DEP-14 (M23.3) — set the size factor (0, 1] new entries are scaled by, with a `reason`; exits are never cut.",
+        "operationId": "size_deployment_api_v1_deployments__deployment_id__size_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Size Deployment"
+      }
+    },
     "/api/v1/deployments/{deployment_id}/start": {
       "post": {
-        "description": "DEP-04 — start (paper); also resumes a paused deployment.",
+        "description": "DEP-04 — start (paper); also resumes a paused deployment (a resume needs a `reason`, M23.3).",
         "operationId": "start_deployment_api_v1_deployments__deployment_id__start_post",
         "parameters": [
           {

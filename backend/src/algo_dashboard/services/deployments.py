@@ -149,6 +149,7 @@ class DeploymentService:
             "fno": cfg.get("fno") or {},
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
             "timeframe": cfg.get("timeframe") or default_timeframe(row["strategy_id"]),
+            "size_factor": float(cfg.get("size_factor", 1.0)),  # M23: scales new entries (edge monitor / owner)
             "gate": cfg.get("gate"),  # M31.3: {prereg, underlying} of a deployment created from a gated config
             "capital": row["capital"],
             "sleeve": sleeve_for_config(cfg),  # M21: which drawdown breaker (besides `account`) governs it
@@ -247,9 +248,10 @@ class DeploymentService:
                 if cur.rowcount == 1:
                     self._audit(conn, f"deployment.{action}", deployment_id, {"to": to, **(details or {})}, actor)
                     err = fields.get("error")
+                    why = (details or {}).get("reason")  # M23.3: a manual intervention's reason goes into the journal
                     self._log(
                         conn, deployment_id, "ERROR" if to in ("errored", "failed") else "INFO",
-                        f"state -> {to}" + (f": {err}" if err else ""),
+                        f"state -> {to}" + (f": {err}" if err else "") + (f" — reason: {why}" if why else ""),
                     )
                     changed = True
         except sqlite3.IntegrityError as exc:
@@ -392,7 +394,7 @@ class DeploymentService:
 
     # ---- DEP-04 start (also resumes a paused deployment) -------------------
 
-    def start(self, deployment_id: str, confirm_token: str | None = None, actor: str = "api") -> dict[str, Any]:
+    def start(self, deployment_id: str, confirm_token: str | None = None, actor: str = "api", reason: str | None = None) -> dict[str, Any]:
         from . import drawdown_breaker
 
         dep = self.get(deployment_id)
@@ -408,7 +410,8 @@ class DeploymentService:
         if dep["mode"] == "live":
             self._live_start_gates(dep, confirm_token, resume=dep["state"] == "paused", actor=actor)
         if dep["state"] == "paused":
-            self._transition(deployment_id, ("paused",), "running", action="resume")
+            self._transition(deployment_id, ("paused",), "running", action="resume", actor=actor,
+                             details={"reason": reason} if reason else None)
             self._workers[deployment_id].resume()
             return self.get(deployment_id)
 
@@ -501,8 +504,9 @@ class DeploymentService:
 
     # ---- DEP-05 / DEP-06 ----------------------------------------------------
 
-    def pause(self, deployment_id: str) -> dict[str, Any]:
-        self._transition(deployment_id, ("running",), "pausing", action="pause")
+    def pause(self, deployment_id: str, reason: str | None = None, actor: str = "api") -> dict[str, Any]:
+        self._transition(deployment_id, ("running",), "pausing", action="pause", actor=actor,
+                         details={"reason": reason} if reason else None)
         try:
             self._workers[deployment_id].pause()
         except Exception as exc:
@@ -510,17 +514,19 @@ class DeploymentService:
             raise AppError("worker failed to pause", error_code="INTERNAL_ERROR", http_status=500) from exc
         return self._transition(deployment_id, ("pausing",), "paused", action="paused")
 
-    def stop(self, deployment_id: str, square_off: bool = True) -> dict[str, Any]:
+    def stop(self, deployment_id: str, square_off: bool = True, reason: str | None = None, actor: str = "api") -> dict[str, Any]:
         dep = self.get(deployment_id)
+        why = {"reason": reason} if reason else {}
         if dep["state"] in ("created", "errored"):
             worker = self._workers.pop(deployment_id, None)
             if worker is not None:
                 self._best_effort_stop(worker, square_off)
             return self._transition(
-                deployment_id, ("created", "errored"), "stopped", action="stop", stopped_at=_now(),
-                details={"square_off": square_off, "from": dep["state"]},
+                deployment_id, ("created", "errored"), "stopped", action="stop", stopped_at=_now(), actor=actor,
+                details={"square_off": square_off, "from": dep["state"], **why},
             )
-        self._transition(deployment_id, ("running", "paused"), "stopping", action="stop", details={"square_off": square_off})
+        self._transition(deployment_id, ("running", "paused"), "stopping", action="stop", actor=actor,
+                         details={"square_off": square_off, **why})
         worker = self._workers.pop(deployment_id, None)
         err = None
         if worker is not None:
@@ -528,6 +534,31 @@ class DeploymentService:
         if err:
             return self._transition(deployment_id, ("stopping",), "errored", action="stop_failed", error=err)
         return self._transition(deployment_id, ("stopping",), "stopped", action="stopped", stopped_at=_now())
+
+    def set_size_factor(self, deployment_id: str, factor: Any, reason: Any, actor: str = "api") -> dict[str, Any]:
+        """M23: the factor (0, 1] new entries are scaled by; the running loop reads it per order. Needs a reason."""
+        why = str(reason or "").strip()
+        if len(why) < 5:
+            raise AppError("a reason is required (≥ 5 characters)", error_code="INVALID_PARAMS", http_status=400,
+                           details={"field": "reason"})
+        try:
+            f = float(factor)
+        except (TypeError, ValueError) as exc:
+            raise AppError("size_factor must be a number", error_code="INVALID_PARAMS", http_status=400) from exc
+        if isinstance(factor, bool) or not 0.0 < f <= 1.0:
+            raise AppError("size_factor must be above 0 and at most 1", error_code="INVALID_PARAMS", http_status=400)
+        with self.db.transaction() as conn:
+            row = conn.execute("SELECT config_json FROM deployments WHERE deployment_id = ?", (deployment_id,)).fetchone()
+            if row is None:
+                raise AppError(f"Unknown deployment {deployment_id!r}", error_code="NOT_FOUND", http_status=404)
+            cfg = json.loads(row["config_json"] or "{}")
+            old = float(cfg.get("size_factor", 1.0))
+            cfg["size_factor"] = f
+            conn.execute("UPDATE deployments SET config_json = ?, updated_at = ? WHERE deployment_id = ?",
+                         (json.dumps(cfg), _now(), deployment_id))
+            self._audit(conn, "deployment.size_factor", deployment_id, {"from": old, "to": f, "reason": why}, actor)
+            self._log(conn, deployment_id, "WARNING" if f < old else "INFO", f"size factor {old:g} -> {f:g} ({actor}): {why}")
+        return self.get(deployment_id)
 
     @staticmethod
     def _best_effort_stop(worker: Worker, square_off: bool) -> str | None:

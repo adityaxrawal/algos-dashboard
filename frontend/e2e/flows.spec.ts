@@ -80,10 +80,24 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   expect(mine.sizing).toMatchObject({ mode: "fixed_notional", value: 25000 });
   await card.getByRole("button", { name: "START" }).click();
   await expect(card.getByText("RUNNING")).toBeVisible({ timeout: 15_000 });
+  // M23.3: pause / resume / size / stop each ask for a written reason (journal + audit)
   await card.getByRole("button", { name: "PAUSE" }).click();
+  const pauseDlg = page.getByRole("dialog", { name: "PAUSE deployment" });
+  await expect(pauseDlg.getByRole("button", { name: "CONFIRM PAUSE" })).toBeDisabled();
+  await pauseDlg.getByLabel("Reason").fill("e2e: news at 14:00");
+  await pauseDlg.getByRole("button", { name: "CONFIRM PAUSE" }).click();
   await expect(card.getByText("PAUSED")).toBeVisible();
   await card.getByRole("button", { name: "RESUME" }).click();
+  const resumeDlg = page.getByRole("dialog", { name: "RESUME deployment" });
+  await resumeDlg.getByLabel("Reason").fill("e2e: news passed");
+  await resumeDlg.getByRole("button", { name: "CONFIRM RESUME" }).click();
   await expect(card.getByText("RUNNING")).toBeVisible();
+  await card.getByRole("button", { name: /SIZE ×1/ }).click();
+  const sizeDlg = page.getByRole("dialog", { name: "SIZE deployment" });
+  await sizeDlg.getByLabel("Size factor").selectOption("0.5");
+  await sizeDlg.getByLabel("Reason").fill("e2e: halve while testing");
+  await sizeDlg.getByRole("button", { name: "CONFIRM SIZE" }).click();
+  await expect(card.getByText("SIZE ×0.5").first()).toBeVisible();
   // P2: the Monitor cockpit lists it (state + P&L column) and a row click deep-links to its Fleet detail
   await page.keyboard.press("`");
   const mrow = page.locator(".monitor .term-table tr", { hasText: "reference-sma" }).first();
@@ -104,7 +118,9 @@ test("F1: create → start → pause → resume → stop a paper deployment", as
   await expect(detail.getByText(/state -> running/).first()).toBeVisible({ timeout: 12_000 }); // logs poll every 5 s now that the panel is mounted from the start
   // STOP always asks what to do with open positions (hold or square off) - the user must choose
   await card.getByRole("button", { name: "STOP", exact: true }).click();
-  await page.getByRole("dialog", { name: "Stop deployment" }).getByRole("button", { name: "STOP & SQUARE OFF" }).click();
+  const stopDlg = page.getByRole("dialog", { name: "Stop deployment" });
+  await stopDlg.getByLabel("Reason").fill("e2e: end of the flow");
+  await stopDlg.getByRole("button", { name: "STOP & SQUARE OFF" }).click();
   await expect(card.getByText("STOPPED")).toBeVisible({ timeout: 15_000 });
 });
 
@@ -165,6 +181,7 @@ test("F1: live deployment — pre-flight green, typed confirmation, start, stop 
   await expect(page.locator(".live-banner")).toBeVisible();
   await page.keyboard.press("F1");
   await card.getByRole("button", { name: "STOP" }).click();
+  await page.getByRole("dialog", { name: "Stop deployment" }).getByLabel("Reason").fill("e2e: live test over");
   await page.getByRole("button", { name: /STOP & HOLD POSITIONS/ }).click();
   await expect(card.getByText("STOPPED")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".live-banner")).toHaveCount(0);

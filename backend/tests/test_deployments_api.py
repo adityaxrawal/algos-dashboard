@@ -77,8 +77,12 @@ def test_deployment_http_lifecycle_and_idempotency(env):
             r4 = requests.post(f"{base}/deployments/{did}/start", json={}, headers=_idem(), timeout=10)
             assert r4.status_code == 409
 
-            assert requests.post(f"{base}/deployments/{did}/pause", json={}, headers=_idem(), timeout=10).json()["state"] == "paused"
-            stop = requests.post(f"{base}/deployments/{did}/stop", json={"square_off": True}, headers=_idem(), timeout=10)
+            # M23.3: a manual pause / stop needs a written reason
+            assert requests.post(f"{base}/deployments/{did}/pause", json={}, headers=_idem(), timeout=10).status_code == 400
+            assert requests.post(f"{base}/deployments/{did}/pause", json={"reason": "testing a pause"}, headers=_idem(),
+                                 timeout=10).json()["state"] == "paused"
+            stop = requests.post(f"{base}/deployments/{did}/stop", json={"square_off": True, "reason": "end of the test"},
+                                 headers=_idem(), timeout=10)
             assert stop.status_code == 200 and stop.json()["state"] == "stopped"
     finally:
         svc.shutdown()

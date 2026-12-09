@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from datetime import time as dtime
@@ -55,6 +56,21 @@ def leg_group(intent: OrderIntent) -> str:
     return str((intent.meta or {}).get("leg_group") or "")
 
 
+def scale_entry(intent: OrderIntent, position: int, lot: int, factor: float) -> OrderIntent | None:
+    """M23: an order that opens or adds exposure is scaled by the deployment's size factor, down to whole lots (None =
+    under one lot: no entry); one that reduces or closes a position is never cut."""
+    if factor >= 1.0:
+        return intent
+    signed = intent.quantity * intent.side.sign
+    if position and (position > 0) != (signed > 0):
+        return intent  # an exit (or the closing part of a reversal) always goes through at full size
+    lot = max(int(lot or 1), 1)
+    qty = int(intent.quantity * factor) // lot * lot
+    if qty <= 0:
+        return None
+    return replace(intent, quantity=qty)
+
+
 @dataclass
 class LoopConfig:
     strategy_name: str = "strategy"
@@ -82,6 +98,8 @@ class LoopConfig:
     bar_intervals: dict | None = None
     # M26.3: symbol -> margin rate of an INTRADAY equity entry (1 / min(Dhan sheet leverage, Settings cap)); None = cash
     intraday_margin: dict | None = None
+    # M23: () -> the deployment's size factor (0, 1], read per order (the edge monitor or the owner change it while it runs)
+    size_factor: Callable[[], float] | None = None
 
 
 class LiveBarBuilder:
@@ -1088,6 +1106,17 @@ class TradingLoop:
             logger.warning("skipping %s %s: pending order already open", intent.side.value, intent.symbol)
             return "skipped"
         inst = self.instruments[intent.symbol]
+        factor = float(self.cfg.size_factor()) if self.cfg.size_factor else 1.0
+        if factor < 1.0:
+            pos = self.portfolio.positions.get(intent.symbol)
+            scaled = scale_entry(intent, int(getattr(pos, "quantity", pos) or 0), int(inst.lot_size or 1), factor)
+            if scaled is None:
+                self.journal.log_order(self.cfg.strategy_name, self.cfg.mode, {
+                    "symbol": intent.symbol, "side": intent.side.value, "quantity": intent.quantity,
+                    "status": "skipped", "reason": f"size factor {factor:g} leaves less than one lot",
+                })
+                return "skipped"
+            intent = scaled
         equity = self.portfolio.equity(self.prices, self._margin_rates())
         ref_price = self.prices.get(intent.symbol, 0.0)
         margin_rate, short_rejection = self._option_margin(intent, inst, ref_price)

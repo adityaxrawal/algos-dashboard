@@ -165,6 +165,8 @@ export interface DeploymentV1 {
   timeframe?: string;
   /** M31.3: set when created from a gated config (F13 → CREATE PAPER). */
   gate?: { prereg: string; underlying: string } | null;
+  /** M23: factor (0, 1] new entries are scaled by (edge-decay halving, or the owner with a reason). */
+  size_factor?: number;
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
@@ -1114,6 +1116,12 @@ export const v1 = {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(body),
+    }),
+  setSizeFactor: (id: string, sizeFactor: number, reason: string) =>
+    req<DeploymentV1>(`/api/v1/deployments/${encodeURIComponent(id)}/size`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ size_factor: sizeFactor, reason }),
     }),
   deploymentPreflight: (id: string) =>
     req<PreflightResp>(`/api/v1/deployments/${encodeURIComponent(id)}/preflight`),
