@@ -263,7 +263,7 @@ class SimulatedQuoteFeed:
     def __init__(self, instruments: dict[str, Instrument], base_price: float = 100.0, seed: int = 7) -> None:
         import random
 
-        self._rng = random.Random(seed)
+        self._rng = random.Random(seed)  # nosec B311 - seeded simulated prices, not security
         self._px = {s: base_price for s in instruments}
 
     def fetch(self, symbols: list[str]) -> dict[str, Quote]:

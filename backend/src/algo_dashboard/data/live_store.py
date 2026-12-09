@@ -85,7 +85,7 @@ class LiveStore:
             done = {r[0] for r in conn.execute("SELECT version FROM live_schema")}
             for v, sql in MIGRATIONS:
                 if v not in done:
-                    conn.executescript(f"BEGIN;\n{sql}\nINSERT INTO live_schema VALUES ({v}, '{utc_iso()}');\nCOMMIT;")
+                    conn.executescript(f"BEGIN;\n{sql}\nINSERT INTO live_schema VALUES ({v}, '{utc_iso()}');\nCOMMIT;")  # nosec B608 - module-constant migrations, int version and our own UTC timestamp; executescript takes no params
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -139,7 +139,7 @@ class LiveStore:
     # ---- reads ------------------------------------------------------------------------------------------------------
     def read(self, security_id: str, start: datetime, end: datetime, *, include_superseded: bool = False) -> pd.DataFrame:
         """Live bars of one series in [start, end), the best source per minute (intraday_fetch over ws)."""
-        sql = ("SELECT * FROM live_bars WHERE security_id = ? AND minute >= ? AND minute < ?"
+        sql = ("SELECT * FROM live_bars WHERE security_id = ? AND minute >= ? AND minute < ?"  # nosec B608 - literal fragments only; values are bound
                + ("" if include_superseded else " AND superseded = 0") + " ORDER BY minute")
         with self._conn() as conn:
             rows = [dict(r) for r in conn.execute(sql, (str(security_id), utc_iso(start), utc_iso(end)))]

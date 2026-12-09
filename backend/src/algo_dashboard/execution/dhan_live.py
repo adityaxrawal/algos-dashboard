@@ -222,7 +222,7 @@ class DhanBroker(Broker):
     ) -> DhanBroker:
         return cls(
             client_id=client.client_id,
-            access_token="",
+            access_token="",  # nosec B106 - empty placeholder; auth lives in the wrapped DhanClient
             default_product=default_product,
             cost_model=cost_model,
             fill_timeout_s=fill_timeout_s,

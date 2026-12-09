@@ -196,14 +196,14 @@ class DhanClient:
                     raise
                 last_err = exc
                 if attempt < self.max_retries - 1:
-                    jitter = random.uniform(0.05, 0.35)
+                    jitter = random.uniform(0.05, 0.35)  # nosec B311 - retry-backoff jitter, not security
                     self.clock.sleep(1.5 * (attempt + 1) + jitter)
                     continue
                 break
             except requests.RequestException as exc:
                 last_err = exc
                 if attempt < self.max_retries - 1:
-                    jitter = random.uniform(0.05, 0.35)
+                    jitter = random.uniform(0.05, 0.35)  # nosec B311 - retry-backoff jitter, not security
                     self.clock.sleep(1.5 * (attempt + 1) + jitter)
                     continue
                 break

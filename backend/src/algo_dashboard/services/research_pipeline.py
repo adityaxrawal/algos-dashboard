@@ -113,7 +113,7 @@ def _card(rd: Path, path: Path, ledger: ResearchLedger, reg_rows: list[dict], re
         steps.append(_step("holdout", "Hold-out", *hold))
         outcome = "draft" if not approved else {"open": "open", "passed": "passed", "failed": "failed", "spent": "spent"}[gate or "open"]
     else:
-        steps.append(_step("signal", "Signal test (§6.1)", {"pass": "done", "fail": "fail"}.get(signal["decision"] or "", "pending"), signal["result"]))
+        steps.append(_step("signal", "Signal test (§6.1)", {"pass": "done", "fail": "fail"}.get(signal["decision"] or "", "pending"), signal["result"]))  # nosec B105 - signal-decision label ('pass'), not a password
         steps.append(_step("accepted", "In the accepted register", "done" if signal["accepted"] else ("skipped" if signal["decision"] == "fail" else "pending"),
                            "accepted" if signal["accepted"] else ("not accepted" if signal["decision"] == "fail" else "")))
         outcome = ("draft" if not approved else "accepted" if signal["accepted"] else "failed" if signal["decision"] == "fail"

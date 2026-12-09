@@ -162,7 +162,7 @@ def _expected(trades):
 
 @pytest.mark.parametrize("seed", range(200))
 def test_random_streams_match_the_trades_exactly(seed):
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # nosec B311 - seeded test data, not security
     pkts, truth = _stream(rng)
     b, bars = _builder()
     for p in pkts:
@@ -181,7 +181,7 @@ def test_random_streams_match_the_trades_exactly(seed):
 
 @pytest.mark.parametrize("seed", range(100))
 def test_reconnect_loses_exactly_the_unseen_volume(seed):
-    rng = random.Random(1000 + seed)
+    rng = random.Random(1000 + seed)  # nosec B311 - seeded test data, not security
     pkts, _ = _stream(rng, n_inst=1)
     trades = [p for p in pkts if p["ltt"] >= _ltt(9, 15)]
     if len(trades) < 10:

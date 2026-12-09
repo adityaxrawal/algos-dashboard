@@ -24,7 +24,7 @@ _JSONL_DATE = re.compile(r"-(\d{4})(\d{2})(\d{2})\.jsonl$")
 _REF = re.compile(r"^fo-reference-check(?:-[A-Z0-9]+)?-\d{4}-\d{2}-\d{2}\.json$")
 _EXP = re.compile(r"^fno-expiry-check-([A-Z0-9]+)-\d{4}-\d{2}-\d{2}\.json$")
 _SPREAD = re.compile(r"^option-spreads-\d{8}\.jsonl$")
-_RANK = {"fail": 3, "warn": 2, "partial": 1, "pass": 0}
+_RANK = {"fail": 3, "warn": 2, "partial": 1, "pass": 0}  # nosec B105 - check-status rank ('pass'), not a password
 
 
 def name_date(name: str) -> date | None:

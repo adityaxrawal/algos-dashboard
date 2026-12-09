@@ -97,7 +97,7 @@ class DhanFeed:
         self.cooldown_805, self.silence_s, self.wall_jump_s = cooldown_805, silence_s, wall_jump_s
         self.gate = gate or ConnectGate()
         self.wall, self.monotonic = wall, monotonic
-        self.rng = rng or random.Random()
+        self.rng = rng or random.Random()  # nosec B311 - reconnect-backoff jitter, not security
         self.state = "stopped"
         self._detail: dict[str, Any] = {}
         self.connects = 0

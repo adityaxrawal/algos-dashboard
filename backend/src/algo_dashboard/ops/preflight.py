@@ -78,7 +78,7 @@ def run_live_preflight(
         "dhan_credentials_present": settings.has_dhan_credentials,
         "live_flag_enabled": bool(settings.live_trading_enabled),
         "dhan_profile_active": False,
-        "token_validity_ok": False,
+        "token_validity_ok": False,  # nosec B105 - check-name flag, not a secret
         "static_ip_whitelisted": not require_static_ip,
         "dhan_kill_switch_inactive": False,
         "broker_positions_flat": False,

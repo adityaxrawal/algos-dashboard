@@ -24,7 +24,7 @@ import importlib
 import json
 import logging
 import os
-import pickle
+import pickle  # nosec B403 - only the self-round-trip in _portable and PicklingError; the wire is HMAC-authkeyed localhost
 import secrets
 import subprocess
 import sys
@@ -109,7 +109,7 @@ class RpcServer:
 def _portable(exc: Exception) -> Exception:
     """The exception itself when it survives a pickle round trip (so `except AuthError` still works), else a text copy."""
     try:
-        pickle.loads(pickle.dumps(exc))
+        pickle.loads(pickle.dumps(exc))  # nosec B301 - round-trips our own in-memory object; no external bytes
         return exc
     except Exception:  # noqa: BLE001
         return RemoteCallError(f"{type(exc).__name__}: {exc}")

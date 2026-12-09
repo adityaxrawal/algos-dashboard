@@ -129,7 +129,7 @@ def _validate_credentials(client_id: str, access_token: str) -> tuple[str, str]:
             "Invalid access token (no whitespace/quotes, 8-4096 chars)",
             error_code="INVALID_PARAMS",
             http_status=400,
-            details={"access_token": "invalid"},
+            details={"access_token": "invalid"},  # nosec B105 - validation-error label, not a secret
         )
     return cid, tok
 

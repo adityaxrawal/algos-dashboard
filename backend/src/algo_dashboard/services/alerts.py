@@ -12,7 +12,7 @@ from .kv import kv_get, kv_put
 KEY = "alerts"
 EVENTS = ("fill", "order_reject", "error", "kill_switch", "token_expiry", "data_health", "daily_summary")
 DEFAULTS: dict[str, Any] = {
-    "events": {"fill": False, "order_reject": True, "error": True, "kill_switch": True, "token_expiry": True, "data_health": True, "daily_summary": False},
+    "events": {"fill": False, "order_reject": True, "error": True, "kill_switch": True, "token_expiry": True, "data_health": True, "daily_summary": False},  # nosec B105 - alert-event toggle, not a secret
     "recipients": [],
     "daily_summary_time": "16:00",
 }

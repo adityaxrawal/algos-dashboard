@@ -22,7 +22,7 @@ from ..research.ledger import ResearchLedger
 _VERDICT = re.compile(r"^## Verdict \(requirements §6\.2\): (.+)$", re.MULTILINE)
 _SELECTED = re.compile(r"^Selected parameters \([^)]*\): `(\{.*\})`; trials counted: (\d+)$", re.MULTILINE)
 _HASH = re.compile(r"gate-spec \(hash `([0-9a-f]+)`\)")
-_PASSED = {"pass": True, "**FAIL**": False, "not testable yet": None}
+_PASSED = {"pass": True, "**FAIL**": False, "not testable yet": None}  # nosec B105 - gate-verdict label ('pass'), not a password
 
 
 class ReportParseError(ValueError):

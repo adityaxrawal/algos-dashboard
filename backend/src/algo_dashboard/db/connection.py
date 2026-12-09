@@ -47,7 +47,7 @@ class Database:
                 break
             except sqlite3.OperationalError as exc:
                 if _is_transient_sqlite_error(exc) and attempt < 19:
-                    time.sleep(0.01 * (attempt + 1) + random.uniform(0.0, 0.01))
+                    time.sleep(0.01 * (attempt + 1) + random.uniform(0.0, 0.01))  # nosec B311 - lock-retry jitter, not security
                     continue
                 conn.close()
                 raise
@@ -74,7 +74,7 @@ class Database:
                     break
                 except sqlite3.OperationalError as exc:
                     if _is_transient_sqlite_error(exc) and attempt < max_retries - 1:
-                        time.sleep(0.05 * (attempt + 1) + random.uniform(0.005, 0.03))
+                        time.sleep(0.05 * (attempt + 1) + random.uniform(0.005, 0.03))  # nosec B311 - lock-retry jitter, not security
                         continue
                     raise
             try:
@@ -93,7 +93,7 @@ class Database:
                         break
                     except sqlite3.OperationalError as exc:
                         if _is_transient_sqlite_error(exc) and attempt < max_retries - 1:
-                            time.sleep(0.05 * (attempt + 1) + random.uniform(0.005, 0.03))
+                            time.sleep(0.05 * (attempt + 1) + random.uniform(0.005, 0.03))  # nosec B311 - lock-retry jitter, not security
                             continue
                         raise
         finally:
