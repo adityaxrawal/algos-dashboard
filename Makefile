@@ -1,4 +1,4 @@
-.PHONY: doctor help setup demo app app-dev api api-dev ui ui-test e2e algod db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
+.PHONY: doctor typecheck help setup demo app app-dev api api-dev ui ui-test e2e algod db-init db-status db-shell db-backup verify verify-all lint test ui-lint ui-build
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -247,3 +247,7 @@ data-everything: data-nse data-dhan data-releases data-check
 # Advisory health score (security/lint/complexity/structure/zen); not part of verify
 doctor:
 	.venv/bin/python-doctor backend --verbose --no-cache
+
+# Advisory type check (baseline 261 errors; not part of verify)
+typecheck:
+	cd backend && ../.venv/bin/mypy

@@ -123,3 +123,15 @@ make doctor                                    # verbose scan of backend/
 ```
 
 The tool exits 1 when the score is under 50 (the default `--min-score`). Do not wire it into CI as a gate at the current score.
+
+## Follow-up (same day)
+
+| Item | Result |
+|---|---|
+| `# nosec B608` | Added to all 32 SQL f-string sites (bandit now sees 32, not 29, as the tree changed). Each was read first: placeholder lists, constant table names, fixed kwarg column names. Bandit reports 0 B608. Full suite passed (1473 tests). |
+| Lint | The 4 findings were already fixed by later commits. python-doctor lint is now 20/20. |
+| `RiskManager.approve` tests | New `backend/tests/test_risk_gates.py`, 28 tests pinning every entry gate and gate order (halts, loss limits, order caps, positions, ban list, surveillance, settlement guard, Phase-1 caps, portfolio check). No source change, so `approve` is still CC 72; these tests are the safety net for splitting it. `approve_group` is already covered by `test_m21_structure_max_loss.py`. |
+| Type checker | mypy added to dev extras with a lenient `[tool.mypy]` and `make typecheck` (advisory). Baseline: **261 errors in 60 files**, mostly pandas-stubs `union-attr`/`attr-defined`. Worst file: `data/fo_reference_check.py`. |
+
+Score after: **58/100** (security 17/25, lint 20/20, structure 1/10; complexity and zen unchanged at 0/15 and 5/15).
+Complexity is the remaining lever and needs the `approve` / `engine.run` refactors.

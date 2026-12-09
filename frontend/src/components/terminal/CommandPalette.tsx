@@ -73,7 +73,8 @@ export function CommandPalette() {
   useEffect(() => {
     if (commandOpen) {
       setQuery("");
-      window.setTimeout(() => inputRef.current?.focus(), 20);
+      const id = window.setTimeout(() => inputRef.current?.focus(), 20);
+      return () => window.clearTimeout(id);
     }
   }, [commandOpen]);
 

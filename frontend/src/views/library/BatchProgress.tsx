@@ -32,7 +32,8 @@ function runTone(status: string, verdict: string | null): Tone {
 function BatchActions({ b }: { b: GateBatch }) {
   const qc = useQueryClient();
   const showToast = useTerminalStore((s) => s.showToast);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef("");
+  if (!key.current) key.current = crypto.randomUUID();
   const after = (msg: string) => {
     showToast(msg, "ok");
     void qc.invalidateQueries({ queryKey: ["v1", "library"] });

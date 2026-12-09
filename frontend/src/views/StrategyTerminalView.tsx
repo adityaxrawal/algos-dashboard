@@ -345,7 +345,8 @@ function StrategyLibraryTable({ items, selected, onSelect }: { items: { strategy
       <thead><tr><th>ID</th><th>NAME</th><th>VERSION</th><th>SUMMARY</th></tr></thead>
       <tbody>
         {items.map((s) => (
-          <tr key={s.strategy_id} className={selected === s.strategy_id ? "active" : ""} style={{ cursor: "pointer" }} onClick={() => onSelect(s.strategy_id)}>
+          <tr key={s.strategy_id} className={selected === s.strategy_id ? "active" : ""} style={{ cursor: "pointer" }} tabIndex={0} onClick={() => onSelect(s.strategy_id)}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(s.strategy_id); } }}>
             <td className="mono cyan">{s.strategy_id}</td><td className="mono">{s.name}</td>
             <td className="mono">{s.version}</td><td className="mono muted">{s.summary}</td>
           </tr>

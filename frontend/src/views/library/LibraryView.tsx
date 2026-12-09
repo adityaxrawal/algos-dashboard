@@ -59,7 +59,8 @@ function PaperCell({ l }: { l: LibraryLine }) {
   const { sid } = useContext(HoldoutCtx);
   const qc = useQueryClient();
   const showToast = useTerminalStore((s) => s.showToast);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef("");
+  if (!key.current) key.current = crypto.randomUUID();
   const a = paperAction(l);
   const toFleet = () => useTerminalStore.getState().setWorkspace("F1_FLEET");
   const create = useMutation({
@@ -228,7 +229,8 @@ function LibraryTable({
 function RunConfirm({ ids, onCancel, onStarted }: { ids: string[]; onCancel: () => void; onStarted: (batchId: number) => void }) {
   const qc = useQueryClient();
   const showToast = useTerminalStore((s) => s.showToast);
-  const key = useRef(crypto.randomUUID()); // one key per confirmation: a double click replays, never starts two
+  const key = useRef(""); // one key per confirmation: a double click replays, never starts two
+  if (!key.current) key.current = crypto.randomUUID();
   const est = useQuery({ queryKey: libraryKeys.estimate(ids), queryFn: () => v1.libraryEstimate(ids) });
   const start = useMutation({
     mutationFn: () => v1.startLibraryBatch(ids, key.current),
@@ -286,7 +288,8 @@ function RunConfirm({ ids, onCancel, onStarted }: { ids: string[]; onCancel: () 
 function HoldoutConfirm({ sid, l, onCancel, onStarted }: { sid: string; l: LibraryLine; onCancel: () => void; onStarted: (batchId: number) => void }) {
   const qc = useQueryClient();
   const showToast = useTerminalStore((s) => s.showToast);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef("");
+  if (!key.current) key.current = crypto.randomUUID();
   const start = useMutation({
     mutationFn: () => v1.startHoldout(sid, l.key, key.current),
     onSuccess: (b) => {
