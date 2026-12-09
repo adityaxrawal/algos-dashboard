@@ -173,10 +173,11 @@ def plan_from_db(db: Database, data_dir: str | Path, now: datetime, config: dict
                 backfills_started_today=backfills_started_today(db, now))
 
 
-def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None) -> int:
+def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None, *, retry_failed: bool = False) -> int:
     """Queue the plan; returns how many tasks were added. Idempotent: a window already queued is not queued again (unique
     (security id, tf, window end)). An older open task of the same series is cancelled and its start folded into the
-    new, wider window; a series with a task being worked on (`leased`) is left to it."""
+    new, wider window; a series with a task being worked on (`leased`) is left to it. `retry_failed` (a catch-up) puts
+    a failed task of the same window back in the queue."""
     ts = utc_iso(now)
     added = 0
     with db.transaction() as conn:
@@ -186,6 +187,12 @@ def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None)
                 "AND state IN ('queued', 'leased', 'waiting_token')", (t.security_id, t.tf)).fetchall()
             if any(r["state"] == "leased" for r in open_rows):
                 continue
+            if retry_failed:
+                n = conn.execute("UPDATE sync_tasks SET state = 'queued', updated_at = ? WHERE security_id = ? AND tf = ? "
+                                 "AND window_end = ? AND state = 'failed'", (ts, t.security_id, t.tf, t.window_end)).rowcount
+                if n:
+                    added += n
+                    continue
             start = t.window_start
             for r in open_rows:
                 if r["window_end"] == t.window_end:
@@ -199,6 +206,65 @@ def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None)
                 (t.security_id, t.symbol, t.segment, t.tf, start, t.window_end, t.kind, t.priority, ts, ts))
             added += cur.rowcount
     return added
+
+
+# ---- EOD scheduler (M32.15) ------------------------------------------------------------------------------------------
+
+STATE_KEY = "data_sync_state"
+
+
+def get_state(db: Database) -> dict[str, Any]:
+    from .kv import kv_get
+
+    return kv_get(db, STATE_KEY)[0]
+
+
+def set_state(db: Database, changes: dict[str, Any]) -> None:
+    from .kv import kv_put
+
+    kv_put(db, STATE_KEY, {**get_state(db), **changes}, actor="data_sync")
+
+
+class EodScheduler:
+    """"Due and not done": the official sync of session D is due once D is the last official session and
+    `last_eod_date` < D, so a Mac asleep at 16:15 runs it on wake. It waits until live capture has flushed D's last bar
+    (`live_flushed`; with no live capture there is nothing to wait for — the live.db hand-over is M32.22). A `start`
+    tick (catch-up) plans even when the EOD run was done, and puts failed tasks back in the queue."""
+
+    def __init__(self, db: Database, data_dir: str | Path, *, clock=None, calendar: NSECalendar | None = None,
+                 live_flushed=lambda day: True) -> None:
+        from ..clock import RealClock
+
+        self.db = db
+        self.data_dir = Path(data_dir)
+        self.clock = clock or RealClock()
+        self.calendar = calendar or NSECalendar()
+        self.live_flushed = live_flushed
+
+    def tick(self, trigger: str = "eod") -> str:
+        """off | not_due | waiting_live | ran"""
+        from . import data_sync_config
+
+        cfg = data_sync_config.get(self.db)
+        if not cfg["enabled"]:
+            return "off"
+        now = self.clock.now_utc()
+        session = self.calendar.last_official_session(now, _hhmm(cfg["eod_ready_time"]))
+        last = get_state(self.db).get("last_eod_date")
+        due = last is None or last < session.isoformat()
+        if trigger == "eod" and not due:
+            return "not_due"
+        if not self.live_flushed(session):
+            return "waiting_live"
+        tasks = plan_from_db(self.db, self.data_dir, now, cfg, self.calendar)
+        added = enqueue(self.db, tasks, now, retry_failed=True)
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO sync_runs (trigger, started_at, finished_at, planned, state, note) "
+                         "VALUES (?, ?, ?, ?, 'done', ?)",
+                         (trigger, utc_iso(now), utc_iso(now), added, f"session {session.isoformat()}"))
+        if due:
+            set_state(self.db, {"last_eod_date": session.isoformat()})
+        return "ran"
 
 
 # ---- durable queue + worker (M32.13) --------------------------------------------------------------------------------
@@ -371,15 +437,23 @@ class SyncWorker:
         self._finish(tid, "done")
         return "done"
 
-    def run_forever(self, stop, is_leader=lambda: True, idle_s: float = 30.0, pause_s: float = 60.0) -> None:
-        """The server's worker thread: works while this process holds the sync leader lease, until `stop` is set."""
+    def run_forever(self, stop, is_leader=lambda: True, idle_s: float = 30.0, pause_s: float = 60.0,
+                    scheduler: EodScheduler | None = None) -> None:
+        """The server's worker thread: works while this process holds the sync leader lease, until `stop` is set. With a
+        scheduler it plans a catch-up the first time it leads, then checks the EOD run every loop."""
         import logging
 
         log = logging.getLogger(__name__)
+        trigger = "start"
         while not stop.is_set():
             if not is_leader():
                 stop.wait(idle_s)
                 continue
+            try:
+                if scheduler is not None and scheduler.tick(trigger=trigger) in ("ran", "not_due", "off"):
+                    trigger = "eod"
+            except Exception:  # a planning error must not stop the queue; it is retried next loop
+                log.exception("data sync: planning failed")
             try:
                 result = self.run_once()
             except Exception:  # the thread must outlive one bad task; its lease expires and it is retried
