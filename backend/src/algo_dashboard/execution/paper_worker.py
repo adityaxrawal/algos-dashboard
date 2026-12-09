@@ -227,6 +227,7 @@ class PaperWorker:
                 sizing=self.d.get("sizing") or None,
                 bar_intervals=self.d.get("bar_intervals") or None,  # M27.1: e.g. {"NIFTY": 5} with 1-min contracts
                 intraday_margin=lev.rates if lev is not None else None,
+                store_root=str(self._data_dir()),  # M31.1: warm up from the local bar store, Dhan tops up the tail
                 **self._session_cfg(),
             ),
             cost_model=CostModel(),

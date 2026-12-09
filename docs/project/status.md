@@ -183,4 +183,6 @@ from secondary sources, flagged unverified.
      the Dhan access token is renewed by hand (the health screen shows its expiry; there is no automatic renewal).
    - Paper/live do not read the nightly store: the trading loop polls Dhan quotes every few seconds and builds bars,
      and warms up from Dhan at start. But daily warm-up is 90 days (`execution/runner.py`, `daily_warmup_days`), too
-     short for 12-month signals (momentum-12-1, high-52w). Fix: warm up from the local store, topped up from Dhan.
+     short for 12-month signals (momentum-12-1, high-52w). **Fixed (M31.1, 2026-12-09):** warm-up reads the local bar
+     store first (daily and `<n>m` intraday) and asks Dhan only from the last stored day on; its length is the plugin's
+     `warmup_bars` (default 90 days); fut-trend warms up `3 × ema_n + atr_n` daily bars.

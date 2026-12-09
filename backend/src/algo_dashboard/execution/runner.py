@@ -67,7 +67,9 @@ class LoopConfig:
     entry_start: dtime = dtime(9, 20)
     entry_end: dtime = dtime(14, 45)
     warmup_days: int = 5                # Dhan intraday window
-    daily_warmup_days: int = 90         # daily history lookback for S3/S5
+    daily_warmup_days: int = 90         # daily history lookback for S3/S5 (and the default when a plugin states none)
+    # M31.1: the local bar store (the data dir) warm-up reads first; Dhan then only tops up the latest days. None = Dhan only
+    store_root: str | None = None
     max_iterations: int | None = None  # tests use bounded loops
     feed_failure_limit: int = 5         # consecutive empty fetches before safe-mode halt
     max_consecutive_errors: int = 3     # consecutive retryable tick errors before halt (Option C)
@@ -329,9 +331,50 @@ class TradingLoop:
 
     # ---- lifecycle --------------------------------------------------------
 
+    def _warmup_days(self) -> int:
+        """Calendar days of history: the plugin's `warmup_bars` (bars of its timeframe) when it states one, never less
+        than the loop's default window (M31.1)."""
+        try:
+            bars = int(getattr(self.strategy, "warmup_bars", 0) or 0)
+        except (TypeError, ValueError):
+            bars = 0
+        if self.cfg.timeframe == "daily":
+            return max(self.cfg.daily_warmup_days, int(bars * 1.5) + 10 if bars else 0)
+        sessions = -(-bars * self.cfg.bar_interval_min // 375) if bars else 0  # 375 minutes in an NSE session
+        return max(self.cfg.warmup_days * 2, int(sessions * 1.5) + 3 if sessions else 0)
+
+    def _stored(self, sym: str, timeframe: str, from_date: str, to_date: str) -> pd.DataFrame | None:
+        if not self.cfg.store_root:
+            return None
+        from ..data.store import BarStore
+
+        try:
+            frame = BarStore(self.cfg.store_root).load(sym, timeframe)
+        except Exception as exc:  # noqa: BLE001 - an unreadable or odd-named file falls back to Dhan
+            logger.warning("warmup: stored %s %s unreadable (%s); using Dhan", sym, timeframe, exc)
+            return None
+        if frame is None or frame.empty:
+            return None
+        days = frame.index.date
+        return frame[(days >= date.fromisoformat(from_date)) & (days <= date.fromisoformat(to_date))]
+
+    def _warm_frame(self, sym: str, fetch, timeframe: str, from_date: str, to_date: str) -> pd.DataFrame | None:
+        """Stored bars of the window, then Dhan from the last stored day on (it may have been stored part-way)."""
+        stored = self._stored(sym, timeframe, from_date, to_date)
+        if stored is None or stored.empty:
+            return fetch(from_date, to_date)
+        fresh = fetch(stored.index[-1].date().isoformat(), to_date)
+        if fresh is None or fresh.empty:
+            return stored
+        if fresh.index.tz is None:
+            fresh = fresh.tz_localize(stored.index.tz)
+        both = pd.concat([stored[[c for c in fresh.columns if c in stored.columns]], fresh])
+        return both[~both.index.duplicated(keep="last")].sort_index()
+
     def warmup(self) -> None:
-        today = date.today()
-        lookback = self.cfg.daily_warmup_days if self.cfg.timeframe == "daily" else self.cfg.warmup_days * 2
+        now = pd.Timestamp(self._clock())  # read once: one clock read per warm-up, as before
+        today = now.date()
+        lookback = self._warmup_days()
         from_date = (today - timedelta(days=lookback)).isoformat()
         to_date = today.isoformat()
         from ..data.quality import validate_ohlcv
@@ -340,9 +383,10 @@ class TradingLoop:
         daily_from = (today - timedelta(days=self.cfg.daily_warmup_days)).isoformat()
         for sym in self.instruments:
             if self.cfg.timeframe == "daily" and hasattr(self.feed, "daily_history"):
-                frame = self.feed.daily_history(sym, from_date, to_date)
+                frame = self._warm_frame(sym, lambda a, b, s=sym: self.feed.daily_history(s, a, b), "daily", from_date, to_date)
             else:
-                frame = self.feed.history(sym, self.bars.interval_for(sym), from_date, to_date)
+                iv = self.bars.interval_for(sym)
+                frame = self._warm_frame(sym, lambda a, b, s=sym, i=iv: self.feed.history(s, i, a, b), f"{iv}m", from_date, to_date)
             if frame is not None and not frame.empty:
                 # CR-07/CR-11: validate + dedupe on ingestion; do NOT also seed
                 # the bar builder (that used to replay these bars a second time).
@@ -350,7 +394,7 @@ class TradingLoop:
                 self.history[sym] = validate_ohlcv(frame)
                 self.prices[sym] = float(self.history[sym]["close"].iloc[-1])
             if need_daily and hasattr(self.feed, "daily_history"):
-                d_frame = self.feed.daily_history(sym, daily_from, to_date)
+                d_frame = self._warm_frame(sym, lambda a, b, s=sym: self.feed.daily_history(s, a, b), "daily", daily_from, to_date)
                 if d_frame is not None and not d_frame.empty:
                     self.daily_history[sym] = validate_ohlcv(d_frame)
 
@@ -359,7 +403,7 @@ class TradingLoop:
             b_frame = self.feed.daily_history(bench_sym, daily_from, to_date)
             if b_frame is not None and not b_frame.empty:
                 self.benchmark_history[bench_sym] = validate_ohlcv(b_frame)
-        self._refresh_chain(pd.Timestamp(self._clock()))
+        self._refresh_chain(now)
         self.reconcile_startup()
         self.strategy.on_start(self._context())
         self._started = True

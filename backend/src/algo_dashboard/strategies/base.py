@@ -153,6 +153,9 @@ class Strategy(ABC):
     or positions directly except through the read-only Context."""
 
     name: str = "strategy"
+    #: M31.1: bars of the strategy's timeframe paper/live load before the first decision (None = the loop's default).
+    #: A plugin whose indicators need more (e.g. an EMA(200) on daily bars) sets it, from its params if they decide it.
+    warmup_bars: int | None = None
 
     def on_start(self, ctx: Context) -> None:
         pass

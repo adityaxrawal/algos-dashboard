@@ -40,7 +40,9 @@ An `OrderIntent` carries symbol, side, integer quantity, order type, optional li
 - The engine owns sizing caps, risk (`RiskManager` gates every intent), execution, costs and session rules; a rejected
   intent shows up in the skip log with its reason.
 - Declare capabilities as class attributes (`segments`, `timeframes`, `allows_overnight`, `warmup_bars`); the platform
-  validates them generically.
+  validates them generically. `warmup_bars` (bars of the strategy's timeframe, `None` = the loop's 90-day daily /
+  10-day intraday window) is also what paper and live load before the first decision — from the local bar store,
+  Dhan only for the latest days. Set it in `__init__` when a parameter decides it (fut-trend: `3 × ema_n + atr_n`).
 
 ## Quality bar (enforced by tests)
 
