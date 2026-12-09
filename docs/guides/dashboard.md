@@ -253,6 +253,9 @@ the §6.2 check values (hover for the threshold). The header shows the trials ac
   capital, the spec's timeframe and instruments, marked GATED and TESTED in F1. It is created, not started: F1 opens so
   you can check the preflight and press START. Other parameters are a new prereg; F1 may still deploy by hand, but
   those sessions never count toward promotion. Every deployment now runs at its TIMEFRAME (daily, or N-minute bars).
+- **Paper fills at the quote (M31.4):** with a Dhan feed, a paper order fills at the best ask (buy) or bid (sell) from
+  Dhan's 5-level quote, walked for its size, so F1's slippage column shows a measured value; without depth (or on the
+  simulated feed) the cost model prices it and the fill is not counted in the promotion slippage check.
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

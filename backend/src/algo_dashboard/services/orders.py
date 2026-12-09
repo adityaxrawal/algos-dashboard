@@ -42,7 +42,7 @@ def split_fill_costs(price: float, side: str, costs_json: str | None) -> tuple[d
     """Charges (without the private `_ref_price` marker) and the slippage vs the price at send time."""
     raw = json.loads(costs_json or "{}")
     ref = raw.pop("_ref_price", None)
-    costs = {k: f"{v:.4f}" for k, v in raw.items()}
+    costs = {k: f"{v:.4f}" for k, v in raw.items() if not k.startswith("_")}  # `_` keys are markers (M31.4 `_touch`)
     if not ref:
         return costs, {"ref_price": None, "slippage": None, "slippage_bps": None}
     adverse = (price - ref) if side.upper() == "BUY" else (ref - price)  # positive = worse than the reference

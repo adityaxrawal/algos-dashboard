@@ -72,6 +72,7 @@ class FakeDhanState:
         self.trades: list[dict[str, Any]] = []
         self.positions: dict[tuple[str, str], dict[str, Any]] = {}
         self.holdings: list[dict[str, Any]] = []
+        self.quote_tick = 0.05  # M31.4: /marketfeed/quote depth levels sit this far apart around the LTP
         self.ltp_map: dict[tuple[str, str], float] = {
             ("IDX_I", "13"): 25600.0,
             ("IDX_I", "25"): 52000.0,
@@ -691,8 +692,13 @@ def create_fake_dhan_app(state: FakeDhanState | None = None) -> tuple[FastAPI, F
                     seg_map[str(sid)] = {"last_price": px}
                 elif kind == "ohlc":
                     seg_map[str(sid)] = {"last_price": px, "ohlc": {"open": px, "high": px + 5, "low": px - 5, "close": px}}
-                else:
-                    seg_map[str(sid)] = {"last_price": px, "volume": 10000, "oi": 5000}
+                else:  # quote: 5-level depth a tick apart around the LTP (M31.4 paper touch fills)
+                    tick = st.quote_tick
+                    seg_map[str(sid)] = {
+                        "last_price": px, "volume": 10000, "oi": 5000,
+                        "depth": {"buy": [{"price": round(px - tick * k, 2), "quantity": 500, "orders": 3} for k in range(1, 6)],
+                                  "sell": [{"price": round(px + tick * k, 2), "quantity": 500, "orders": 3} for k in range(1, 6)]},
+                    }
             data[seg] = seg_map
         return {"data": data, "status": "success"}
 

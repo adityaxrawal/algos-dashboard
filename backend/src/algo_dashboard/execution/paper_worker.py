@@ -226,7 +226,7 @@ class PaperWorker:
         risk = RiskManager(limits=limits, clock=self._clock)
         risk.portfolio_check = build_portfolio_check(self.db, self.d)  # cross-deployment concentration cap (None = no cap)
         risk.surveillance_loader = self._surveillance_loader()  # M26.4: refuse new entries in ASM/GSM/ESM/SMS stocks
-        broker = self._make_broker(capital, instruments)
+        broker = self._make_broker(capital, instruments, feed)
         lev = self._intraday_margins(instruments)
         self.journal_root.mkdir(parents=True, exist_ok=True)
         self._loop = TradingLoop(
@@ -303,8 +303,13 @@ class PaperWorker:
     def _thread_name(self) -> str:
         return f"paper-{self.d['deployment_id']}"
 
-    def _make_broker(self, capital: float, instruments: dict[str, Instrument]):
-        return PaperBroker(starting_capital=capital, cost_model=CostModel())
+    def _make_broker(self, capital: float, instruments: dict[str, Instrument], feed: Any = None):
+        """M31.4: with a Dhan quote feed, paper fills at the quote touch (measured slippage); otherwise the cost model."""
+        from .touch import DhanTouch
+
+        client = getattr(feed, "client", None)
+        touch = DhanTouch(client) if client is not None and callable(getattr(client, "quote", None)) else None
+        return PaperBroker(starting_capital=capital, cost_model=CostModel(), touch=touch)
 
     @property
     def auth_failed(self) -> bool:

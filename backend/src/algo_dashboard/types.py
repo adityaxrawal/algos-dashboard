@@ -88,6 +88,7 @@ class Fill:
     costs: dict[str, float] = field(default_factory=dict)
     tag: str = ""
     ref_price: float | None = None  # market price when the order was sent (slippage = fill price vs this)
+    touch: bool = False  # M31.4: a paper fill priced at the quote's depth (measured slippage), not by the cost model
 
     @property
     def notional(self) -> float:
