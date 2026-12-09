@@ -163,6 +163,8 @@ export interface DeploymentV1 {
   tested?: boolean;
   /** M31.3: the bar timeframe the loop runs ("daily", "5m", …). */
   timeframe?: string;
+  /** M31.3: set when created from a gated config (F13 → CREATE PAPER). */
+  gate?: { prereg: string; underlying: string } | null;
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
@@ -886,6 +888,8 @@ export interface LibraryLine {
   /** M31.2: the §6.3 hold-out run of this line, and whether it may start. */
   holdout?: LibraryLineRun | null;
   holdout_ready?: { ok: boolean; why: string };
+  /** M31.3: whether the line may create its paper deployment (after a passed hold-out), and the open one. */
+  paper?: { ok: boolean; why: string; deployment_id: string | null };
 }
 
 export interface LibraryPrereg {
@@ -1278,6 +1282,10 @@ export const v1 = {
       method: "POST", headers: { "Idempotency-Key": key }, body: "{}",
     }),
   libraryRun: (id: number) => req<GateRunDetail>(`/api/v1/library/runs/${id}`),
+  createGatedPaper: (strategy_id: string, underlying: string, key: string) =>
+    req<DeploymentV1>("/api/v1/library/paper", {
+      method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ strategy_id, underlying: underlying || null }),
+    }),
   startHoldout: (strategy_id: string, underlying: string, key: string) =>
     req<GateBatch & { job_id: string; run_id: number }>("/api/v1/library/holdout", {
       method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ strategy_id, underlying: underlying || null }),

@@ -1783,6 +1783,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/paper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Paper
+         * @description LIB-10 (M31.3) — create (not start) the paper deployment of a line whose hold-out run passed.
+         */
+        post: operations["post_paper_api_v1_library_paper_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3343,6 +3363,17 @@ export interface components {
              * @default trades
              */
             source: string;
+        };
+        /** PaperBody */
+        PaperBody: {
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            /** Strategy Id */
+            strategy_id: string;
+            /** Underlying */
+            underlying?: string | null;
         };
         /**
          * ResearchRequest
@@ -6733,6 +6764,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_paper_api_v1_library_paper_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

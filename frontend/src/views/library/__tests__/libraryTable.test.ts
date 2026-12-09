@@ -6,6 +6,7 @@ import {
   coverageText,
   gridSlices,
   holdoutAction,
+  paperAction,
   selectable,
   sortRows,
   stateBadge,
@@ -171,5 +172,17 @@ describe("hold-out action (M30.4 / M31.2)", () => {
     expect(a.kind).toBe("open");
     expect(a.text).toBe("PASS");
     expect(holdoutAction(line({ holdout: { ...run, status: "running", verdict: null }, holdout_ready: { ok: true, why: "" } })).text).toBe("RUNNING");
+  });
+});
+
+describe("paper action (M30.4 / M31.3)", () => {
+  it("creates only after the hold-out passed, then opens the deployment it made", () => {
+    expect(paperAction(line({ paper: { ok: true, why: "", deployment_id: null } })).kind).toBe("create");
+    const wait = paperAction(line({ paper: { ok: false, why: "paper comes after its one §6.3 hold-out run passes", deployment_id: null } }));
+    expect(wait.kind).toBe("none");
+    expect(wait.why).toMatch(/hold-out/);
+    const open = paperAction(line({ paper: { ok: false, why: "already has paper deployment dep-1", deployment_id: "dep-1" } }));
+    expect(open).toMatchObject({ kind: "open", text: "dep-1" });
+    expect(paperAction(line()).kind).toBe("none");
   });
 });

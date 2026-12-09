@@ -248,6 +248,11 @@ the §6.2 check values (hover for the threshold). The header shows the trials ac
   is refused before it starts while data is missing or does not reach the present. The result (ledger `final` row,
   report, a hold-out run in the batch panel) can never be redone; F4/F12 may read the hold-out window only after it.
   CLI: `algod library holdout <strategy> [--underlying X] --confirm`.
+- **Paper from the gated config (M31.3):** once a line's hold-out passed, the PAPER column offers **CREATE PAPER**:
+  a paper deployment (one per underlying, one open at a time) with the gate's selected parameters, the Settings sleeve
+  capital, the spec's timeframe and instruments, marked GATED and TESTED in F1. It is created, not started: F1 opens so
+  you can check the preflight and press START. Other parameters are a new prereg; F1 may still deploy by hand, but
+  those sessions never count toward promotion. Every deployment now runs at its TIMEFRAME (daily, or N-minute bars).
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

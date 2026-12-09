@@ -149,6 +149,7 @@ class DeploymentService:
             "fno": cfg.get("fno") or {},
             "allow_overnight": bool(cfg.get("allow_overnight", False)),
             "timeframe": cfg.get("timeframe") or default_timeframe(row["strategy_id"]),
+            "gate": cfg.get("gate"),  # M31.3: {prereg, underlying} of a deployment created from a gated config
             "capital": row["capital"],
             "sleeve": sleeve_for_config(cfg),  # M21: which drawdown breaker (besides `account`) governs it
             "source_run_id": src_run,
@@ -272,7 +273,7 @@ class DeploymentService:
 
     # ---- DEP-01 -----------------------------------------------------------
 
-    def create(self, body: dict[str, Any], *, gate_hash: str | None = None) -> dict[str, Any]:
+    def create(self, body: dict[str, Any], *, gate_hash: str | None = None, gate: dict[str, str] | None = None) -> dict[str, Any]:
         """DEP-01. `gate_hash`: only the gated path (M31.3, services/gated_paper.py) stamps a §6.2 config hash; a
         `config_hash` in the body is ignored — the hash comes from the backtest run `source_run_id` names, or nowhere."""
         strategy_id = str(body.get("strategy_id") or "").strip()
@@ -376,7 +377,8 @@ class DeploymentService:
                     strategy_id,
                     mode,
                     json.dumps({"instrument_ids": ids, "session": session, "risk": risk, "sizing": sizing, "fno": fno,
-                                "allow_overnight": allow_overnight, "timeframe": timeframe}),
+                                "allow_overnight": allow_overnight, "timeframe": timeframe,
+                                **({"gate": gate} if gate else {})}),
                     json.dumps(params),
                     str(capital),
                     source_run_id,

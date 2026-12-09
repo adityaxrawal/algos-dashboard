@@ -223,3 +223,19 @@ def test_hold_out_run_is_refused_before_a_gate_pass_and_queued_after(lab, monkey
     assert b["requested_by"] == "holdout" and b["runs"][0]["verdict"] == "PASS" and seen == {"sid": "idx-orb", "underlying": "NIFTY"}
     r = lab.post("/api/v1/library/holdout", json={"strategy_id": "idx-orb"}, headers={"Idempotency-Key": "h2"})
     assert r.status_code == 409 and "choose the underlying" in r.json()["error"]["message"]
+
+
+def test_paper_from_a_gated_line_is_refused_until_its_hold_out_passed(lab, tmp_path):
+    """LIB-10 (M31.3): the route refuses before the hold-out pass and names what is missing after it."""
+    r = lab.post("/api/v1/library/paper", json={"strategy_id": "idx-orb", "underlying": "NIFTY"}, headers={"Idempotency-Key": "p0"})
+    assert r.status_code == 409 and "hold-out" in r.json()["error"]["message"]
+    led = ResearchLedger(tmp_path / "research" / "ledger.md")
+    cfg = {"strategy": "idx-orb", "underlying": "NIFTY", "params": {"z": 2}}
+    led.record("idx-orb", cfg, f"{GATE_MARK}: fake", "w", "r", "pass")
+    led.record("idx-orb", {**cfg, "holdout_window": "w"}, "§6.3 hold-out run", "w", "r", "pass", final=True)
+    r = lab.post("/api/v1/library/paper", json={"strategy_id": "idx-orb", "underlying": "NIFTY", "params": {"z": 3}},
+                 headers={"Idempotency-Key": "p1"})
+    assert r.status_code == 409 and "new prereg" in r.json()["error"]["message"]
+    r = lab.post("/api/v1/library/paper", json={"strategy_id": "idx-orb", "underlying": "NIFTY"}, headers={"Idempotency-Key": "p2"})
+    assert r.status_code == 409 and "F3" in r.json()["error"]["message"]  # no instrument master in this lab
+    assert lab.post("/api/v1/library/paper", json={"strategy_id": "idx-orb"}).status_code == 400  # no key

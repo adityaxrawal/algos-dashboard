@@ -581,6 +581,11 @@ test("F13: the library lists every plugin, shows the seeded gate batch, and open
   await expect(table).toContainText("reference-sma");
   // a bound prereg without a gate-spec cannot be batched: its checkbox is disabled and says why
   await expect(page.getByRole("checkbox", { name: /Select reference-sma.*prereg does not load/ })).toBeDisabled();
+  // M31.2/M31.3 funnel columns: a line that failed §6.2 offers neither the hold-out run nor paper
+  await expect(table.getByRole("columnheader", { name: "HOLD-OUT" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "PAPER" })).toBeVisible();
+  await expect(table.getByRole("button", { name: /Run the hold-out of reference-sma/ })).toHaveCount(0);
+  await expect(table.getByRole("button", { name: /Create the paper deployment of reference-sma/ })).toHaveCount(0);
 
   const runs = page.getByTestId("batch-runs");
   await expect(runs).toContainText("reference-sma");

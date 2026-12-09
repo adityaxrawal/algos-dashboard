@@ -204,6 +204,7 @@ def test_a_line_keeps_its_gate_run_and_shows_the_hold_out_run_and_whether_it_may
     line = _row(library_catalog(db, repo_root=root, data_dir=root / "data"), "dummy-breakout")["lines"][0]
     assert line["run"]["verdict"] == "PASS" and line["holdout"] is None
     assert line["holdout_ready"] == {"ok": True, "why": ""}
+    assert line["paper"]["ok"] is False and "hold-out" in line["paper"]["why"]  # M31.3: paper after the hold-out
     _gate_run(db, "dummy-breakout", "", "FAIL", {"holdout_sharpe": {"value": -0.2, "passed": False}}, requested_by="holdout")
     ledger.record("lib-dummy", {"strategy": "dummy-breakout", "params": {"window": 20}}, "§6.3 hold-out run", "w", "r",
                   "fail", final=True)

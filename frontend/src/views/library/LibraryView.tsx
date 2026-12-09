@@ -1,3 +1,4 @@
+import { depKeys } from "../../hooks/depKeys";
 import { createContext, useContext, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatError } from "../../api/errors";
@@ -15,6 +16,7 @@ import {
   fmtSeconds,
   holdoutAction,
   libraryKeys,
+  paperAction,
   selectable,
   sortRows,
   stateBadge,
@@ -52,6 +54,46 @@ function HoldoutCell({ l, onOpen }: { l: LibraryLine; onOpen: (runId: number) =>
   return <td className="mono muted" title={a.why}>—</td>;
 }
 
+/** M31.3: create the line's paper deployment (state created, not started) and open F1 to check and start it. */
+function PaperCell({ l }: { l: LibraryLine }) {
+  const { sid } = useContext(HoldoutCtx);
+  const qc = useQueryClient();
+  const showToast = useTerminalStore((s) => s.showToast);
+  const key = useRef(crypto.randomUUID());
+  const a = paperAction(l);
+  const toFleet = () => useTerminalStore.getState().setWorkspace("F1_FLEET");
+  const create = useMutation({
+    mutationFn: () => v1.createGatedPaper(sid, l.key, key.current),
+    onSuccess: (d) => {
+      showToast(`Paper deployment ${d.deployment_id} created: check the preflight and START it in F1`, "ok");
+      void qc.invalidateQueries({ queryKey: ["v1", "library"] });
+      void qc.invalidateQueries({ queryKey: depKeys.list });
+      toFleet();
+    },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+  if (a.kind === "open") {
+    return (
+      <td>
+        <button type="button" className="btn btn-xs" onClick={toFleet} title={a.why} aria-label={`Open paper deployment ${a.text} in F1`}>
+          {a.text}
+        </button>
+      </td>
+    );
+  }
+  if (a.kind === "create") {
+    return (
+      <td>
+        <button type="button" className="btn btn-xs btn-amber" disabled={create.isPending} onClick={() => create.mutate()}
+          aria-label={`Create the paper deployment of ${sid} ${l.label}`}>
+          {create.isPending ? "CREATING…" : a.text}
+        </button>
+      </td>
+    );
+  }
+  return <td className="mono muted" title={a.why}>—</td>;
+}
+
 function LineCells({ l, onOpen }: { l: LibraryLine; onOpen: (runId: number) => void }) {
   const verdict = verdictText(l);
   return (
@@ -67,6 +109,7 @@ function LineCells({ l, onOpen }: { l: LibraryLine; onOpen: (runId: number) => v
         )}
       </td>
       <HoldoutCell l={l} onOpen={onOpen} />
+      <PaperCell l={l} />
       {CHECK_COLUMNS.map((c) => {
         const cell = columnCell(l, c.key);
         return (
@@ -95,7 +138,7 @@ function StrategyRows({
   const sel = selectable(r);
   const badge = stateBadge(r);
   const single = r.lines.length === 1 && r.lines[0].key === "";
-  const blank = CHECK_COLUMNS.length + 4;
+  const blank = CHECK_COLUMNS.length + 5;
   return (
     <HoldoutCtx.Provider value={{ sid: r.strategy_id, ask }}>
       <tr className="library-strategy-row">
@@ -160,6 +203,7 @@ function LibraryTable({
             <th title="lowest grid-point option-leg coverage, or symbols with bars">COVERAGE</th>
             <th>VERDICT</th>
             <th title="§6.3: the one run over the locked last 12 months, after a §6.2 pass">HOLD-OUT</th>
+            <th title="M31.3: paper deployment of the gated config, after the hold-out passed">PAPER</th>
             {CHECK_COLUMNS.map((c) => <th key={c.label}>{c.label}</th>)}
             <th title="trials counted by the gate run">RUN TRIALS</th>
           </tr>

@@ -56,8 +56,9 @@ def _gate_row(ledger: ResearchLedger, prereg: str, key: str) -> dict[str, Any] |
     return rows[-1] if rows else None
 
 
-def preflight(research_dir: Path | str, strategy_id: str, underlying: str | None) -> HoldoutPlan:
-    """Everything that decides whether the run may happen, from the files alone (no data loaded)."""
+def resolve_line(research_dir: Path | str, strategy_id: str, underlying: str | None, what: str = "hold-out run"):
+    """(binding, spec, key, label) of one gated line: a multi-underlying spec needs the underlying; a single-underlying
+    (or equity) spec is gated, and recorded, without one (key '')."""
     research = Path(research_dir)
     b = Registry.load(research / "prereg" / "registry.json").binding(strategy_id)
     if b is None:
@@ -70,14 +71,32 @@ def preflight(research_dir: Path | str, strategy_id: str, underlying: str | None
     key = (underlying or "").upper()
     if len(uls) > 1:
         if not key:
-            raise _refuse(f"{b.prereg} covers {', '.join(uls)}: choose the underlying (each has its own hold-out run)")
+            raise _refuse(f"{b.prereg} covers {', '.join(uls)}: choose the underlying (each has its own {what})")
         if key not in uls:
             raise _refuse(f"{key} is not one of {b.prereg}'s underlyings {', '.join(uls)}")
     else:
         if key and key not in uls:
             raise _refuse(f"{b.prereg} has no underlying {key}")
-        key = ""  # a single-underlying (or equity) spec is gated, and recorded, without one
-    label = f"{b.prereg}{' ' + key if key else ''}"
+        key = ""
+    return b, spec, key, f"{b.prereg}{' ' + key if key else ''}"
+
+
+def gate_pass(research_dir: Path | str, prereg: str, key: str, label: str) -> tuple[str, dict[str, Any]]:
+    """(config hash, config) of the line's latest §6.2 pass row; refused when it names no selected parameters."""
+    row = _gate_row(ResearchLedger(Path(research_dir) / "ledger.md"), prereg, key)
+    try:
+        cfg = json.loads(row["config"].split(" ", 1)[1]) if row else {}
+    except (IndexError, ValueError):
+        cfg = {}
+    if not isinstance(cfg.get("params"), dict):
+        raise _refuse(f"{label}: the §6.2 pass row in the ledger has no selected parameters")
+    return row["config"].split(" ", 1)[0], cfg
+
+
+def preflight(research_dir: Path | str, strategy_id: str, underlying: str | None) -> HoldoutPlan:
+    """Everything that decides whether the run may happen, from the files alone (no data loaded)."""
+    research = Path(research_dir)
+    b, spec, key, label = resolve_line(research, strategy_id, underlying)
     state = underlying_states(ResearchLedger(research / "ledger.md"), b.prereg).get(key, {"gate": None, "final": None})
     if state["final"]:
         raise _refuse(f"{label} already had its hold-out run ({state['final']}); it is never repeated — a new attempt "
@@ -86,15 +105,8 @@ def preflight(research_dir: Path | str, strategy_id: str, underlying: str | None
         raise _refuse(f"{label} has no §6.2 verdict yet: the hold-out run comes after a §6.2 pass")
     if state["gate"] == "fail":
         raise _refuse(f"{label} failed §6.2 and is closed; there is no hold-out run")
-    row = _gate_row(ResearchLedger(research / "ledger.md"), b.prereg, key)
-    try:
-        cfg = json.loads(row["config"].split(" ", 1)[1]) if row else {}
-    except (IndexError, ValueError):
-        cfg = {}
-    selected = cfg.get("params")
-    if not isinstance(selected, dict):
-        raise _refuse(f"{label}: the §6.2 pass row in the ledger has no selected parameters")
-    return HoldoutPlan(strategy_id, b.prereg, key, spec.for_underlying(key or None), b.holdout_start, dict(selected),
+    _, cfg = gate_pass(research, b.prereg, key, label)
+    return HoldoutPlan(strategy_id, b.prereg, key, spec.for_underlying(key or None), b.holdout_start, dict(cfg["params"]),
                        str(cfg["capital"]) if cfg.get("capital") else None, cfg)
 
 

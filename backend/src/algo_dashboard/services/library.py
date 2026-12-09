@@ -159,6 +159,7 @@ def holdout_ready(states: dict[str, dict[str, Any]], key: str) -> dict[str, Any]
 
 def _lines(db, sid: str, spec: Any, data_dir: Path, ledger: ResearchLedger, prereg: str) -> list[dict[str, Any]]:
     from ..research.binding import underlying_states
+    from . import gated_paper
     from .gate_batch import already_gated
 
     uls = spec.underlyings() if spec.sleeve == "fno" else []
@@ -170,7 +171,8 @@ def _lines(db, sid: str, spec: Any, data_dir: Path, ledger: ResearchLedger, prer
         label = k or (uls[0] if uls else str(spec.universe))
         out.append({"key": k, "label": label, "run": runs.get(k), "coverage": data_coverage(one, data_dir),
                     "gated": already_gated(ledger, prereg, k), "holdout": holdouts.get(k),
-                    "holdout_ready": holdout_ready(states, k)})
+                    "holdout_ready": holdout_ready(states, k),
+                    "paper": gated_paper.readiness(db, ledger.path.parent, sid, k)})
     return out
 
 
@@ -210,7 +212,8 @@ def library_catalog(db, repo_root: Path | None = None, research_dir: Path | None
                 row["lines"] = [{"key": k, "label": k or b.prereg, "run": run, "gated": already_gated(ledger, b.prereg, k),
                                  "coverage": {"kind": "unknown", "pct": None, "note": "the prereg has no loadable gate-spec"},
                                  "holdout": holds.get(k),
-                                 "holdout_ready": {"ok": False, "why": "the prereg has no loadable gate-spec"}}
+                                 "holdout_ready": {"ok": False, "why": "the prereg has no loadable gate-spec"},
+                                 "paper": {"ok": False, "why": "the prereg has no loadable gate-spec", "deployment_id": None}}
                                 for k, run in _latest_runs(db, sid).items()]
             row["trials"] = ledger.trials(b.prereg)
             row["gate"] = {"status": gate_status(ledger, b.prereg), "latest": _latest_gate(ledger, b.prereg)}

@@ -88,6 +88,24 @@ def post_holdout(body: HoldoutBody, idempotency_key: str | None = Header(default
         db(), research_dir(), body.strategy_id, body.underlying, runner()))
 
 
+class PaperBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strategy_id: str = Field(..., min_length=1, max_length=64)
+    underlying: str | None = Field(default=None, max_length=32)
+    params: dict[str, Any] | None = None  # only to be refused when it differs from the gate's selected parameters
+
+
+@router.post("/library/paper", status_code=201)
+def post_paper(body: PaperBody, idempotency_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """LIB-10 (M31.3) — create (not start) the paper deployment of a line whose hold-out run passed."""
+    from ..services import gated_paper
+    from .deployments import get_service
+
+    return idempotent(idempotency_key, "library:paper", body.model_dump(), lambda: gated_paper.create(
+        db(), get_service(), research_dir(), body.strategy_id, body.underlying, params=body.params))
+
+
 @router.get("/library/runs/{run_id}")
 def get_run(run_id: int) -> dict[str, Any]:
     """LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity, the report markdown, the selected parameters'

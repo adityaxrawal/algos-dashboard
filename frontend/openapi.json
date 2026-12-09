@@ -619,6 +619,46 @@
         "title": "MonteCarloRequest",
         "type": "object"
       },
+      "PaperBody": {
+        "additionalProperties": false,
+        "properties": {
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "strategy_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "underlying": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying"
+          }
+        },
+        "required": [
+          "strategy_id"
+        ],
+        "title": "PaperBody",
+        "type": "object"
+      },
       "ResearchRequest": {
         "description": "RES-01 body: a BT-01 request (`base`) plus the search definition.",
         "properties": {
@@ -5667,6 +5707,65 @@
           }
         },
         "summary": "Post Holdout"
+      }
+    },
+    "/api/v1/library/paper": {
+      "post": {
+        "description": "LIB-10 (M31.3) — create (not start) the paper deployment of a line whose hold-out run passed.",
+        "operationId": "post_paper_api_v1_library_paper_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Paper Api V1 Library Paper Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Paper"
       }
     },
     "/api/v1/library/runs/{run_id}": {
