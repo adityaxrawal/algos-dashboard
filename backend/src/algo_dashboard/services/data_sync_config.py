@@ -22,7 +22,7 @@ DEFAULTS: dict[str, Any] = {
     "ltt_epoch": "ist_as_utc",      # how the feed's LTT epoch is read (probe V2; unverified)
     "background_rate": 3.0,         # req/s for the sync's background lane
     "daily_allotment": 15000,       # sync's share of Dhan's 100,000 requests/day
-    "live_universe": "nifty500",    # point-in-time universe slug captured live (+ indices)
+    "live_universe": "nifty500-pit",  # point-in-time universe (data/universes/<name>.csv) captured live (+ indices)
     "timeframes": ["daily", "5m", "1m"],
     "backfill_cap": 50,             # new full-history series started per day
 }
