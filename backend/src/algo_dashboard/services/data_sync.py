@@ -232,7 +232,7 @@ class EodScheduler:
     tick (catch-up) plans even when the EOD run was done, and puts failed tasks back in the queue."""
 
     def __init__(self, db: Database, data_dir: str | Path, *, clock=None, calendar: NSECalendar | None = None,
-                 live_flushed=lambda day: True) -> None:
+                 live_flushed=lambda day: True, after_run=None) -> None:
         from ..clock import RealClock
 
         self.db = db
@@ -240,6 +240,7 @@ class EodScheduler:
         self.clock = clock or RealClock()
         self.calendar = calendar or NSECalendar()
         self.live_flushed = live_flushed
+        self.after_run = after_run  # e.g. the F&O day extension (M32.16); its failure never undoes the run
 
     def tick(self, trigger: str = "eod") -> str:
         """off | not_due | waiting_live | ran"""
@@ -264,7 +265,107 @@ class EodScheduler:
                          (trigger, utc_iso(now), utc_iso(now), added, f"session {session.isoformat()}"))
         if due:
             set_state(self.db, {"last_eod_date": session.isoformat()})
+        if self.after_run is not None:
+            try:
+                self.after_run(cfg)
+            except Exception:  # logged; the next run tries again
+                import logging
+
+                logging.getLogger(__name__).warning("data sync: after-run step failed", exc_info=True)
         return "ran"
+
+
+# ---- F&O day extension (M32.16) -------------------------------------------------------------------------------------
+
+FNO_UNDERLYINGS = ("NIFTY", "BANKNIFTY")
+FNO_OFFSETS = 10   # ATM±10
+FNO_INTERVAL = 1
+
+
+def _last_cached_session(cache: Path, underlying: str, interval: int) -> date | None:
+    best: date | None = None
+    for p in cache.glob(f"{underlying}_*_{interval}m.parquet"):
+        try:
+            d = date.fromisoformat(p.name.split("_")[4])
+        except (IndexError, ValueError):
+            continue
+        best = d if best is None or d > best else best
+    ledger = cache / "_missing.json"
+    for key in json.loads(ledger.read_text()) if ledger.exists() else {}:
+        if key.startswith(f"{underlying}_") and key.endswith(f"_{interval}m.parquet"):
+            try:
+                d = date.fromisoformat(key.split("_")[4])
+            except (IndexError, ValueError):
+                continue
+            best = d if best is None or d > best else best
+    return best
+
+
+def fno_end_session(ref, underlying: str, now: datetime, config: dict[str, Any]) -> date | None:
+    """The newest session to fetch: the last official one when `fno_same_day` (probe V5), else the newest session whose
+    near expiry is already behind us (Dhan's rolling-option data is the expired-options series)."""
+    cal = ref.cal
+    last = cal.last_official_session(now, _hhmm(config["eod_ready_time"]))
+    if config.get("fno_same_day"):
+        return last
+    today = now.astimezone(IST).date()
+    d: date | None = last
+    for _ in range(60):
+        if d is None:
+            return None
+        kind = "weekly" if ref.near_expiry_flag(underlying, d) == "WEEK" else "monthly"
+        exp = ref.expiry_for(underlying, kind, d)
+        if exp is not None and exp < today:
+            return d
+        d = cal.prev_trading_day(d)
+    return None
+
+
+def fno_extend(data_dir: str | Path, ref, client, clock, config: dict[str, Any], *, offsets: int = FNO_OFFSETS,
+               log=lambda _m: None) -> dict[str, Any]:
+    """Extend the 1-min index-option cache from its last cached session to `fno_end_session`, per underlying, through
+    `fno_backfill.run_backfill` (same files, `_missing.json`, bulk lock and request ledger), in the `sync` budget lane.
+    An underlying with no cache yet is skipped: its first fill is `algod fno-backfill` (M25)."""
+    from ..data import dhan_budget
+    from ..data.fno_backfill import BulkFetchBusy, run_backfill
+    from ..data.instruments import INDEX_SEEDS
+    from ..data.layout import DataLayout
+
+    cache = DataLayout(data_dir).fno()
+    now = clock.now_utc()
+    out: dict[str, Any] = {}
+    for und in FNO_UNDERLYINGS:
+        start = _last_cached_session(cache, und, FNO_INTERVAL) if cache.exists() else None
+        if start is None:
+            out[und] = {"skipped": "no_cache"}
+            continue
+        end = fno_end_session(ref, und, now, config)
+        if end is None or end < start:
+            out[und] = {"skipped": "not_due", "requests": 0}
+            continue
+        try:
+            with dhan_budget.lane("sync"):
+                res = run_backfill(client, ref, data_dir, underlying=und, security_id=INDEX_SEEDS[und].security_id,
+                                   start=start, end=end, offsets=offsets, interval=FNO_INTERVAL, clock=clock, log=log)
+        except BulkFetchBusy as exc:
+            out[und] = {"skipped": "busy", "message": str(exc)}
+            continue
+        out[und] = {"start": start.isoformat(), "end": end.isoformat(), "requests": res.requests, "written": res.written,
+                    "empty": res.empty, "failed": res.failed, "stopped": res.stopped}
+        if res.stopped:
+            break
+    return out
+
+
+def fno_step(db: Database, data_dir: str | Path):
+    """The EOD scheduler's after-run step in the server: extend the option cache with a fresh client."""
+    def step(config: dict[str, Any]) -> dict[str, Any]:
+        from ..clock import RealClock
+        from ..data.fno_reference import FnoReference
+
+        return fno_extend(data_dir, FnoReference(db), dhan_client_factory(), RealClock(), config)
+
+    return step
 
 
 # ---- durable queue + worker (M32.13) --------------------------------------------------------------------------------

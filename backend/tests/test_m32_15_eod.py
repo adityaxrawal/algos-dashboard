@@ -82,3 +82,17 @@ def test_catch_up_on_start_plans_even_when_eod_was_done(sched):
     ds.set_state(db, {"last_eod_date": "2026-12-08"})
     assert s.tick(trigger="start") == "ran"
     assert _runs(db)[-1]["trigger"] == "start"
+
+
+def test_after_run_step_runs_once_per_run_and_cannot_break_it(sched):
+    s, db, clock, _ = sched
+    seen = []
+
+    def step(cfg):
+        seen.append(cfg["enabled"])
+        raise RuntimeError("dhan down")
+
+    s.after_run = step
+    clock.set_time(_ist(2026, 12, 9, 16, 20))
+    assert s.tick() == "ran" and seen == [True]
+    assert ds.get_state(db)["last_eod_date"] == "2026-12-09"

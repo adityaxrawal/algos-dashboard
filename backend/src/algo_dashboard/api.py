@@ -175,7 +175,7 @@ async def _lifespan(_app: FastAPI):
 
             _worker = _ds.SyncWorker(_ldb, _data_dir(), client_factory=_ds.dhan_client_factory, owner=_instance.server_owner())
             threading.Thread(target=_worker.run_forever, args=(stop_watcher, lambda: leader.is_leader),
-                             kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir())},
+                             kwargs={"scheduler": _ds.EodScheduler(_ldb, _data_dir(), after_run=_ds.fno_step(_ldb, _data_dir()))},
                              daemon=True, name="sync-worker").start()
     except Exception:
         logger.warning("sync leader lease not taken", exc_info=True)
