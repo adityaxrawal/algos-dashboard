@@ -49,8 +49,11 @@ class RawStore:
         return self.dataset_dir(timeframe) / "manifest.jsonl"
 
     def write_bars(self, timeframe: str, symbol: str, frame: pd.DataFrame, *, security_id: str = "",
-                   request_id: str = "", fetched_at: datetime | None = None) -> Path | None:
-        """One immutable file for one response; returns its path (None for an empty response)."""
+                   request_id: str = "", fetched_at: datetime | None = None, kind: str = "increment") -> Path | None:
+        """One immutable file for one response; returns its path (None for an empty response). `kind` = `rebase` for
+        a full-history fetch that replaces the series (Dhan re-adjusts its whole history), else `increment`."""
+        if kind not in ("increment", "rebase"):
+            raise ValueError(f"kind must be increment or rebase, got {kind!r}")
         if frame is None or len(frame.index) == 0:
             return None
         at = (fetched_at or RealClock().now_utc()).astimezone(timezone.utc)
@@ -60,6 +63,7 @@ class RawStore:
             rows[c] = utc[c].to_numpy() if c in utc.columns else None
         rows["fetched_at"] = at.isoformat()
         rows["request_id"] = request_id or uuid.uuid4().hex[:12]
+        rows["kind"] = kind
         ist_day = at.astimezone(IST).date()
         folder = self.dataset_dir(timeframe) / f"fetch_date={ist_day.isoformat()}"
         folder.mkdir(parents=True, exist_ok=True)
@@ -75,7 +79,7 @@ class RawStore:
             tmp.unlink(missing_ok=True)
         os.chmod(final, 0o444)
         entry = {"file": final.relative_to(self.dataset_dir(timeframe)).as_posix(), "sha256": _sha256(final),
-                 "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": at.isoformat()}
+                 "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": at.isoformat(), "kind": kind}
         self._append_manifest(timeframe, entry)
         return final
 

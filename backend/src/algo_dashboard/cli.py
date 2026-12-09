@@ -625,10 +625,12 @@ def _symbol_changes(settings: Settings) -> list:
 def cmd_nse_prices(args, settings: Settings) -> None:
     """QS-DATA-02 prices: build daily bars from NSE bhavcopy for universe members Dhan has no history for, and repair
     level breaks / bad days in every Dhan daily series against NSE. Idempotent; run after any Dhan daily fetch."""
+    from .data import curate
     from .data import nse_prices as npx
     from .services.universes import load_point_in_time
 
     store = BarStore(settings.data_dir)
+    no_base: list[str] = []
     renames = _symbol_changes(settings)
     members = set(load_point_in_time(settings.data_dir, args.universe).members_over(date(1990, 1, 1), date(2100, 1, 1)))
     daily_dir = settings.data_dir / "daily"
@@ -643,9 +645,14 @@ def cmd_nse_prices(args, settings: Settings) -> None:
         if from_dhan:
             if len(raw) < 2 * npx.BREAK_WINDOW + 1:
                 continue  # an index, or a symbol NSE's equity files never had
-            fixed, report = npx.repair_dhan(existing, raw, symbol)
+            _, report = npx.repair_dhan(existing, raw, symbol)
             if report["breaks"] or report["patched_days"]:
-                store.save(symbol, fixed, "daily", raw=False)  # a repair, not a Dhan response
+                # M32.5: no in-place repair - keep the NSE reference, rebuild the curated series from raw + repair
+                curate.save_repair_ref(settings.data_dir, symbol, raw)
+                done = curate.rebuild(settings.data_dir, symbol, "daily")
+                if not done["written"]:
+                    no_base.append(symbol)
+                    continue
                 repaired += 1
                 breaks += report["breaks"]
                 patched += report["patched_days"]
@@ -659,6 +666,9 @@ def cmd_nse_prices(args, settings: Settings) -> None:
         store.save(symbol, bars, "daily", source="nse", adjusted=True)
         built += 1
     print(f"built from NSE: {built} symbols; Dhan series repaired: {repaired} ({breaks} level breaks, {patched} bad days)")
+    if no_base:
+        print(f"not repaired, no raw fetch or legacy snapshot yet ({len(no_base)}): run `algod data-freeze-legacy` first - "
+              + ", ".join(no_base[:20]))
     if no_data:
         print(f"no NSE rows ({len(no_data)}): {' '.join(no_data[:40])}{' ...' if len(no_data) > 40 else ''}")
 
