@@ -304,6 +304,13 @@ Order fills expose `ref_price`, `slippage` and `slippage_bps` (positive = worse 
   `{deployment_id, realized, unrealized, equity, ts}`; `orders` → `{deployment_id, order}`. Snapshots:
   `deployment` `{items}`, `positions`/`pnl` `{by_deployment}`, `orders` `{items}`. Client rule: a snapshot
   sets the watermark; apply a delta only if `seq` > watermark (replay after a snapshot may carry older frames).
+- **Summary streams (M32.26):** `system` carries `data_sync` → `{tasks:{state:n}, open, paused, last:{id, state, symbol?, tf?, kind?}|null}`;
+  `market` carries `live_feed` → `{state, reason?, …}` (feed connection) and `live_capture` → `{event, …, status}` (`status` as
+  SYN-01 `live`). Each stream sends at most **one delta per second** (latest wins; the last message of a burst follows within
+  1 s), and the resume ring keeps only each stream's newest frame, so summary traffic can never push `orders` / `positions` /
+  `deployment` deltas out of the 2 000-frame window. Snapshots: `system` adds `data_sync` (as above); `market` is
+  `{live, feed}`. Because summary frames are coalesced, a client subscribed to them sees `seq` jumps that a resume answers
+  with no extra frames — that is not data loss.
 - **M1 note:** job progress is delivered by polling `SYS-03/04` (TanStack
   refetch while a job is active); `RT-01` itself lands with M2. The frame
   contract above still applies when it does.

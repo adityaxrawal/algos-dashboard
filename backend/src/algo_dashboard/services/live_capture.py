@@ -127,6 +127,8 @@ class LiveCapture:
         for minute in sorted(by_minute):
             self.store.write_bars(by_minute[minute], source="ws", now=self.clock.now_utc())
             self.last_bar_minute = minute if self.last_bar_minute is None else max(self.last_bar_minute, minute)
+        self.on_event_cb("bars", {"minute": self.last_bar_minute.isoformat() if self.last_bar_minute else None,
+                                  "count": len(bars)})
 
     def live_flushed(self, day: date) -> bool:
         """M32.15's hook: has every minute of `day` been written?"""
@@ -342,6 +344,7 @@ def server_supervisor(db: Database, data_dir: str | Path) -> CaptureSupervisor:
     sup = CaptureSupervisor(db, data_dir, feed_factory=feed_factory, client_factory=dhan_client_factory,
                              refresh_master=lambda: sync_instrument_master(lambda *a, **k: None,
                                                                            {"segments": ["NSE_EQ"], "refresh": True}),
-                            on_event=lambda k, d: TELEMETRY_BUS.emit("live_capture", {"event": k, **d}, worker="live"))
+                            on_event=lambda k, d: TELEMETRY_BUS.emit("live_capture", {"event": k, **d, "status": active_status()},
+                                                                     worker="live"))
     _ACTIVE["supervisor"] = sup
     return sup

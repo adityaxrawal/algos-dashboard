@@ -12,6 +12,7 @@ the rest. The plan is a pure function of its inputs (deterministic)."""
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -23,6 +24,8 @@ from ..clock import IST, parse_utc, utc_iso
 from ..data.calendar import NSECalendar
 from ..db import Database
 from ..errors import AppError
+
+logger = logging.getLogger(__name__)
 
 DAILY_HISTORY_START = date(2000, 1, 1)  # Dhan's daily history: ask from here; it answers from the listing
 INTRADAY_HISTORY_YEARS = 5              # Dhan serves 5 years of minute bars (dhan_client.INTRADAY_MAX_HISTORY_YEARS)
@@ -507,6 +510,8 @@ class SyncWorker:
         with self.db.transaction() as conn:
             conn.execute("UPDATE sync_tasks SET state = ?, lease_owner = NULL, lease_expires_at = NULL, last_error = ?, "
                          "updated_at = ? WHERE id = ?", (state, error, utc_iso(self._now()), task_id))
+        emit_progress(self.db, {"id": task_id, "state": state, **({k: task.get(k) for k in ("symbol", "tf", "kind")}
+                                                               if task else {})})
         if task is not None and self.after_task is not None and state in ("done", "failed"):
             try:
                 self.after_task(task, state)
@@ -798,8 +803,27 @@ def work_task(worker: SyncWorker, task_id: int, *, wait=None, check=lambda: None
 TASK_STATES = ("queued", "leased", "done", "failed", "waiting_token", "cancelled")
 
 
+def progress(db: Database) -> dict[str, Any]:
+    """The compact progress the real-time `system` channel carries (M32.26); GET /data/sync has the full view."""
+    with db.connection() as conn:
+        counts = {s: 0 for s in TASK_STATES}
+        counts.update({r["state"]: int(r["n"]) for r in conn.execute("SELECT state, COUNT(*) AS n FROM sync_tasks GROUP BY state")})
+    return {"tasks": counts, "open": counts["queued"] + counts["leased"], "paused": bool(get_state(db).get("paused"))}
+
+
+def emit_progress(db: Database, last: dict[str, Any] | None = None) -> None:
+    """Sync progress on the telemetry bus; the hub coalesces it to <= 1 frame/s. Never fails the caller."""
+    try:
+        from ..data.ws_feed import TELEMETRY_BUS
+
+        TELEMETRY_BUS.emit("data_sync", {**progress(db), "last": last}, worker="data_sync")
+    except Exception:  # progress is cosmetic; the task's outcome is already stored
+        logger.debug("data sync: progress event failed", exc_info=True)
+
+
 def set_paused(db: Database, paused: bool) -> dict[str, Any]:
     set_state(db, {"paused": bool(paused)})
+    emit_progress(db)
     return {"paused": bool(paused)}
 
 
@@ -878,6 +902,7 @@ def retry_task(db: Database, task_id: int, now: datetime | None = None) -> dict[
             raise ValueError(f"task {task_id} is {row['state']}; only failed, cancelled or waiting_token tasks are retried")
         conn.execute("UPDATE sync_tasks SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL, "
                      "updated_at = ? WHERE id = ?", (utc_iso(now), task_id))
+    emit_progress(db, {"id": task_id, "state": "queued"})
     return {"id": task_id, "state": "queued"}
 
 

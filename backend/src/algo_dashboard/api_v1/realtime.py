@@ -12,6 +12,12 @@ Frame contract (docs/api/reference.md §4.2 Real-time):
   ring is answered with fresh snapshots instead.
 - Heartbeats every `heartbeat_s` (default 15 s) so dead connections are
   noticed by both sides.
+- Summary streams (M32.26: data sync progress on `system`, live feed / capture
+  on `market`) are coalesced: at most one delta per stream per second (latest
+  wins, the last of a burst is sent by a trailing timer), and the ring keeps
+  only each stream's newest frame — so they can never push order / position
+  deltas out of the resume window. Their current state is also in the
+  `system` / `market` snapshots.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from typing import Any
@@ -36,6 +43,12 @@ VALID_CHANNELS = ("jobs", "system", "positions", "pnl", "orders", "deployment", 
 router = APIRouter()
 
 
+def _timer(delay: float, fn: Callable[[], None]) -> None:
+    t = threading.Timer(delay, fn)
+    t.daemon = True
+    t.start()
+
+
 def _now_iso() -> str:
     return utc_iso()
 
@@ -49,11 +62,20 @@ def channel_for(msg: dict[str, Any]) -> str | None:
         return "system"
     if kind in ("deployment", "positions", "pnl", "orders"):
         return kind
-    return None  # market channel arrives with its milestone
+    if kind in THROTTLED:
+        return THROTTLED[kind]
+    return None
+
+
+# telemetry type -> channel of the coalesced summary streams (one stream per type)
+THROTTLED = {"data_sync": "system", "live_feed": "market", "live_capture": "market"}
+THROTTLE_S = 1.0
 
 
 class StreamHub:
-    def __init__(self, ring_size: int = 2000, default_heartbeat_s: float = 15.0) -> None:
+    def __init__(self, ring_size: int = 2000, default_heartbeat_s: float = 15.0, *, throttle_s: float = THROTTLE_S,
+                 monotonic: Callable[[], float] = time.monotonic,
+                 schedule: Callable[[float, Callable[[], None]], None] | None = None) -> None:
         self._seq = 0
         self._ring: deque[dict[str, Any]] = deque(maxlen=ring_size)
         self._clients: dict[WebSocket, set[str]] = {}
@@ -61,6 +83,13 @@ class StreamHub:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.default_heartbeat_s = default_heartbeat_s
         self._snapshot_providers: dict[str, Callable[[], Any]] = {}
+        self.throttle_s = throttle_s
+        self._monotonic = monotonic
+        self._schedule = schedule or _timer
+        self._pending: dict[str, dict[str, Any]] = {}  # stream -> newest unsent message
+        self._sent_at: dict[str, float] = {}
+        self._timer_set: set[str] = set()
+        self._in_ring: dict[str, dict[str, Any]] = {}  # stream -> its frame in the ring
 
     # ---- wiring -----------------------------------------------------------
 
@@ -76,6 +105,39 @@ class StreamHub:
         channel = channel_for(msg)
         if channel is None:
             return
+        stream = msg.get("type") if msg.get("type") in THROTTLED else None
+        if stream is not None:
+            with self._lock:
+                self._pending[stream] = msg
+                wait = self._sent_at.get(stream, float("-inf")) + self.throttle_s - self._monotonic()
+                if wait > 0:
+                    if stream not in self._timer_set:
+                        self._timer_set.add(stream)
+                        self._schedule(wait, lambda: self.flush(stream))
+                    return
+            self.flush(stream)
+            return
+        self._publish(channel, msg, None)
+
+    def flush(self, stream: str) -> None:
+        """Send `stream`'s newest pending message (the trailing edge of a burst)."""
+        with self._lock:
+            self._timer_set.discard(stream)
+            msg = self._pending.pop(stream, None)
+            if msg is None:
+                return
+            self._sent_at[stream] = self._monotonic()
+        self._publish(THROTTLED[stream], msg, stream)
+
+    def latest(self, stream: str) -> dict[str, Any] | None:
+        """The newest message of a summary stream, sent or not (for snapshots)."""
+        with self._lock:
+            if stream in self._pending:
+                return self._pending[stream]
+            frame = self._in_ring.get(stream)
+            return frame["data"] if frame is not None else None
+
+    def _publish(self, channel: str, msg: dict[str, Any], stream: str | None) -> None:
         with self._lock:
             self._seq += 1
             frame = {
@@ -85,6 +147,14 @@ class StreamHub:
                 "type": "delta",
                 "data": msg,
             }
+            if stream is not None:  # keep only the stream's newest frame in the resume ring
+                old = self._in_ring.pop(stream, None)
+                if old is not None:
+                    try:
+                        self._ring.remove(old)
+                    except ValueError:  # already pushed out of the ring
+                        pass
+                self._in_ring[stream] = frame
             self._ring.append(frame)
             has_clients = bool(self._clients)
         if has_clients:
@@ -160,6 +230,10 @@ class StreamHub:
         if self._ring and from_seq < oldest - 1:
             return "snapshots", self.snapshot_frames(channels)
         return "frames", ring
+
+    def ring_frames(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._ring)
 
     def heartbeat_frame(self) -> dict[str, Any]:
         return {"seq": self.current_seq(), "channel": "all", "ts": _now_iso(), "type": "heartbeat", "data": {}}
