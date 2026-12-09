@@ -229,7 +229,7 @@ def _fetch(client: Any, task: dict[str, Any]):
     return client.intraday_minute(sid, seg, instrument, task["window_start"], task["window_end"], interval=_INTERVAL[tf])
 
 
-def _curate(data_dir: str | Path, symbol: str, tf: str) -> dict[str, Any]:
+def _curate(data_dir: str | Path, symbol: str, tf: str, *, guard: bool = True) -> dict[str, Any]:
     """Rebuild the curated file from raw, refusing a build that would start later or hold fewer bars than the file has
     now (an increment over a series that has no legacy snapshot and no rebase: `algod data-freeze-legacy` first)."""
     import pandas as pd
@@ -242,7 +242,7 @@ def _curate(data_dir: str | Path, symbol: str, tf: str) -> dict[str, Any]:
         return {**rep, "written": False}
     store = BarStore(data_dir)
     existing = store.load(symbol, tf)
-    if existing is not None and len(existing):
+    if guard and existing is not None and len(existing):
         old_first = pd.DatetimeIndex(pd.to_datetime(existing.index, utc=True)).min()
         if len(frame) < len(existing) or pd.DatetimeIndex(frame.index).min() > old_first:
             raise CurateRefused(
@@ -294,8 +294,38 @@ class SyncWorker:
             conn.execute("UPDATE sync_tasks SET state = ?, lease_owner = NULL, lease_expires_at = NULL, last_error = ?, "
                          "updated_at = ? WHERE id = ?", (state, error, utc_iso(self._now()), task_id))
 
+    def _adjusted(self, task: dict[str, Any], raw, request_id: str) -> bool:
+        """M32.14: compare this fetch with the curated bars it overlaps. An adjustment turns the task into a full
+        `rebase` of the series (requeued; event logged) and nothing is curated from the increment."""
+        import pandas as pd
+
+        from ..data.curate import classify_overlap
+        from ..data.store import BarStore
+        from ..db import StateRepository
+
+        existing = BarStore(self.data_dir).load(task["symbol"], task["tf"])
+        rows = raw.read_bars(task["tf"], task["symbol"])
+        rows = rows[rows["request_id"] == request_id] if "request_id" in rows.columns else rows.iloc[0:0]
+        if existing is None or not len(existing) or not len(rows):
+            return False
+        new = rows.set_index(pd.DatetimeIndex(pd.to_datetime(rows["ts"], utc=True)))
+        verdict = classify_overlap(existing, new)
+        if verdict["kind"] != "adjustment":
+            return False
+        start = history_start(task["tf"], date.fromisoformat(task["window_end"])).isoformat()
+        note = (f"overlap moved by a constant ratio {verdict['ratio']:.6f} over {verdict['bars']} bar(s): "
+                "corporate action or re-adjustment; refetching the full history")
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE sync_tasks SET kind = 'rebase', window_start = ?, state = 'queued', lease_owner = NULL, "
+                         "lease_expires_at = NULL, last_error = ?, updated_at = ? WHERE id = ?",
+                         (start, note, utc_iso(self._now()), task["id"]))
+        StateRepository(self.db).append_event(
+            "data_sync.rebase", {"symbol": task["symbol"], "security_id": task["security_id"], "tf": task["tf"],
+                                 "task_id": task["id"], **verdict}, severity="warning", now=self._now())
+        return True
+
     def run_once(self) -> str:
-        """Work one task. Returns done | failed | waiting_token | network | budget | circuit_open | idle."""
+        """Work one task. Returns done | rebase | failed | waiting_token | network | budget | circuit_open | idle."""
         from ..data import dhan_budget
         from ..data.dhan_client import DhanAPIError, DhanAuthError
         from ..data.raw_store import RawStore
@@ -306,7 +336,7 @@ class SyncWorker:
         if task is None:
             return "idle"
         tid, symbol, tf = task["id"], task["symbol"], task["tf"]
-        request_id = f"sync-{tid}"
+        request_id = f"sync-{tid}-{task['kind']}"
         raw = RawStore(self.data_dir)
         try:
             if not any(e.get("request_id") == request_id for e in raw.manifest(tf)):
@@ -315,7 +345,9 @@ class SyncWorker:
                 raw.write_bars(tf, symbol, frame, security_id=task["security_id"], request_id=request_id,
                                fetched_at=self._now(), kind="rebase" if task["kind"] in ("backfill", "rebase") else "increment")
             self.failures_in_a_row = 0
-            _curate(self.data_dir, symbol, tf)
+            if task["kind"] == "increment" and self._adjusted(task, raw, request_id):
+                return "rebase"
+            _curate(self.data_dir, symbol, tf, guard=task["kind"] == "increment")
             _catalog(self.db, self.data_dir, symbol, tf)
         except DhanAuthError as exc:
             self._finish(tid, "waiting_token", str(exc))

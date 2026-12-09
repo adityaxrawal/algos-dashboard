@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from ..clock import utc_iso
@@ -50,6 +51,39 @@ def _from_rows(rows: pd.DataFrame) -> pd.DataFrame:
     out["fetched_at"] = rows["fetched_at"].to_numpy()
     out["adjusted"] = False
     return out
+
+
+TICK = 0.05        # NSE equity tick
+REL_TOL = 1e-4     # 0.01 %
+_PRICES = ("open", "high", "low", "close")
+
+
+def classify_overlap(old: pd.DataFrame, new: pd.DataFrame, *, tick: float = TICK, rel_tol: float = REL_TOL
+                     ) -> dict[str, Any]:
+    """M32.14: compare the bars both frames hold. `match` (within 1 tick / 0.01 %), `adjustment` (every price off by
+    one common ratio != 1: a split, bonus or Dhan re-adjusting its history -> rebase), `revision` (any other
+    difference -> the later fetch replaces it) or `none` (no common bar)."""
+    o = old.copy()
+    n = new.copy()
+    o.index = pd.DatetimeIndex(pd.to_datetime(o.index, utc=True))
+    n.index = pd.DatetimeIndex(pd.to_datetime(n.index, utc=True))
+    common = o.index.intersection(n.index)
+    if not len(common):
+        return {"kind": "none", "bars": 0}
+    po = o.loc[common, list(_PRICES)].astype(float).to_numpy()
+    pn = n.loc[common, list(_PRICES)].astype(float).to_numpy()
+
+    def within(a, b):
+        return bool((abs(a - b) <= np.maximum(tick, rel_tol * abs(b))).all())
+
+    vol_same = "volume" not in o.columns or "volume" not in n.columns or \
+        bool((o.loc[common, "volume"].astype(float).to_numpy() == n.loc[common, "volume"].astype(float).to_numpy()).all())
+    if within(pn, po) and vol_same:
+        return {"kind": "match", "bars": len(common)}
+    ratio = float(np.median(pn / po))
+    if abs(ratio - 1) > rel_tol and within(pn, ratio * po):
+        return {"kind": "adjustment", "bars": len(common), "ratio": ratio}
+    return {"kind": "revision", "bars": len(common)}
 
 
 def save_repair_ref(data_dir: str | Path, symbol: str, ref: pd.DataFrame) -> Path:

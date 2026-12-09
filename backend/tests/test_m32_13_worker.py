@@ -77,7 +77,7 @@ def test_a_backfill_goes_raw_then_curated_then_catalog(env):
     client = FakeClient(_bars(["2026-12-01", "2026-12-02", "2026-12-03"]))
     assert _worker(env, client).run_once() == "done"
     assert client.calls == [("daily", "1", "NSE_EQ", "EQUITY", "2026-12-01", "2026-12-09")]
-    assert [e["request_id"] for e in RawStore(tmp).manifest("daily")] == ["sync-1"]
+    assert [e["request_id"] for e in RawStore(tmp).manifest("daily")] == ["sync-1-backfill"]
     assert len(BarStore(tmp).load("AAA", "daily")) == 3
     assert [s.last_ts for s in ds.load_series(db)] == ["2026-12-02T18:30:00.000000Z"]
     assert _states(db) == ["done"]
