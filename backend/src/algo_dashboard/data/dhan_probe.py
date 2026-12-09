@@ -28,6 +28,8 @@ from typing import Any
 
 import pandas as pd
 
+from .layout import DataLayout
+
 MAX_REQUESTS = 300
 IST_OFFSET_S = 19_800
 OFFSET_TOLERANCE_S = 900
@@ -170,7 +172,7 @@ def _scrub(obj: Any, secrets: list[str]) -> Any:
 
 
 def report_path(data_dir: Path | str, day: date) -> Path:
-    return Path(data_dir) / "reports" / f"dhan-probe-{day.isoformat()}.json"
+    return DataLayout(data_dir).reports() / f"dhan-probe-{day.isoformat()}.json"
 
 
 def merge_report(data_dir: Path | str, day: date, section: str, body: dict[str, Any], secrets: list[str]) -> Path:

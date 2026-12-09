@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, Protocol
 
+from ..data.layout import DataLayout
 from .launchd import NIGHTLY_NSE_DATASETS
 
 INDICES = ["NIFTY:13", "BANKNIFTY:25", "INDIAVIX:21"]
@@ -81,7 +82,7 @@ def run_nightly(
     today: date,
     index: str = "nifty500",
 ) -> dict[str, Any]:
-    logs = Path(data_dir) / "logs"
+    logs = DataLayout(data_dir).logs()
     logs.mkdir(parents=True, exist_ok=True)
     log_name = f"nightly-{today.isoformat()}.log"
     status: dict[str, Any] = {

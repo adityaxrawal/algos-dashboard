@@ -28,6 +28,7 @@ from .fno_backfill import (  # one rate-limit policy and one lock for both back-
     is_rate_limit,
     requests_sent,
 )
+from .layout import DataLayout
 from .store import BarStore
 from .universe import PointInTimeUniverse
 
@@ -152,7 +153,7 @@ def run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, target
     first, appended as they arrive, so an interrupted stock resumes from its newest bar); the client's shared rate limiter
     caps the request rate across them. A rate-limit error pauses every worker (RATE_WAITS) and retries the same request.
     Holds the bulk-fetch lock: no other bulk Dhan fetch runs meanwhile."""
-    with bulk_fetch_lock(Path(data_dir) / "logs", f"bars-backfill {timeframe}"):
+    with bulk_fetch_lock(DataLayout(data_dir).logs(), f"bars-backfill {timeframe}"):
         return _run_bars_backfill(client, store, data_dir, targets, timeframe=timeframe, start=start, end=end,
                                   workers=workers, max_requests=max_requests, clock=clock or RealClock(), log=log)
 
@@ -161,7 +162,7 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
                        start: date, end: date, workers: int, max_requests: int, clock: Clock,
                        log: Callable[[str], None]) -> BarsBackfillResult:
     interval = INTERVALS[timeframe]
-    logs = Path(data_dir) / "logs"
+    logs = DataLayout(data_dir).logs()
     budget = RequestBudget(logs, clock)
     res = BarsBackfillResult(timeframe, start.isoformat(), end.isoformat(), symbols=len(targets))
     jobs, res.skipped = plan_jobs(store, targets, timeframe, start, end)

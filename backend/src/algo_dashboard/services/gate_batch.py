@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..data.layout import DataLayout
 from ..errors import AppError
 from ..paths import REPO_ROOT
 from ..research.binding import GATE_MARK, Registry
@@ -429,7 +430,7 @@ def data_gaps(spec, settings) -> str | None:
     if spec.sleeve == "fno":
         fno = spec.fno or {}
         if fno.get("options", True):
-            reports = Path(settings.data_dir) / "reports"
+            reports = DataLayout(settings.data_dir).reports()
             missing = [u["symbol"] for u in fno.get("underlyings", [])
                        if not any(reports.glob(f"fno-coverage-{u['symbol']}-*.json"))]
             if missing:

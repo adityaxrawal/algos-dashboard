@@ -23,6 +23,7 @@ from typing import Any
 
 import pandas as pd
 
+from ..data.layout import DataLayout
 from ..errors import AppError
 from ..research.binding import GATE_MARK, Registry, row_underlying, underlying_states
 from ..research.gate_spec import GateSpec, GateSpecError, load_prereg
@@ -128,7 +129,7 @@ _OPTION_FILE = re.compile(r"_(\d{4}-\d{2}-\d{2})_\d+m\.parquet$")
 
 
 def _last_option_day(data_dir: Path, underlying: str) -> date | None:
-    folder = Path(data_dir) / "fno"
+    folder = DataLayout(data_dir).fno()
     if not folder.is_dir():
         return None
     best = None

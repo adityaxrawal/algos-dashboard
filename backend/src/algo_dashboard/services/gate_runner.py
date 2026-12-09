@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Settings
+from ..data.layout import DataLayout
 from ..db import Database
 from ..errors import AppError
 from ..research.gate_spec import GateSpec
@@ -166,7 +167,7 @@ def coverage_inputs(spec: GateSpec, data_dir: Path, probes_path: Path | None = N
     probes = [p for p in load_probes(probes_path or DEFAULT_PROBES) if p.strategy == spec.strategy]
     reports, missing = [], []
     for u in (spec.fno or {}).get("underlyings", []):
-        found = sorted((Path(data_dir) / "reports").glob(f"fno-coverage-{u['symbol']}-*.json"))
+        found = sorted((DataLayout(data_dir).reports()).glob(f"fno-coverage-{u['symbol']}-*.json"))
         if found:
             reports.append(json.loads(found[-1].read_text(encoding="utf-8")))
         elif probes:

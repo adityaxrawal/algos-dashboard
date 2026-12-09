@@ -54,6 +54,7 @@ from datetime import date, datetime, timedelta
 from .config import Settings
 from .data.dhan_client import DhanClient
 from .data.instruments import InstrumentMaster
+from .data.layout import DataLayout
 from .data.store import BarStore
 from .errors import AppError, sanitize_text
 from .logging_setup import configure_logging
@@ -114,7 +115,7 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     to = args.to or RealClock().today_ist().isoformat()
     failed: list[str] = []
     try:
-        with bulk_fetch_lock(settings.data_dir / "logs", f"fetch-history {tf}"):
+        with bulk_fetch_lock(DataLayout(settings.data_dir).logs(), f"fetch-history {tf}"):
             for symbol, security_id in specs:
                 try:
                     _fetch_one_history(client, store, args, symbol, security_id, tf, to)
@@ -744,7 +745,7 @@ def _save_report(settings: Settings, name: str, report: dict):
     """Write `data/reports/<name>-<IST date>.json` so the dashboard's F&O CHECKS panel can show the latest result."""
     from .clock import RealClock
 
-    out = settings.data_dir / "reports"
+    out = DataLayout(settings.data_dir).reports()
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}-{RealClock().today_ist().isoformat()}.json"
     path.write_text(json.dumps(report, indent=2, default=str))
@@ -831,7 +832,7 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
     start = date.fromisoformat(args.from_)
     end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())  # options of today are not expired yet
     if args.dry_run:
-        todo = pending_requests(ref, settings.data_dir / "fno", u, start, end, args.offsets, args.interval, args.retry_missing)
+        todo = pending_requests(ref, DataLayout(settings.data_dir).fno(), u, start, end, args.offsets, args.interval, args.retry_missing)
         days = sorted({r.day for r in todo})
         print(json.dumps({"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "requests": len(todo),
                           "sessions": len(days), "first": days[0].isoformat() if days else None,
@@ -953,7 +954,7 @@ def cmd_fno_coverage(args, settings: Settings) -> None:
     ref = FnoReference(Database(settings.data_dir / "algo.db"))
     start = date.fromisoformat(args.from_)
     end = date.fromisoformat(args.to) if args.to else ref.cal.prev_trading_day(RealClock().today_ist())
-    report = coverage_report(settings.data_dir / "fno", ref, u, start, end, offsets=args.offsets, interval=args.interval,
+    report = coverage_report(DataLayout(settings.data_dir).fno(), ref, u, start, end, offsets=args.offsets, interval=args.interval,
                              probes=load_probes(args.probes or DEFAULT_PROBES))
     path = _save_report(settings, f"fno-coverage-{u}", report)
     s = report["sessions"]
@@ -992,7 +993,7 @@ def cmd_fut_continuous(args, settings: Settings) -> None:
         sys.exit(f"No {u} index-future rows stored for {start}..{end}: run nse-fetch fo_bhavcopy_legacy / fo_bhavcopy first")
     cal = NSECalendar()
     res = build_continuous_futures(contracts, roll_days_before_expiry=args.roll_days, calendar=cal)
-    out = settings.data_dir / "futures"
+    out = DataLayout(settings.data_dir).futures()
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{u}_near_continuous_1d.parquet"
     res.bars.to_parquet(path)
@@ -1077,7 +1078,7 @@ def cmd_dhan_probe(args, settings: Settings) -> None:
         session = dp.eod_session(now, cal)
         targets, _ = universe_targets(settings.data_dir, args.universe, session, session)
         label = now.strftime("%Y%m%d-%H%M")
-        folder = settings.data_dir / "reports" / "dhan-probe" / session.isoformat()
+        folder = DataLayout(settings.data_dir).reports() / "dhan-probe" / session.isoformat()
         body = {"run_at": now.isoformat(), **dp.eod_snapshot(client, budget, symbols=dp.rest_symbols(targets), session=session,
                                                              folder=folder, label=label), "rest_requests": budget.used}
         section = f"v4_eod_{label}"
@@ -1105,7 +1106,7 @@ def cmd_option_spreads(args, settings: Settings) -> None:
             sys.exit(msg + " (use --force to sample anyway)")
         logger.warning(msg)
     client = _client(settings)
-    out_dir = settings.data_dir / "reports"
+    out_dir = DataLayout(settings.data_dir).reports()
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_path = out_dir / f"option-spreads-{now:%Y%m%d}.jsonl"
     rows: list[dict] = []

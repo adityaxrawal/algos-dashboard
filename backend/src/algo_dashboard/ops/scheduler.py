@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from ..config import Settings
+from ..data.layout import DataLayout
 from ..db import Database
 from ..execution.email_outbox import AlertOutbox
 from ..execution.journal import TradeJournal
@@ -88,7 +89,7 @@ def generate_eod_report(
         }
         lines.append(f"- **{mode.upper()}**: {n_tr} trades ({wins} wins) | Net PnL: INR {net:,.2f} | Costs: INR {costs:,.2f} | Rejected orders: {m_rej}")
 
-    reports_dir = Path(data_dir) / "reports"
+    reports_dir = DataLayout(data_dir).reports()
     reports_dir.mkdir(parents=True, exist_ok=True)
     json_path = reports_dir / f"eod-{target_d.isoformat()}.json"
     md_path = reports_dir / f"eod-{target_d.isoformat()}.md"
@@ -118,6 +119,6 @@ def run_daily_maintenance(
     outbox = AlertOutbox(db, settings)
     eod = generate_eod_report(settings.data_dir, outbox=outbox)
     backup = create_backup(settings.data_dir, config_dir, backup_root=backup_root)
-    logs = rotate_old_logs(settings.data_dir / "logs")
+    logs = rotate_old_logs(DataLayout(settings.data_dir).logs())
     flush = outbox.flush() if flush_alerts else {"skipped": True}
     return {"eod": eod, "backup": backup, "logs": logs, "outbox_flush": flush}

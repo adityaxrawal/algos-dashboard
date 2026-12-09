@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 
 from ..data import nse_archives as na
 from ..data.calendar import NSECalendar
+from ..data.layout import DataLayout
 from ..db import Database
 
 logger = logging.getLogger(__name__)
@@ -195,7 +196,7 @@ def _press_releases(root: Path) -> dict[str, Any]:
 def _fno_cache(root: Path) -> dict[str, Any]:
     spec = _Spec("fno_options", "F&O option minute bars", "Dhan", False)
     out = _base(spec, None)
-    folder = root / "fno"
+    folder = DataLayout(root).fno()
     days = []
     if folder.exists():
         for p in folder.glob("*_1m.parquet"):
@@ -241,7 +242,7 @@ def _margins(root: Path, cal: NSECalendar, now: datetime) -> dict[str, Any]:
     last = max(days)
     lag = _lag(cal, last, expected)
     out.update(last_date=last.isoformat(), lag_days=lag, status=_status(lag, 0))
-    rep = root / "reports" / f"margins-import-{last.isoformat()}.json"
+    rep = DataLayout(root).reports() / f"margins-import-{last.isoformat()}.json"
     if rep.exists():
         try:
             body = json.loads(rep.read_text())
@@ -278,7 +279,7 @@ def _next_run(now: datetime) -> str:
 
 
 def _nightly(root: Path, now: datetime, home: Path) -> dict[str, Any]:
-    logs = root / "logs"
+    logs = DataLayout(root).logs()
     out: dict[str, Any] = {
         "installed": (home / "Library" / "LaunchAgents" / f"{NIGHTLY_LABEL}.plist").exists(),
         "state": "never", "started_at": None, "ended_at": None, "exit_code": None, "steps": [], "log": None,
@@ -302,7 +303,7 @@ def _nightly(root: Path, now: datetime, home: Path) -> dict[str, Any]:
 
 
 def _latest_report(root: Path) -> dict[str, Any] | None:
-    reports = root / "reports"
+    reports = DataLayout(root).reports()
     files = sorted(p for p in reports.glob("data-check-*.txt") if _REPORT.match(p.name)) if reports.exists() else []
     if not files:
         return None

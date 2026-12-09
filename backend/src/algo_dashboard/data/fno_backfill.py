@@ -33,6 +33,7 @@ from ..clock import Clock, RealClock
 from .dhan_client import DhanAPIError, DhanAuthError
 from .fno_data import MissingLedger, RollingClient, _leg_frame, _strike_arg, cache_key
 from .fno_reference import FnoReference
+from .layout import DataLayout
 from .store import atomic_write_parquet
 
 logger = logging.getLogger(__name__)
@@ -195,7 +196,7 @@ def run_backfill(client: RollingClient, ref: FnoReference, data_dir: str | Path,
                  start: date, end: date, offsets: int = 10, interval: int = 1, max_requests: int = DEFAULT_MAX_REQUESTS,
                  retry_missing: bool = False, clock: Clock | None = None, log: Callable[[str], None] = print) -> BackfillResult:
     data_dir = Path(data_dir)
-    with bulk_fetch_lock(data_dir / "logs", f"fno-backfill {underlying.upper()}"):
+    with bulk_fetch_lock(DataLayout(data_dir).logs(), f"fno-backfill {underlying.upper()}"):
         return _run_backfill(client, ref, data_dir, underlying=underlying, security_id=security_id, start=start, end=end,
                              offsets=offsets, interval=interval, max_requests=max_requests, retry_missing=retry_missing,
                              clock=clock or RealClock(), log=log)
@@ -204,7 +205,7 @@ def run_backfill(client: RollingClient, ref: FnoReference, data_dir: str | Path,
 def _run_backfill(client: RollingClient, ref: FnoReference, data_dir: Path, *, underlying: str, security_id: str,
                   start: date, end: date, offsets: int, interval: int, max_requests: int, retry_missing: bool, clock: Clock,
                   log: Callable[[str], None]) -> BackfillResult:
-    cache, logs = data_dir / "fno", data_dir / "logs"
+    cache, logs = DataLayout(data_dir).fno(), DataLayout(data_dir).logs()
     cache.mkdir(parents=True, exist_ok=True)
     ledger, budget = MissingLedger(cache), RequestBudget(logs, clock)
     und = underlying.upper()

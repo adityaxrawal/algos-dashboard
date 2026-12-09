@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query
 from ..clock import RealClock
 from ..data.fno_reference import FnoReference
 from ..data.instruments import InstrumentMaster
+from ..data.layout import DataLayout
 from ..errors import AppError
 from .common import data_dir, db
 from .schemas import ExpiryRuleBody, LotSizeBody
@@ -84,4 +85,4 @@ def fno_checks() -> dict[str, Any]:
     NSE settlement and Dhan expiry-day bars per underlying) plus the latest option bid-ask spread measurement and its date."""
     from ..services import fno_checks
 
-    return fno_checks.collect(data_dir() / "reports", RealClock().today_ist())
+    return fno_checks.collect(DataLayout(data_dir()).reports(), RealClock().today_ist())
