@@ -54,6 +54,7 @@ class StrategyRunner:
         self.settings = settings or Settings.load()
         inputs = bt.load_run_inputs(config, self.settings, Database(self.settings.data_dir / "algo.db"))
         self.data, self.instruments = inputs.data, inputs.instruments
+        self.warnings = list(inputs.warnings)
         self.benchmark = bt.load_benchmark(config, self.settings)
         self.cost_model = bt.build_cost_model(config)
         self.capital = float(config["initial_capital"])
@@ -80,6 +81,14 @@ class StrategyRunner:
         trades = result.trades[["entry_ts", "exit_ts"]].copy() if len(result.trades) else pd.DataFrame(
             columns=["entry_ts", "exit_ts"])
         return RunOutcome(returns=returns, equity=equity, trades=trades)
+
+
+    def full_result(self, params: dict[str, Any]):
+        """The engine's full result (trades with gross/costs/net) for one parameter set over the whole window."""
+        cfg = {**self.config, "params": {**(self.config.get("params") or {}), **params}}
+        engine = bt.build_engine(cfg, self.instruments, self.cost_model, universe=bt.build_universe(cfg, self.data, self.settings.data_dir))
+        bench = {} if self.benchmark is None else {"benchmark": self.benchmark, "benchmark_symbol": cfg["benchmark"]}
+        return engine.run(bt._build_strategy(cfg), self.data, **bench)
 
 
 _RUNNER: StrategyRunner | None = None

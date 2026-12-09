@@ -8,7 +8,7 @@ from fastapi import APIRouter, Header
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services import gate_batch
-from ..services.library import library_catalog
+from ..services.library import library_catalog, trials_total
 from .common import db, idempotent, research_dir, runner
 
 router = APIRouter(prefix="/api/v1")
@@ -22,8 +22,10 @@ class BatchBody(BaseModel):
 
 @router.get("/library")
 def get_library() -> dict[str, Any]:
-    """LIB-01 — one row per strategy: plugin, prereg, trials, gate status and funnel stage."""
-    return {"items": library_catalog(db(), research_dir=research_dir())}
+    """LIB-01 — one row per strategy: plugin, prereg, trials, gate status, funnel stage and one line per gated underlying
+    (latest gate run + data coverage); `trials_total` = trials across the library (each prereg once)."""
+    rows = library_catalog(db(), research_dir=research_dir())
+    return {"items": rows, "trials_total": trials_total(rows)}
 
 
 @router.get("/library/estimate")
@@ -70,5 +72,8 @@ def resume_batch(batch_id: int, idempotency_key: str | None = Header(default=Non
 
 @router.get("/library/runs/{run_id}")
 def get_run(run_id: int) -> dict[str, Any]:
-    """LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity and the report markdown."""
-    return gate_batch.get_run(db(), run_id, research_dir())
+    """LIB-07 — one gate run: verdict, checks, folds, grid, OOS equity, the report markdown, the selected parameters'
+    trades, the prereg text and its ledger rows."""
+    from ..config import Settings
+
+    return gate_batch.get_run(db(), run_id, research_dir(), Settings.load().data_dir)

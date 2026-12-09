@@ -15,7 +15,7 @@ export interface Mode {
 
 export const MODES: Mode[] = [
   { id: "MONITOR", label: "MONITOR", screens: ["MONITOR", "F1_FLEET", "F5_BLOTTER", "F11_ACCOUNT", "F9_BROKER"] },
-  { id: "BUILD", label: "BUILD", screens: ["F2_STRATEGY", "F4_BACKTEST", "F12_RESEARCH"] },
+  { id: "BUILD", label: "BUILD", screens: ["F2_STRATEGY", "F4_BACKTEST", "F12_RESEARCH", "F13_LIBRARY"] },
   { id: "DATA", label: "DATA", screens: ["F3_INSTRUMENTS", "F6_DATA"] },
   { id: "SYSTEM", label: "SYSTEM", screens: ["F7_LOGS", "F10_SYSTEM", "F8_SETTINGS"] },
 ];
@@ -30,6 +30,7 @@ export const SCREEN_LABEL: Record<WorkspaceId, string> = {
   F2_STRATEGY: "STRATEGIES",
   F4_BACKTEST: "BACKTEST LAB",
   F12_RESEARCH: "RESEARCH",
+  F13_LIBRARY: "LIBRARY",
   F3_INSTRUMENTS: "INSTRUMENTS",
   F6_DATA: "MARKET DATA",
   F7_LOGS: "LOGS & ALERTS",

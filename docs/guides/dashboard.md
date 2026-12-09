@@ -35,7 +35,7 @@ workspace sits in exactly one mode):
 | Mode | Screens (digit · F-key) |
 |---|---|
 | MONITOR | 1 Cockpit (`` ` ``) · 2 Fleet (F1) · 3 Blotter & risk (F5) · 4 Account (F11) · 5 Broker (F9) |
-| BUILD | 1 Strategies (F2) · 2 Backtest lab (F4) · 3 Research (F12) |
+| BUILD | 1 Strategies (F2) · 2 Backtest lab (F4) · 3 Research (F12) · 4 Library (F13) |
 | DATA | 1 Instruments (F3) · 2 Market data (F6) |
 | SYSTEM | 1 Logs & alerts (F7) · 2 System health (F10) · 3 Settings (F8) |
 
@@ -67,6 +67,7 @@ errors `role="alert"`, the footer status line is `aria-live`; animations stop un
 | F10 | System health, jobs, stream | SYS-01..07, RT-01 |
 | F11 | Account (funds, holdings, positions, orders, trades) | ACC-01..06 |
 | F12 | Research: optimiser, walk-forward, overfitting statistics | RES-01..04, STR-03 |
+| F13 | Library: every strategy plugin, its prereg, data coverage and §6.2 gate batches | LIB-01..08 |
 
 ## Monitor (`` ` `` key, landing page)
 The "am I OK right now?" screen. Read-only: every action deep-links to Fleet, Blotter or Broker. Layout: a KPI strip (paper P&L today, live
@@ -221,6 +222,26 @@ win rate, expectancy. Fewer than 5 trades is reported as "not enough to judge", 
 
 ## F12 Research pipeline (MIS-2)
 The top of F12 is the owner's read-only view of the research files: a **hold-out banner** (lock date, each bound strategy and whether its hold-out is locked, unlocked after a §6.2 pass, closed for good, or used), one **card per prereg** (stages approved → signal test → register, or approved → §6.2 gate → hold-out; the §6.2 checks as value vs bar with pass/fail; ledger trial count; buttons for the prereg, each linked report and the ledger), and the **accepted-signal register**. Documents open in a viewer rendered server-side (escaped; no raw HTML). Approvals stay commits you make: there is no approve button. The optimiser and walk-forward below it are the EXPLORE half; their runs count as trials (see "Research discipline").
+
+## F13 Library (M30)
+One row per strategy plugin, sorted by funnel stage then name (**never by a performance number**): promotable → gate
+passed → approved (ready to gate) → gate failed → hold-out spent → draft → plugin missing. A multi-underlying F&O
+prereg gets one sub-row per underlying (each is its own gate run). Columns: sleeve, instrument, state badge (DRAFT,
+APPROVED, GATED, PAPER n/20, PROMOTABLE, HOLD-OUT), the prereg's trial count, **coverage** (option strategies: the
+lowest grid-point option-leg coverage of the strategy's probes in the latest `fno-coverage-<UL>-*.json`; equity and
+futures-only: symbols with bars), the **verdict** (PASS / FAIL / NOT TESTABLE YET / NOT RUN, or the run's state) and
+the §6.2 check values (hover for the threshold). The header shows the trials across the library (each prereg once).
+- **Run selected:** tick approved rows (a row without a loadable prereg of the plugin's version, or already gated, is
+  disabled and says why) → the estimate (engine runs, time once the strategy has a timing, data gaps that would refuse a
+  run) → START BATCH. The request carries an Idempotency-Key, so a double click never starts two batches.
+- **Batch panel:** each run's state, runs finished, time left, CANCEL (stops between grid points; finished runs stay)
+  and RESUME. It moves with the job's WebSocket frames and polls every 3 s as a fallback. Pick older batches from the list.
+- **Gate run detail** (click a verdict): the checks with thresholds and notes, walk-forward folds, the grid as a Sharpe
+  heatmap (◆ = selected; one slice per value of a third parameter), stitched OOS equity and drawdown, gross vs costs vs
+  net, the selected parameters' trades (first 500), warnings (coverage, survivorship, margin sample), the prereg text,
+  its ledger rows and the report. **OPEN IN F4** loads the selected parameters into the Backtest lab as a normal run —
+  it counts as a trial of the prereg. Runs gated from the CLI (`algod strategy-test --prereg`) appear like batch runs;
+  verdicts from before M30 are added once with `algod library import-reports` (no equity, trades or warnings).
 
 ## F12 Research
 Optimise or walk-forward a strategy over the same setup as F4 (symbols, dates, capital, slippage, sizing, fill model).

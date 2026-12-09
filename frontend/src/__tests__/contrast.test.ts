@@ -33,3 +33,17 @@ describe("colour tokens meet WCAG AA (4.5:1) on every surface", () => {
     expect(Math.round(ratio("#ffffff", "#000000"))).toBe(21);
   });
 });
+
+/** color-mix(in srgb, fg p%, bg) as the heatmap renders it (views/library/LibraryDetail.tsx). */
+function mix(fg: string, bg: string, p: number): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
+  return "#" + [1, 3, 5].map((i) => Math.round(ch(fg, i) * p + ch(bg, i) * (1 - p)).toString(16).padStart(2, "0")).join("");
+}
+
+describe("M30 grid heatmap: cell text stays readable at the strongest tint", () => {
+  for (const tint of ["pos", "neg"]) {
+    it(`--text-primary on 55 % --${tint} over --bg-panel`, () => {
+      expect(ratio(token("text-primary"), mix(token(tint), token("bg-panel"), 0.55))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});

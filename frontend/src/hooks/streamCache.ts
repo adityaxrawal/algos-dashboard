@@ -78,6 +78,7 @@ export function applyFrame(qc: QueryClient, frame: Frame): void {
   const d = payload(frame);
   if (frame.channel === "jobs") {
     void qc.invalidateQueries({ queryKey: ["v1", "jobs"] }); // JobsPanel refetches; frames just make it prompt
+    void qc.invalidateQueries({ queryKey: ["v1", "library"] }); // M30.2: gate batches move with their job
     return;
   }
   if (frame.channel === "system") return; // surfaced in the System view via the store (see useDeploymentStream)

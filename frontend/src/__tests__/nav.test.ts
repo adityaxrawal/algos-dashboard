@@ -25,16 +25,17 @@ describe("navigation model", () => {
   });
   it("Monitor mode opens on the cockpit; the screens keep the documented order", () => {
     expect(screensOf("MONITOR")[0]).toBe("MONITOR");
-    expect(screensOf("BUILD")).toEqual(["F2_STRATEGY", "F4_BACKTEST", "F12_RESEARCH"]);
+    expect(screensOf("BUILD")).toEqual(["F2_STRATEGY", "F4_BACKTEST", "F12_RESEARCH", "F13_LIBRARY"]);
     expect(screensOf("SYSTEM")).toEqual(["F7_LOGS", "F10_SYSTEM", "F8_SETTINGS"]);
   });
   it("F-keys and the backtick still reach exactly the screens they always did", () => {
     const expected: Record<string, string> = {
       "`": "MONITOR", F1: "F1_FLEET", F2: "F2_STRATEGY", F3: "F3_INSTRUMENTS", F4: "F4_BACKTEST", F5: "F5_BLOTTER", F6: "F6_DATA",
       F7: "F7_LOGS", F8: "F8_SETTINGS", F9: "F9_BROKER", F10: "F10_SYSTEM", F11: "F11_ACCOUNT", F12: "F12_RESEARCH",
+      F13: "F13_LIBRARY",
     };
     for (const [k, ws] of Object.entries(expected)) expect(keyToWorkspace(k)).toBe(ws);
-    expect(keyToWorkspace("F13")).toBeNull();
+    expect(keyToWorkspace("F14")).toBeNull();
     expect(keyToWorkspace("a")).toBeNull();
   });
 });

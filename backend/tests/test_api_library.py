@@ -83,7 +83,14 @@ def lab(tmp_path, monkeypatch):
         return {"verdict": "FAIL", "selected": {"z": 2}, "trials": 9, "checks": {"oos_sharpe": {"value": -1.0, "passed": False}},
                 "missing_symbols": 0, "report": str(report), "data_hash": "d" * 16,
                 "folds": [{"fold": 1, "oos_sharpe": -1.0}], "grid": [{"params": {"z": 2}, "sharpe": -1.0}],
-                "oos_equity": [["2024-01-01", 1.0], ["2024-02-01", 0.9]]}
+                "oos_equity": [["2024-01-01", 1.0], ["2024-02-01", 0.9]], "warnings": ["survivor-only universe"],
+                "costs": {"trades": 1, "gross_pnl": 100.0, "costs": 30.0, "net_pnl": 70.0}, "trades_path": str(_trades_file(job))}
+
+    def _trades_file(job):
+        folder = tmp_path / "data" / "research" / "gates" / f"{job.prereg}-{job.spec.underlying or 'x'}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "trades.csv").write_text("symbol,entry_ts,exit_ts,gross_pnl,costs,net_pnl\nNIFTY-X,2024-01-02,2024-01-03,100,30,70\n")
+        return folder / "trades.csv"
 
     monkeypatch.setattr(gate_runner, "run_strategy_gate", fake_gate)
     from algo_dashboard.api import app
@@ -122,6 +129,16 @@ def test_a_batch_is_queued_runs_and_reports_each_run(lab):
     assert run["metrics"]["folds"][0]["fold"] == 1 and run["metrics"]["grid"][0]["sharpe"] == -1.0
     assert run["metrics"]["oos_equity"][-1] == ["2024-02-01", 0.9]
     assert run["report_markdown"].startswith("# fake report")
+    # M30.3: trades of the selected parameters, the prereg text and its ledger rows come with the run
+    assert run["metrics"]["costs"]["net_pnl"] == 70.0 and run["metrics"]["warnings"] == ["survivor-only universe"]
+    assert run["trades"] == [{"symbol": "NIFTY-X", "entry_ts": "2024-01-02", "exit_ts": "2024-01-03", "gross_pnl": 100.0,
+                              "costs": 30.0, "net_pnl": 70.0}] and run["trades_total"] == 1
+    assert run["prereg_markdown"].startswith("#") and any(r["decision"] == "fail" for r in run["ledger"])
+    cfg = run["backtest_config"]  # "open in F4": the selected parameters as a normal BT-01 request
+    assert cfg["strategy_id"] == "idx-orb" and cfg["params"]["z"] == 2 and cfg["fno"]["underlyings"][0]["symbol"] == "NIFTY"
+    assert run["backtest_config_error"] is None
+    lib = lab.get("/api/v1/library").json()
+    assert lib["trials_total"] >= 0 and all("lines" in r for r in lib["items"])
     again = lab.post("/api/v1/library/batches", json={"strategy_ids": ["idx-orb", "stk-vwap-rev"]},
                      headers={"Idempotency-Key": "k1"})
     assert again.json()["batch_id"] == bid  # a replay does not start a second batch

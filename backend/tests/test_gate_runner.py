@@ -117,6 +117,17 @@ def test_fno_gate_runs_end_to_end_on_the_fake_cache(toy, tmp_path):
     report = Path(out["report"]).read_text(encoding="utf-8")
     assert "F&O sleeve: TESTIDX weekly options" in report and "₹250000" in report and "Settings fno sleeve" in report
     assert "13.3333 %" in report or "13.333" in report  # dd limit = 2/3 of the 20 % F&O stop
+    # M30.3: checks carry their label, threshold and note; the run's data warnings and the selected parameters' trades and
+    # costs (one extra full-window run) are kept for the library detail page
+    c = out["checks"]["min_trades"]
+    assert c["label"].startswith("Trades") and c["threshold"] == "≥ 80" and "note" in c
+    assert isinstance(out["warnings"], list) and any("F&O margins" in w for w in out["warnings"])
+    trades = Path(out["trades_path"])
+    assert trades.name == "trades.csv" and trades.parent.name == Path(out["report"]).stem
+    assert trades.parent.parent == toy["settings"].data_dir / "research" / "gates"
+    t = pd.read_csv(trades)
+    assert len(t) == out["costs"]["trades"] and {"symbol", "entry_ts", "exit_ts", "gross_pnl", "costs", "net_pnl"} <= set(t.columns)
+    assert out["costs"]["net_pnl"] == pytest.approx(out["costs"]["gross_pnl"] - out["costs"]["costs"], abs=0.01)
 
 
 def test_the_gate_trades_on_the_index_timeline(toy):

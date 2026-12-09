@@ -60,6 +60,9 @@ interface TerminalStore {
   workspace: WorkspaceId;
   deployDraft: { strategy_id: string; params: Record<string, unknown>; source_run_id?: string; config_hash?: string } | null;
   setDeployDraft: (draft: { strategy_id: string; params: Record<string, unknown>; source_run_id?: string; config_hash?: string } | null) => void;
+  /** M30.3 "open in F4": a BT-01 config the Backtest Lab loads into its form once, then clears. */
+  labDraft: { config: Record<string, unknown>; label: string } | null;
+  setLabDraft: (draft: { config: Record<string, unknown>; label: string } | null) => void;
   commandOpen: boolean;
   helpOpen: boolean;
   density: Density;
@@ -112,6 +115,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   focusDeploymentId: null,
   deployDraft: null,
   setDeployDraft: (deployDraft) => set({ deployDraft }),
+  labDraft: null,
+  setLabDraft: (labDraft) => set({ labDraft }),
   commandOpen: false,
   helpOpen: false,
   density: loadDensity(),

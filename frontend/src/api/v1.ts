@@ -840,6 +840,155 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
   return s ? `?${s}` : "";
 };
 
+// ---- LIB (M29/M30): strategy library + §6.2 gate batches ---------------------------------------------------------
+
+export interface GateCheck {
+  value: number | string | null;
+  passed: boolean | null;
+  label?: string;
+  threshold?: string;
+  note?: string;
+}
+
+export interface LibraryLineRun {
+  run_id: number;
+  batch_id: number;
+  status: GateRunStatus;
+  verdict: string | null;
+  checks: Record<string, GateCheck> | null;
+  selected: Record<string, unknown> | null;
+  trials: number | null;
+  finished_at: string | null;
+  error: string | null;
+  source: string;
+  imported: boolean;
+}
+
+export interface LibraryCoverage {
+  kind: "option_legs" | "signal" | "symbols" | "unknown";
+  pct?: number | null;
+  have?: number;
+  total?: number;
+  report?: string | null;
+  note: string;
+}
+
+export interface LibraryLine {
+  key: string;
+  label: string;
+  gated: boolean;
+  run: LibraryLineRun | null;
+  coverage: LibraryCoverage;
+}
+
+export interface LibraryPrereg {
+  id: string;
+  holdout_start: string | null;
+  sleeve: "equity" | "fno" | null;
+  grid_points: number | null;
+  hash: string | null;
+  version_matches: boolean | null;
+  error: string | null;
+}
+
+export interface LibraryRow {
+  strategy_id: string;
+  name: string;
+  version: string | null;
+  summary: string;
+  plugin_missing: boolean;
+  prereg: LibraryPrereg | null;
+  trials: number;
+  gate: { status: string; latest: Record<string, unknown> | null } | null;
+  promotion: { passed: boolean } & Record<string, unknown>;
+  stage: string;
+  instrument: string | null;
+  lines: LibraryLine[];
+}
+
+export type GateRunStatus = "queued" | "running" | "done" | "refused" | "failed" | "cancelled";
+
+export interface GateRunSummary {
+  id: number;
+  strategy_id: string;
+  prereg: string;
+  underlying: string;
+  status: GateRunStatus;
+  verdict: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  report_path: string | null;
+}
+
+export interface GateBatch {
+  batch_id: number;
+  id: number;
+  created_at: string;
+  requested_by: string;
+  strategy_ids: string[];
+  settings: Record<string, unknown>;
+  settings_hash: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelling" | "cancelled";
+  job_id: string | null;
+  finished_at: string | null;
+  error: string | null;
+  runs: GateRunSummary[];
+}
+
+export interface GateEstimate {
+  strategy_id: string;
+  prereg: string;
+  underlying: string;
+  grid_points: number;
+  engine_runs: number;
+  full_window_runs: number;
+  est_seconds: number | null;
+  data_gap: string | null;
+}
+
+export interface GateFold {
+  index: number;
+  train_start: string;
+  train_end: string;
+  test_start: string;
+  test_end: string;
+  params: Record<string, unknown>;
+  is_sharpe: number;
+  oos_sharpe: number;
+}
+
+export interface GateGridPoint {
+  params: Record<string, unknown>;
+  sharpe: number;
+  return_pct?: number;
+  max_dd_pct?: number;
+  trades?: number;
+}
+
+export interface GateRunDetail extends GateRunSummary {
+  batch_id: number;
+  checks: Record<string, GateCheck> | null;
+  metrics: {
+    selected?: Record<string, unknown> | null;
+    trials?: number | null;
+    missing_symbols?: number | null;
+    folds?: GateFold[] | null;
+    grid?: GateGridPoint[] | null;
+    oos_equity?: [string, number][] | null;
+    warnings?: string[] | null;
+    costs?: { trades: number; gross_pnl: number; costs: number; net_pnl: number } | null;
+    imported_from?: string;
+  } | null;
+  report_markdown: string | null;
+  trades: Record<string, string | number | null>[] | null;
+  trades_total: number | null;
+  prereg_markdown: string | null;
+  ledger: { date: string; prereg: string; run: string; config: string; what_changed: string; window: string; result: string; decision: string }[];
+  backtest_config: BacktestDetail["config"] | null;
+  backtest_config_error: string | null;
+}
+
 export const v1 = {
   // MKT
   marketIndices: () => req<IndicesResp>("/api/v1/market/indices"),
@@ -1102,6 +1251,23 @@ export const v1 = {
   runReconciliation: () => req<ReconciliationState>("/api/v1/broker/reconciliation/run", { method: "POST", body: "{}" }),
   acknowledgeReconciliation: (actor: string, note: string) =>
     req<ReconciliationState>("/api/v1/broker/reconciliation/acknowledge", { method: "POST", body: JSON.stringify({ actor, note }) }),
+
+  // LIB (M29/M30) — batch mutations carry an Idempotency-Key
+  library: () => req<{ items: LibraryRow[]; trials_total: number }>("/api/v1/library"),
+  libraryEstimate: (ids: string[]) =>
+    req<{ items: GateEstimate[] }>(`/api/v1/library/estimate${qs({ strategy_ids: ids.join(",") })}`),
+  libraryBatches: (limit = 20) => req<{ items: GateBatch[] }>(`/api/v1/library/batches${qs({ limit })}`),
+  libraryBatch: (id: number) => req<GateBatch>(`/api/v1/library/batches/${id}`),
+  startLibraryBatch: (strategy_ids: string[], key: string) =>
+    req<GateBatch & { job_id: string }>("/api/v1/library/batches", {
+      method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ strategy_ids }),
+    }),
+  cancelLibraryBatch: (id: number) => req<GateBatch>(`/api/v1/library/batches/${id}/cancel`, { method: "POST", body: "{}" }),
+  resumeLibraryBatch: (id: number, key: string) =>
+    req<GateBatch & { job_id: string }>(`/api/v1/library/batches/${id}/resume`, {
+      method: "POST", headers: { "Idempotency-Key": key }, body: "{}",
+    }),
+  libraryRun: (id: number) => req<GateRunDetail>(`/api/v1/library/runs/${id}`),
 
   // MD
   coverage: (params: { source?: "table" | "scan"; timeframe?: string; symbol?: string } = {}) =>
