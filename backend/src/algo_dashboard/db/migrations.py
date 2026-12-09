@@ -773,6 +773,19 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         CREATE INDEX IF NOT EXISTS ix_gate_runs_strategy ON gate_runs(strategy_id, underlying, finished_at);
         """,
     ),
+    (
+        28,
+        "uq_deployments_active_per_config",
+        # M31.3/M31.4 (owner 2026-12-09): one active deployment per (strategy, mode, config hash), so the gated paper
+        # deployments of a strategy's underlyings — each its own §6.2 config hash — run side by side. Two active copies of
+        # one config, or two without a hash (hand-made in F1), still cannot. Wider than v23's index: no repair needed.
+        """
+        DROP INDEX IF EXISTS uq_deployments_active;
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_deployments_active
+            ON deployments(strategy_id, mode, COALESCE(config_hash, ''))
+            WHERE state IN ('preflight', 'running', 'pausing', 'paused', 'stopping', 'errored');
+        """,
+    ),
 ]
 
 

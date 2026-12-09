@@ -25,6 +25,8 @@ decimal TEXT where it crosses the API (capital, P&L snapshots, limits) and REAL 
 | 17 | `signal_versions` | signal registry: (signal id, version) → code hash, parameters, row count, date range (M17) |
 | 18 | `lot_sizes`, `expiry_rules` (data) | verified NIFTY/BANKNIFTY lot history keyed by **first contract expiry** and expiry rules (NSE circulars + F&O bhavcopies); never overwrites a verified row (M19) |
 | 19 | `lot_sizes` (data) | corrects 18's BANKNIFTY Jan 2025 step (the Jan monthly settled Thu 30 Jan at lot 15) (M19) |
+| 20–27 | see `db/migrations.py` (names and comments) | M21–M29: drawdown breakers, errored in the active index (23), margin sheets (24–26), gate batches/runs (27) |
+| 28 | `deployments` active index | one active deployment per (strategy, mode, **config hash**): a strategy's gated underlyings run side by side (M31.3) |
 
 ## Key relations & rules
 
@@ -32,7 +34,7 @@ decimal TEXT where it crosses the API (capital, P&L snapshots, limits) and REAL 
   `orders.order_uid = "<deployment_id>:<broker order id | rN>"`; `order_transitions` has one row per state change.
 - `fills.costs_json` holds the per-charge breakdown plus a private `_ref_price` (price when the order was sent); the API
   derives slippage from it and never exposes the key.
-- `deployments`: partial unique index `(strategy_id, mode)` over states `preflight|running|pausing|paused|stopping`.
+- `deployments`: partial unique index `(strategy_id, mode, COALESCE(config_hash, ''))` over states `preflight|running|pausing|paused|stopping|errored` (v23 added `errored`, v28 the config hash: gated configs of one strategy may run together, hand-made deployments without a hash stay one active).
 - `kill_switch_events(layer 1|2|3, action engage|release)`: engaged ⇔ the last event is an `engage`.
 - `live_confirmations`: only `sha256(token)` is stored; `used_at` set by a conditional UPDATE (single use, 60 s).
 - `paper_sessions(strategy_id, session_date, deployment_id, first_seen, last_seen, errored)`: a session qualifies when

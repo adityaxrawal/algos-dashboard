@@ -254,8 +254,8 @@ class DeploymentService:
                     changed = True
         except sqlite3.IntegrityError as exc:
             raise AppError(
-                "another deployment of this strategy and mode is active or errored — stop it (an errored one needs "
-                "attention first) before starting this one",
+                "another deployment of this strategy, mode and config is active or errored — stop it (an errored one "
+                "needs attention first) before starting this one",
                 error_code="CONFLICT",
                 http_status=409,
             ) from exc
