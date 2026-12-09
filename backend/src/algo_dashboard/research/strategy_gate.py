@@ -200,6 +200,22 @@ def _post_regime(o: RunOutcome, capital: float, start: date) -> tuple[float | No
     return float(post.iloc[-1]) / base - 1.0, f"{post.index[0].date()} → {post.index[-1].date()}"
 
 
+def session_returns(equity: pd.Series, capital: float) -> pd.Series:
+    """Simple returns, one per IST trading session (the equity at each session's last bar), the first against the
+    capital. Daily bars give one return per bar as before; an intraday curve is bucketed so Sharpe, the risk-free rate
+    and the Deflated Sharpe stay per day (a 5-min curve used to give 75 'daily' returns a session)."""
+    if len(equity) == 0:
+        return pd.Series(dtype=float)
+    idx = pd.DatetimeIndex(equity.index)
+    days = (idx.tz_convert("Asia/Kolkata") if idx.tz is not None else idx).normalize()
+    eq = equity.astype(float)
+    if days.has_duplicates:
+        eq = eq[~days.duplicated(keep="last")]
+    out = eq.pct_change()
+    out.iloc[0] = eq.iloc[0] / capital - 1.0
+    return out
+
+
 def _sharpe(r: pd.Series) -> float:
     return float(sharpe_ratio(r, mar=RF_DAILY)) if len(r) > 1 else 0.0
 
