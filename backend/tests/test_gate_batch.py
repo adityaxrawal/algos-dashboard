@@ -173,3 +173,55 @@ def test_boot_recovery_leaves_api_batches_resumable_and_cli_batches_alone(lab):
     with lab["db"].transaction() as conn:
         conn.execute("UPDATE gate_batches SET status = 'running', requested_by = 'cli'")
     assert gate_batch.recover_interrupted(lab["db"]) == 0  # a foreground CLI run may still be alive
+
+
+# ---- characterization (python-doctor refactor of run_batch): every per-row branch, its error text and log line --------
+
+def test_every_row_branch_records_its_status_error_and_log_line(lab, monkeypatch):
+    bid = gate_batch.create_batch(lab["db"], lab["research"], ["idx-orb", "stk-vwap-rev"], requested_by="test")
+    (lab["research"] / "prereg" / "stk-vwap-rev.md").write_text("# no spec block any more\n", encoding="utf-8")
+    monkeypatch.setattr(gate_batch, "data_gaps",
+                        lambda spec, settings: "no 5m bars for NIFTY" if spec.underlying == "NIFTY" else None)
+    logs: list[tuple] = []
+    gate = FakeGate(lab["research"])
+    out = gate_batch.run_batch(lambda *a: logs.append(a), db=lab["db"], research_dir=lab["research"], batch_id=bid,
+                               gate_fn=gate, settings=None)
+    rows = _rows(lab["db"], bid)
+    assert [(r["underlying"], r["status"], r["verdict"]) for r in rows] == [
+        ("NIFTY", "refused", None), ("BANKNIFTY", "done", "FAIL"), ("", "failed", None)]
+    assert rows[0]["error"] == "data missing, gate not run: no 5m bars for NIFTY" and rows[0]["started_at"] is None
+    assert rows[2]["error"].startswith("no ```gate-spec block") and rows[2]["started_at"] is None
+    assert rows[1]["error"] is None and rows[1]["started_at"] and rows[1]["git_commit"] is not None
+    metrics = json.loads(rows[1]["metrics"])
+    assert {k: metrics[k] for k in gate_batch.METRIC_KEYS} == {k: {"verdict": "FAIL", "selected": {"x": 1}, "trials": 9,
+                                                                   "missing_symbols": 0}.get(k) for k in gate_batch.METRIC_KEYS}
+    assert set(metrics) == {*gate_batch.METRIC_KEYS, "full_window_runs"} and metrics["full_window_runs"] > 0
+    assert [a[0] for a in logs] == ["idx-orb NIFTY: refused (data missing: no 5m bars for NIFTY)",
+                                    "idx-orb BANKNIFTY: gate 2/3", "idx-orb BANKNIFTY: FAIL",
+                                    logs[3][0]]
+    assert logs[3][0].startswith("stk-vwap-rev: failed: no ```gate-spec block")
+    assert logs[1] == ("idx-orb BANKNIFTY: gate 2/3", int(5 + 90 * 1 / 3))
+    assert out == {"done": 1, "failed": 1, "refused": 1} and _batch(lab["db"], bid)["status"] == "done"
+    assert gate.calls == [("idx-orb", "BANKNIFTY")]
+
+
+def test_a_cancel_between_rows_leaves_the_rest_runnable(lab, monkeypatch):
+    bid = gate_batch.create_batch(lab["db"], lab["research"], ["idx-orb"], requested_by="test")
+    seen = {"n": 0}
+
+    def check():
+        seen["n"] += 1
+        if seen["n"] == 2:  # 1st: before row 1; the fake gate does not call it; 2nd: before row 2
+            raise jobs.JobCancelled()
+
+    monkeypatch.setattr(jobs, "check_cancelled", check)
+    with pytest.raises(jobs.JobCancelled):
+        gate_batch.run_batch(_log, db=lab["db"], research_dir=lab["research"], batch_id=bid,
+                             gate_fn=FakeGate(lab["research"]), settings=None)
+    assert [r["status"] for r in _rows(lab["db"], bid)] == ["done", "queued"]
+    assert _batch(lab["db"], bid)["status"] == "cancelled"
+
+
+def test_an_unknown_batch_is_refused(lab):
+    with pytest.raises(AppError, match="no gate batch 999"):
+        gate_batch.run_batch(_log, db=lab["db"], research_dir=lab["research"], batch_id=999, gate_fn=FakeGate(lab["research"]))

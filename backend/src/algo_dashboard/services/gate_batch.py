@@ -170,12 +170,74 @@ def _set_batch(db, batch_id: int, **cols: Any) -> None:
         conn.execute(f"UPDATE gate_batches SET {keys} WHERE id = ?", (*cols.values(), batch_id))  # nosec B608 - placeholders / constant identifiers only
 
 
+def _label(r: dict[str, Any]) -> str:
+    return f"{r['strategy_id']}{' ' + r['underlying'] if r['underlying'] else ''}"
+
+
+def _precheck_row(log, db, research: Path, ledger: ResearchLedger, r: dict[str, Any], settings):
+    """(spec, digest) when the row may be gated; otherwise the row is recorded as refused / failed and None returned."""
+    label = _label(r)
+    if already_gated(ledger, r["prereg"], r["underlying"]):
+        _update(db, r["id"], status="refused", finished_at=_now(),
+                error=f"{r['prereg']}{' ' + r['underlying'] if r['underlying'] else ''} already has a §6.2 gate row "
+                      "in the ledger: one gate run per prereg (a re-run needs a new prereg)")
+        log(f"{label}: refused (already gated)")
+        return None
+    try:
+        spec, digest = load_prereg(research, r["prereg"])
+        spec = spec.for_underlying(r["underlying"] or None)
+        gap = data_gaps(spec, settings)
+    except Exception as exc:  # noqa: BLE001 - a spec that no longer loads fails its run only
+        _update(db, r["id"], status="failed", finished_at=_now(), error=str(exc)[:2000])
+        log(f"{label}: failed: {exc}")
+        return None
+    if gap:
+        _update(db, r["id"], status="refused", finished_at=_now(), error=f"data missing, gate not run: {gap}")
+        log(f"{label}: refused (data missing: {gap})")
+        return None
+    return spec, digest
+
+
+def _gate_row(log, db, research: Path, batch_id: int, r: dict[str, Any], spec, digest: str, gate: Callable,
+              settings, workers: int | None) -> tuple[Any, dict[str, Any]] | None:
+    """Run the gate for one row: (plugin, gate output), or None when it failed (recorded). A cancel is recorded and
+    re-raised."""
+    from .. import jobs
+    from ..strategies import registry
+    from .gate_runner import GateJob
+
+    label = _label(r)
+    _update(db, r["id"], status="running", started_at=_now(), finished_at=None, error=None)
+    try:
+        plugin = registry.get(r["strategy_id"])
+        job = GateJob(prereg=r["prereg"], spec=spec, research_dir=research, spec_hash=digest,
+                      workers=workers or default_workers(), what_changed=f"batch {batch_id}",
+                      cancel_check=jobs.check_cancelled)
+        return plugin, gate(job, settings)
+    except jobs.JobCancelled:
+        _update(db, r["id"], status="cancelled", finished_at=_now())
+        _set_batch(db, batch_id, status="cancelled", finished_at=_now())
+        log(f"{label}: cancelled")
+        raise
+    except Exception as exc:  # noqa: BLE001 - one strategy's failure is recorded; the batch carries on
+        _update(db, r["id"], status="failed", finished_at=_now(), error=str(exc)[:2000])
+        log(f"{label}: failed: {exc}")
+        return None
+
+
+def _record_done(db, r: dict[str, Any], spec, digest: str, plugin, out: dict[str, Any], commit) -> None:
+    _update(db, r["id"], status="done", verdict=out.get("verdict"), checks=json.dumps(out.get("checks"), default=str),
+            metrics=json.dumps({**{k: out.get(k) for k in METRIC_KEYS},
+                                "full_window_runs": estimate_runs(spec)["full_window_runs"]}, default=str),
+            prereg_hash=digest, plugin_version=getattr(plugin, "version", None), data_hash=out.get("data_hash"),
+            git_commit=commit, report_path=out.get("report"), finished_at=_now())
+
+
 def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int, settings=None,
               gate_fn: Callable | None = None, workers: int | None = None) -> dict[str, int]:
     """The job body: gate each runnable row in order. Raises `jobs.JobCancelled` when cancelled (rows left runnable)."""
     from .. import jobs
-    from ..strategies import registry
-    from .gate_runner import GateJob, run_strategy_gate
+    from .gate_runner import run_strategy_gate
 
     gate = gate_fn or run_strategy_gate
     research = Path(research_dir)
@@ -188,53 +250,22 @@ def run_batch(log: Callable[..., None], *, db, research_dir: Path, batch_id: int
     commit = _git_commit()
     todo = [r for r in rows if r["status"] in RUNNABLE]
     for i, r in enumerate(todo):
-        label = f"{r['strategy_id']}{' ' + r['underlying'] if r['underlying'] else ''}"
         try:
             jobs.check_cancelled()
         except jobs.JobCancelled:
             _set_batch(db, batch_id, status="cancelled", finished_at=_now())
             raise
-        if already_gated(ledger, r["prereg"], r["underlying"]):
-            _update(db, r["id"], status="refused", finished_at=_now(),
-                    error=f"{r['prereg']}{' ' + r['underlying'] if r['underlying'] else ''} already has a §6.2 gate row "
-                          "in the ledger: one gate run per prereg (a re-run needs a new prereg)")
-            log(f"{label}: refused (already gated)")
+        ready = _precheck_row(log, db, research, ledger, r, settings)
+        if ready is None:
             continue
-        try:
-            spec, digest = load_prereg(research, r["prereg"])
-            spec = spec.for_underlying(r["underlying"] or None)
-            gap = data_gaps(spec, settings)
-        except Exception as exc:  # noqa: BLE001 - a spec that no longer loads fails its run only
-            _update(db, r["id"], status="failed", finished_at=_now(), error=str(exc)[:2000])
-            log(f"{label}: failed: {exc}")
+        spec, digest = ready
+        log(f"{_label(r)}: gate {i + 1}/{len(todo)}", int(5 + 90 * i / max(len(todo), 1)))
+        gated = _gate_row(log, db, research, batch_id, r, spec, digest, gate, settings, workers)
+        if gated is None:
             continue
-        if gap:
-            _update(db, r["id"], status="refused", finished_at=_now(), error=f"data missing, gate not run: {gap}")
-            log(f"{label}: refused (data missing: {gap})")
-            continue
-        log(f"{label}: gate {i + 1}/{len(todo)}", int(5 + 90 * i / max(len(todo), 1)))
-        _update(db, r["id"], status="running", started_at=_now(), finished_at=None, error=None)
-        try:
-            plugin = registry.get(r["strategy_id"])
-            job = GateJob(prereg=r["prereg"], spec=spec, research_dir=research, spec_hash=digest,
-                          workers=workers or default_workers(), what_changed=f"batch {batch_id}",
-                          cancel_check=jobs.check_cancelled)
-            out = gate(job, settings)
-        except jobs.JobCancelled:
-            _update(db, r["id"], status="cancelled", finished_at=_now())
-            _set_batch(db, batch_id, status="cancelled", finished_at=_now())
-            log(f"{label}: cancelled")
-            raise
-        except Exception as exc:  # noqa: BLE001 - one strategy's failure is recorded; the batch carries on
-            _update(db, r["id"], status="failed", finished_at=_now(), error=str(exc)[:2000])
-            log(f"{label}: failed: {exc}")
-            continue
-        _update(db, r["id"], status="done", verdict=out.get("verdict"), checks=json.dumps(out.get("checks"), default=str),
-                metrics=json.dumps({**{k: out.get(k) for k in METRIC_KEYS},
-                                    "full_window_runs": estimate_runs(spec)["full_window_runs"]}, default=str),
-                prereg_hash=digest, plugin_version=getattr(plugin, "version", None), data_hash=out.get("data_hash"),
-                git_commit=commit, report_path=out.get("report"), finished_at=_now())
-        log(f"{label}: {out.get('verdict')}")
+        plugin, out = gated
+        _record_done(db, r, spec, digest, plugin, out, commit)
+        log(f"{_label(r)}: {out.get('verdict')}")
     with db.connection() as conn:
         final = [r["status"] for r in conn.execute("SELECT status FROM gate_runs WHERE batch_id = ?", (batch_id,))]
     _set_batch(db, batch_id, status="done", finished_at=_now())
@@ -429,18 +460,26 @@ def data_gaps(spec, settings) -> str | None:
     settings = settings or Settings.load()
     store = BarStore(settings.data_dir)
     if spec.sleeve == "fno":
-        fno = spec.fno or {}
-        if fno.get("options", True):
-            reports = DataLayout(settings.data_dir).reports()
-            missing = [u["symbol"] for u in fno.get("underlyings", [])
-                       if not any(reports.glob(f"fno-coverage-{u['symbol']}-*.json"))]
-            if missing:
-                return (f"no option coverage report for {', '.join(missing)} "
-                        f"(run `algod fno-coverage --underlying {missing[0]}` after its back-fill)")
-        sym = (spec.signal_symbol or "").upper()
-        if sym and not Path(store._path(sym, spec.timeframe)).exists():
-            return f"no {spec.timeframe} bars for {sym}"
-        return None
+        return _fno_gaps(spec, settings, store)
+    return _equity_gaps(spec, settings, store, load_point_in_time)
+
+
+def _fno_gaps(spec, settings, store) -> str | None:
+    fno = spec.fno or {}
+    if fno.get("options", True):
+        reports = DataLayout(settings.data_dir).reports()
+        missing = [u["symbol"] for u in fno.get("underlyings", [])
+                   if not any(reports.glob(f"fno-coverage-{u['symbol']}-*.json"))]
+        if missing:
+            return (f"no option coverage report for {', '.join(missing)} "
+                    f"(run `algod fno-coverage --underlying {missing[0]}` after its back-fill)")
+    sym = (spec.signal_symbol or "").upper()
+    if sym and not Path(store._path(sym, spec.timeframe)).exists():
+        return f"no {spec.timeframe} bars for {sym}"
+    return None
+
+
+def _equity_gaps(spec, settings, store, load_point_in_time) -> str | None:
     try:
         members = sorted(set(load_point_in_time(settings.data_dir, spec.universe).members_over(spec.from_, spec.to)))
     except Exception as exc:  # noqa: BLE001 - a missing universe file is a data gap
