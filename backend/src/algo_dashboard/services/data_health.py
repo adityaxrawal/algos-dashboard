@@ -324,6 +324,33 @@ def _events_calendar(root: Path, now: datetime) -> dict[str, Any]:
     return out
 
 
+MISSED_GRACE = timedelta(hours=2)  # P2-6: a run due less than this ago may still be starting or running
+
+
+def _last_due_run(now: datetime) -> datetime | None:
+    """The latest scheduled nightly (weekday 22:00 IST) due at least MISSED_GRACE before `now`."""
+    d = (now.astimezone(IST) - MISSED_GRACE)
+    cand = datetime.combine(d.date(), NIGHTLY_AT, tzinfo=IST)
+    for _ in range(8):
+        if cand <= d and cand.weekday() < 5:
+            return cand
+        cand -= timedelta(days=1)
+    return None
+
+
+def _missed(out: dict[str, Any], started_at: str | None, now: datetime) -> None:
+    """P2-6: mark the nightly `missed` when the last scheduled run never started (only once it is installed)."""
+    due = _last_due_run(now)
+    if not out["installed"] or due is None:
+        return
+    try:
+        started = datetime.fromisoformat(started_at) if started_at else None
+    except ValueError:
+        started = None
+    if started is None or started < due - timedelta(minutes=15):
+        out.update(state="missed", missed_run=due.isoformat())
+
+
 def _next_run(now: datetime) -> str:
     d = now.astimezone(IST)
     cand = datetime.combine(d.date(), NIGHTLY_AT, tzinfo=IST)
@@ -341,6 +368,10 @@ def _nightly(root: Path, now: datetime, home: Path) -> dict[str, Any]:
     }
     f = logs / STATUS_FILE
     if not f.exists():
+        plist = home / "Library" / "LaunchAgents" / f"{NIGHTLY_LABEL}.plist"
+        due = _last_due_run(now)
+        if out["installed"] and due and datetime.fromtimestamp(plist.stat().st_mtime, tz=IST) < due:
+            _missed(out, None, now)  # installed before a run that never happened (a fresh install is not "missed")
         return out
     try:
         raw = json.loads(f.read_text())
@@ -354,6 +385,8 @@ def _nightly(root: Path, now: datetime, home: Path) -> dict[str, Any]:
 
     if out["state"] == "running" and not nightly_running(logs):  # P2-2: the process died mid-run
         out["state"] = "interrupted"
+    if out["state"] in ("ok", "failed"):
+        _missed(out, out["started_at"], now)
     log = logs / str(raw.get("log") or "")
     if raw.get("log") and log.is_file() and log.resolve().parent == logs.resolve():
         out["log_tail"] = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
@@ -400,7 +433,7 @@ def _summary(datasets: list[dict[str, Any]], nightly: dict[str, Any], tok: dict[
     """Monitored datasets by colour (in dataset order), then the nightly run (red when failed), then the token (amber)."""
     red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
     amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
-    if nightly["state"] in ("failed", "interrupted"):  # interrupted: the run died mid-way (P2-2)
+    if nightly["state"] in ("failed", "interrupted", "missed"):  # died mid-way (P2-2) / never ran (P2-6)
         red.append("nightly")
     if _token_needs_attention(tok):
         amber.append("token")
@@ -444,7 +477,11 @@ def queue_alerts(db: Database, outbox: Any, health: dict[str, Any], now: datetim
                 continue
         if ds_id == "nightly":
             n = health["nightly"]
-            if n["state"] == "interrupted":
+            if n["state"] == "missed":
+                subject = "Nightly data job did not run"
+                body = (f"The nightly fetch due {n['missed_run']} never started (Mac asleep or off, or launchd not "
+                        f"loaded). The last run started {n['started_at'] or 'never'}. Run `algod nightly` by hand.")
+            elif n["state"] == "interrupted":
                 subject = "Nightly data job was interrupted"
                 body = f"The nightly fetch started {n['started_at']} stopped mid-run (killed, crash or power off). " \
                        "Last log lines:\n" + "\n".join(n["log_tail"])

@@ -111,7 +111,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 
 One run at a time; each step has a timeout and one retry (see the runbook, "Nightly job hardening").
 
-**`algod generate-launchd`** installs `com.algod.nightly` (`caffeinate -is algod nightly`, 22:00 Mon–Fri). Load it with:
+**`algod generate-launchd`** installs `com.algod.nightly` (`caffeinate -is algod nightly`, 22:00 Mon–Fri) and `com.algod.morning-check` (`algod data-health --alert`, 08:00 Mon–Fri; red and emailed when last night's run was missed or interrupted, ADR 0009). Load it with:
 
 ```
 .venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nightly.plist

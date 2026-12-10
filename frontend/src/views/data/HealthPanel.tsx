@@ -126,7 +126,7 @@ function ReportViewer({ name }: { name: string }) {
 
 type DataHealthData = NonNullable<ReturnType<typeof useDataHealth>["data"]>;
 
-const NIGHTLY_TONE: Record<string, "pos" | "neg"> = { ok: "pos", failed: "neg", interrupted: "neg" };
+const NIGHTLY_TONE: Record<string, "pos" | "neg"> = { ok: "pos", failed: "neg", interrupted: "neg", missed: "neg" };
 
 function NightlyStepsTable({ steps }: { steps: DataHealthData["nightly"]["steps"] }) {
   if (steps.length === 0) return null;

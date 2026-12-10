@@ -182,7 +182,7 @@ def test_sqlite_online_backup_restore_drill_and_log_rotation(tmp_path):
 
 def test_launchd_plists_and_scheduler_maintenance(tmp_path):
     written = install_launchd_plists(repo_dir=Path.cwd(), target_dir=tmp_path / "agents", logs_dir=tmp_path / "logs")
-    assert len(written) == 4
+    assert len(written) == 5  # + com.algod.morning-check (fix plan P2-6)
     api_plist = plistlib.loads((tmp_path / "agents" / "com.algod.api.plist").read_bytes())
     assert api_plist["KeepAlive"] is True and "127.0.0.1" in api_plist["ProgramArguments"]
     caff_plist = plistlib.loads((tmp_path / "agents" / "com.algod.caffeinate.plist").read_bytes())

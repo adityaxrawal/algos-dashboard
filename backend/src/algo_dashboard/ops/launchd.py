@@ -66,8 +66,20 @@ def build_launchd_plists(
         "StandardErrorPath": str(logs / "nightly.err.log"),
     }
 
+    # Fix plan P2-6 (D-2): at 08:00 IST check that last night's run happened and every dataset is fresh; red ones are
+    # emailed through the alerts outbox. It cannot report a Mac that is off (accepted in the ADR).
+    morning_plist = {
+        "Label": "com.algod.morning-check",
+        "ProgramArguments": ["/usr/bin/caffeinate", "-is", algod, "data-health", "--alert"],
+        "WorkingDirectory": str(repo),
+        "StartCalendarInterval": [{"Weekday": wd, "Hour": 8, "Minute": 0} for wd in range(1, 6)],
+        "StandardOutPath": str(logs / "morning-check.out.log"),
+        "StandardErrorPath": str(logs / "morning-check.err.log"),
+    }
+
     return {
         "com.algod.nightly.plist": plistlib.dumps(nightly_plist),
+        "com.algod.morning-check.plist": plistlib.dumps(morning_plist),
         "com.algod.api.plist": plistlib.dumps(api_plist),
         "com.algod.scheduler.plist": plistlib.dumps(scheduler_plist),
         "com.algod.caffeinate.plist": plistlib.dumps(caffeinate_plist),

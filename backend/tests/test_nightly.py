@@ -94,6 +94,7 @@ def test_data_health_cli_exits_zero_when_nothing_is_red_and_one_when_something_i
     from algo_dashboard.db import Database
 
     monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # not this Mac's LaunchAgents (P2-6 reads them)
     # Runs on the real clock: keep the holiday-list horizon (M32.10, own tests) out of this exit-code check.
     from datetime import date
 
