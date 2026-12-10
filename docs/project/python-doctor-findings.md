@@ -64,7 +64,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC74` backend/src/algo_dashboard/services/backtest.py:215 — Function 'validate_request' has complexity 74
 - [ ] `radon/CC72` backend/src/algo_dashboard/execution/risk.py:75 — Function 'approve' has complexity 72
 - [ ] `radon/CC71` backend/src/algo_dashboard/backtest/engine.py:290 — Function 'run' has complexity 71
-- [ ] `radon/CC53` backend/src/algo_dashboard/research/strategy_gate.py:247 — Function 'run_gate' has complexity 53
+- [x] `radon/CC53` backend/src/algo_dashboard/research/strategy_gate.py:247 — Function 'run_gate' has complexity 53 — **fixed (phased _Gate + check builders; CC 53 → ≤9; full-report snapshot added)**
 - [ ] `radon/CC46` backend/src/algo_dashboard/backtest/engine.py:1276 — Function '_apply_fill' has complexity 46
 - [ ] `radon/CC46` backend/src/algo_dashboard/services/deployments.py:288 — Function 'create' has complexity 46
 - [ ] `radon/CC45` backend/src/algo_dashboard/data/constituents.py:358 — Function 'extract_press_release_changes' has complexity 45
@@ -86,7 +86,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC31` backend/src/algo_dashboard/execution/runner.py:1513 — Function '_option_margin' has complexity 31
 - [ ] `radon/CC29` backend/src/algo_dashboard/execution/runner.py:1100 — Function '_execute' has complexity 29
 - [ ] `radon/CC29` backend/src/algo_dashboard/services/data_sync_config.py:54 — Function 'validate' has complexity 29
-- [ ] `radon/CC28` backend/src/algo_dashboard/research/signal_eval.py:192 — Function 'evaluate' has complexity 28
+- [x] `radon/CC28` backend/src/algo_dashboard/research/signal_eval.py:192 — Function 'evaluate' has complexity 28 — **fixed (helpers + EvalOptions; CC 28 → ≤6; snapshot test added)**
 - [ ] `radon/CC28` backend/src/algo_dashboard/backtest/engine.py:1232 — Function '_try_fill' has complexity 28
 - [ ] `radon/CC28` backend/src/algo_dashboard/data/expiry_check.py:56 — Function 'expiry_day_report' has complexity 28
 - [ ] `radon/CC28` backend/src/algo_dashboard/data/fno_margin_sample.py:132 — Function 'sample_underlying' has complexity 28
@@ -109,7 +109,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC24` backend/src/algo_dashboard/execution/db_journal.py:107 — Function '_mirror_order' has complexity 24
 - [ ] `radon/CC24` backend/src/algo_dashboard/execution/protective_stops.py:65 — Function 'sync_stop' has complexity 24
 - [ ] `radon/CC23` backend/src/algo_dashboard/cli.py:415 — Function '_gate_spec_from' has complexity 23
-- [ ] `radon/CC23` backend/src/algo_dashboard/research/gate_spec.py:96 — Function '_consistent' has complexity 23
+- [x] `radon/CC23` backend/src/algo_dashboard/research/gate_spec.py:96 — Function '_consistent' has complexity 23 — **fixed (equity/fno/override helpers; CC 23 → 6; exact-message tests added)**
 - [ ] `radon/CC23` backend/src/algo_dashboard/data/dhan_client.py:123 — Function '_request' has complexity 23
 - [ ] `radon/CC23` backend/src/algo_dashboard/services/analytics.py:34 — Function 'run_analytics' has complexity 23
 - [ ] `radon/CC22` backend/src/algo_dashboard/strategies/opt_straddle/strategy.py:137 — Function '_manage' has complexity 22
@@ -128,7 +128,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC21` backend/src/algo_dashboard/data/constituents.py:311 — Function '_table_rows' has complexity 21
 - [ ] `radon/CC21` backend/src/algo_dashboard/services/ingest.py:44 — Function 'validate_ingest_request' has complexity 21
 - [ ] `radon/CC21` backend/src/algo_dashboard/services/promotion.py:172 — Function 'submit_review' has complexity 21
-- [ ] `radon/CC20` backend/src/algo_dashboard/research/signal_eval.py:304 — Function 'run_signal_test' has complexity 20
+- [x] `radon/CC20` backend/src/algo_dashboard/research/signal_eval.py:304 — Function 'run_signal_test' has complexity 20 — **fixed (overlap/report/config helpers; CC 20 → 11)**
 - [ ] `radon/CC20` backend/src/algo_dashboard/strategies/base.py:228 — Function '_day_bounds' has complexity 20
 - [ ] `radon/CC20` backend/src/algo_dashboard/strategies/stk_orb/strategy.py:113 — Function 'on_bar' has complexity 20
 - [ ] `radon/CC20` backend/src/algo_dashboard/backtest/engine.py:704 — Function '_enforce_expiry' has complexity 20
@@ -139,7 +139,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC20` backend/src/algo_dashboard/services/deployments.py:605 — Function '_monitor' has complexity 20
 - [ ] `radon/CC20` backend/src/algo_dashboard/services/gate_batch.py:173 — Function 'run_batch' has complexity 20
 - [ ] `radon/CC19` backend/src/algo_dashboard/api.py:53 — Function '_lifespan' has complexity 19
-- [ ] `radon/CC19` backend/src/algo_dashboard/research/strategy_gate.py:156 — Function 'coverage_precheck' has complexity 19
+- [x] `radon/CC19` backend/src/algo_dashboard/research/strategy_gate.py:156 — Function 'coverage_precheck' has complexity 19 — **fixed (_scan_probes + _coverage_check)**
 - [ ] `radon/CC19` backend/src/algo_dashboard/execution/runner.py:1022 — Function '_service_brackets' has complexity 19
 - [ ] `radon/CC19` backend/src/algo_dashboard/execution/runner.py:1493 — Function '_margin_rates' has complexity 19
 - [ ] `radon/CC19` backend/src/algo_dashboard/execution/protective_stops.py:194 — Function 'check_escalation' has complexity 19
@@ -260,7 +260,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] backend/src/algo_dashboard/api.py:53 — Function '_lifespan' is 153 lines (max 75)
 - [ ] backend/src/algo_dashboard/cli.py:497 — Function 'cmd_library' is 78 lines (max 75)
 - [ ] backend/src/algo_dashboard/cli.py:1359 — Function 'build_parser' is 327 lines (max 75)
-- [ ] backend/src/algo_dashboard/research/strategy_gate.py:247 — Function 'run_gate' is 124 lines (max 75)
+- [x] backend/src/algo_dashboard/research/strategy_gate.py:247 — Function 'run_gate' is 124 lines (max 75) — **fixed**
 - [ ] backend/src/algo_dashboard/backtest/metrics.py:172 — Function 'compute_metrics' is 151 lines (max 75)
 - [ ] backend/src/algo_dashboard/backtest/repro.py:149 — Function 'save_backtest_run' is 76 lines (max 75)
 - [ ] backend/src/algo_dashboard/backtest/engine.py:290 — Function 'run' is 199 lines (max 75)
@@ -290,9 +290,9 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] backend/src/algo_dashboard/services/backtest.py:215 — Function 'validate_request' is 177 lines (max 75)
 
 ### zen/too-many-params (14)
-- [ ] backend/src/algo_dashboard/research/signal_eval.py:192 — Function 'evaluate' has 13 parameters (max 10)
-- [ ] backend/src/algo_dashboard/research/signal_eval.py:304 — Function 'run_signal_test' has 12 parameters (max 10)
-- [ ] backend/src/algo_dashboard/research/strategy_gate.py:247 — Function 'run_gate' has 17 parameters (max 10)
+- [x] backend/src/algo_dashboard/research/signal_eval.py:192 — Function 'evaluate' has 13 parameters (max 10) — **fixed (EvalOptions groups the tuning args; 9 params)**
+- [x] backend/src/algo_dashboard/research/signal_eval.py:304 — Function 'run_signal_test' has 12 parameters (max 10) — **fixed (SignalTestContext groups ledger/register/holdout/reports_dir; ledger config hash unchanged)**
+- [x] backend/src/algo_dashboard/research/strategy_gate.py:247 — Function 'run_gate' has 17 parameters (max 10) — **fixed (GateConfig; 7 params)**
 - [ ] backend/src/algo_dashboard/backtest/repro.py:149 — Function 'save_backtest_run' has 18 parameters (max 10)
 - [ ] backend/src/algo_dashboard/execution/dhan_live.py:94 — Function 'place_super_order' has 11 parameters (max 10)
 - [ ] backend/src/algo_dashboard/db/repository.py:247 — Function 'record_backtest_run' has 15 parameters (max 10)
