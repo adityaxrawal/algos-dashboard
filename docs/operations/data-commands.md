@@ -1,0 +1,148 @@
+# Data commands — complete reference
+
+Every command in the repo that fetches, stores, checks or reports on market data. Built from `Makefile`,
+`backend/src/algo_dashboard/cli.py` (`algod`), `backend/scripts/`, and `ops/nightly.py` / `ops/launchd.py`.
+Run from the repository root. `make algod ARGS="<subcommand> ..."` runs any `algod` command without activating the venv.
+
+Needs: Dhan credentials in `.env` for anything marked **Dhan**; NSE / NSE Indices files are public (**NSE**).
+All fetch commands are safe to re-run (stored days are skipped, failed days retried).
+
+---
+
+## 1. `make` targets (market data)
+
+| Command | What it runs | Source | ~Time |
+|---|---|---|---|
+| `make data-help` | Prints the data commands | – | instant |
+| `make data-update` | `nse-fetch bhavcopy fo_ban participant_oi index_close delivery_mto --days 7` → `data-sync --once` → `nse-prices` → `constituents-scan --from <30d ago> --to <today>` | NSE + Dhan | ~10 min |
+| `make data-nse` | `nse-fetch` for index_close (2012-06-01→), participant_oi (2012-01-01→), bhavcopy (2019-10-01→), delivery_mto (2002→), fo_ban (2008→tomorrow), bhavcopy_legacy (1995→2024-07-05), fo_bhavcopy_legacy (2011→2024-07-05), fo_bhavcopy (2024-07-08→); then `fut-continuous --underlying NIFTY` | NSE | ~10 h |
+| `make data-dhan` | `instruments --segment NSE_EQ` → `fetch-history` daily + 5m for indices (`NIFTY:13 BANKNIFTY:25 INDIAVIX:21`, `--segment IDX_I --instrument INDEX`) and for all NIFTY 500 stocks (`$(algod dhan-ids nifty500)`, `--segment NSE_EQ --instrument EQUITY`) → `nse-prices` | Dhan | ~1–2 h |
+| `make data-releases` | `constituents-scan --from 2005-01-01 --to <today>` | NSE Indices | ~6 h |
+| `make data-universe` | `instruments --segment NSE_EQ` → `constituents-snapshot nifty500` → `dhan-ids nifty500` → `constituents-extract nifty500 --names "Nifty 500" "CNX 500" "S&P CNX 500"` → `constituents-check nifty500` → (if `corrections.csv` exists) `constituents-apply nifty500` + `constituents-check nifty500 --file changes.csv` → same for `nifty50` → `constituents-build nifty50 --from 2011-03-01` | NSE + Dhan | ~1 min |
+| `make data-check` | `nse-report <dataset> --from 1995-01-01 --to <today>` for all 8 datasets → `nse-holidays --from 2001-01-01` → `index-close-check` for NIFTY and BANKNIFTY. Writes `data/reports/data-check-<date>.txt` | local | ~2 min |
+| `make data-fno` | `fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --fetch --expiry-days` → `fno-expiry-check` (NIFTY, BANKNIFTY) → `fno-coverage` (NIFTY, BANKNIFTY) | NSE | ~10 min |
+| `make data-fno-backfill UL=NIFTY [RATE=2.5]` | `fno-backfill --underlying $UL --dry-run`, then the real run (1-min options, ATM±10, CE+PE). Re-run to resume | Dhan | ~5 h/run |
+| `make data-bars-backfill [UNIVERSE=nifty500-pit] [TF=5m]` | `bars-backfill --universe $UNIVERSE --timeframe $TF --dry-run`, then the real run | Dhan | ~1–3 h |
+| `make data-everything` | `data-nse` → `data-dhan` → `data-releases` → `data-check` | all | ~18 h |
+
+Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
+
+### Database targets (data storage)
+
+| Command | What it does |
+|---|---|
+| `make db-init` | Create / migrate `data/algo.db` (`algod db-init`) |
+| `make db-status` | DB size, schema version, table count, NSE download progress by dataset/status (`sqlite3` queries on `nse_ingests`) |
+| `make db-shell` | SQL prompt on `data/algo.db` |
+| `make db-backup` | `algod backup --restore-check` |
+
+---
+
+## 2. `algod` data subcommands
+
+### 2.1 Dhan price data (**Dhan**)
+
+| Command | Purpose | Key flags |
+|---|---|---|
+| `algod fetch-history` | Daily or intraday bars into the parquet store | `--symbols SYM:ID ...` (or `--security-id` for a single symbol), `--segment NSE_EQ\|NSE_FNO\|IDX_I`, `--instrument EQUITY\|FUTIDX\|OPTIDX\|FUTSTK\|OPTSTK\|INDEX`, `--from` (default 2022-01-01), `--to`, `--timeframe daily\|1m\|5m\|15m\|25m\|60m`, `--oi` |
+| `algod collect-bars` | Append the recent minute-bar window | same symbol flags, `--interval 1\|5\|15\|25\|60`, `--days` (default 7) |
+| `algod instruments` | Refresh the Dhan instrument master | `--segment` (default NSE_FNO) |
+| `algod bars-backfill` | Bulk, resumable intraday backfill for a point-in-time universe | `--universe` (required), `--timeframe`, `--from`, `--to`, `--workers 3`, `--rate 2.5`, `--max-requests 83000`, `--dry-run` |
+| `algod fno-backfill` | Bulk 1-min index-option series into `data/fno` (resumable, daily request cap) | `--underlying` (required), `--from 2021-12-01`, `--to`, `--offsets 10`, `--interval 1`, `--max-requests 83000`, `--retry-missing`, `--rate`, `--dry-run` |
+| `algod data-sync` | One data-sync pass: plan missing official bars and fetch them. No-op while a server leads the sync. Exit 0 done / 1 failed / 2 token | `--once`, `--dry-run` |
+| `algod data-catalog` | Refresh the series catalog (`bar_series`) from `data/<tf>/*.parquet` | `--rebuild` |
+| `algod data-freeze-legacy` | Once: copy curated daily/5m bars to `data/raw/legacy` (sha256-verified) | `--timeframes daily 5m` |
+| `algod dhan-probe {session\|eod}` | Measure Dhan feed / bar facts on a trading day → `data/reports/dhan-probe-<date>.json` | `--universe`, `--instruments 510`, `--seconds 120`, `--polls 2`, `--max-requests 300`, `--force` |
+| `algod option-spreads` | Sample index-option bid-ask spreads from Dhan's chain (market hours) | `--underlying`, `--samples 20`, `--interval 60`, `--strikes 5`, `--force` |
+| `algod margins-import` | Dhan margin sheet: leverage + surveillance lists, dated snapshot + diff | `--sheet-id` |
+| `algod margin-sample` | F&O margin rates from Dhan's margin calculator → dated snapshot (trading day) | `--underlying`, `--wings 2 3 4 6 8`, `--deltas 0.15 0.20 0.25`, `--force` |
+
+### 2.2 NSE archive data (**NSE**)
+
+| Command | Purpose | Key flags |
+|---|---|---|
+| `algod nse-fetch <datasets...>` | Download NSE public archive files (1 request/s) | datasets: `bhavcopy`, `bhavcopy_legacy`, `delivery_mto`, `fo_ban`, `participant_oi`, `index_close`, `fo_bhavcopy_legacy`, `fo_bhavcopy`; `--from`, `--to`, `--days N`, `--force` |
+| `algod nse-prices` | Build past members' daily bars from NSE bhavcopy; repair breaks in Dhan's daily series | `--universe nifty500-pit` |
+| `algod fut-continuous` | Continuous near-month index future from F&O bhavcopies + gap check | `--underlying NIFTY`, `--from 2011-01-01`, `--to`, `--roll-days 3` |
+| `algod constituents-snapshot <index>` | Save today's NSE constituent list (`nifty50`, `nifty100`, `nifty200`, `nifty500`, ...) | – |
+| `algod constituents-scan` | Download NSE Indices press releases (PDF + text) | `--from` (required), `--to` |
+| `algod constituents-extract <index>` | Draft an index change log from stored press releases | `--names ...` (required) |
+| `algod constituents-apply <index>` | Write `changes.csv` from `changes_draft.csv` + `corrections.csv` | – |
+| `algod constituents-check <index>` | Replay a change log back from the latest snapshot; list conflicts | `--file changes_draft.csv` |
+| `algod constituents-build <index>` | Rebuild a point-in-time universe from snapshots + change log | `--from` (required), `--to`, `--name` |
+| `algod universe-lock <name>` | Mark a stored universe read-only | `--generated-by` |
+| `algod dhan-ids <index>` | Print `SYMBOL:SECURITY_ID` pairs for an index's latest constituent list | – |
+
+### 2.3 Data checks and reports (read local data)
+
+| Command | Purpose | Key flags |
+|---|---|---|
+| `algod data-report` | Coverage and quality report for stored bars (JSON) | `--timeframe daily`, `--symbols ...` |
+| `algod data-health` | Freshness of every dataset; exit 1 if any is red | `--alert` (email per red dataset per day) |
+| `algod nse-report <dataset>` | Quality report for one NSE dataset | `--from` (required), `--to` |
+| `algod nse-holidays` | Weekdays the bhavcopy archive proves were holidays | `--from` (required), `--to` |
+| `algod index-close-check` | Dhan daily index close vs NSE official close | `--symbol NIFTY`, `--index "Nifty 50" ...`, `--from` (required), `--to` |
+| `algod fo-reference-check` | Expiry rules and lot sizes vs NSE F&O bhavcopies | `--underlying`, `--from` (required), `--to`, `--fetch`, `--expiry-days` |
+| `algod fno-expiry-check` | NSE settlement vs official close; optional Dhan expiry-day option bars | `--underlying`, `--from` (required), `--to`, `--dhan`, `--strikes 2`, `--interval 1`, `--full` |
+| `algod fno-coverage` | Option cache coverage per session and per probe | `--underlying` (required), `--from`, `--to`, `--offsets 10`, `--interval 1`, `--probes` |
+
+### 2.4 Jobs, storage and scheduling
+
+| Command | Purpose |
+|---|---|
+| `algod nightly` | The nightly data job (see section 3); writes `data/logs/nightly-status.json` and `data/logs/nightly-<date>.log` |
+| `algod generate-launchd [--out-dir DIR]` | Write the macOS LaunchAgents/caffeinate plists (nightly data job at 22:00 IST Mon–Fri) |
+| `algod db-init` | Initialize / migrate the SQLite database |
+| `algod backup [--target DIR] [--retention 30] [--restore-check]` | Back up DB + config/journal; optional restore drill |
+| `algod preflight [--skip-ip-check]` | Verify Dhan token, static IP, kill-switch and live readiness |
+
+---
+
+## 3. Scheduled / indirect data commands
+
+**`algod nightly`** runs these steps in order (`ops/nightly.py`):
+
+1. `algod nse-fetch <NIGHTLY_NSE_DATASETS> --days 7`
+2. `algod data-sync --once`
+3. `algod nse-prices`
+4. `algod constituents-scan --from <30 days ago> --to <today>`
+5. `algod margins-import`
+
+**`algod generate-launchd`** installs `com.algod.nightly` (`caffeinate -is algod nightly`, 22:00 Mon–Fri). Load it with:
+
+```
+.venv/bin/algod generate-launchd && launchctl load ~/Library/LaunchAgents/com.algod.nightly.plist
+```
+
+It also writes `com.algod.scheduler` (`algod eod-report --flush-alerts`, 15:40 Mon–Fri), `com.algod.api` and `com.algod.caffeinate`.
+
+## 4. Wrapper scripts (`backend/scripts/`)
+
+| Script | Equivalent |
+|---|---|
+| `python backend/scripts/fetch_history.py <args>` | `algod fetch-history <args>` |
+| `python backend/scripts/collect_bars.py <args>` | `algod collect-bars <args>` (run daily via cron/launchd; Dhan serves only the last 5 days of minute bars) |
+| `python backend/scripts/e2e_server.py [port]` | Seeded fake-broker API with throwaway data (used by `make demo` / `make e2e`; no real fetching) |
+
+## 5. Examples
+
+```bash
+# a single symbol
+algod fetch-history --symbols NIFTY --security-id 13 --segment IDX_I --instrument INDEX --from 2020-01-01
+algod fetch-history --symbols TCS:11536 HDFCBANK:1333 --timeframe 5m --from 2021-01-01
+algod collect-bars --symbols NIFTY --security-id 13 --segment IDX_I --instrument INDEX --interval 5
+
+# after an index rebalance
+make data-universe
+algod constituents-apply nifty500
+algod constituents-check nifty500 --file changes.csv
+algod constituents-build nifty500 --from 2011-03-01
+
+# via make, without activating the venv
+make algod ARGS="option-spreads --underlying NIFTY BANKNIFTY"
+```
+
+## 6. Out of scope (not data fetching)
+
+`make setup|app|api|ui|demo|verify|lint|test|e2e|doctor|typecheck`, and the `algod` subcommands `signal-test`, `strategy-test`,
+`library`, `signal-accept`, `new-strategy`, `report`, `eod-report`. These consume stored data but do not fetch or maintain it.

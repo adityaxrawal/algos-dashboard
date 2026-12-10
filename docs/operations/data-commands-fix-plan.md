@@ -1,0 +1,260 @@
+# Data commands — fix plan
+
+Fixes every item in [data-commands-audit.md](data-commands-audit.md) (headline findings 1–6, overlaps O1–O9, fixes A1–A8,
+B1–B6, C1–C5, D1–D4, E1–E4, F1–F3, and the nightly-table gaps). Status: **proposed, awaiting approval**; nothing is
+implemented until the owner approves a phase.
+
+## 0. Decisions already made (owner, 2026-12-10)
+
+| # | Decision | Consequence in this plan |
+|---|---|---|
+| D-1 | Consolidate on `data-sync` | `collect-bars` removed; `fetch-history` and `bars-backfill` become wrappers that enqueue `sync_tasks`; `make data-dhan` becomes `data-sync --once` with a raised backfill cap (Phase 3) |
+| D-2 | C2 = local morning check | A second launchd job (08:00 IST Mon–Fri) runs `data-health --alert` through the SMTP outbox. Known limit: cannot detect a dead or offline Mac (recorded in the ADR, Phase 2) |
+| D-3 | Infra items planned in detail | C3, C4, F3 get full designs and ADRs in Phase 8 (built only if the owner schedules them) |
+| D-4 | Standalone plan document | This file; milestone entries in `docs/project/plan.md` are added only when a phase is approved |
+| D-5 | Q-2: budget used up → distinct exit code 4 | `data-sync` exits 4 when it stopped on the day's budget (P1-2); the nightly records that step and the run as `failed` (owner choice, alerts included) |
+| D-6 | Q-3: press-release grace = 7 calendar days | "no PDF" is final only for dates ≥ 7 days old (P1-3) |
+| D-7 | Q-4: deferred to Phase 3 | current default and request maths shown before Phase 3 |
+| D-8 | Q-5: laptop only for now, kept always on; cloud deployment later | P8-1 = `pmset` stopgap + ADR now; the cloud design is written so it can be followed later |
+
+## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
+
+- Failing test first; `make verify` green before each commit; `make verify-all` before merge. One phase at a time, one AC at a time.
+- No strategy code outside `strategies/`; every order via `execution/risk.py` (not touched here).
+- Migrations append-only: schema is at version 32, so any new table is migration 33+, tested fresh and upgrade-from-backup.
+- Money as Decimal; time through `clock.py`, never `date.today()` / `datetime.now()`.
+- **Long jobs are run by the owner**, never by me: every phase that needs a real fetch ends with the exact command for the owner to run.
+- All work inline, no subagents. Plan approval per phase before execution.
+- Docs updated in the same commit as behaviour (`commands.md`, `data-commands.md`, `runbook.md`, status/plan markers).
+
+## 2. Open items to confirm before the phase that needs them
+
+| # | Question | Needed by |
+|---|---|---|
+| Q-1 | ~~Uncommitted changes in `Makefile`, `cli.py`, …~~ Resolved: on review (2026-12-10) the tree is clean apart from these three docs. Commit the docs before Phase 1. | Phase 1 start |
+| Q-2 | Exit-code table: `data-sync` currently returns 0 when "today's budget is used up" (the next run continues). Keep that as 0, or make it a distinct non-zero code (audit proposal: 4)? Changing it makes the nightly report `failed` on every budget-limited night. Proposed default: **keep 0**, expose it in the JSON report and status file instead. | P1-2 |
+| Q-3 | For press releases (A3): how many days after a date should "no PDF" be treated as final? Proposed: 3 calendar days. | P1-3 |
+| Q-4 | `data-dhan` after D-1 will backfill the whole NIFTY 500 only up to `backfill_cap` per IST day. What daily cap do you want while you run it by hand (current default is in `data_sync_config`)? | Phase 3 |
+| Q-5 | Phase 8: is there any always-on machine available (home server, cloud VM), or is the laptop the only host? Decides whether C3 ends at the `pmset` stopgap. | P8-1 |
+
+## 3. Coverage map: every audit item → plan step
+
+| Audit item | Plan step | | Audit item | Plan step |
+|---|---|---|---|---|
+| Finding 1 / A1 | P3-1…P3-3 | | B1 | P5-1 |
+| Finding 2 / A2 | P1-2 | | B2 | P5-2 |
+| Finding 3 / A3 | P1-3 | | B3 | P5-3 |
+| Finding 4 / A4 | P2-1 (P0-1 settled on review) | | B4 | P3-2, P3-3 |
+| Finding 5 | P3 (whole), P5-3 | | B5 | P5-4 |
+| Finding 6 / A8 | P1-1 | | B6 | P5-5 |
+| A5 | P1-4 | | C1 | P2-2…P2-5 |
+| A6 | P4-1, P4-2 | | C2 | P2-6 |
+| A7 | P1-5 | | C3 | P8-1 |
+| O1 | P3-1 | | C4 | P8-2 |
+| O2 | P3-2, P3-3 | | C5 | P2-7 |
+| O3 | P3-4 | | D1 | P6-1 |
+| O4 | P3-5 | | D2 | P6-2 |
+| O5 | P3-6 | | D3 | P6-3 |
+| O6 | P3-7 | | D4 | P6-4 |
+| O7 | P4-3 | | E1 | P0-2 |
+| O8, O9 | P3-8 (documented, no code) | | E2 | P7-1 |
+| Nightly table rows | P2-2…P2-7 | | E3 | P7-2 |
+| Weekday-holiday re-asks | P1-5 | | E4 | P7-3 |
+| `nse-fetch` 7-day window | P2-5 | | F1 | P8-3 |
+| Non-atomic `fut-continuous` | P1-4 | | F2 | P8-4 |
+| `nse-prices` full rescan | P8-5 | | F3 | P8-6 |
+
+---
+
+## Phase 0: Baselines and spikes (no behaviour change)
+
+**P0-1 Spike: is Dhan's limiter shared across processes?** **Settled on review, no work:** yes, since M32.2 every
+process uses `data/dhan_budget.py` (one SQLite file, `BEGIN IMMEDIATE`). P2-1 is lock-only. Optional: one test that two
+`DhanBudget` instances on the same file share the bucket, if none exists already.
+
+**P0-2 Run-twice contract harness (E1).** A pytest helper `assert_second_run_is_free(command, fixture_dir)` that runs a
+fetcher twice against the fake Dhan / fake NSE fetcher and asserts the second run sent **zero** requests and changed no file.
+Initially marked `xfail` for `fetch-history`, `collect-bars` (removed in P3-1, so its case is deleted rather than fixed),
+`constituents-scan` (recent days); every later phase removes an `xfail`. *Files:* `backend/tests/contract/test_run_twice.py`, `backend/src/algo_dashboard/testing/`.
+
+**P0-3 Characterization tests** for current exit codes of every data command (so P1-2 changes are explicit and reviewed).
+
+*Gate:* `make verify` green; baseline committed.
+
+## Phase 1: Truthful and safe (smallest, highest value)
+
+Prerequisite: Q-1.
+
+**P1-1 Clock discipline (A8, finding 6).** Replace the 7 `date.today()` calls in `cli.py` and the 9 in `jobs.py`,
+`data/instruments.py`, `services/app_settings.py`, `api_v1/universes.py` with `RealClock().today_ist()` (or an injected
+`Clock` where the function already takes one); add `--as-of YYYY-MM-DD` to `nse-fetch --days`, `constituents-snapshot`,
+`data-report` (not `collect-bars`, removed in P3-1). *Test first:* with a fake clock
+at 23:30 UTC, `nse-fetch --days 7` computes the IST date. Add a ruff/grep check (`scripts/check_no_wall_clock.py`, like `check_no_strategy_names.py`) wired into `make verify`; it covers all of `backend/src/`, with `clock.py` the only allowed file, so it is green only after every call above is replaced.
+
+**P1-2 Truthful exit codes (A2, finding 2).** One module `cli/exit_codes.py`: `0` ok, `1` partial failure (some items errored),
+`2` auth/token, `3` busy (lock held), plus Q-2 for budget. Apply to `nse-fetch` (exit 1 when any `error`; `not_published` on
+a past weekday counts as warning, not failure), `constituents-scan`, `bars-backfill` (failures non-empty → 1),
+`fno-backfill` (stops map to the table), `margins-import`. *Test first:* fake fetcher returning HTTP 500 for one day →
+`nse-fetch` exits 1 and the JSON summary lists it. Update `ops/nightly.py` to record the code per step. Document the table in `commands.md`.
+
+**P1-3 Press-release loss (A3, finding 3).** In `scan_press_releases`, a "no PDF" answer is recorded as final only when
+`date <= today_ist − N days` (Q-3); newer days are written as `DDMMYYYY?` (provisional) and rechecked on each run until they
+age out. The same rule applies to the `DDMMYYYY+` follow-up marker (`_1`, `_2`… releases). Existing `scanned.txt` entries stay valid (backward compatible). *Test first:* run with today's date → not marked;
+publish the PDF; rerun → fetched. Owner command to repair already-lost days: `algod constituents-scan --from <last 30 days> --recheck`
+(new flag: ignore `scanned.txt` for that range; cheap: ~30 requests).
+
+**P1-4 Atomic writes (A5).** Reuse the existing helpers (`errors.atomic_write_text` / `atomic_write_json`,
+`data/store.atomic_write_parquet`) and add `atomic_write_bytes` beside `atomic_write_text` in `errors.py`; no new module. Apply to: NSE raw CSV (`nse_archives.ingest`), constituent snapshots, press-release PDF
+and text, `scanned.txt` (append under a lock), `fut-continuous` parquet, `fno-backfill` ledger, nightly log header. *Test
+first:* simulate a crash (exception between tmp write and rename) → target untouched, no tmp left after next run.
+
+**P1-5 Holidays are final (A7).** In `NSEArchive.ingest`, when the NSE calendar says the weekday is a holiday and the answer
+is 404, record `no_session` (final) instead of `not_published`; for dates before the calendar's range keep `not_published`.
+*Test first:* full-range rerun over a known holiday issues no request. Add `nse-fetch --recheck-missing` for the rare calendar error.
+
+*Gate:* `make verify`; audit §1 findings 2, 3, 6 and A2, A3, A5, A7, A8 ticked; run-twice harness: `constituents-scan` no longer `xfail`.
+
+## Phase 2: Locks and nightly hardening
+
+**P2-1 Writer exclusion for bar files (A4, finding 4).** Move `bulk_fetch_lock` from `data/fno_backfill.py` to
+`data/locks.py` and take it in `data-sync --once` as well, so a manual `fetch-history` / `bars-backfill` and the nightly
+never write the same parquet files at once. Read-only or snapshot callers (`instruments`, `margin-sample`, `dhan-probe`,
+`option-spreads`) do not need it: request rate and daily budget are already shared via `dhan_budget` (P0-1). `data-sync`
+keeps its leader lease. Fix the stale `fno_backfill` docstring (line 11). *Test first:* two processes (multiprocessing) take the lock; the second exits 3 with the holder's description.
+
+**P2-2 Nightly run lock and stale-run recovery.** `run_nightly` takes `logs/nightly.lock` (flock); a second run exits 3 and
+writes nothing to the status file. On start, a status of `running` whose pid is dead or older than 12 h is rewritten to
+`failed: interrupted`, and the run proceeds. *Test first:* fake runner killed mid-way; next start reports interrupted.
+
+**P2-3 Per-step timeout and one retry.** `Step` gains `timeout_s` and `retries=1` with backoff; the runner enforces the
+timeout (kill process group). Defaults from settings (B6): NSE 2 h, `data-sync` 6 h, others 30 min. Status records attempts.
+
+**P2-4 `instruments` as a nightly step.** Add `instruments --segment NSE_EQ` (and `NSE_FNO`) as step 1 so Dhan ids that move
+between EQ and BE are current before `data-sync`. *Test first:* `build_steps` order.
+
+**P2-5 Gap-aware NSE window.** Replace the fixed `--days 7` with `--since-last-ok`: from the oldest date with a non-final
+status in `nse_ingests`, or the day after the newest `ok`, capped at a configurable maximum (default 60 days). Same idea for
+`constituents-scan` (30-day window becomes since-last-scan, capped). *Test first:* ledger newest ok = 12 days ago →
+window 12 days.
+
+**P2-6 Morning check (C2, per D-2).** `generate-launchd` adds `com.algod.morning-check` (08:00 IST Mon–Fri, `caffeinate -is
+algod data-health --alert`). `data-health` gains a rule: red when the previous trading day has no `ok` nightly run
+(`nightly-status.json` missing, stale or failed). *Test first:* status file two days old → red dataset `nightly`. ADR records the limit (cannot detect a dead Mac) and that an external heartbeat was declined.
+
+**P2-7 Token expiry visibility (C5).** `preflight` and `data-health` show the Dhan token's expiry (decode the JWT `exp`
+locally, no network, never log the token) and go amber 3 days before, red when expired. Alert through the same outbox.
+Rule 5: only `config.mask`ed values anywhere in output.
+
+**P2-8 Richer nightly status (observability gap).** Each step records requests used, rows/files written, items failed, taken
+from the command's JSON summary (needs P5-2 for a uniform summary; until then parse the existing JSON where present).
+
+*Gate:* nightly tests green; owner runs `algod nightly` once by hand and `algod generate-launchd` to install the morning job.
+
+## Phase 3: One writer per dataset (consolidation, D-1)
+
+**P3-1 Remove `collect-bars` (O1).** Deprecation first: for one release it prints "removed: use `algod data-sync`" and exits
+2; then delete `cmd_collect_bars`, `scripts/collect_bars.py`, parser entry, docs. Update `docs/` and the `quant-data` skill references.
+
+**P3-2 `fetch-history` becomes a task enqueuer (A1, B4, O2).** New service `services/data_sync.enqueue_manual(symbols, tf, from,
+to, refetch=False)` using the existing manual priority lane and idempotent unique key. `fetch-history` parses arguments, enqueues, then works the queue with the
+standard worker (so it inherits lease, circuit breaker, budget, curate, catalog). Window start = max(`--from`, newest
+official bar's session − overlap) unless `--refetch`. *Test first:* the run-twice harness for `fetch-history` (`xfail` removed): second run sends zero requests; `--refetch` sends them.
+
+**P3-3 `bars-backfill` becomes a planner over `sync_tasks` (O2).** Keep its UX (`--universe`, `--timeframe`, `--dry-run`, request estimate) but
+plan with `data_sync.plan` and execute with the worker. Fixes its two weaknesses at the same time: an earlier `--from` now
+creates a task for the missing head, and holes are repaired via P4-1. Keep the legacy report JSON shape for one release.
+
+**P3-4 `make data-dhan` (O3).** Rewrite as: `instruments` → `data-sync --once` with the Q-4 cap (flags: `--backfill-cap`, `--timeframes`) → `nse-prices`.
+Rerun = continues from the queue. Delete the hard-coded `STOCKS`/`INDICES` variables. Owner runs it once to complete history.
+
+**P3-5 `data-update` = `algod nightly` (O4, finding 5).** Makefile calls `algod nightly` (single step list in `ops/nightly.py`).
+Add `algod nightly --only nse-fetch,data-sync` for partial runs.
+
+**P3-6 `fo-reference-check` read-only (O5).** Drop its fetch path; it fails with a clear message listing the missing days and the `nse-fetch` command to run. `make data-fno` runs `nse-fetch fo_bhavcopy*` for 2021-12 → today first.
+
+**P3-7 One option-bar fetcher (O6).** `fno-expiry-check --dhan` reads the cache and lists gaps (no network); `data-sync`'s `fno_step` calls the same `run_backfill` as `fno-backfill`.
+
+**P3-8 O8/O9** (`db-backup` alias, instruments/snapshot/dhan-ids chain): documentation only, in `data-commands.md`.
+
+*Gate:* run-twice harness has no `xfail` left; `make verify`; owner runs `make data-dhan` twice and confirms the second run reports 0 requests.
+
+## Phase 4: Gap healing and one status command
+
+**P4-1 Hole detection (A6).** `services/data_audit.py`: for each series in `bar_series`, compare stored session dates with `NSECalendar` over [first bar, last official session]; produce `repair` tasks (new `kind='repair'`, same queue) for contiguous missing ranges, excluding known no-data spans (listing dates, suspensions from the instrument/corporate-action data). Dhan-served series only. *Test first:* delete 3 days from the middle of a fixture series → one repair task for exactly that range; after the worker runs, the audit is clean.
+
+**P4-2 `algod data-audit [--fix]`** prints holes per dataset (bars, NSE datasets via `nse_ingests`, option cache via `fno-coverage`); `--fix` enqueues repairs. Nightly runs it read-only and records the hole count in the status file.
+
+**P4-3 One status command (O7).** `algod data-status [--json] [--section bars|nse|fno|press|margins|nightly]` composes `data-health`, `data-report`, `nse-report` and `fno-coverage` summaries under one schema; the old commands remain as aliases for one release, then are removed. `make data-check` calls it.
+
+## Phase 5: Architecture and maintainability
+
+**P5-1 Split `cli.py` (B1).** Mechanical first, behaviour-preserving: `cli/__init__.py` (`main`, `build_parser`), `cli/dhan.py`, `cli/nse.py`,
+`cli/constituents.py`, `cli/checks.py`, `cli/ops.py`, `cli/research.py` (the non-data commands), each registering its subparsers. *Test first:* snapshot test of
+`algod --help` and every `<cmd> --help` before and after (byte-identical). Then move business logic out of handlers
+(`cmd_nse_prices` → `data/nse_prices.run`, `cmd_constituents_apply` → `data/constituents.apply_corrections`).
+
+**P5-2 Job framework (B2).** `cli/job.py`: `Job` protocol `plan(args) -> Plan`, `run(plan) -> Result`, with shared flags (`--dry-run`, `--from`, `--to`, `--json`, `--resume/--refetch`, `--as-of`), uniform exit codes (P1-2) and a uniform summary JSON (`requests`, `written`, `skipped`, `failed`, `holes`). Migrate every fetcher; dry-run then exists on all of them.
+
+**P5-3 Run ledger (B3).** Migration 33: `data_runs(id, command, args_hash, started_at, ended_at, exit_code, requests, written, skipped, failed, error, host, pid)`. Written by the job framework; the nightly, `data-health` and the dashboard read it. `scanned.txt`, per-command log JSONs and `nightly-status.json` keep being written for one release, then the first two are retired (the nightly file stays for the dashboard). Tested fresh and upgrade-from-backup.
+
+**P5-4 Docs generated from the parser (B5).** `scripts/gen_command_docs.py` writes the command tables of `data-commands.md` from argparse; a pytest fails when the committed file differs. Makefile help lines are checked against real targets.
+
+**P5-5 Settings for constants (B6).** Move history start dates, nightly dataset list, windows (7/30/60), `RATE_WAITS`, timeouts into one typed `DataCommandSettings` (defaults unchanged), overridable via `.env`/app settings. *Test first:* default values equal today's constants.
+
+## Phase 6: Data quality and governance
+
+**P6-1 Data contracts (D1).** `data/contracts.py`: per dataset schema, key, freshness SLA and row-count range; checked at ingest. Violations go to `data/quarantine/<dataset>/<date>.csv` plus a `data_runs` warning, never overwrite good data, never raise for the whole range.
+
+**P6-2 Lineage and versions (D2).** Every written bar carries `run_id` (from `data_runs`) in addition to `source`/`fetched_at`; raw stays immutable (already sha256-checked); `data-verify` re-hashes raw files against the ledger.
+
+**P6-3 Scheduled reconciliation (D3).** Add `index-close-check` for NIFTY/BANKNIFTY and a bhavcopy-vs-Dhan close sample to the nightly as read-only steps; mismatches above tolerance make `data-health` amber/red and alert.
+
+**P6-4 Point-in-time property tests (D4).** Hypothesis-style tests: for random dates, no backtest data read returns a row whose `available_at` is later than the simulated clock.
+
+## Phase 7: Testing and observability
+
+**P7-1 Fault injection (E2).** Fake fetcher/clients with switches: kill mid-run, 429 storm, token expiry, disk full, truncated file. Scenarios per fetcher assert: no partial file counts as done; rerun completes; exit code per table.
+
+**P7-2 Structured logs and metrics (E3).** `logging_setup`: JSON lines with `run_id`, `command`, `dataset`, `date`; a `/api/v1/data/metrics` view (requests, 429s, rows, lag per dataset) from `data_runs`; lag SLO shown on the data-health screen.
+
+**P7-3 CI (E4).** CI workflow: `make verify`, the `--help` snapshot test, a plan-only dry-run of every job against a fixture data dir, the run-twice harness. (`make verify-all` on merge.)
+
+## Phase 8: Scale and infrastructure (D-3: planned in detail; built only when you schedule it)
+
+**P8-1 C3 off-laptop scheduling.** Deliverable now: ADR + runbook. Stopgap in code: `generate-launchd` also emits a `pmset repeat wakeorpoweron` command (printed, not run: it needs sudo) so the Mac wakes at 21:55. Design for an always-on host (depends on Q-5): a container image of the backend, a `systemd` timer or cron entry running `algod nightly`, the `data/` directory on a persistent volume with the C4 backups, secrets from the host's secret store, the dashboard reading status over the API. Includes migration steps and a rollback.
+
+**P8-2 C4 data backup.** `algod backup --data` : incremental, checksum-manifest backup of `data/` (raw NSE, raw bars, parquet, reports) to the configured target with retention, plus `--restore-check` that verifies a random sample of files against the manifest. Nightly step after fetches; size and age shown in `data-health`.
+
+**P8-3 F1 parallelism.** Measure first (per-source throughput, serial vs 3 workers); allow `--workers` on the worker for Dhan only within the shared limiter; NSE stays 1 request/s by their policy. Accept only with a benchmark in the PR.
+
+**P8-4 F2 partitioned storage.** `NSEArchive._write_parsed` appends by day partition (`parsed/<year>/<date>.parquet`) with a compactor, instead of rewriting the whole year file; readers use `pd.read_parquet(dir)`. Migration command with checksum comparison old vs new; old layout read-only until verified.
+
+**P8-5 `nse-prices` incremental.** Process only symbols with new bhavcopy days or a new corporate action since the last `data_runs` success; `--full` for the nightly weekly sweep.
+
+**P8-6 F3 multi-host coordination.** ADR: today's single-host SQLite lease and flock are sufficient and are not extended. Trigger criteria for revisiting (second machine, hosted DB), and the target design (Postgres or a hosted queue for `sync_tasks`/`data_runs`, object storage for parquet, the same job framework). No code until a trigger is met.
+
+---
+
+## 4. Order, size and dependencies
+
+| Phase | Size | Depends on | Owner action at the end |
+|---|---|---|---|
+| 0 Baselines | S | none | none |
+| 1 Truthful and safe | M | Q-1, Q-2, Q-3, P0-2 | run `constituents-scan --recheck` once |
+| 2 Locks and nightly | M | P1-2 | run `algod nightly`, install new launchd jobs |
+| 3 Consolidation | L | P2-1, P0-2, Q-4 | run `make data-dhan` twice (second must be a no-op) |
+| 4 Gap healing | M | P3 | run `algod data-audit`, then `--fix` |
+| 5 Architecture | L | P1-2 (exit codes); P3 done first to avoid moving code twice | none |
+| 6 Data quality | M | P5-3 | none |
+| 7 Testing/observability | M | P5-2, P5-3 | none |
+| 8 Scale/infra | L | Q-5, P5, P7 | decisions per ADR |
+
+Sizes: S under a day, M 1–3 days, L about a week of focused work.
+
+## 5. Definition of done (whole plan)
+
+- Every audit finding and ID in §3 is closed or has an ADR with an explicit reason.
+- Run-twice harness: every fetcher's second run makes zero requests; no `xfail`.
+- Every data command: truthful exit code from the shared table, `--dry-run`, atomic writes, one writer per dataset.
+- Nightly: locked, time-limited, retried, gap-aware, status truthful; morning check installed.
+- `commands.md`, `data-commands.md` (generated) and the audit file's scorecard updated; scorecard re-run shows every row at 4 or above.
