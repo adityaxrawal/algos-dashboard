@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from ..clock import Clock, RealClock, file_stamp, utc_iso
+from ..errors import atomic_write_text
 from .dhan_client import DhanAPIError, DhanAuthError
 from .fno_data import MissingLedger, RollingClient, _leg_frame, _strike_arg, cache_key
 from .fno_reference import FnoReference
@@ -309,5 +310,5 @@ def _write_log(logs: Path, res: BackfillResult, clock: Clock) -> Path:
     logs.mkdir(parents=True, exist_ok=True)
     stamp = file_stamp(clock.now_utc())
     path = logs / f"fno-backfill-{res.underlying}-{stamp}.json"
-    path.write_text(json.dumps(asdict(res), indent=2, default=str))
+    atomic_write_text(path, json.dumps(asdict(res), indent=2, default=str))
     return path

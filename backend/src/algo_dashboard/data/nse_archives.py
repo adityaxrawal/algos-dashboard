@@ -42,6 +42,7 @@ import requests
 from ..clock import IST, UTC, Clock, RealClock, utc_iso
 from ..config import ensure_within
 from ..db import Database
+from ..errors import atomic_write_bytes
 from .store import _atomic_write_parquet, _file_lock
 
 logger = logging.getLogger(__name__)
@@ -562,8 +563,7 @@ class NSEArchive:
             return self._record(IngestResult(dataset, trade_date, "error", error=f"parse: {exc}"[:500]))
         sha = hashlib.sha256(raw).hexdigest()
         raw_path = self._dir(dataset) / "raw" / f"{trade_date.isoformat()}.csv"
-        raw_path.parent.mkdir(parents=True, exist_ok=True)
-        raw_path.write_bytes(raw)
+        atomic_write_bytes(raw_path, raw)
         self._write_parsed(dataset, trade_date, frame)
         return self._record(IngestResult(dataset, trade_date, "ok", len(frame), sha), raw_path)
 

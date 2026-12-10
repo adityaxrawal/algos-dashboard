@@ -1034,10 +1034,12 @@ def cmd_fut_continuous(args, settings: Settings) -> None:
         sys.exit(f"No {u} index-future rows stored for {start}..{end}: run nse-fetch fo_bhavcopy_legacy / fo_bhavcopy first")
     cal = NSECalendar()
     res = build_continuous_futures(contracts, roll_days_before_expiry=args.roll_days, calendar=cal)
+    from .data.store import atomic_write_parquet
+
     out = DataLayout(settings.data_dir).futures()
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{u}_near_continuous_1d.parquet"
-    res.bars.to_parquet(path)
+    atomic_write_parquet(res.bars, path)
     first, last = res.bars.index.min().date(), res.bars.index.max().date()
     report = {"underlying": u, "from": first.isoformat(), "to": last.isoformat(), "bars": len(res.bars),
               "contracts": len(contracts), "roll_days_before_expiry": args.roll_days, "rolls": len(res.rolls),

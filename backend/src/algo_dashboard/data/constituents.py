@@ -28,6 +28,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..config import ensure_within
+from ..errors import atomic_write_bytes, atomic_write_text
 from .nse_archives import BASE_URL, Fetcher, HttpFetcher, ParseError, _text
 from .store import BarStore
 
@@ -80,8 +81,9 @@ class UniverseBuild:
 
     def write(self, path: str | Path) -> Path:
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.write_to(path)
+        buf = io.StringIO()
+        self.write_to(buf)
+        atomic_write_text(path, buf.getvalue())
         return path
 
 
@@ -95,8 +97,7 @@ class ConstituentStore:
     def save_snapshot(self, slug: str, as_of: date, raw: bytes) -> pd.DataFrame:
         frame = parse_constituent_list(raw)  # validate before keeping anything
         path = self._dir(slug) / "snapshots" / f"{as_of.isoformat()}.csv"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
+        atomic_write_bytes(path, raw)
         return frame
 
     def fetch_snapshot(self, slug: str, as_of: date, fetcher: Fetcher | None = None) -> pd.DataFrame:
@@ -115,10 +116,9 @@ class ConstituentStore:
     def save_changes(self, slug: str, changes: pd.DataFrame) -> Path:
         frame = _normalise_changes(changes)
         path = self._dir(slug) / "changes.csv"
-        path.parent.mkdir(parents=True, exist_ok=True)
         out = frame.copy()
         out["effective_date"] = [d.isoformat() for d in out["effective_date"]]
-        out.to_csv(path, index=False)
+        atomic_write_text(path, out.to_csv(index=False))
         return path
 
     def changes(self, slug: str) -> pd.DataFrame:
@@ -473,12 +473,12 @@ def scan_press_releases(
                 clock.sleep(delay_s)
         if body[:4] != b"%PDF":
             return False
-        (out / f"{name}.pdf").write_bytes(body)
         try:
             text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(body)).pages)
         except Exception as exc:  # noqa: BLE001 - keep the PDF; flag the text for a human
             text = f"<<text extraction failed: {exc}>>"
-        (out / f"{name}.txt").write_text(text)
+        atomic_write_text(out / f"{name}.txt", text)
+        atomic_write_bytes(out / f"{name}.pdf", body)  # last: a stored PDF is what marks the release fetched
         counts["pdfs"] += 1
         log.info("press release %s: pdf%s", d, name[len("ind_prs") + 8 :])
         return True

@@ -202,18 +202,25 @@ def classify_exception(exc: BaseException) -> AppError:
     )
 
 
-def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> None:
-    """Write text atomically using a unique temp file, fsync, and os.replace."""
+def atomic_write_bytes(path: Path, content: bytes) -> None:
+    """Write bytes atomically using a unique temp file, fsync, and os.replace: a killed write leaves the old file."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}")
     try:
-        tmp.write_text(content, encoding=encoding)
-        with tmp.open("rb") as fh:
+        with tmp.open("wb") as fh:
+            fh.write(content)
+            fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
     finally:
         if tmp.exists():
             tmp.unlink(missing_ok=True)
+
+
+def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> None:
+    """Write text atomically using a unique temp file, fsync, and os.replace."""
+    atomic_write_bytes(path, content.encode(encoding))
 
 
 def atomic_write_json(path: Path, payload: Any) -> None:
