@@ -146,7 +146,7 @@ def test_migration_fresh_and_upgrade(tmp_path):
         "VALUES ('bt_x', 'legacy-strategy', 'h', 'g', 'd', '2026-01-01', '2026-02-01', '5m', 'completed', 'x')"
     )
     conn.commit()
-    assert apply_migrations(conn) == list(range(2, 34))
+    assert apply_migrations(conn) == list(range(2, 35))
     assert conn.execute("SELECT COUNT(*) FROM backtest_runs").fetchone()[0] == 0
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"instruments", "candle_coverage", "watchlists", "settings"} <= tables
