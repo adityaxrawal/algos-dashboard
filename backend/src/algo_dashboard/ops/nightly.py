@@ -4,14 +4,22 @@ with a status file.
 Mirrors `make data-update` (the evening routine) so a scheduled run and a manual one do the same thing. A failing step
 never stops the later ones (each dataset is independent); the run is `failed` if any step failed. The status file
 `data/logs/nightly-status.json` is what the dashboard's data-health screen reads.
+
+Fix plan P2-2 / P2-3: one run at a time (`logs/nightly.lock`; a second run returns `busy` and writes nothing), a run
+that died (status still `running`, lock free) is reported as `interrupted` by the next one, each step has a timeout,
+and a failed step is retried once 5 minutes later, except for exit 2 (token) and 4 (budget), which would fail again.
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
+import signal
 import subprocess
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -21,17 +29,58 @@ from ..data.layout import DataLayout
 from .launchd import NIGHTLY_NSE_DATASETS
 
 STATUS_FILE = "nightly-status.json"
+LOCK_FILE = "nightly.lock"
+TIMEOUT_RC = 124  # what coreutils `timeout` returns
+STEP_TIMEOUT_S = 30 * 60
+NSE_TIMEOUT_S = 2 * 3600
+SYNC_TIMEOUT_S = 6 * 3600
+RETRY_WAIT_S = 300  # D-11
+NO_RETRY = frozenset({2, 4})  # token rejected, budget used up: a retry fails the same way
 
 
 @dataclass(frozen=True)
 class Step:
     name: str
     argv: list[str]
+    timeout_s: float = STEP_TIMEOUT_S
 
 
 class Runner(Protocol):
     def capture(self, argv: list[str]) -> tuple[int, str]: ...
-    def run(self, argv: list[str], log: IO[str]) -> int: ...
+    def run(self, argv: list[str], log: IO[str], timeout_s: float | None = None) -> int: ...
+
+
+class NightlyBusy(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def nightly_lock(logs: Path) -> Iterator[None]:
+    """One nightly run at a time; the OS drops the lock if the process dies."""
+    logs.mkdir(parents=True, exist_ok=True)
+    with (logs / LOCK_FILE).open("a+") as fh:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise NightlyBusy("a nightly run is already in progress") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def nightly_running(logs: Path) -> bool:
+    """True while some process holds the nightly lock."""
+    path = logs / LOCK_FILE
+    if not path.exists():
+        return False
+    with path.open("a+") as fh:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        return False
 
 
 class SubprocessRunner:
@@ -39,18 +88,33 @@ class SubprocessRunner:
         p = subprocess.run(argv, capture_output=True, text=True, check=False)
         return p.returncode, p.stdout
 
-    def run(self, argv: list[str], log: IO[str]) -> int:
+    def run(self, argv: list[str], log: IO[str], timeout_s: float | None = None) -> int:
         log.write(f"$ {' '.join(argv[:6])}{' …' if len(argv) > 6 else ''}\n")
         log.flush()
-        return subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+        # Own process group, so a timeout kills the step's children too.
+        p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            return p.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGTERM)
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+            log.write(f"== step timed out after {timeout_s:.0f}s and was stopped\n")
+            log.flush()
+            return TIMEOUT_RC
 
 
 def build_steps(algod: str, today: date) -> list[Step]:
     month_ago = (today - timedelta(days=30)).isoformat()
     return [
-        Step("nse-fetch", [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--days", "7"]),
+        Step("nse-fetch", [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--days", "7"], NSE_TIMEOUT_S),
         # M32.18: Dhan bars come from the data sync (the server's code path); a no-op with a note while a server leads
-        Step("data-sync", [algod, "data-sync", "--once"]),
+        Step("data-sync", [algod, "data-sync", "--once"], SYNC_TIMEOUT_S),
         Step("nse-prices", [algod, "nse-prices"]),
         Step("constituents-scan", [algod, "constituents-scan", "--from", month_ago, "--to", today.isoformat()]),
         Step("margins-import", [algod, "margins-import"]),  # M26.6: Dhan's leverage + surveillance sheet
@@ -70,22 +134,53 @@ def run_nightly(
     *,
     now: Callable[[], datetime],
     today: date,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     logs = DataLayout(data_dir).logs()
-    logs.mkdir(parents=True, exist_ok=True)
+    try:
+        with nightly_lock(logs):
+            return _run_locked(logs, algod, runner, now=now, today=today, sleep=sleep)
+    except NightlyBusy as exc:
+        return {"state": "busy", "note": str(exc), "steps": []}
+
+
+def _previous_interrupted(path: Path) -> dict[str, Any] | None:
+    """A status still `running` while we hold the lock means that run died (killed, crash, power off)."""
+    try:
+        old = json.loads(path.read_text()) if path.exists() else None
+    except (OSError, ValueError):
+        return None
+    if not old or old.get("state") != "running":
+        return None
+    return {"state": "interrupted", "started_at": old.get("started_at"), "steps_done": len(old.get("steps") or [])}
+
+
+def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], datetime], today: date,
+                sleep: Callable[[float], None]) -> dict[str, Any]:
+    path = logs / STATUS_FILE
+    previous = _previous_interrupted(path)
     log_name = f"nightly-{today.isoformat()}.log"
     status: dict[str, Any] = {
         "state": "running", "started_at": now().isoformat(), "ended_at": None, "exit_code": None, "steps": [], "log": log_name,
     }
-    path = logs / STATUS_FILE
+    if previous:
+        status["previous"] = previous
     _write_status(path, status)
 
     with (logs / log_name).open("a") as log:
         log.write(f"== nightly {today.isoformat()} started {status['started_at']}\n")
+        if previous:
+            log.write(f"== the run started {previous['started_at']} was interrupted after {previous['steps_done']} step(s)\n")
         for step in build_steps(algod, today):
             t0 = now()
-            rc = runner.run(step.argv, log)
-            status["steps"].append({"name": step.name, "rc": rc, "seconds": round((now() - t0).total_seconds(), 1)})
+            attempts = [runner.run(step.argv, log, timeout_s=step.timeout_s)]
+            if attempts[0] != 0 and attempts[0] not in NO_RETRY:
+                log.write(f"== {step.name} exited {attempts[0]}; retrying in {RETRY_WAIT_S}s\n")
+                log.flush()
+                sleep(RETRY_WAIT_S)
+                attempts.append(runner.run(step.argv, log, timeout_s=step.timeout_s))
+            status["steps"].append({"name": step.name, "rc": attempts[-1], "attempts": attempts,
+                                    "seconds": round((now() - t0).total_seconds(), 1)})
             _write_status(path, status)
         failed = [s["name"] for s in status["steps"] if s["rc"] != 0]
         log.write(f"== nightly finished; failed steps: {', '.join(failed) or 'none'}\n")

@@ -350,6 +350,10 @@ def _nightly(root: Path, now: datetime, home: Path) -> dict[str, Any]:
     for k in ("state", "started_at", "ended_at", "exit_code", "steps", "log"):
         if k in raw:
             out[k] = raw[k]
+    from ..ops.nightly import nightly_running
+
+    if out["state"] == "running" and not nightly_running(logs):  # P2-2: the process died mid-run
+        out["state"] = "interrupted"
     log = logs / str(raw.get("log") or "")
     if raw.get("log") and log.is_file() and log.resolve().parent == logs.resolve():
         out["log_tail"] = log.read_text(errors="replace").splitlines()[-LOG_TAIL_LINES:]
@@ -396,7 +400,7 @@ def _summary(datasets: list[dict[str, Any]], nightly: dict[str, Any], tok: dict[
     """Monitored datasets by colour (in dataset order), then the nightly run (red when failed), then the token (amber)."""
     red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
     amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
-    if nightly["state"] == "failed":
+    if nightly["state"] in ("failed", "interrupted"):  # interrupted: the run died mid-way (P2-2)
         red.append("nightly")
     if _token_needs_attention(tok):
         amber.append("token")
@@ -440,8 +444,13 @@ def queue_alerts(db: Database, outbox: Any, health: dict[str, Any], now: datetim
                 continue
         if ds_id == "nightly":
             n = health["nightly"]
-            subject = "Nightly data job failed"
-            body = f"The nightly fetch ended {n['ended_at']} with exit code {n['exit_code']}. Last log lines:\n" + "\n".join(n["log_tail"])
+            if n["state"] == "interrupted":
+                subject = "Nightly data job was interrupted"
+                body = f"The nightly fetch started {n['started_at']} stopped mid-run (killed, crash or power off). " \
+                       "Last log lines:\n" + "\n".join(n["log_tail"])
+            else:
+                subject = "Nightly data job failed"
+                body = f"The nightly fetch ended {n['ended_at']} with exit code {n['exit_code']}. Last log lines:\n" + "\n".join(n["log_tail"])
         else:
             d = by_id[ds_id]
             subject = f"Data stale: {d['label']}"

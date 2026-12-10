@@ -23,7 +23,7 @@ class FakeRunner:
         self.calls.append(argv)
         return 0, self.ids
 
-    def run(self, argv, log):
+    def run(self, argv, log, timeout_s=None):
         self.calls.append(argv)
         log.write(f"$ {' '.join(argv)}\n")
         return 1 if any(f in argv for f in self.fail) else 0
@@ -41,7 +41,7 @@ def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync()
 
 def test_run_writes_status_log_and_exit_code(tmp_path):
     r = FakeRunner()
-    st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY)
+    st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY, sleep=lambda s: None)
     assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 5
     saved = json.loads((tmp_path / "logs" / "nightly-status.json").read_text())
     assert saved["state"] == "ok" and saved["log"] == "nightly-2026-12-04.log"
@@ -50,14 +50,14 @@ def test_run_writes_status_log_and_exit_code(tmp_path):
 
 def test_a_failing_step_does_not_stop_the_rest_and_marks_the_run_failed(tmp_path):
     r = FakeRunner(fail={"nse-prices"})
-    st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY)
+    st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY, sleep=lambda s: None)
     assert st["state"] == "failed" and st["exit_code"] == 1
     assert [s["rc"] for s in st["steps"]].count(1) == 1
     assert st["steps"][-1]["name"] == "margins-import"  # ran after the failure
 
 
 def test_a_failed_sync_marks_the_run_failed(tmp_path):
-    st = run_nightly(tmp_path, "algod", FakeRunner(fail={"data-sync"}), now=lambda: NOW, today=TODAY)
+    st = run_nightly(tmp_path, "algod", FakeRunner(fail={"data-sync"}), now=lambda: NOW, today=TODAY, sleep=lambda s: None)
     by = {s["name"]: s["rc"] for s in st["steps"]}
     assert by["data-sync"] == 1 and by["nse-prices"] == 0 and st["state"] == "failed"
 
@@ -66,11 +66,11 @@ def test_status_says_running_while_it_runs(tmp_path):
     seen = []
 
     class Peek(FakeRunner):
-        def run(self, argv, log):
+        def run(self, argv, log, timeout_s=None):
             seen.append(json.loads((tmp_path / "logs" / "nightly-status.json").read_text())["state"])
             return super().run(argv, log)
 
-    run_nightly(tmp_path, "algod", Peek(), now=lambda: NOW, today=TODAY)
+    run_nightly(tmp_path, "algod", Peek(), now=lambda: NOW, today=TODAY, sleep=lambda s: None)
     assert set(seen) == {"running"}
 
 

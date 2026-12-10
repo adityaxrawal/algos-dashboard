@@ -18,6 +18,7 @@ implemented until the owner approves a phase.
 | D-8 | Q-5: laptop only for now, kept always on; cloud deployment later | P8-1 = `pmset` stopgap + ADR now; the cloud design is written so it can be followed later |
 | D-9 | Backfill stops on rate-limit / upstream → exit 1 (was 2) | exit 2 always means "renew the token" (P1-2) |
 | D-10 | Any budget stop (shared daily cap or own `--max-requests`) → exit 4 | same as `data-sync`; the nightly records it as failed (P1-2) |
+| D-11 | Nightly retry: one retry after 5 min for exit 1, 3 and timeouts; none for 2 (token) or 4 (budget) | P2-3 |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 

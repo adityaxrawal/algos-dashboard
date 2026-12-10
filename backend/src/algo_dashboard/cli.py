@@ -1351,6 +1351,9 @@ def cmd_nightly(args, settings: Settings) -> None:
         settings.data_dir, str(sibling if sibling.exists() else "algod"), SubprocessRunner(),
         now=clock.now_utc, today=clock.today_ist(),
     )
+    if status["state"] == "busy":  # P2-2: another run holds logs/nightly.lock; it sends the alerts
+        print(json.dumps(status, indent=2))
+        sys.exit(BUSY)
     try:
         alerts = _health_alerts(settings, flush=True)
     except Exception as exc:  # noqa: BLE001 — the fetch result matters more than the alert plumbing
