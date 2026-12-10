@@ -128,6 +128,12 @@ is 404, record `no_session` (final) instead of `not_published`; for dates before
 
 ## Phase 2: Locks and nightly hardening
 
+**Status: done 2026-12-10** (fdeb3c9 P2-1, 163e956 P2-2/P2-3, a0849a3 P2-4, 525bb4d P2-5, 88d8c13 P2-6, 81b4968 P2-7,
+9a9b282 P2-8, P2-9 in the commit after). Deviations: the bulk lock is re-entrant per thread (data-sync's F&O step takes it
+inside data-sync); a status left `running` is detected with the nightly lock instead of pid/age; P2-7 rescoped (D-12);
+`missed` (P2-6) only once the launch agent is older than the due run. Owner actions: `algod generate-launchd` and load
+`com.algod.morning-check`; run `algod nightly` once by hand.
+
 **P2-1 Writer exclusion for bar files (A4, finding 4).** Move `bulk_fetch_lock` from `data/fno_backfill.py` to
 `data/locks.py` and take it in `data-sync --once` as well, so a manual `fetch-history` / `bars-backfill` and the nightly
 never write the same parquet files at once. Read-only or snapshot callers (`instruments`, `margin-sample`, `dhan-probe`,

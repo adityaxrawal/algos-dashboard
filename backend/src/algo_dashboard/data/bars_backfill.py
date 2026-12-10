@@ -170,7 +170,7 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
     lock = threading.Lock()
     queue = list(reversed(jobs))
     state: dict[str, Any] = {"failed_in_a_row": 0, "pause_until": None, "stop": None,
-                             "sent_start": requests_sent(client), "sent_counted": 0}
+                             "sent_start": requests_sent(client), "sent_counted": 0, "in_flight": 0}
 
     def count_request() -> None:
         """Add the requests sent since the last count to the run and to the shared per-day budget (with a limiter this
@@ -202,9 +202,11 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
             with lock:
                 if state["stop"]:
                     raise _Stop(*state["stop"])
-                if budget.used() + 1 > max_requests:
+                # P2-9: count requests other workers have in flight, then reserve this one
+                if budget.used() + state["in_flight"] + 1 > max_requests:
                     raise _Stop("budget", f"{budget.used():,} requests used today (IST {budget.today}); "
                                           f"the cap is {max_requests:,}")
+                state["in_flight"] += 1
             try:
                 return client.intraday_minute(security_id=t.security_id, exchange_segment="NSE_EQ", instrument="EQUITY",
                                               from_date=a.isoformat(), to_date=b.isoformat(), interval=interval)
@@ -225,6 +227,8 @@ def _run_bars_backfill(client: Any, store: BarStore, data_dir: str | Path, targe
                 raise _Stop("daily-cap", str(exc)) from exc
             finally:
                 count_request()
+                with lock:
+                    state["in_flight"] -= 1
 
     def worker() -> None:
         while True:
