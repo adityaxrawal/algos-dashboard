@@ -27,6 +27,10 @@ implemented until the owner approves a phase.
 | D-17 | P4-1: before 2011 use archive-proven holidays (owner, 2026-12-10) | The calendar lists holidays from 2011. Earlier, a weekday is a holiday when the stored NSE archive proves it (`nse-holidays` logic); a day neither can settle is reported as `unverifiable`, never queued |
 | D-18 | P4-3: the old status commands stay (owner, 2026-12-10) | `data-status` is added beside `data-health`, `data-report`, `nse-report` and `fno-coverage`; none becomes an alias or is removed (the morning check keeps `data-health --alert`) |
 | D-19 | P4-2 defaults (approved with the Phase 4 plan, 2026-12-10) | Intraday series are audited by whole missing sessions, not missing minutes. `data-audit` exits 0 when it ran, holes or not (it is a report); exit 1 only when the audit itself failed, so the nightly never retries over holes |
+| D-20 | P4-1: the audit stops at the last stored bar (owner, 2026-12-10) | Holes are strictly inside [first, last stored bar]; the tail after it stays the planner's increment (no double task). `data-audit` reports the tail as `behind` (sessions up to the last official one) |
+| D-21 | P4-1: bhavcopy proof is strict (owner, 2026-12-10) | A missing day is "did not trade" only when that day's bhavcopy is stored without the symbol (or a known earlier name) and the symbol is in the bhavcopy of the stored session right before or after the hole; an unknown old name therefore never hides a hole |
+| D-22 | P4-1: every Dhan series is audited (owner, 2026-12-10) | All `bar_series` rows with source `dhan`, any timeframe. Intraday holes that start before Dhan's 5-year window are reported as `beyond_window`, not queued |
+| D-23 | P4-1: a repair that sees adjusted prices rebases (owner, 2026-12-10) | The repair window reaches one stored session past each side of the hole; a constant price ratio there writes nothing and rebases the series up to its last stored session (a task already ending that day becomes the rebase), so no later bar is lost |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 
@@ -226,7 +230,12 @@ Add `algod nightly --only nse-fetch,data-sync` for partial runs.
 
 ## Phase 4: Gap healing and one status command
 
-**Status: approved 2026-12-10, in progress.** Decisions D-15…D-19.
+**Status: approved 2026-12-10, in progress.** Decisions D-15…D-23. **P4-1 done 2026-12-10:** migration 33 (`repair`
+kind, `series_no_data`); `services/data_audit.py` (`audit_bars`, `find_holes`, `repair_tasks`, `enqueue_repairs`,
+`record_no_data`); the worker merges a repair like an increment (shrink guard on), checks its edges for an adjustment and
+records days still without a bar; the planner never folds a repair into its window. Repairs queue at priority 60, after
+every regular sync. Found while building: the real `bar_series` is empty until `algod data-catalog --rebuild` runs, so
+the audit sees nothing before that (P4-2 says so).
 
 **P4-1 Hole detection (A6).** `services/data_audit.py`: for each series in `bar_series`, compare stored session dates with `NSECalendar` over [first bar, last official session]; produce `repair` tasks (new `kind='repair'`, same queue) for contiguous missing ranges, excluding known no-data spans (listing dates, suspensions from the instrument/corporate-action data). Dhan-served series only. *Test first:* delete 3 days from the middle of a fixture series → one repair task for exactly that range; after the worker runs, the audit is clean.
 

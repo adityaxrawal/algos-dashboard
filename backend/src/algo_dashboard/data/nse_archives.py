@@ -718,6 +718,15 @@ class NSEArchive:
             ).fetchone()
         return row["a"], row["b"]
 
+    def proven_sessions(self, start: date, end: date) -> set[date]:
+        """Days a session file is stored for (`ok`): the market was open (the other half of `derived_holidays`)."""
+        marks = ",".join("?" for _ in _SESSION_DATASETS)
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                f"SELECT DISTINCT trade_date FROM nse_ingests WHERE dataset IN ({marks}) AND status = 'ok' "  # nosec B608
+                "AND trade_date BETWEEN ? AND ?", (*_SESSION_DATASETS, start.isoformat(), end.isoformat())).fetchall()
+        return {date.fromisoformat(r[0]) for r in rows}
+
     def derived_holidays(self, start: date, end: date, *, settle_days: int = 7) -> list[date]:
         """Weekdays the archive shows the market was closed.
 

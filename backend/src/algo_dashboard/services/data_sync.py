@@ -63,7 +63,7 @@ class PlannedTask:
     tf: str
     window_start: str
     window_end: str
-    kind: str  # increment | backfill
+    kind: str  # increment | backfill | repair (data_audit)
 
 
 def _hhmm(text: str) -> time:
@@ -193,8 +193,9 @@ def enqueue(db: Database, tasks: list[PlannedTask], now: datetime | None = None,
         for t in tasks:
             open_rows = conn.execute(
                 "SELECT id, state, window_start, window_end FROM sync_tasks WHERE security_id = ? AND tf = ? "
-                "AND state IN ('queued', 'leased', 'waiting_token') AND priority > ?",
-                (t.security_id, t.tf, MANUAL_PRIORITY)).fetchall()  # a manual task (UI ingest) is its job's: never folded
+                "AND state IN ('queued', 'leased', 'waiting_token') AND priority > ? AND kind != 'repair'",
+                (t.security_id, t.tf, MANUAL_PRIORITY)).fetchall()  # a manual task (UI ingest) is its job's and a repair
+            # fills a hole inside the series (fix plan P4-1): neither is folded into the planner's window
             if any(r["state"] == "leased" for r in open_rows):
                 continue
             if retry_failed:
@@ -541,17 +542,49 @@ class SyncWorker:
         verdict = classify_overlap(existing, new)
         if verdict["kind"] != "adjustment":
             return False
-        start = history_start(task["tf"], date.fromisoformat(task["window_end"])).isoformat()
         note = (f"overlap moved by a constant ratio {verdict['ratio']:.6f} over {verdict['bars']} bar(s): "
                 "corporate action or re-adjustment; refetching the full history")
-        with self.db.transaction() as conn:
-            conn.execute("UPDATE sync_tasks SET kind = 'rebase', window_start = ?, state = 'queued', lease_owner = NULL, "
-                         "lease_expires_at = NULL, last_error = ?, updated_at = ? WHERE id = ?",
-                         (start, note, utc_iso(self._now()), task["id"]))
+        if task["kind"] == "repair":
+            self._rebase_for_repair(task, existing, note)
+        else:
+            start = history_start(task["tf"], date.fromisoformat(task["window_end"])).isoformat()
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE sync_tasks SET kind = 'rebase', window_start = ?, state = 'queued', lease_owner = NULL, "
+                             "lease_expires_at = NULL, last_error = ?, updated_at = ? WHERE id = ?",
+                             (start, note, utc_iso(self._now()), task["id"]))
         StateRepository(self.db).append_event(
             "data_sync.rebase", {"symbol": task["symbol"], "security_id": task["security_id"], "tf": task["tf"],
                                  "task_id": task["id"], **verdict}, severity="warning", now=self._now())
         return True
+
+    def _rebase_for_repair(self, task: dict[str, Any], existing, note: str) -> None:
+        """Fix plan P4-1 (D-23): a repair whose edges show adjusted prices rebases the series up to its last stored
+        session, never only to the hole: a rebase's build drops every bar fetched before it, so a shorter window would
+        lose the bars after the hole. The queue is unique on (series, window end): a task already ending on that day
+        becomes the rebase and the repair is cancelled; one being worked on is left to finish and the repair waits."""
+        from .data_audit import stored_sessions
+
+        end = max(stored_sessions(existing))
+        start = history_start(task["tf"], end).isoformat()
+        ts = utc_iso(self._now())
+        with self.db.transaction() as conn:
+            other = conn.execute("SELECT id, state FROM sync_tasks WHERE security_id = ? AND tf = ? AND window_end = ? "
+                                 "AND id != ?", (task["security_id"], task["tf"], end.isoformat(), task["id"])).fetchone()
+            if other is not None and other["state"] == "leased":
+                conn.execute("UPDATE sync_tasks SET state = 'queued', lease_owner = NULL, lease_expires_at = NULL, "
+                             "last_error = ?, updated_at = ? WHERE id = ?",
+                             (f"{note}; waits for task {other['id']}", ts, task["id"]))
+            elif other is not None:
+                conn.execute("UPDATE sync_tasks SET kind = 'rebase', window_start = ?, state = 'queued', lease_owner = NULL, "
+                             "lease_expires_at = NULL, last_error = ?, updated_at = ? WHERE id = ?",
+                             (start, note, ts, other["id"]))
+                conn.execute("UPDATE sync_tasks SET state = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, "
+                             "last_error = ?, updated_at = ? WHERE id = ?",
+                             (f"{note}; folded into rebase task {other['id']}", ts, task["id"]))
+            else:
+                conn.execute("UPDATE sync_tasks SET kind = 'rebase', window_start = ?, window_end = ?, state = 'queued', "
+                             "lease_owner = NULL, lease_expires_at = NULL, last_error = ?, updated_at = ? WHERE id = ?",
+                             (start, end.isoformat(), note, ts, task["id"]))
 
     def run_once(self, task_id: int | None = None) -> str:
         """Work one task (the next by priority, or `task_id` if it is queued). Returns done | rebase | failed |
@@ -581,10 +614,15 @@ class SyncWorker:
                                fetched_at=self._now(), kind="rebase" if task["kind"] in ("backfill", "rebase") else "increment")
             self.failures_in_a_row = 0
             with _curate_lock(self.data_dir):
-                if task["kind"] == "increment" and self._adjusted(task, raw, request_id):
+                merge = task["kind"] in ("increment", "repair")  # added to the stored bars, never replacing them
+                if merge and self._adjusted(task, raw, request_id):
                     return "rebase"
-                _curate(self.data_dir, symbol, tf, guard=task["kind"] == "increment")
+                _curate(self.data_dir, symbol, tf, guard=merge)
                 _catalog(self.db, self.data_dir, symbol, tf)
+                if task["kind"] == "repair":
+                    from .data_audit import record_no_data
+
+                    record_no_data(self.db, self.data_dir, task, self._now())
         except DhanAuthError as exc:
             self._finish(tid, "waiting_token", str(exc))
             self.token_blocked_at = self.credentials_generation()
