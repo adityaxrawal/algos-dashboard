@@ -319,21 +319,33 @@ def compute(
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
     datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _calendar(cal, now)]
     nightly = _nightly(root, now, home or Path.home())
-    red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
-    amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
-    if nightly["state"] == "failed":
-        red.append("nightly")
     tok = token or {}
-    if tok.get("configured") and (tok.get("valid") is False or (tok.get("hours_left") is not None and tok["hours_left"] < 6)):
-        amber.append("token")
     return {
         "as_of": now.astimezone(IST).isoformat(),
         "datasets": datasets,
         "nightly": nightly,
         "token": tok,
         "report": _latest_report(root),
-        "summary": {"status": "red" if red else "amber" if amber else "green", "red": red, "amber": amber},
+        "summary": _summary(datasets, nightly, tok),
     }
+
+
+def _token_needs_attention(tok: dict[str, Any]) -> bool:
+    """A configured token that Dhan rejected or that expires within 6 hours."""
+    if not tok.get("configured"):
+        return False
+    return tok.get("valid") is False or (tok.get("hours_left") is not None and tok["hours_left"] < 6)
+
+
+def _summary(datasets: list[dict[str, Any]], nightly: dict[str, Any], tok: dict[str, Any]) -> dict[str, Any]:
+    """Monitored datasets by colour (in dataset order), then the nightly run (red when failed), then the token (amber)."""
+    red = [d["id"] for d in datasets if d["monitored"] and d["status"] == "red"]
+    amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
+    if nightly["state"] == "failed":
+        red.append("nightly")
+    if _token_needs_attention(tok):
+        amber.append("token")
+    return {"status": "red" if red else "amber" if amber else "green", "red": red, "amber": amber}
 
 
 def dataset_detail(data_dir: Path, db: Database, cal: NSECalendar, now: datetime, dataset: str, *, days: int = 60) -> dict[str, Any]:
