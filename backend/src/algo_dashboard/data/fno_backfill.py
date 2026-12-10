@@ -8,10 +8,11 @@ Honest and resumable:
 - a file that exists is never fetched again; a series Dhan answers EMPTY is recorded in `MissingLedger` (no file), and is
   skipped next time unless `retry_missing`; an API ERROR is only counted, so the next run retries it;
 - Dhan's data API allows 100,000 requests a day. Requests are counted per IST day in `data/logs/fno-backfill-budget.json`
-  (the in-process limiter forgets on exit), and a session is started only if all of it fits under `max_requests`;
+  (the shared `dhan_budget` paces them across processes), and a session is started only if all of it fits under
+  `max_requests`;
 - Dhan's 429 (DH-904) is waited out (RATE_WAITS) and the same series asked again; it is never counted as a failure;
 - files are written atomically (tmp + rename): a killed run never leaves a half file that would count as fetched;
-- one bulk fetch at a time (`bulk_fetch_lock`): two at once would add up to more than Dhan's 5 requests a second;
+- one bulk fetch at a time (`data/locks.bulk_fetch_lock`): two bulk writers never touch the same files at once;
 - an expired token, the limiter's daily cap, a rate limit that outlasts every wait, or a run of consecutive errors stops
   the run cleanly. Every run writes `data/logs/fno-backfill-<UL>-<UTC stamp>.json` and says which session to resume from.
 """
@@ -35,6 +36,7 @@ from .dhan_client import DhanAPIError, DhanAuthError
 from .fno_data import MissingLedger, RollingClient, _leg_frame, _strike_arg, cache_key
 from .fno_reference import FnoReference
 from .layout import DataLayout
+from .locks import BULK_LOCK_FILE, BulkFetchBusy, bulk_fetch_lock  # noqa: F401 - moved; old import path kept
 from .store import atomic_write_parquet
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,6 @@ DEFAULT_MAX_REQUESTS = 83_000  # M32.2: the bulk lane's daily allotment (sync 15
 MAX_CONSECUTIVE_ERRORS = 25
 TYPES = ("CE", "PE")
 BUDGET_FILE = "fno-backfill-budget.json"
-BULK_LOCK_FILE = "dhan-bulk-fetch.lock"
 RATE_WAITS = (60, 120, 240, 300, 300, 300)  # seconds slept after each rate-limit error on one request (~22 min in all)
 
 
@@ -55,36 +56,6 @@ def is_rate_limit(exc: BaseException | None) -> bool:
             return True
         exc = getattr(exc, "cause", None) or exc.__cause__
     return False
-
-
-class BulkFetchBusy(Exception):
-    """Another bulk Dhan fetch holds the lock (not a RuntimeError: callers treat those as the limiter's daily cap)."""
-
-
-@contextlib.contextmanager
-def bulk_fetch_lock(logs: Path, what: str) -> Iterator[None]:
-    """One bulk Dhan fetch at a time on this machine. Each process has its own rate limiter, so two bulk fetches together
-    would exceed Dhan's 5 requests a second and start its 429 cooldown. The OS drops the lock if the process dies."""
-    logs.mkdir(parents=True, exist_ok=True)
-    path = logs / BULK_LOCK_FILE
-    with path.open("a+") as fh:
-        try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            fh.seek(0)
-            holder = fh.read().strip() or "another bulk fetch"
-            raise BulkFetchBusy(f"{holder} is already fetching from Dhan; wait for it to finish (or stop it), "
-                                f"then run this again") from None
-        try:
-            fh.seek(0)
-            fh.truncate()
-            fh.write(f"{what} (pid {os.getpid()})")
-            fh.flush()
-            yield
-        finally:
-            fh.seek(0)
-            fh.truncate()
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)

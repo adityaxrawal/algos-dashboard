@@ -268,9 +268,10 @@ def test_the_daily_budget_adds_up_requests_from_two_runs_open_at_once(env):
 def test_only_one_bulk_fetch_runs_at_a_time(env):
     """Two bulk fetches at once would add up to more than Dhan's 5 requests a second and trip its 429 cooldown."""
     from algo_dashboard.data.fno_backfill import BulkFetchBusy, bulk_fetch_lock
+    from algo_dashboard.testing.fake_sources import held_elsewhere
 
     data_dir, _, _ = env
-    with bulk_fetch_lock(data_dir / "logs", "fno-backfill NIFTY"):
+    with held_elsewhere(data_dir / "logs", "fno-backfill NIFTY"):  # another process (the lock is re-entrant per thread)
         with pytest.raises(BulkFetchBusy, match="fno-backfill NIFTY"), bulk_fetch_lock(data_dir / "logs", "bars-backfill"):
             pass
         with pytest.raises(BulkFetchBusy):

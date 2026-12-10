@@ -43,3 +43,30 @@ class FakeDhan:
         self.calls.append(("intraday", from_date[:10], to_date[:10]))
         return self._frame([datetime(d.year, d.month, d.day, 9, 15 + m, tzinfo=IST)
                             for d in self._days(from_date, to_date) for m in (0, 5)])
+
+
+class held_elsewhere:
+    """Hold the bulk-fetch lock from another thread (as another process would), so the test thread sees it busy."""
+
+    def __init__(self, logs, what: str = "other bulk fetch") -> None:
+        import threading
+
+        self.logs, self.what = logs, what
+        self._taken, self._release = threading.Event(), threading.Event()
+        self._thread = threading.Thread(target=self._hold, daemon=True)
+
+    def _hold(self) -> None:
+        from algo_dashboard.data.locks import bulk_fetch_lock
+
+        with bulk_fetch_lock(self.logs, self.what):
+            self._taken.set()
+            self._release.wait(10)
+
+    def __enter__(self):
+        self._thread.start()
+        assert self._taken.wait(5), "could not take the lock"
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._release.set()
+        self._thread.join(5)

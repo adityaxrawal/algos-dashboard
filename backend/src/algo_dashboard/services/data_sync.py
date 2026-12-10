@@ -339,9 +339,10 @@ def fno_extend(data_dir: str | Path, ref, client, clock, config: dict[str, Any],
     `fno_backfill.run_backfill` (same files, `_missing.json`, bulk lock and request ledger), in the `sync` budget lane.
     An underlying with no cache yet is skipped: its first fill is `algod fno-backfill` (M25)."""
     from ..data import dhan_budget
-    from ..data.fno_backfill import BulkFetchBusy, run_backfill
+    from ..data.fno_backfill import run_backfill
     from ..data.instruments import INDEX_SEEDS
     from ..data.layout import DataLayout
+    from ..data.locks import BulkFetchBusy
 
     cache = DataLayout(data_dir).fno()
     now = clock.now_utc()

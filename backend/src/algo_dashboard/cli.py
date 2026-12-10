@@ -120,7 +120,7 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     command exits non-zero at the end; an auth error stops at once. Holds the bulk-fetch lock."""
     from .clock import RealClock
     from .data.dhan_client import DhanAPIError, DhanAuthError
-    from .data.fno_backfill import BulkFetchBusy, bulk_fetch_lock
+    from .data.locks import BulkFetchBusy, bulk_fetch_lock
 
     tf = getattr(args, "timeframe", "daily") or "daily"
     if tf != "daily" and not (tf.endswith("m") and tf[:-1].isdigit()):
@@ -882,7 +882,7 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
             client.rate_limiter.throttle("data", args.rate)
         except ValueError as exc:
             sys.exit(str(exc))
-    from .data.fno_backfill import BulkFetchBusy
+    from .data.locks import BulkFetchBusy
 
     try:
         res = run_backfill(client, ref, settings.data_dir, underlying=u, security_id=INDEX_SEEDS[u].security_id,
@@ -937,7 +937,7 @@ def cmd_bars_backfill(args, settings: Settings) -> None:
     if unresolved:
         print(f"{len(unresolved)} member(s) have no single Dhan id and are left out (see the report): "
               f"{', '.join(sorted(unresolved)[:15])}{' ...' if len(unresolved) > 15 else ''}")
-    from .data.fno_backfill import BulkFetchBusy
+    from .data.locks import BulkFetchBusy
 
     try:
         res = run_bars_backfill(client, store, settings.data_dir, targets, timeframe=args.timeframe, start=start,
@@ -1151,10 +1151,24 @@ def cmd_data_sync(args, settings: Settings) -> None:
 
     if not args.once:
         sys.exit("data-sync: only --once is supported (the server runs the continuous sync)")
+    from .data.locks import BulkFetchBusy, bulk_fetch_lock
+
     db = Database(settings.data_dir / "algo.db")
-    rc, rep = ds.sync_once(db, settings.data_dir, client_factory=ds.dhan_client_factory,
-                           owner=f"cli:{socket.gethostname()}:{_os.getpid()}", dry_run=args.dry_run,
-                           after_run=ds.fno_step(db, settings.data_dir))
+
+    def run() -> tuple[int, dict]:
+        return ds.sync_once(db, settings.data_dir, client_factory=ds.dhan_client_factory,
+                            owner=f"cli:{socket.gethostname()}:{_os.getpid()}", dry_run=args.dry_run,
+                            after_run=ds.fno_step(db, settings.data_dir))
+
+    if args.dry_run:
+        rc, rep = run()
+    else:
+        try:  # P2-1: no manual fetch-history / bars-backfill / fno-backfill writes the same files meanwhile
+            with bulk_fetch_lock(DataLayout(settings.data_dir).logs(), "data-sync --once"):
+                rc, rep = run()
+        except BulkFetchBusy as exc:
+            print(f"data-sync: {exc}", file=sys.stderr)
+            sys.exit(BUSY)
     print(json.dumps(rep, indent=2))
     if rc:
         sys.exit(rc)

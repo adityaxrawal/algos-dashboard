@@ -139,8 +139,8 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   expired token, 5 failed stocks in a row, or the daily request cap it shares with `fno-backfill`. Defaults
   `--workers 3 --rate 2.5`. Members Dhan no longer lists (delisted, renamed) are printed and left out.
   `make data-bars-backfill` runs the dry run and then the fetch.
-- **One bulk Dhan fetch at a time (enforced since 2026-12-09).** `fno-backfill`, `bars-backfill` and `fetch-history`
-  take `data/logs/dhan-bulk-fetch.lock`; a second one exits at once (code 3) naming the one running. The request rate
+- **One bulk Dhan fetch at a time (enforced since 2026-12-09).** `fno-backfill`, `bars-backfill`, `fetch-history` and
+  (since fix plan P2-1) `data-sync --once`, so the nightly, take `data/logs/dhan-bulk-fetch.lock`; a second one exits at once (code 3) naming the one running. The request rate
   itself is shared across processes since M32.2 (`data/state/dhan_budget.db`); the lock keeps two bulk writers apart. The OS releases the lock if the
   process dies. The per-day request count in `data/logs/fno-backfill-budget.json` is shared and re-read on every add.
 - `fno-backfill` now waits out a Dhan 429 the same way (60 s doubling to 5 min, ~22 min in all) and asks for the same

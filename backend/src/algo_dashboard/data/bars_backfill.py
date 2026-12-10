@@ -20,15 +20,15 @@ from ..clock import Clock, RealClock, file_stamp
 from ..config import ensure_within
 from .calendar import NSECalendar
 from .dhan_client import DhanAPIError, DhanAuthError
-from .fno_backfill import (  # one rate-limit policy and one lock for both back-fills
+from .fno_backfill import (  # one rate-limit policy for both back-fills
     DEFAULT_MAX_REQUESTS,
     RATE_WAITS,
     RequestBudget,
-    bulk_fetch_lock,
     is_rate_limit,
     requests_sent,
 )
 from .layout import DataLayout
+from .locks import bulk_fetch_lock
 from .store import BarStore
 from .universe import PointInTimeUniverse
 

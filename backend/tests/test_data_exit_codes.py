@@ -94,10 +94,10 @@ def test_bars_backfill_exits_1_on_repeated_upstream_failures(tmp_path, monkeypat
 
 
 def test_bars_backfill_exits_3_when_another_bulk_fetch_runs(tmp_path, monkeypatch):
-    from algo_dashboard.data.fno_backfill import bulk_fetch_lock
     from algo_dashboard.data.layout import DataLayout
+    from algo_dashboard.testing.fake_sources import held_elsewhere
 
-    with bulk_fetch_lock(DataLayout(tmp_path).logs(), "other"):
+    with held_elsewhere(DataLayout(tmp_path).logs()):
         assert _bars_backfill(tmp_path, monkeypatch, FakeDhan()) == 3
 
 
@@ -150,10 +150,10 @@ def test_nse_fetch_exits_0_when_a_day_is_only_not_published(tmp_path, monkeypatc
 
 
 def test_fetch_history_exits_3_when_another_bulk_fetch_runs(tmp_path, monkeypatch):
-    from algo_dashboard.data.fno_backfill import bulk_fetch_lock
     from algo_dashboard.data.layout import DataLayout
+    from algo_dashboard.testing.fake_sources import held_elsewhere
 
     monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(cli, "_client", lambda s: FakeDhan())
-    with bulk_fetch_lock(DataLayout(tmp_path).logs(), "other"):
+    with held_elsewhere(DataLayout(tmp_path).logs()):
         assert _exit_code(["fetch-history", "--symbols", "ABC:1", "--from", "2025-01-01", "--to", "2025-01-31"]) == 3
