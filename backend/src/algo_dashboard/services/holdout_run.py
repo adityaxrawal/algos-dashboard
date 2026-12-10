@@ -154,22 +154,32 @@ def data_gap(spec: GateSpec, settings, today: date) -> str | None:
         return gap
     store, oldest = BarStore(settings.data_dir), today - timedelta(days=FRESH_DAYS)
     if spec.sleeve == "fno":
-        sym = (spec.signal_symbol or "").upper()
-        last = _last_bar(Path(store._path(sym, spec.timeframe)))
-        if last is None or last < oldest:
-            return f"{spec.timeframe} bars for {sym} end on {last}: refresh them first (the run must reach {today})"
-        for u in spec.underlyings() if (spec.fno or {}).get("options", True) else []:
-            day = _last_option_day(settings.data_dir, u)
-            if day is not None and day < oldest:
-                return f"{u} option bars end on {day}: run the F&O back-fill to the present first"
-        return None
+        return _fno_staleness(spec, settings, store, oldest, today)
+    return _equity_staleness(spec, settings, store, oldest, today, EQUITY_MIN_COVERAGE)
+
+
+def _fno_staleness(spec: GateSpec, settings, store, oldest: date, today: date) -> str | None:
+    """The signal's bars, then each underlying's option files (when the spec trades options), must reach `oldest`."""
+    sym = (spec.signal_symbol or "").upper()
+    last = _last_bar(Path(store._path(sym, spec.timeframe)))
+    if last is None or last < oldest:
+        return f"{spec.timeframe} bars for {sym} end on {last}: refresh them first (the run must reach {today})"
+    for u in spec.underlyings() if (spec.fno or {}).get("options", True) else []:
+        day = _last_option_day(settings.data_dir, u)
+        if day is not None and day < oldest:
+            return f"{u} option bars end on {day}: run the F&O back-fill to the present first"
+    return None
+
+
+def _equity_staleness(spec: GateSpec, settings, store, oldest: date, today: date, min_share: float) -> str | None:
+    """At least `min_share` of the universe's members over the hold-out must have bars reaching `oldest`."""
     from .universes import load_point_in_time
 
     members = sorted(set(load_point_in_time(settings.data_dir, spec.universe).members_over(spec.holdout_start, today)))
     fresh = sum(1 for m in members if (d := _last_bar(Path(store._path(m, spec.timeframe)))) and d >= oldest)
-    if not members or fresh / len(members) < EQUITY_MIN_COVERAGE:
+    if not members or fresh / len(members) < min_share:
         return (f"{spec.timeframe} bars reach {oldest} for {fresh} of {len(members)} {spec.universe} members "
-                f"(need {EQUITY_MIN_COVERAGE:.0%}): refresh them first")
+                f"(need {min_share:.0%}): refresh them first")
     return None
 
 
