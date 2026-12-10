@@ -12,5 +12,6 @@ the next number; superseded ones stay and are marked.
 | [0005](0005-promotion-gate.md) | Promotion gate: 20 paper sessions + approved review before live | accepted |
 | [0006](0006-realtime-state-deltas.md) | RT-01 frames are state-based; clients use a watermark | accepted |
 | [0007](0007-unique-broker-correlation-id.md) | Broker `correlationId` is unique per order | accepted |
-| [0008](0008-tests-and-docs-untracked.md) | `tests/` is untracked, so CI cannot run pytest | accepted (revisit) |
+| [0008](0008-tests-and-docs-untracked.md) | `tests/` is untracked, so CI cannot run pytest | superseded by 0010 |
 | [0009](0009-local-morning-check.md) | The nightly data job is watched by a local 08:00 morning check (cannot detect a Mac that is off) | accepted |
+| [0010](0010-tests-and-docs-tracked.md) | `tests/` and `docs/` are tracked, and CI runs pytest | accepted |

@@ -240,7 +240,7 @@ pre-flight shows `fno_master` and `fno_underlyings` and blocks the start if eith
 ## Backup and restore
 
 `algod backup` (SQLite online backup + config/journal, optional restore drill) and `algod eod-report` (adds log
-rotation). Back up `data/`, `config/`, `.env` and — because they are untracked — `backend/tests/` and `docs/` too.
+rotation). Back up `data/`, `config/` and `.env` (`backend/tests/` and `docs/` are tracked in git: ADR 0010).
 Restore: stop the API, replace `data/algo.db*`, start; boot recovery marks active deployments `stopped`.
 
 ## Verifying a change before deploying it

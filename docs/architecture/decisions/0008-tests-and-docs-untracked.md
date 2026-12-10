@@ -1,5 +1,7 @@
 # 0008 — `tests/` is untracked, so CI cannot run pytest
 
+**Status: superseded by [0010](0010-tests-and-docs-tracked.md)** (both folders have been tracked since 2026-12-01).
+
 **Context.** The owner's `.gitignore` keeps `/tests/` and `/docs/` local ("never tracked") and confirmed that again on
 2026-12-01.
 

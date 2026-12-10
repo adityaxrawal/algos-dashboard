@@ -95,7 +95,7 @@ capacity.
 
 ## Testing pyramid
 
-pytest (unit, property, golden, API, fault-injection against the fake Dhan; local, `/tests` is untracked) ·
+pytest (unit, property, golden, API, fault-injection against the fake Dhan; local and in CI) ·
 Vitest (RT-01 client rules) · Playwright (real Chromium on `backend/scripts/e2e_server.py`, fake Dhan only) ·
 contract tests: committed `openapi.json` equals the app; every endpoint in the API reference exists; every plugin meets the
 quality bar.
