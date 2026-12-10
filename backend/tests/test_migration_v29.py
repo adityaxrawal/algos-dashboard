@@ -39,8 +39,12 @@ def test_migration_applies_on_a_copy_of_the_real_database(tmp_path):
         pytest.skip("no data/algo.db on this machine")
     src, dst = sqlite3.connect(real), sqlite3.connect(tmp_path / "algo.db")
     src.backup(dst)
+    before = None
+    if src.execute("SELECT 1 FROM sqlite_master WHERE name = 'bar_series'").fetchone():
+        before = src.execute("SELECT COUNT(*) FROM bar_series").fetchone()[0]
     src.close()
     dst.row_factory = sqlite3.Row
     m.apply_migrations(dst)
     assert m.current_schema_version(dst) >= 29
-    assert dst.execute("SELECT COUNT(*) FROM bar_series").fetchone()[0] == 0
+    # the migration never touches catalog rows: empty before means empty after, a rebuilt catalog keeps its rows
+    assert dst.execute("SELECT COUNT(*) FROM bar_series").fetchone()[0] == (before or 0)

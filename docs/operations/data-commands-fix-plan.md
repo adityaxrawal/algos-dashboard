@@ -242,6 +242,10 @@ the audit sees nothing before that (P4-2 says so).
 lines per dataset with the fill command, `data/reports/data-audit-<date>.json`, and a last-line totals JSON (`holes` =
 bar holes + NSE holes + option-cache sessions with series never fetched). The nightly's last step is a read-only
 `data-audit`; its totals are that step's `summary`.
+**P4-3 done 2026-12-10:** `algod data-status [--json] [--section ...]` (`services/data_status.compose`): one schema over
+`data-health`, `data-report`, `nse-report` and `fno-coverage`, sections computed in full (D-26), exit 1 when a monitored
+dataset is red (D-29); `make data-check` calls it. Old commands stay (D-18), so the 'aliases for one release' wording
+below is superseded.
 
 **P4-1 Hole detection (A6).** `services/data_audit.py`: for each series in `bar_series`, compare stored session dates with `NSECalendar` over [first bar, last official session]; produce `repair` tasks (new `kind='repair'`, same queue) for contiguous missing ranges, excluding known no-data spans (listing dates, suspensions from the instrument/corporate-action data). Dhan-served series only. *Test first:* delete 3 days from the middle of a fixture series → one repair task for exactly that range; after the worker runs, the audit is clean.
 

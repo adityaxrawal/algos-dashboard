@@ -42,6 +42,7 @@ Commands:
   nightly         The nightly data job: NSE files + Dhan daily/5-min bars; writes data/logs/nightly-status.json
   data-health     Freshness of every dataset (green/amber/red); --alert queues one email per red dataset per day
   data-audit      Holes inside stored bars, NSE archive datasets and the option cache; --fix queues bar repairs
+  data-status     data-health + data-report + nse-report + fno-coverage in one report, by section
 """
 
 from __future__ import annotations
@@ -1439,6 +1440,55 @@ def cmd_data_audit(args, settings: Settings) -> None:
     print(json.dumps(s))
 
 
+def cmd_data_status(args, settings: Settings) -> None:
+    """Fix plan P4-3: freshness and quality of every dataset in one schema, by section, always computed in full (D-26).
+    Exit 1 when a monitored dataset is red, as data-health (D-29)."""
+    from .data.token_expiry import token_facts
+    from .db import Database
+    from .services import data_status
+
+    now = _clock().now_utc()
+    sections = tuple(args.section) if args.section else data_status.SECTIONS
+    report = data_status.compose(settings.data_dir, Database(settings.data_dir / "algo.db"), now,
+                                 token=token_facts(settings.dhan_access_token, now), sections=sections,
+                                 archive=_nse_archive(settings))
+    path = _save_report(settings, "data-status", report)
+    if args.json:
+        print(json.dumps(report, indent=2, default=str))
+    else:
+        for name, sec in report["sections"].items():
+            if name == "nightly":
+                failed = [s["name"] for s in sec.get("steps") or [] if s.get("rc")]
+                audit = next((s.get("summary") for s in sec.get("steps") or [] if s.get("name") == "data-audit"), None)
+                print(f"== nightly: {sec['state']} (installed: {sec.get('installed')})"
+                      + (f"; failed steps: {', '.join(failed)}" if failed else "")
+                      + (f"; holes: {audit.get('holes')}" if isinstance(audit, dict) and "holes" in audit else ""))
+                tok = sec["token"]
+                if tok.get("configured"):
+                    left = tok.get("hours_left")
+                    print("  token: " + ("unreadable" if left is None else "expired" if left <= 0 else f"{left:.1f} h left"))
+                continue
+            print(f"== {name}: {sec['status']}")
+            for d in sec["datasets"]:
+                lag = "" if d["lag_days"] is None else f" lag {d['lag_days']}d"
+                print(f"  {d['status']:<8}{d['id']:<18} last {d['last_date'] or '-':<11}expected {d['expected_date'] or '-'}{lag}")
+            for tf, q in (sec.get("quality") or {}).items() if name == "bars" else ():
+                print(f"  quality {tf}: {q['series']} series, {q['failed']} failing; duplicates {q['duplicate_timestamps']}, "
+                      f"OHLC {q['ohlc_inconsistencies']}, missing days {q['missing_trading_days']}")
+            for ds_name, q in (sec.get("quality") or {}).items() if name == "nse" else ():
+                print(f"  quality {ds_name}: ok {q['counts']['ok']}, errors {q['errors']}, not attempted {q['not_attempted']}, "
+                      f"duplicates {q['duplicates']}, violations {q['violations']}")
+            for u, c in (sec.get("coverage") or {}).items():
+                below = f"; probes below threshold: {', '.join(c['below_threshold'])}" if c["below_threshold"] else ""
+                print(f"  coverage {u}: {c['written']:,}/{c['expected']:,} series ({c['written_pct']}%), "
+                      f"{c['not_fetched']:,} not fetched{below}")
+        print(f"summary: {report['summary']['status']}"
+              + (f" (red: {', '.join(report['summary']['red'])})" if report["summary"]["red"] else ""))
+        print(f"report: {path}")
+    if report["summary"]["red"]:
+        sys.exit(1)
+
+
 def cmd_data_health(args, settings: Settings) -> None:
     from .data.calendar import NSECalendar
     from .data.token_expiry import token_facts
@@ -1829,6 +1879,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fix", action="store_true", help="queue a repair task per bar hole (worked by data-sync)")
     p.add_argument("--json", action="store_true", help="print the whole report as JSON")
     p.set_defaults(func=cmd_data_audit)
+
+    p = sub.add_parser("data-status", help="every dataset's freshness and quality in one report; exit 1 when one is red")
+    p.add_argument("--section", nargs="+", choices=("bars", "nse", "fno", "press", "margins", "reference", "nightly"),
+                   help="only these sections (each is computed in full)")
+    p.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    p.set_defaults(func=cmd_data_status)
 
     p = sub.add_parser("generate-launchd", help="generate macOS LaunchAgents + caffeinate plists")
     p.add_argument("--out-dir", default=None, help="target directory (default ~/Library/LaunchAgents)")

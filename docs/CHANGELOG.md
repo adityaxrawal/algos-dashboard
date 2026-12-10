@@ -11,6 +11,8 @@
 - **Added:** `algod data-audit [--fix] [--json]`: holes inside stored bars, NSE archive datasets and the option cache;
   `--fix` queues `repair` tasks for the data sync (migration 33: `repair` task kind, `series_no_data`). The nightly ends
   with a read-only audit and records its totals.
+- **Added:** `algod data-status [--section ...] [--json]`: freshness and quality of every dataset in one report (P4-3);
+  `make data-check` uses it. `data-health`, `data-report`, `nse-report` and `fno-coverage` remain.
 
 ### M32: data platform (background sync and live capture)
 

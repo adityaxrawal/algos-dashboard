@@ -203,16 +203,14 @@ data-universe:
 data-check:
 	@mkdir -p data/reports
 	bash -c 'rc=0; trap "rc=1" ERR; \
-	  for ds in bhavcopy bhavcopy_legacy delivery_mto fo_ban participant_oi index_close fo_bhavcopy_legacy fo_bhavcopy; do \
-	    $(ALGOD) nse-report $$ds --from 1995-01-01 --to $(TODAY); done; \
+	  $(ALGOD) data-status; \
 	  echo "== holidays derived from the NSE archive"; \
 	  $(ALGOD) nse-holidays --from 2001-01-01 --to $(TODAY); \
 	  $(ALGOD) index-close-check --symbol NIFTY --from 2012-06-01 --to $(TODAY); \
 	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY); \
 	  echo "== M25 datasets: continuous NIFTY future (gaps), NIFTY 50 point-in-time change log, freshness (margins, events, calendar)"; \
 	  $(ALGOD) fut-continuous --underlying NIFTY; \
-	  $(ALGOD) constituents-check nifty50 --file changes.csv; \
-	  $(ALGOD) data-health; exit $$rc' \
+	  $(ALGOD) constituents-check nifty50 --file changes.csv; exit $$rc' \
 	  2>&1 | tee data/reports/data-check-$(TODAY).txt
 	@echo "report: data/reports/data-check-$(TODAY).txt"
 
