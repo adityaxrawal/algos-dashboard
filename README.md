@@ -61,7 +61,7 @@ backend/src/algo_dashboard/
 ├── data/             Dhan client + rate limiter, parquet store, instrument master, NSE calendar
 ├── strategies/       registry + plugins (the only place strategy code lives)
 ├── db/               SQLite (WAL) + append-only migrations (v1–v10)
-├── ops/ cli.py       preflight, backup, scheduler, launchd; `algod` CLI
+├── ops/ cli/         preflight, backup, scheduler, launchd; `algod` CLI
 └── testing/          in-process fake Dhan with fault injection
 frontend/             React 18 + TypeScript + Vite + TanStack Query (Vitest, Playwright)
 ```
