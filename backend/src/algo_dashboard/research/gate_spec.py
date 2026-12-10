@@ -104,34 +104,43 @@ class GateSpec(BaseModel):
         if both:
             raise _field("grid", f"{both[0]!r} is also in fixed_params")
         if self.sleeve == "equity":
-            if not self.universe:
-                raise _field("universe", "an equity spec needs a point-in-time universe")
-            if self.fno is not None:
-                raise _field("fno", "an equity spec has no fno block")
-            if self.min_bets is None:
-                raise _field("min_bets", "an equity spec needs min_bets")
+            self._check_equity()
         else:
-            if self.fno is None:
-                raise _field("fno", "an fno spec needs an fno block")
-            if self.universe is not None:
-                raise _field("universe", "an fno spec trades its fno underlyings, not a stock universe")
-            if self.min_trades is None:
-                raise _field("min_trades", "an fno spec needs min_trades")
-            uls = [u["symbol"] for u in self.fno.get("underlyings", [])]
-            if len(uls) > 1 and self.signal_symbol:
-                raise _field("signal_symbol", "with several underlyings each run's signal is its own underlying; leave it out")
-            for u, over in (self.per_underlying or {}).items():
-                if u.upper() not in uls:
-                    raise _field("per_underlying", f"{u!r} is not one of the fno underlyings {', '.join(uls)}")
-                extra = sorted(set(over) - {"fixed_params", "min_trades"})
-                if extra:
-                    raise _field("per_underlying", f"{u}: only fixed_params and min_trades may differ, not {extra[0]!r}")
-                clash = sorted(set(over.get("fixed_params") or {}) & set(self.grid))
-                if clash:
-                    raise _field("per_underlying", f"{u}: {clash[0]!r} is a grid parameter")
-        if self.per_underlying and self.sleeve != "fno":
-            raise _field("per_underlying", "only an fno spec has underlyings")
+            self._check_fno()
         return self
+
+    def _check_equity(self) -> None:
+        if not self.universe:
+            raise _field("universe", "an equity spec needs a point-in-time universe")
+        if self.fno is not None:
+            raise _field("fno", "an equity spec has no fno block")
+        if self.min_bets is None:
+            raise _field("min_bets", "an equity spec needs min_bets")
+        if self.per_underlying:
+            raise _field("per_underlying", "only an fno spec has underlyings")
+
+    def _check_fno(self) -> None:
+        if self.fno is None:
+            raise _field("fno", "an fno spec needs an fno block")
+        if self.universe is not None:
+            raise _field("universe", "an fno spec trades its fno underlyings, not a stock universe")
+        if self.min_trades is None:
+            raise _field("min_trades", "an fno spec needs min_trades")
+        uls = [u["symbol"] for u in self.fno.get("underlyings", [])]
+        if len(uls) > 1 and self.signal_symbol:
+            raise _field("signal_symbol", "with several underlyings each run's signal is its own underlying; leave it out")
+        for u, over in (self.per_underlying or {}).items():
+            self._check_override(u, over, uls)
+
+    def _check_override(self, u: str, over: dict[str, Any], uls: list[str]) -> None:
+        if u.upper() not in uls:
+            raise _field("per_underlying", f"{u!r} is not one of the fno underlyings {', '.join(uls)}")
+        extra = sorted(set(over) - {"fixed_params", "min_trades"})
+        if extra:
+            raise _field("per_underlying", f"{u}: only fixed_params and min_trades may differ, not {extra[0]!r}")
+        clash = sorted(set(over.get("fixed_params") or {}) & set(self.grid))
+        if clash:
+            raise _field("per_underlying", f"{u}: {clash[0]!r} is a grid parameter")
 
     def underlyings(self) -> list[str]:
         return [u["symbol"] for u in (self.fno or {}).get("underlyings", [])]

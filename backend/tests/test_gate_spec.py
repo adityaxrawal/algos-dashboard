@@ -142,3 +142,45 @@ def test_single_underlying_needs_no_selection_and_equity_refuses_one():
 def test_invalid_per_underlying_names_the_field(change, field):
     with pytest.raises(GateSpecError, match=f"^gate-spec {field}"):
         parse_prereg(_doc({**TWO_UL, **change}))
+
+
+# Characterization (python-doctor refactor of GateSpec._consistent): the exact message of every cross-field check, and
+# which check wins when two fail at once.
+_BASES = {"EQUITY": EQUITY, "FNO": FNO, "TWO_UL": TWO_UL}
+
+
+@pytest.mark.parametrize(("base", "change", "message"), [
+    ("EQUITY", {"underlying": "NIFTY", "from": "2026-01-01"},
+     "gate-spec underlying: is chosen per run (algod strategy-test --underlying), not written in the prereg"),
+    ("EQUITY", {"from": "2026-01-01"}, "gate-spec from: 2026-01-01 must be before to 2025-11-30"),
+    ("EQUITY", {"to": "2025-12-01"},
+     "gate-spec holdout_start: research window ends 2025-12-01, reaching the locked hold-out from 2025-12-01"),
+    ("EQUITY", {"grid": {"rebalance": ["weekly"]}}, "gate-spec grid: 'rebalance' is also in fixed_params"),
+    ("EQUITY", {"universe": None}, "gate-spec universe: an equity spec needs a point-in-time universe"),
+    ("EQUITY", {"fno": FNO["fno"]}, "gate-spec fno: an equity spec has no fno block"),
+    ("EQUITY", {"min_bets": None}, "gate-spec min_bets: an equity spec needs min_bets"),
+    ("EQUITY", {"per_underlying": {"NIFTY": {}}}, "gate-spec per_underlying: only an fno spec has underlyings"),
+    ("EQUITY", {"universe": None, "min_bets": None}, "gate-spec universe: an equity spec needs a point-in-time universe"),
+    ("FNO", {"fno": None}, "gate-spec fno: an fno spec needs an fno block"),
+    ("FNO", {"universe": "nifty500-pit"}, "gate-spec universe: an fno spec trades its fno underlyings, not a stock universe"),
+    ("FNO", {"min_trades": None}, "gate-spec min_trades: an fno spec needs min_trades"),
+    ("FNO", {"universe": "x", "min_trades": None},
+     "gate-spec universe: an fno spec trades its fno underlyings, not a stock universe"),
+    ("TWO_UL", {"signal_symbol": "NIFTY"},
+     "gate-spec signal_symbol: with several underlyings each run's signal is its own underlying; leave it out"),
+    ("TWO_UL", {"per_underlying": {"FINNIFTY": {}}},
+     "gate-spec per_underlying: 'FINNIFTY' is not one of the fno underlyings NIFTY, BANKNIFTY"),
+    ("TWO_UL", {"per_underlying": {"NIFTY": {"grid": {"x": [1]}, "min_trades": 3}}},
+     "gate-spec per_underlying: NIFTY: only fixed_params and min_trades may differ, not 'grid'"),
+    ("TWO_UL", {"per_underlying": {"NIFTY": {"fixed_params": {"n": 1}}}, "grid": {"n": [1, 2]}},
+     "gate-spec per_underlying: NIFTY: 'n' is a grid parameter"),
+    ("TWO_UL", {"per_underlying": {"nifty": {"min_trades": 5}}}, None),  # underlying names match case-insensitively
+])
+def test_cross_field_checks_exact_messages_and_precedence(base, change, message):
+    doc = _doc({**_BASES[base], **change})
+    if message is None:
+        parse_prereg(doc)
+        return
+    with pytest.raises(GateSpecError) as e:
+        parse_prereg(doc)
+    assert str(e.value) == message
