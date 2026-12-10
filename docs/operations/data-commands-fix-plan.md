@@ -19,6 +19,7 @@ implemented until the owner approves a phase.
 | D-9 | Backfill stops on rate-limit / upstream → exit 1 (was 2) | exit 2 always means "renew the token" (P1-2) |
 | D-10 | Any budget stop (shared daily cap or own `--max-requests`) → exit 4 | same as `data-sync`; the nightly records it as failed (P1-2) |
 | D-11 | Nightly retry: one retry after 5 min for exit 1, 3 and timeouts; none for 2 (token) or 4 (budget) | P2-3 |
+| D-12 | P2-7 rescoped: Dhan tokens last 24 h, so no '3 days ahead'. The CLI reads `exp` from the JWT (no network): red when expired (dashboard too), amber under 6 h, emailed by the morning check; the nightly warns at start if the token lapses within 3 h | P2-7 |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 

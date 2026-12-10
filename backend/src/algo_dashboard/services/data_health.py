@@ -435,7 +435,9 @@ def _summary(datasets: list[dict[str, Any]], nightly: dict[str, Any], tok: dict[
     amber = [d["id"] for d in datasets if d["monitored"] and d["status"] == "amber"]
     if nightly["state"] in ("failed", "interrupted", "missed"):  # died mid-way (P2-2) / never ran (P2-6)
         red.append("nightly")
-    if _token_needs_attention(tok):
+    if tok.get("configured") and tok.get("valid") is False:  # P2-7: expired or rejected: every Dhan step will fail
+        red.append("token")
+    elif _token_needs_attention(tok):
         amber.append("token")
     return {"status": "red" if red else "amber" if amber else "green", "red": red, "amber": amber}
 
@@ -475,7 +477,12 @@ def queue_alerts(db: Database, outbox: Any, health: dict[str, Any], now: datetim
         with db.connection() as conn:
             if conn.execute("SELECT 1 FROM alerts_outbox WHERE dedupe_key = ?", (key,)).fetchone():
                 continue
-        if ds_id == "nightly":
+        if ds_id == "token":
+            tok = health.get("token") or {}
+            subject = "Dhan access token expired"
+            body = (f"The Dhan access token expired at {tok.get('expires_at') or 'an unknown time'}. Every Dhan step "
+                    "(data sync, backfills, trading) fails until it is renewed: web.dhan.co, then Settings > Broker.")
+        elif ds_id == "nightly":
             n = health["nightly"]
             if n["state"] == "missed":
                 subject = "Nightly data job did not run"

@@ -35,6 +35,7 @@ STEP_TIMEOUT_S = 30 * 60
 NSE_TIMEOUT_S = 2 * 3600
 SYNC_TIMEOUT_S = 6 * 3600
 CATCH_UP_DAYS = 60  # P2-5 cap, same as nse-fetch --since-last-ok
+TOKEN_HORIZON = timedelta(hours=3)  # a typical night: NSE files, the sync and the rest
 RETRY_WAIT_S = 300  # D-11
 NO_RETRY = frozenset({2, 4})  # token rejected, budget used up: a retry fails the same way
 
@@ -140,11 +141,12 @@ def run_nightly(
     now: Callable[[], datetime],
     today: date,
     sleep: Callable[[float], None] = time.sleep,
+    token_expires_at: datetime | None = None,
 ) -> dict[str, Any]:
     logs = DataLayout(data_dir).logs()
     try:
         with nightly_lock(logs):
-            return _run_locked(logs, algod, runner, now=now, today=today, sleep=sleep)
+            return _run_locked(logs, algod, runner, now=now, today=today, sleep=sleep, token_expires_at=token_expires_at)
     except NightlyBusy as exc:
         return {"state": "busy", "note": str(exc), "steps": []}
 
@@ -160,8 +162,19 @@ def _previous_interrupted(path: Path) -> dict[str, Any] | None:
     return {"state": "interrupted", "started_at": old.get("started_at"), "steps_done": len(old.get("steps") or [])}
 
 
+def _token_warning(expires_at: datetime | None, start: datetime) -> str | None:
+    """P2-7: say so at the start when the Dhan token will lapse before a typical run ends, not at the Dhan step."""
+    if expires_at is None:
+        return None
+    if expires_at <= start:
+        return f"the Dhan token expired at {expires_at.isoformat()}: the Dhan steps will fail; renew it, then rerun"
+    if expires_at < start + TOKEN_HORIZON:
+        return f"the Dhan token lapses at {expires_at.isoformat()}, during this run: later Dhan requests may fail"
+    return None
+
+
 def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], datetime], today: date,
-                sleep: Callable[[float], None]) -> dict[str, Any]:
+                sleep: Callable[[float], None], token_expires_at: datetime | None = None) -> dict[str, Any]:
     path = logs / STATUS_FILE
     previous = _previous_interrupted(path)
     log_name = f"nightly-{today.isoformat()}.log"
@@ -170,10 +183,14 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
     }
     if previous:
         status["previous"] = previous
+    warning = _token_warning(token_expires_at, now())
+    status["warnings"] = [warning] if warning else []
     _write_status(path, status)
 
     with (logs / log_name).open("a") as log:
         log.write(f"== nightly {today.isoformat()} started {status['started_at']}\n")
+        if warning:
+            log.write(f"== warning: {warning}\n")
         if previous:
             log.write(f"== the run started {previous['started_at']} was interrupted after {previous['steps_done']} step(s)\n")
         for step in build_steps(algod, today):

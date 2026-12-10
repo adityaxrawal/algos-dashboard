@@ -1334,15 +1334,16 @@ def cmd_report(args, settings: Settings) -> None:
 
 def _health_alerts(settings: Settings, *, flush: bool) -> dict:
     """Compute data health and queue one email per red dataset (or failed nightly run) per day; optionally deliver."""
-    from .clock import RealClock
     from .data.calendar import NSECalendar
+    from .data.token_expiry import token_facts
     from .db import Database
     from .execution.email_outbox import AlertOutbox
     from .services import data_health
 
     db = Database(settings.data_dir / "algo.db")
-    now = RealClock().now_utc()
-    health = data_health.compute(settings.data_dir, db, NSECalendar(), now)
+    now = _clock().now_utc()
+    health = data_health.compute(settings.data_dir, db, NSECalendar(), now,
+                                 token=token_facts(settings.dhan_access_token, now))  # P2-7: no network call
     outbox = AlertOutbox(db, settings)
     queued = data_health.queue_alerts(db, outbox, health, now)
     sent = outbox.flush() if flush else None
@@ -1366,9 +1367,11 @@ def cmd_nightly(args, settings: Settings) -> None:
 
     clock = RealClock()
     sibling = _Path(sys.executable).parent / "algod"
+    from .data.token_expiry import token_expiry
+
     status = run_nightly(
         settings.data_dir, str(sibling if sibling.exists() else "algod"), SubprocessRunner(),
-        now=clock.now_utc, today=clock.today_ist(),
+        now=clock.now_utc, today=clock.today_ist(), token_expires_at=token_expiry(settings.dhan_access_token),
     )
     if status["state"] == "busy":  # P2-2: another run holds logs/nightly.lock; it sends the alerts
         print(json.dumps(status, indent=2))
@@ -1383,17 +1386,23 @@ def cmd_nightly(args, settings: Settings) -> None:
 
 
 def cmd_data_health(args, settings: Settings) -> None:
-    from .clock import RealClock
     from .data.calendar import NSECalendar
+    from .data.token_expiry import token_facts
     from .db import Database
     from .services import data_health
 
     db = Database(settings.data_dir / "algo.db")
-    health = data_health.compute(settings.data_dir, db, NSECalendar(), RealClock().now_utc())
+    now = _clock().now_utc()
+    tok = token_facts(settings.dhan_access_token, now)  # P2-7: read from the JWT, never printed
+    health = data_health.compute(settings.data_dir, db, NSECalendar(), now, token=tok)
     for d in health["datasets"]:
         lag = "" if d["lag_days"] is None else f" lag {d['lag_days']}d"
         print(f"{d['status']:<8}{d['id']:<18} last {d['last_date'] or '-':<11}expected {d['expected_date'] or '-'}{lag}")
     print(f"nightly: {health['nightly']['state']} (installed: {health['nightly']['installed']})  summary: {health['summary']['status']}")
+    if tok["configured"]:
+        left = tok["hours_left"]
+        state = "unreadable" if left is None else "expired" if left <= 0 else f"{left:.1f} h left"
+        print(f"token: {state}" + (f" (expires {tok['expires_at']})" if tok["expires_at"] else ""))
     if args.alert:
         print(json.dumps(_health_alerts(settings, flush=True)))
     if health["summary"]["red"]:

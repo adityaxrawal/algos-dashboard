@@ -57,7 +57,9 @@ steps fail with `DH-901` (the NSE steps still run). That happened on 2026-12-09 
 **When:** every trading day **between 08:00 and 09:00 IST**. A token made then covers the session (live pre-flight
 needs ≥ 2 h left), the 22:00 nightly run and the next morning's catch-up, and lapses before the next renewal is due.
 Renewing later in the day moves the expiry into the next session. F9 shows the expiry; RT-01 alerts 60 and 15 minutes
-before it.
+before it. Without the dashboard (fix plan P2-7): `algod data-health` reads the expiry from the token itself (no network
+call, the token is never printed), turning amber under 6 h and red once expired; the 08:00 morning check emails it, and
+`algod nightly` logs a warning at its start when the token will lapse within 3 h.
 
 **Steps:**
 1. [web.dhan.co](https://web.dhan.co) → **Profile → Trading & Data APIs → Generate Access Token** (24 h). Leave the

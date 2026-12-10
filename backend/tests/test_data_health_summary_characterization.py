@@ -73,7 +73,6 @@ def test_failed_nightly_is_red_last(stub):
 
 
 @pytest.mark.parametrize(("token", "amber"), [
-    ({"configured": True, "valid": False}, True),
     ({"configured": True, "valid": True, "hours_left": 5.9}, True),
     ({"configured": True, "valid": True, "hours_left": 6}, False),
     ({"configured": True, "valid": None, "hours_left": None}, False),
@@ -86,3 +85,10 @@ def test_token_turns_amber(stub, token, amber):
     out = stub["run"]([_ds("d1", "amber"), _ds("d5", "green")], [_ds("n1", "green")], token=token)
     assert out["summary"] == {"status": "amber", "red": [], "amber": ["d1", "token"] if amber else ["d1"]}
     assert out["token"] == (token or {})
+
+
+def test_an_expired_or_rejected_token_is_red(stub):
+    """Fix plan P2-7 (owner decision 2026-12-10): was amber; every Dhan step fails until it is renewed."""
+    out = stub["run"]([_ds("d1", "amber"), _ds("d5", "green")], [_ds("n1", "green")],
+                      token={"configured": True, "valid": False})
+    assert out["summary"] == {"status": "red", "red": ["token"], "amber": ["d1"]}
