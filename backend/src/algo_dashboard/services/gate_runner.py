@@ -251,7 +251,7 @@ def selected_trades(runner: Any, params: dict[str, Any], folder: Path) -> tuple[
 def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[str, Any]:
     """Run the gate for `job`; returns the summary the CLI prints (verdict, checks, trials, report path)."""
     from ..research.ledger import ResearchLedger
-    from ..research.strategy_gate import run_gate
+    from ..research.strategy_gate import GateConfig, run_gate
     from ..research.stress import SHOCKS, StressInputs, largest_gaps
     from . import strategy_test as st
 
@@ -304,12 +304,12 @@ def run_strategy_gate(job: GateJob, settings: Settings | None = None) -> dict[st
         gap_data = {timeline_symbol: runner.data[timeline_symbol]} if timeline_symbol else runner.data
         stress = StressInputs(shock_run=counted(lambda p, shock: runner.run(p, None, None, None, 1.0, shock)),
                               gaps=largest_gaps(gap_data), sleeve_stop_pct=sleeve_stop)
-        report = run_gate(counted(runner.run), spec.grid, runner.timeline, capital=runner.capital, folds=spec.folds,
-                          train_ratio=spec.train_ratio, purge_bars=spec.purge_bars,
-                          prior_trials=prior + job.prior_trials, dd_limit_pct=dd_limit,
-                          min_bets=spec.min_bets if spec.min_bets is not None else 0,
-                          bet_days=spec.bet_days, run_many=run_many, stress=stress, sleeve=spec.sleeve,
-                          min_trades=spec.min_trades,
+        config = GateConfig(capital=runner.capital, folds=spec.folds, train_ratio=spec.train_ratio,
+                            purge_bars=spec.purge_bars, prior_trials=prior + job.prior_trials, dd_limit_pct=dd_limit,
+                            min_bets=spec.min_bets if spec.min_bets is not None else 0, bet_days=spec.bet_days,
+                            sleeve=spec.sleeve, min_trades=spec.min_trades)
+        report = run_gate(counted(runner.run), spec.grid, runner.timeline, config=config, run_many=run_many,
+                          stress=stress,
                           coverage=coverage_inputs(spec, settings.data_dir) if spec.sleeve == "fno" else None)
 
     window = f"{spec.from_}..{spec.to}"

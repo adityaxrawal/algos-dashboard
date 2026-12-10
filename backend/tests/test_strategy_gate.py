@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import zlib
 from pathlib import Path
 
@@ -41,11 +42,18 @@ def _fake_run(edge_by_param: dict, dd_day: int | None = None, crash: float = 0.0
 GRID = {"n": [8, 10, 12], "b": [1.0, 1.5, 2.0]}
 
 
+def _split(opts: dict) -> dict:
+    """Callers' flat options -> run_gate(config=GateConfig(...), run_many/stress/coverage=...)."""
+    names = {f.name for f in dataclasses.fields(sgate.GateConfig)}
+    cfg = sgate.GateConfig(**{k: v for k, v in opts.items() if k in names})
+    return {"config": cfg, **{k: v for k, v in opts.items() if k not in names}}
+
+
 def _gate(run, **kw):
     opts = {"capital": 300_000, "folds": 3, "train_ratio": 0.5, "purge_bars": 5, "prior_trials": 5,
             "dd_limit_pct": 10.0, "min_bets": 200, "bet_days": 21}
     opts.update(kw)
-    return sgate.run_gate(run, GRID, DAYS, **opts)
+    return sgate.run_gate(run, GRID, DAYS, **_split(opts))
 
 
 def test_deflated_sharpe_can_take_the_ledger_trial_count():

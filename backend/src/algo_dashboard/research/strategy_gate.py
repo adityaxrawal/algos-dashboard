@@ -161,28 +161,40 @@ def coverage_precheck(combos: list[dict[str, Any]], cov: CoverageInputs | None) 
     refused: list[dict[str, Any]] = []
     worst: float | None = None
     for point in combos:
-        full = {**cov.fixed, **point}
-        for ul, p in probes:
-            if not any(_matches(full, g) for g in p.get("grid_points", [])):
-                continue
-            pct = p.get("covered_pct")
-            worst = pct if pct is not None and (worst is None or pct < worst) else worst
-            if pct is None or pct < cov.threshold_pct:
-                why = "no entries measured" if pct is None else f"coverage {pct:.1f} % < {cov.threshold_pct:g} %"
-                refused.append({"params": point, "reason": f"{why} ({ul}, probe {p.get('id')})"})
-                break
+        worst, reason = _scan_probes({**cov.fixed, **point}, probes, cov.threshold_pct, worst)
+        if reason is not None:
+            refused.append({"params": point, "reason": reason})
+    return refused, _coverage_check(cov, probes, refused, len(combos), worst)
+
+
+def _scan_probes(full: dict[str, Any], probes: list[tuple[str, dict[str, Any]]], threshold: float,
+                 worst: float | None) -> tuple[float | None, str | None]:
+    """The probes naming this grid point, in order, up to the first below the threshold: (worst coverage seen so far,
+    the refusal reason or None)."""
+    for ul, p in probes:
+        if not any(_matches(full, g) for g in p.get("grid_points", [])):
+            continue
+        pct = p.get("covered_pct")
+        worst = pct if pct is not None and (worst is None or pct < worst) else worst
+        if pct is None or pct < threshold:
+            why = "no entries measured" if pct is None else f"coverage {pct:.1f} % < {threshold:g} %"
+            return worst, f"{why} ({ul}, probe {p.get('id')})"
+    return worst, None
+
+
+def _coverage_check(cov: CoverageInputs, probes: list, refused: list[dict[str, Any]], n_combos: int,
+                    worst: float | None) -> Check:
     thr = f"≥ {cov.threshold_pct:g} % per grid point"
     if cov.missing_reports:
         uls = ", ".join(cov.missing_reports)
-        return refused, Check("Data coverage of the grid's option legs (pre-check)", "—", thr, None,
-                              f"no coverage report for {uls}: run `algod fno-coverage --underlying {cov.missing_reports[0]}`")
+        return Check("Data coverage of the grid's option legs (pre-check)", "—", thr, None,
+                     f"no coverage report for {uls}: run `algod fno-coverage --underlying {cov.missing_reports[0]}`")
     if not probes:
-        return refused, Check("Data coverage of the grid's option legs (pre-check)", "—", thr, True,
-                              f"no coverage probe for {cov.strategy}: legs are priced only while inside the fetched window; "
-                              "a missing strike is a skipped trade (see the run's skip reasons)")
-    note = f"refused {len(refused)} of {len(combos)} grid points" if refused else f"all {len(combos)} grid points covered"
-    return refused, Check("Data coverage of the grid's option legs (pre-check)", worst if worst is not None else "—", thr,
-                          True, note)
+        return Check("Data coverage of the grid's option legs (pre-check)", "—", thr, True,
+                     f"no coverage probe for {cov.strategy}: legs are priced only while inside the fetched window; "
+                     "a missing strike is a skipped trade (see the run's skip reasons)")
+    note = f"refused {len(refused)} of {n_combos} grid points" if refused else f"all {n_combos} grid points covered"
+    return Check("Data coverage of the grid's option legs (pre-check)", worst if worst is not None else "—", thr, True, note)
 
 
 def _post_regime(o: RunOutcome, capital: float, start: date) -> tuple[float | None, str]:
@@ -244,147 +256,209 @@ def _neighbours(grid: dict[str, list], point: dict[str, Any]) -> list[dict[str, 
     return out
 
 
+@dataclass(frozen=True)
+class GateConfig:
+    """The gate's settings (from the prereg spec and the sleeve), apart from the runner, grid and timeline."""
+
+    capital: float
+    folds: int = 5
+    train_ratio: float = 0.7
+    purge_bars: int = 21
+    prior_trials: int = 0
+    dd_limit_pct: float = 10.0
+    min_bets: int = 200
+    bet_days: int = 21
+    sleeve: str = "equity"
+    min_trades: int | None = None
+    regime_start: date | None = None
+
+
+def _verdict(checks: dict[str, Check]) -> str:
+    results = [c.passed for c in checks.values()]
+    return "FAIL" if any(p is False for p in results) else ("NOT TESTABLE YET" if None in results else "PASS")
+
+
+class _Gate:
+    """One gate run, phase by phase (the order of runner calls is part of the contract: callers count them)."""
+
+    def __init__(self, run: Runner, grid: dict[str, list], timeline: pd.DatetimeIndex, cfg: GateConfig,
+                 run_many: Callable[[list[tuple]], list[RunOutcome]] | None) -> None:
+        self.run, self.grid, self.timeline, self.cfg = run, grid, timeline, cfg
+        self.batch = run_many or (lambda calls: [run(*c) for c in calls])
+        self.names = list(grid)
+
+    def key(self, p: dict[str, Any]) -> tuple:
+        return tuple(p[k] for k in self.names)
+
+    # 0. the grid, less the points the coverage pre-check refuses
+    def grid_points(self, coverage: CoverageInputs | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Check | None]:
+        combos = [dict(zip(self.names, vals, strict=True)) for vals in itertools.product(*(self.grid[k] for k in self.names))]
+        n_points = len(combos)
+        refused, coverage_check = coverage_precheck(combos, coverage)
+        if refused:
+            gone = {self.key(r["params"]) for r in refused}
+            combos = [p for p in combos if self.key(p) not in gone]
+            if not combos:
+                raise ValueError(f"every grid point ({n_points}) is below {MIN_COVERAGE_PCT:g} % data coverage; nothing to run")
+        return combos, refused, coverage_check
+
+    # 1. every grid point on the full research window (the trials)
+    def full_window(self, combos: list[dict[str, Any]]) -> tuple[list[RunOutcome], list[float], list[dict[str, Any]]]:
+        capital = self.cfg.capital
+        full = self.batch([(p, None, None, None, 1.0) for p in combos])
+        sharpes = [_sharpe(o.returns) for o in full]
+        grid_results = [{"params": p, "sharpe": s, "return_pct": _total_return(o, capital) * 100,
+                         "max_dd_pct": max_drawdown(o.equity, capital)[0], "trades": len(o.trades)}
+                        for p, o, s in zip(combos, full, sharpes, strict=True)]
+        return full, sharpes, grid_results
+
+    # 2. walk-forward: choose on training data only, trade the next window
+    def walk_forward(self, combos: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], pd.Series]:
+        timeline, n = self.timeline, len(self.timeline)
+        windows = walk_forward_windows(n, self.cfg.folds, self.cfg.train_ratio, "rolling", self.cfg.purge_bars)
+        fold_rows, oos_parts = [], []
+        for w in windows:
+            tr_start, tr_end = timeline[min(w.train_start, n - 1)], timeline[w.train_end]
+            te_start = timeline[min(w.test_start, n - 1)]
+            te_end = timeline[w.test_end] if w.test_end < n else None
+            train = self.batch([(p, tr_start, tr_end, None, 1.0) for p in combos])
+            tr_sharpes = [_sharpe(o.returns) for o in train]
+            j = int(np.argmax(tr_sharpes))
+            test = self.run(combos[j], tr_start, te_end, te_start)
+            oos = test.returns[test.returns.index >= te_start]
+            oos_parts.append(oos)
+            fold_rows.append({"index": w.index, "train_start": tr_start, "train_end": tr_end, "test_start": te_start,
+                              "test_end": te_end if te_end is not None else timeline[-1], "params": combos[j],
+                              "is_sharpe": tr_sharpes[j], "oos_sharpe": _sharpe(oos)})
+        stitched = pd.concat(oos_parts) if oos_parts else pd.Series(dtype=float)
+        return fold_rows, stitched
+
+    # 3. the selected parameters: the folds' most common choice (ties -> the latest fold's)
+    def select(self, fold_rows: list[dict[str, Any]]) -> tuple:
+        counts = Counter(self.key(f["params"]) for f in fold_rows)
+        top = max(counts.values())
+        return next(self.key(f["params"]) for f in reversed(fold_rows) if counts[self.key(f["params"])] == top)
+
+    # 4. overfitting statistics on the grid
+    @staticmethod
+    def overfitting(full: list[RunOutcome], best_i: int, n_trials: int, n_combos: int) -> tuple[float, float | None, int]:
+        excess = pd.concat({i: o.returns for i, o in enumerate(full)}, axis=1).fillna(0.0) - RF_DAILY
+        trial_sr = np.array([sharpe_per_period(excess[i].to_numpy()) for i in excess.columns])
+        dsr = deflated_sharpe(excess[best_i].to_numpy(), trial_sr, n_trials=n_trials)["deflated_sharpe"]
+        blocks = min(16, (len(excess) // 10) // 2 * 2)
+        pbo = pbo_cscv(excess.to_numpy(), n_blocks=blocks)["pbo"] if blocks >= 4 and n_combos >= 4 else None
+        return dsr, pbo, blocks
+
+    # 5. robustness of the selected parameters
+    def robustness(self, selected: dict[str, Any], sel_out: RunOutcome, sel_sharpe: float,
+                   by_key: dict[tuple, tuple[RunOutcome, float]], oos_equity: pd.Series) -> dict[str, Any]:
+        capital = self.cfg.capital
+        stressed = self.run(selected, None, None, None, cost_mult=COST_STRESS)
+        changes = [abs(by_key[self.key(nb)][1] - sel_sharpe) / abs(sel_sharpe) if sel_sharpe else math.inf
+                   for nb in _neighbours(self.grid, selected) if self.key(nb) in by_key]  # refused neighbours were not run
+        r = sel_out.returns
+        parts = np.array_split(np.arange(len(r)), 3)
+        return {
+            "ret_2x": _total_return(stressed, capital),
+            "changes": changes,
+            "worst_change": max(changes) if changes else math.nan,
+            "sub": [float((1.0 + r.iloc[idx]).prod() - 1.0) for idx in parts if len(idx)],
+            "dd_full": abs(max_drawdown(sel_out.equity, capital)[0]),
+            "dd_oos": abs(max_drawdown(oos_equity, capital)[0]) if len(oos_equity) else 0.0,
+            "bets": _position_periods(sel_out.trades, self.timeline, self.cfg.bet_days),
+        }
+
+
+def _core_checks(cfg: GateConfig, *, oos_sharpe: float, n_folds: int, dsr: float, n_trials: int, pbo: float | None,
+                 blocks: int, rob: dict[str, Any], sel_sharpe: float) -> dict[str, Check]:
+    sub, dd = rob["sub"], max(rob["dd_full"], rob["dd_oos"])
+    positive = sum(x > 0 for x in sub)
+    return {
+        "oos_sharpe": Check("OOS net Sharpe (walk-forward, stitched)", oos_sharpe, f"≥ {MIN_OOS_SHARPE:g}",
+                            oos_sharpe >= MIN_OOS_SHARPE, f"{n_folds} folds"),
+        "deflated_sharpe": Check("Deflated Sharpe probability (best grid point)", dsr, f"≥ {MIN_DSR:g}",
+                                 dsr >= MIN_DSR, f"{n_trials} trials"),
+        "pbo": Check("PBO (CSCV over the grid)", pbo if pbo is not None else math.nan, f"≤ {MAX_PBO:g}",
+                     None if pbo is None else pbo <= MAX_PBO, f"{blocks} blocks" if pbo is not None else "too few"),
+        "cost_2x": Check("Total return at 2× costs (selected)", rob["ret_2x"] * 100, "> 0 %", rob["ret_2x"] > 0),
+        "plateau": Check("Parameter plateau: worst Sharpe change of a one-step neighbour", rob["worst_change"],
+                         f"< {MAX_PLATEAU_CHANGE:.0%}", bool(rob["changes"]) and rob["worst_change"] < MAX_PLATEAU_CHANGE,
+                         f"selected Sharpe {sel_sharpe:.3f}"),
+        "sub_periods": Check("Positive sub-periods (3 equal parts)", positive, f"≥ {MIN_POSITIVE_SUBPERIODS}",
+                             positive >= MIN_POSITIVE_SUBPERIODS, ", ".join(f"{x:+.1%}" for x in sub)),
+        "max_drawdown": Check("Max drawdown % of capital (full window / OOS)", dd, f"≤ {cfg.dd_limit_pct:g} %",
+                              dd <= cfg.dd_limit_pct, f"full {rob['dd_full']:.1f} %, OOS {rob['dd_oos']:.1f} %"),
+        "bets": Check("Independent position-periods (selected)", rob["bets"], f"≥ {cfg.min_bets}",
+                      rob["bets"] >= cfg.min_bets, f"{cfg.bet_days}-day periods"),
+        "stress_replay": Check("Stress replay (QS-RISK-06)", "—", "no sleeve-stop breach", None, "no stress inputs given"),
+    }
+
+
+def _fno_checks(checks: dict[str, Check], cfg: GateConfig, sel_out: RunOutcome, coverage_check: Check | None) -> None:
+    """F&O sleeve: "enough bets" makes way for minimum trades, post-regime return and data coverage (in place)."""
+    del checks["bets"]
+    n_tr = len(sel_out.trades)
+    need = int(cfg.min_trades or 0)
+    checks["min_trades"] = Check("Trades (selected, full window)", n_tr, f"≥ {need}", n_tr >= need)
+    start = cfg.regime_start or REGIME_START
+    post_ret, span = _post_regime(sel_out, cfg.capital, start)
+    checks["post_regime"] = Check(f"Net return after the F&O regime change ({start})",
+                                  post_ret * 100 if post_ret is not None else "—", "> 0 %",
+                                  None if post_ret is None else post_ret > 0, span)
+    checks["data_coverage"] = coverage_check or Check("Data coverage of the grid's option legs (pre-check)", "—",
+                                                      f"≥ {MIN_COVERAGE_PCT:g} % per grid point", None,
+                                                      "no coverage inputs given")
+
+
+def _stress_check(stress: Any, selected: dict[str, Any], sel_out: RunOutcome, timeline: pd.DatetimeIndex,
+                  capital: float) -> tuple[Any, Check]:
+    from .stress import stress_replay
+
+    report = stress_replay(stress.shock_run, selected, sel_out, timeline, capital=capital,
+                           sleeve_stop_pct=stress.sleeve_stop_pct, gaps=stress.gaps)
+    return report, Check("Stress replay (QS-RISK-06)", report.worst_dd_pct, f"no scenario DD > {stress.sleeve_stop_pct:g} %",
+                         report.passed, f"{len(report.scenarios)} scenarios; {report.note}")
+
+
 def run_gate(
     run: Runner,
     grid: dict[str, list],
     timeline: Iterable[pd.Timestamp],
     *,
-    capital: float,
-    folds: int = 5,
-    train_ratio: float = 0.7,
-    purge_bars: int = 21,
-    prior_trials: int = 0,
-    dd_limit_pct: float = 10.0,
-    min_bets: int = 200,
-    bet_days: int = 21,
+    config: GateConfig,
     run_many: Callable[[list[tuple]], list[RunOutcome]] | None = None,
     stress: Any = None,
-    sleeve: str = "equity",
-    min_trades: int | None = None,
-    regime_start: date | None = None,
     coverage: CoverageInputs | None = None,
 ) -> GateReport:
     """``run_many`` evaluates a batch of ``(params, start, end, trade_start, cost_mult)`` calls (e.g. in a process
     pool, in order); by default the calls go to ``run`` one by one. ``stress`` (``research.stress.StressInputs``) turns
     on check 9; without it the check is not testable."""
-    timeline = pd.DatetimeIndex(sorted(timeline))
-    batch = run_many or (lambda calls: [run(*c) for c in calls])
-    names = list(grid)
-    combos = [dict(zip(names, vals, strict=True)) for vals in itertools.product(*(grid[k] for k in names))]
-    key = lambda p: tuple(p[k] for k in names)
-    n_points = len(combos)
-    refused, coverage_check = coverage_precheck(combos, coverage)
-    if refused:
-        gone = {key(r["params"]) for r in refused}
-        combos = [p for p in combos if key(p) not in gone]
-        if not combos:
-            raise ValueError(f"every grid point ({n_points}) is below {MIN_COVERAGE_PCT:g} % data coverage; nothing to run")
-
-    # 1. every grid point on the full research window (the trials)
-    full = batch([(p, None, None, None, 1.0) for p in combos])
-    sharpes = [_sharpe(o.returns) for o in full]
-    by_key = {key(p): (o, s) for p, o, s in zip(combos, full, sharpes, strict=True)}
+    cfg = config
+    g = _Gate(run, grid, pd.DatetimeIndex(sorted(timeline)), cfg, run_many)
+    combos, refused, coverage_check = g.grid_points(coverage)
+    full, sharpes, grid_results = g.full_window(combos)
+    by_key = {g.key(p): (o, s) for p, o, s in zip(combos, full, sharpes, strict=True)}
     best_i = int(np.argmax(sharpes))
-    grid_results = [{"params": p, "sharpe": s, "return_pct": _total_return(o, capital) * 100,
-                     "max_dd_pct": max_drawdown(o.equity, capital)[0], "trades": len(o.trades)}
-                    for p, o, s in zip(combos, full, sharpes, strict=True)]
 
-    # 2. walk-forward: choose on training data only, trade the next window
-    n = len(timeline)
-    windows = walk_forward_windows(n, folds, train_ratio, "rolling", purge_bars)
-    at = lambda i: timeline[min(i, n - 1)]
-    fold_rows, oos_parts = [], []
-    for w in windows:
-        tr_start, tr_end = at(w.train_start), timeline[w.train_end]
-        te_start = at(w.test_start)
-        te_end = timeline[w.test_end] if w.test_end < n else None
-        train = batch([(p, tr_start, tr_end, None, 1.0) for p in combos])
-        tr_sharpes = [_sharpe(o.returns) for o in train]
-        j = int(np.argmax(tr_sharpes))
-        test = run(combos[j], tr_start, te_end, te_start)
-        oos = test.returns[test.returns.index >= te_start]
-        oos_parts.append(oos)
-        fold_rows.append({"index": w.index, "train_start": tr_start, "train_end": tr_end, "test_start": te_start,
-                          "test_end": te_end if te_end is not None else timeline[-1], "params": combos[j],
-                          "is_sharpe": tr_sharpes[j], "oos_sharpe": _sharpe(oos)})
-    stitched = pd.concat(oos_parts) if oos_parts else pd.Series(dtype=float)
+    fold_rows, stitched = g.walk_forward(combos)
     oos_sharpe = _sharpe(stitched)
-    oos_equity = capital * (1.0 + stitched).cumprod()
+    oos_equity = cfg.capital * (1.0 + stitched).cumprod()
 
-    # 3. the selected parameters: the folds' most common choice (ties -> the latest fold's)
-    counts = Counter(key(f["params"]) for f in fold_rows)
-    top = max(counts.values())
-    sel_key = next(key(f["params"]) for f in reversed(fold_rows) if counts[key(f["params"])] == top)
-    selected = dict(zip(names, sel_key, strict=True))
+    sel_key = g.select(fold_rows)
+    selected = dict(zip(g.names, sel_key, strict=True))
     sel_out, sel_sharpe = by_key[sel_key]
 
-    # 4. overfitting statistics on the grid
-    excess = pd.concat({i: o.returns for i, o in enumerate(full)}, axis=1).fillna(0.0) - RF_DAILY
-    trial_sr = np.array([sharpe_per_period(excess[i].to_numpy()) for i in excess.columns])
-    n_trials = len(combos) + int(prior_trials)
-    dsr = deflated_sharpe(excess[best_i].to_numpy(), trial_sr, n_trials=n_trials)["deflated_sharpe"]
-    blocks = min(16, (len(excess) // 10) // 2 * 2)
-    pbo = pbo_cscv(excess.to_numpy(), n_blocks=blocks)["pbo"] if blocks >= 4 and len(combos) >= 4 else None
+    n_trials = len(combos) + int(cfg.prior_trials)
+    dsr, pbo, blocks = g.overfitting(full, best_i, n_trials, len(combos))
+    rob = g.robustness(selected, sel_out, sel_sharpe, by_key, oos_equity)
 
-    # 5. robustness of the selected parameters
-    stressed = run(selected, None, None, None, cost_mult=COST_STRESS)
-    ret_2x = _total_return(stressed, capital)
-    changes = [abs(by_key[key(nb)][1] - sel_sharpe) / abs(sel_sharpe) if sel_sharpe else math.inf
-               for nb in _neighbours(grid, selected) if key(nb) in by_key]  # refused neighbours were not run
-    worst_change = max(changes) if changes else math.nan
-    r = sel_out.returns
-    parts = np.array_split(np.arange(len(r)), 3)
-    sub = [float((1.0 + r.iloc[idx]).prod() - 1.0) for idx in parts if len(idx)]
-    dd_full = abs(max_drawdown(sel_out.equity, capital)[0])
-    dd_oos = abs(max_drawdown(oos_equity, capital)[0]) if len(oos_equity) else 0.0
-    bets = _position_periods(sel_out.trades, timeline, bet_days)
-
-    checks = {
-        "oos_sharpe": Check("OOS net Sharpe (walk-forward, stitched)", oos_sharpe, f"≥ {MIN_OOS_SHARPE:g}",
-                            oos_sharpe >= MIN_OOS_SHARPE, f"{len(fold_rows)} folds"),
-        "deflated_sharpe": Check("Deflated Sharpe probability (best grid point)", dsr, f"≥ {MIN_DSR:g}",
-                                 dsr >= MIN_DSR, f"{n_trials} trials"),
-        "pbo": Check("PBO (CSCV over the grid)", pbo if pbo is not None else math.nan, f"≤ {MAX_PBO:g}",
-                     None if pbo is None else pbo <= MAX_PBO, f"{blocks} blocks" if pbo is not None else "too few"),
-        "cost_2x": Check("Total return at 2× costs (selected)", ret_2x * 100, "> 0 %", ret_2x > 0),
-        "plateau": Check("Parameter plateau: worst Sharpe change of a one-step neighbour", worst_change,
-                         f"< {MAX_PLATEAU_CHANGE:.0%}", bool(changes) and worst_change < MAX_PLATEAU_CHANGE,
-                         f"selected Sharpe {sel_sharpe:.3f}"),
-        "sub_periods": Check("Positive sub-periods (3 equal parts)", sum(x > 0 for x in sub),
-                             f"≥ {MIN_POSITIVE_SUBPERIODS}", sum(x > 0 for x in sub) >= MIN_POSITIVE_SUBPERIODS,
-                             ", ".join(f"{x:+.1%}" for x in sub)),
-        "max_drawdown": Check("Max drawdown % of capital (full window / OOS)", max(dd_full, dd_oos),
-                              f"≤ {dd_limit_pct:g} %", max(dd_full, dd_oos) <= dd_limit_pct,
-                              f"full {dd_full:.1f} %, OOS {dd_oos:.1f} %"),
-        "bets": Check("Independent position-periods (selected)", bets, f"≥ {min_bets}", bets >= min_bets,
-                      f"{bet_days}-day periods"),
-        "stress_replay": Check("Stress replay (QS-RISK-06)", "—", "no sleeve-stop breach", None,
-                               "no stress inputs given"),
-    }
-    if sleeve == "fno":
-        del checks["bets"]
-        n_tr = len(sel_out.trades)
-        need = int(min_trades or 0)
-        checks["min_trades"] = Check("Trades (selected, full window)", n_tr, f"≥ {need}", n_tr >= need)
-        start = regime_start or REGIME_START
-        post_ret, span = _post_regime(sel_out, capital, start)
-        checks["post_regime"] = Check(f"Net return after the F&O regime change ({start})",
-                                      post_ret * 100 if post_ret is not None else "—", "> 0 %",
-                                      None if post_ret is None else post_ret > 0, span)
-        checks["data_coverage"] = coverage_check or Check("Data coverage of the grid's option legs (pre-check)", "—",
-                                                          f"≥ {MIN_COVERAGE_PCT:g} % per grid point", None,
-                                                          "no coverage inputs given")
+    checks = _core_checks(cfg, oos_sharpe=oos_sharpe, n_folds=len(fold_rows), dsr=dsr, n_trials=n_trials, pbo=pbo,
+                          blocks=blocks, rob=rob, sel_sharpe=sel_sharpe)
+    if cfg.sleeve == "fno":
+        _fno_checks(checks, cfg, sel_out, coverage_check)
     stress_report = None
     if stress is not None:
-        from .stress import stress_replay
-
-        stress_report = stress_replay(stress.shock_run, selected, sel_out, timeline, capital=capital,
-                                      sleeve_stop_pct=stress.sleeve_stop_pct, gaps=stress.gaps)
-        checks["stress_replay"] = Check("Stress replay (QS-RISK-06)", stress_report.worst_dd_pct,
-                                        f"no scenario DD > {stress.sleeve_stop_pct:g} %", stress_report.passed,
-                                        f"{len(stress_report.scenarios)} scenarios; {stress_report.note}")
-    results = [c.passed for c in checks.values()]
-    verdict = "FAIL" if any(p is False for p in results) else ("NOT TESTABLE YET" if None in results else "PASS")
+        stress_report, checks["stress_replay"] = _stress_check(stress, selected, sel_out, g.timeline, cfg.capital)
     best_full = {"params": combos[best_i], "sharpe": sharpes[best_i]}
-    return GateReport(checks, verdict, n_trials, selected, best_full, grid_results, fold_rows, stitched, stress_report,
-                      refused)
+    return GateReport(checks, _verdict(checks), n_trials, selected, best_full, grid_results, fold_rows, stitched,
+                      stress_report, refused)

@@ -7,7 +7,7 @@ from datetime import date
 
 import pandas as pd
 import pytest
-from test_strategy_gate import DAYS, GRID, _fake_run, _graded
+from test_strategy_gate import DAYS, GRID, _fake_run, _graded, _split
 
 from algo_dashboard.research import strategy_gate as sgate
 
@@ -18,7 +18,7 @@ def _fno(run, **kw):
     opts = {"capital": 300_000, "folds": 3, "train_ratio": 0.5, "purge_bars": 5, "prior_trials": 5,
             "dd_limit_pct": 50.0, "sleeve": "fno", "min_trades": 50, "regime_start": REGIME}
     opts.update(kw)
-    return sgate.run_gate(run, GRID, DAYS, **opts)
+    return sgate.run_gate(run, GRID, DAYS, **_split(opts))
 
 
 def test_an_fno_report_has_eleven_checks_and_no_equity_bets_check():
@@ -29,8 +29,8 @@ def test_an_fno_report_has_eleven_checks_and_no_equity_bets_check():
 
 
 def test_equity_reports_are_unchanged():
-    rep = sgate.run_gate(_fake_run(_graded), GRID, DAYS, capital=300_000, folds=3, train_ratio=0.5, purge_bars=5,
-                         dd_limit_pct=50.0, min_bets=50)
+    cfg = sgate.GateConfig(capital=300_000, folds=3, train_ratio=0.5, purge_bars=5, dd_limit_pct=50.0, min_bets=50)
+    rep = sgate.run_gate(_fake_run(_graded), GRID, DAYS, config=cfg)
     assert len(rep.checks) == 9 and "bets" in rep.checks and "min_trades" not in rep.checks
 
 
