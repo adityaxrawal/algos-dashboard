@@ -255,7 +255,7 @@ below is superseded.
 
 ## Phase 5: Architecture and maintainability
 
-**Status: in progress (2026-12-10).** P5-1 done (f89eba2, 621b0ed). P5-2/P5-3 done together: the ledger is migration
+**Status: done 2026-12-10 (P5-1…P5-5), full verify at the end.** P5-4: `data-commands-reference.md` is generated from the parser (`scripts/gen_command_docs.py`), with stale-file, Makefile-help and doc-command-exists tests; the hand-written purpose tables stay. P5-5: `ops/data_settings.py` covers the nightly (timeouts, catch-up window, retry wait, token horizon, NSE dataset list); history start dates stay in data-sync's own setting, which already is configurable. P5-1 done (f89eba2, 621b0ed). P5-2/P5-3 done together: the ledger is migration
 **34** (33 was taken by P4-1), written by `cli.main` for every data command through `cli/job.py` (`run_recorded`,
 `uniform_summary`: the five counters are read from the JSON summary a command already prints, so no command had to be
 rewritten); `algod data-runs` reads it. Deviations: the shared `--dry-run/--from/--to/--resume` flags were not forced

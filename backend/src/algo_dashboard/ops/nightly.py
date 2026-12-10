@@ -26,18 +26,19 @@ from pathlib import Path
 from typing import IO, Any, Protocol
 
 from ..data.layout import DataLayout
-from .launchd import NIGHTLY_NSE_DATASETS
+from .data_settings import DataCommandSettings
 
 STATUS_FILE = "nightly-status.json"
 PARTIAL_STATUS_FILE = "nightly-partial-status.json"  # P3-5: `--only` runs; never hides a failed or missed scheduled run
 LOCK_FILE = "nightly.lock"
 TIMEOUT_RC = 124  # what coreutils `timeout` returns
-STEP_TIMEOUT_S = 30 * 60
-NSE_TIMEOUT_S = 2 * 3600
-SYNC_TIMEOUT_S = 6 * 3600
-CATCH_UP_DAYS = 60  # P2-5 cap, same as nse-fetch --since-last-ok
-TOKEN_HORIZON = timedelta(hours=3)  # a typical night: NSE files, the sync and the rest
-RETRY_WAIT_S = 300  # D-11
+_DEFAULTS = DataCommandSettings()  # P5-5: the values below are the defaults; `.env` overrides apply at run time
+STEP_TIMEOUT_S = _DEFAULTS.step_timeout_s
+NSE_TIMEOUT_S = _DEFAULTS.nse_timeout_s
+SYNC_TIMEOUT_S = _DEFAULTS.sync_timeout_s
+CATCH_UP_DAYS = _DEFAULTS.catch_up_days  # P2-5 cap, same as nse-fetch --since-last-ok
+TOKEN_HORIZON = timedelta(hours=_DEFAULTS.token_horizon_hours)  # a typical night: NSE files, the sync and the rest
+RETRY_WAIT_S = _DEFAULTS.retry_wait_s  # D-11
 NO_RETRY = frozenset({2, 4})  # token rejected, budget used up: a retry fails the same way
 
 
@@ -112,22 +113,23 @@ class SubprocessRunner:
             return TIMEOUT_RC
 
 
-def build_steps(algod: str, today: date) -> list[Step]:
+def build_steps(algod: str, today: date, cfg: DataCommandSettings | None = None) -> list[Step]:
+    cfg = cfg or DataCommandSettings.load()
     # P2-5: wide enough to catch up after a long outage; stored days cost no request
-    window_start = (today - timedelta(days=CATCH_UP_DAYS)).isoformat()
+    window_start = (today - timedelta(days=cfg.catch_up_days)).isoformat()
     return [
         # P2-4: Dhan ids change when a stock moves between EQ and BE; the sync must resolve against today's master
-        Step("instruments-eq", [algod, "instruments", "--segment", "NSE_EQ"]),
-        Step("instruments-fno", [algod, "instruments", "--segment", "NSE_FNO"]),
-        Step("nse-fetch", [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--since-last-ok"], NSE_TIMEOUT_S),
+        Step("instruments-eq", [algod, "instruments", "--segment", "NSE_EQ"], cfg.step_timeout_s),
+        Step("instruments-fno", [algod, "instruments", "--segment", "NSE_FNO"], cfg.step_timeout_s),
+        Step("nse-fetch", [algod, "nse-fetch", *cfg.nse_datasets, "--since-last-ok"], cfg.nse_timeout_s),
         # M32.18: Dhan bars come from the data sync (the server's code path); a no-op with a note while a server leads
-        Step("data-sync", [algod, "data-sync", "--once"], SYNC_TIMEOUT_S),
-        Step("nse-prices", [algod, "nse-prices"]),
-        Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()]),
-        Step("margins-import", [algod, "margins-import"]),  # M26.6: Dhan's leverage + surveillance sheet
+        Step("data-sync", [algod, "data-sync", "--once"], cfg.sync_timeout_s),
+        Step("nse-prices", [algod, "nse-prices"], cfg.step_timeout_s),
+        Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()], cfg.step_timeout_s),
+        Step("margins-import", [algod, "margins-import"], cfg.step_timeout_s),  # M26.6: Dhan's leverage + surveillance sheet
         # fix plan P4-2: read-only; its totals (holes per dataset) become this step's summary in the status file. It
         # reads the whole option cache (D-25), hence the longer timeout
-        Step("data-audit", [algod, "data-audit"], NSE_TIMEOUT_S),
+        Step("data-audit", [algod, "data-audit"], cfg.nse_timeout_s),
     ]
 
 
@@ -200,13 +202,14 @@ def _previous_interrupted(path: Path) -> dict[str, Any] | None:
     return {"state": "interrupted", "started_at": old.get("started_at"), "steps_done": len(old.get("steps") or [])}
 
 
-def _token_warning(expires_at: datetime | None, start: datetime) -> str | None:
+def _token_warning(expires_at: datetime | None, start: datetime, cfg: DataCommandSettings | None = None) -> str | None:
     """P2-7: say so at the start when the Dhan token will lapse before a typical run ends, not at the Dhan step."""
     if expires_at is None:
         return None
     if expires_at <= start:
         return f"the Dhan token expired at {expires_at.isoformat()}: the Dhan steps will fail; renew it, then rerun"
-    if expires_at < start + TOKEN_HORIZON:
+    horizon = timedelta(hours=cfg.token_horizon_hours) if cfg else TOKEN_HORIZON
+    if expires_at < start + horizon:
         return f"the Dhan token lapses at {expires_at.isoformat()}, during this run: later Dhan requests may fail"
     return None
 
@@ -224,7 +227,8 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
         status["previous"] = previous
     if only is not None:
         status["only"] = only
-    warning = _token_warning(token_expires_at, now())
+    cfg = DataCommandSettings.load()
+    warning = _token_warning(token_expires_at, now(), cfg)
     status["warnings"] = [warning] if warning else []
     _write_status(path, status)
 
@@ -235,7 +239,7 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
             log.write(f"== warning: {warning}\n")
         if previous:
             log.write(f"== the run started {previous['started_at']} was interrupted after {previous['steps_done']} step(s)\n")
-        for step in build_steps(algod, today):
+        for step in build_steps(algod, today, cfg):
             if only is not None and step.name not in only:
                 continue
             t0 = now()
@@ -243,9 +247,9 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
             offset = log_path.stat().st_size
             attempts = [runner.run(step.argv, log, timeout_s=step.timeout_s)]
             if attempts[0] != 0 and attempts[0] not in NO_RETRY:
-                log.write(f"== {step.name} exited {attempts[0]}; retrying in {RETRY_WAIT_S}s\n")
+                log.write(f"== {step.name} exited {attempts[0]}; retrying in {cfg.retry_wait_s}s\n")
                 log.flush()
-                sleep(RETRY_WAIT_S)
+                sleep(cfg.retry_wait_s)
                 attempts.append(runner.run(step.argv, log, timeout_s=step.timeout_s))
             entry: dict[str, Any] = {"name": step.name, "rc": attempts[-1], "attempts": attempts,
                                      "seconds": round((now() - t0).total_seconds(), 1)}

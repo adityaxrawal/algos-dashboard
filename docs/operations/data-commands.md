@@ -155,3 +155,10 @@ make algod ARGS="option-spreads --underlying NIFTY BANKNIFTY"
 
 `make setup|app|api|ui|demo|verify|lint|test|e2e|doctor|typecheck`, and the `algod` subcommands `signal-test`, `strategy-test`,
 `library`, `signal-accept`, `new-strategy`, `report`, `eod-report`. These consume stored data but do not fetch or maintain it.
+
+## Tunables (fix plan P5-5)
+
+The nightly's limits live in `ops/data_settings.py` (`DataCommandSettings`); the defaults are the values the code used
+before. Override in `.env` or the environment: `ALGOD_NIGHTLY_STEP_TIMEOUT_S` (1800), `ALGOD_NIGHTLY_NSE_TIMEOUT_S` (7200),
+`ALGOD_NIGHTLY_SYNC_TIMEOUT_S` (21600), `ALGOD_NIGHTLY_CATCH_UP_DAYS` (60), `ALGOD_NIGHTLY_RETRY_WAIT_S` (300),
+`ALGOD_NIGHTLY_TOKEN_HORIZON_HOURS` (3), `ALGOD_NIGHTLY_NSE_DATASETS` (comma list). A bad value fails the nightly at start.
