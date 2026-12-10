@@ -21,6 +21,7 @@ implemented until the owner approves a phase.
 | D-11 | Nightly retry: one retry after 5 min for exit 1, 3 and timeouts; none for 2 (token) or 4 (budget) | P2-3 |
 | D-12 | P2-7 rescoped: Dhan tokens last 24 h, so no '3 days ahead'. The CLI reads `exp` from the JWT (no network): red when expired (dashboard too), amber under 6 h, emailed by the morning check; the nightly warns at start if the token lapses within 3 h | P2-7 |
 | D-13 | Q-4: `make data-dhan` uses `--backfill-cap 1100` (whole NIFTY 500 + indices in one run, ~11,000 requests inside the 15,000/day sync lane); the nightly keeps its own cap | P3-4 |
+| D-14 | P3-3: bars-backfill takes the sync worker's retry policy (owner choice): a retryable error is asked again until the worker's circuit opens (5 in a row), which stops the run with exit 1; the 60 s → 5 min waits and the '5 failed stocks in a row' stop are gone | P3-3 |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 
@@ -175,7 +176,9 @@ under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` s
 
 ## Phase 3: One writer per dataset (consolidation, D-1)
 
-**Status: approved 2026-12-10, in progress** (P3-1, P3-2 done). P3-2 deviations: `--oi` is retired (the queue stores
+**Status: approved 2026-12-10, in progress** (P3-1, P3-2, P3-3 done). P3-3: one manual sync task per 90-day request
+(exact `--max-requests` accounting, per-chunk resume), `bulk` budget lane, retry policy per D-14; the report keeps its
+shape (`rate_waits` stays 0). P3-2 deviations: `--oi` is retired (the queue stores
 price bars only); bars before the first stored one need `--refetch`, which is queued as a fresh *increment* (merged over the stored
 bars, shrink guard on), never a rebase, since a rebase drops every bar before its window; a token stop now exits 2 (it exited 1).
 

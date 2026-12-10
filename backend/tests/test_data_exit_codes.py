@@ -86,11 +86,12 @@ def test_bars_backfill_exits_4_when_its_request_cap_is_reached(tmp_path, monkeyp
     assert _bars_backfill(tmp_path, monkeypatch, FakeDhan(), "--max-requests", "1", "--workers", "1") == 4
 
 
-def test_bars_backfill_exits_1_on_repeated_upstream_failures(tmp_path, monkeypatch):
-    from algo_dashboard.data import bars_backfill
+def test_bars_backfill_exits_1_when_the_network_keeps_failing(tmp_path, monkeypatch):
+    class Down(FakeDhan):  # retryable every time: the sync worker's circuit opens (P3-3, the worker's policy)
+        def intraday_minute(self, *a, **kw):
+            raise DhanAPIError("HTTP 503", http_status=503, retryable=True)
 
-    monkeypatch.setattr(bars_backfill, "MAX_FAILED_IN_A_ROW", 1)
-    assert _bars_backfill(tmp_path, monkeypatch, _FailingStock()) == 1
+    assert _bars_backfill(tmp_path, monkeypatch, Down()) == 1
 
 
 def test_bars_backfill_exits_3_when_another_bulk_fetch_runs(tmp_path, monkeypatch):

@@ -1,5 +1,7 @@
-"""Bulk intraday bar back-fill: resumable (skips what is on disk, fetches only the missing tail), rides out Dhan's rate
-limit, isolates a failing stock, resolves a point-in-time universe to Dhan ids, and keeps a few requests in flight."""
+"""Bulk intraday bar back-fill over the data-sync queue (fix plan P3-3): one manual `sync_tasks` row per 90-day request,
+worked by the sync worker. Resumable (skips what is on disk, fetches only the missing tail or head), retries a retryable
+error and stops when the worker's circuit opens, isolates a failing stock, resolves a point-in-time universe to Dhan
+ids, and keeps a few requests in flight."""
 
 from __future__ import annotations
 
@@ -91,38 +93,49 @@ def test_a_rerun_skips_covered_stocks_and_fetches_only_the_missing_tail(env):
     assert res.skipped == 1 and res.done == 2 and res.requests == 2
 
 
-def test_a_rate_limit_waits_60s_then_longer_and_retries_the_same_request(env):
-    _, store, clock = env
+def test_a_rate_limit_is_retried_on_the_same_request(env):
+    _, store, _ = env
     client = FakeIntraday(script={"101": [_rate_limited(), _rate_limited()]})
     res = _run(env, client, [Target("ABC", "101")])
-    assert clock.slept == [60, 120]
     assert client.calls[:3] == [("101", "2025-01-01", "2025-03-31")] * 3  # the same chunk, asked again
     assert store.load("ABC", "5m").index[-1].date() == date(2025, 6, 30)
-    assert res.done == 1 and res.rate_waits == 2 and res.failures == [] and res.stopped is None
+    assert res.done == 1 and res.failures == [] and res.stopped is None
 
 
-def test_rate_limit_waits_double_up_to_five_minutes_then_the_stock_is_skipped(env):
-    _, store, clock = env
+def test_a_rate_limit_that_persists_opens_the_circuit_and_stops_the_run(env):
+    _, store, _ = env
     client = FakeIntraday(script={"101": [_rate_limited()] * 10})
     res = _run(env, client, [Target("ABC", "101"), Target("XYZ", "202")])
-    assert clock.slept == [60, 120, 240, 300, 300, 300]
-    assert store.load("ABC", "5m") is None and store.load("XYZ", "5m") is not None
-    assert res.done == 1 and len(res.failures) == 1 and res.failures[0].startswith("ABC:")
+    assert len(client.calls) == 5  # the worker's CIRCUIT_FAILURES
+    assert res.stopped == "upstream" and store.load("ABC", "5m") is None
+
+
+def test_each_request_is_a_done_task_in_the_sync_queue(env):
+    from algo_dashboard.db import Database
+
+    data_dir, _, _ = env
+    _run(env, FakeIntraday(), [Target("ABC", "101")])
+    with Database(data_dir / "algo.db").connection() as conn:
+        rows = [tuple(r) for r in conn.execute("SELECT window_start, window_end, state FROM sync_tasks ORDER BY id")]
+    assert rows == [("2025-01-01", "2025-03-31", "done"), ("2025-04-01", "2025-06-29", "done"),
+                    ("2025-06-30", "2025-06-30", "done")]
+
+
+def test_an_earlier_from_fetches_the_missing_head(env):
+    _run(env, FakeIntraday(), [Target("ABC", "101")], start=date(2025, 4, 1))
+    client = FakeIntraday()
+    res = _run(env, client, [Target("ABC", "101")])
+    assert client.calls == [("101", "2025-01-01", "2025-03-31"), ("101", "2025-04-01", "2025-04-01")]
+    assert env[1].load("ABC", "5m").index[0].date() == date(2025, 1, 1) and res.done == 1
 
 
 def test_a_stock_that_errors_is_skipped_and_reported_the_rest_carry_on(env):
     data_dir, store, _ = env
-    client = FakeIntraday(script={"101": [DhanAPIError("HTTP 500", retryable=True)]})
+    client = FakeIntraday(script={"101": [DhanAPIError("HTTP 400: DH-905", retryable=False)]})
     res = _run(env, client, [Target("ABC", "101"), Target("XYZ", "202")])
     assert store.load("XYZ", "5m") is not None and res.done == 1 and res.stopped is None
     report = json.loads(next((data_dir / "logs").glob("bars-backfill-5m-*.json")).read_text())
     assert report["failures"] == res.failures and "ABC" in report["failures"][0] and report["done"] == 1
-
-
-def test_stops_after_five_failed_stocks_in_a_row(env):
-    script = {str(i): [DhanAPIError("HTTP 500", retryable=True)] for i in range(7)}
-    res = _run(env, FakeIntraday(script=script), [Target(f"S{i}", str(i)) for i in range(7)])
-    assert res.stopped == "upstream" and len(res.failures) == 5 and "5 stocks in a row" in res.message
 
 
 def test_an_auth_error_stops_the_run_at_once(env):
@@ -191,7 +204,7 @@ def test_workers_keep_several_requests_in_flight_and_every_stock_completes(env):
     targets = [Target(f"S{i}", str(i)) for i in range(6)]
     res = _run(env, client, targets, workers=3)
     assert client.max_in_flight == 3
-    assert res.done == 6 and res.requests == 6 * 3 + 1 and res.rate_waits == 1 and res.failures == []
+    assert res.done == 6 and res.requests == 6 * 3 + 1 and res.failures == []
     for t in targets:
         bars = store.load(t.symbol, "5m")
         assert bars.index[0].date() == date(2025, 1, 1) and bars.index[-1].date() == date(2025, 6, 30)

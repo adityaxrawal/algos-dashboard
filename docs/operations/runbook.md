@@ -135,10 +135,13 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   `algod nse-fetch bhavcopy fo_ban participant_oi index_close --from <last run>`; check with
   `algod nse-report <dataset> --from ...`. Back-fill from 2021-01-01 takes ~25 min per dataset.
 - Intraday bars of a point-in-time universe: `algod bars-backfill --universe nifty500-pit --timeframe 5m --dry-run`
-  (stocks and requests left), then the same without `--dry-run`. Resumable: a stock on disk to the last session is
-  skipped, a part-fetched one gets only its tail. A Dhan 429 pauses every worker 60 s, doubling to 5 min, and retries;
-  a stock that keeps failing is skipped and listed in `data/logs/bars-backfill-<tf>-<stamp>.json`; it stops on an
-  expired token, 5 failed stocks in a row, or the daily request cap it shares with `fno-backfill`. Defaults
+  (stocks and requests left), then the same without `--dry-run`. Since P3-3 each 90-day request is a manual
+  `sync_tasks` row worked by the sync worker (`bulk` budget lane), so the files go raw -> curated -> catalog like
+  `data-sync`. Resumable: a stock on disk to the last session is skipped, a part-fetched one gets only its tail, and an
+  earlier `--from` fetches the missing head. A retryable error (a 429, a 5xx) is asked again until the worker's
+  circuit opens (5 failures in a row), which stops the run (exit 1); a stock with a non-retryable error is skipped and
+  listed in `data/logs/bars-backfill-<tf>-<stamp>.json`; it also stops on an expired token or the daily request cap it
+  shares with `fno-backfill`. Defaults
   `--workers 3 --rate 2.5`. Members Dhan no longer lists (delisted, renamed) are printed and left out.
   `make data-bars-backfill` runs the dry run and then the fetch.
 - **Nightly job hardening (fix plan P2-2/P2-3).** One run at a time (`data/logs/nightly.lock`; `algod nightly` exits 3

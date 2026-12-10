@@ -338,3 +338,18 @@ def test_sync_once_exits_4_when_the_day_budget_is_used_up(env):
     rc, rep = ds.sync_once(db, tmp, client_factory=lambda: FakeClient(error=BudgetExhausted("sync", 10, 10)),
                            owner="cli:1", clock=clock)
     assert rc == 4 and "budget" in rep["note"]
+
+
+def test_a_finished_task_is_not_reused_for_a_window_that_starts_earlier(env):
+    """Fix plan P3-3: the worker skips a request whose raw file it has, so reusing the finished task would leave the
+    earlier days unfetched."""
+    _, db, _ = env
+    [first] = ds.enqueue_manual(db, [{**_manual(), "window_start": "2026-12-02"}])
+    with db.transaction() as conn:
+        conn.execute("UPDATE sync_tasks SET state = 'done'")
+    [again] = ds.enqueue_manual(db, [{**_manual(), "window_start": "2026-12-02"}])
+    assert again == first  # the same window: reused (its raw file is still right)
+    with db.transaction() as conn:
+        conn.execute("UPDATE sync_tasks SET state = 'done'")
+    [earlier] = ds.enqueue_manual(db, [{**_manual(), "window_start": "2026-11-20"}])
+    assert earlier != first and ds.task_state(db, earlier)[0] == "queued"

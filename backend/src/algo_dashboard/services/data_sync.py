@@ -722,8 +722,9 @@ def enqueue_manual(db: Database, items: list[dict[str, Any]], now: datetime | No
     """Queue manual windows (UI ingest, `fetch-history`) as priority-0 tasks and return their ids, in order. An item's
     `kind` defaults to `increment` (`backfill` curates without the shrink guard: only for a series with nothing stored).
     A task already there for the same series and window end is reused (requeued unless a worker holds it, which the job
-    then waits for), except that an item with `fresh` replaces a finished one with a new task: the worker skips a
-    request whose raw file it already has (keyed by task id and kind), so a deliberate refetch needs a new id."""
+    then waits for), except that a finished one is replaced by a new task when the item is `fresh` or starts earlier:
+    the worker skips a request whose raw file it already has (keyed by task id and kind), so a deliberate refetch, or a
+    wider window, needs a new id."""
     ts = utc_iso(now)
     ids: list[int] = []
     with db.transaction() as conn:
@@ -732,7 +733,8 @@ def enqueue_manual(db: Database, items: list[dict[str, Any]], now: datetime | No
             key = (it["security_id"], it["tf"], it["window_end"])
             row = conn.execute("SELECT id, state, window_start FROM sync_tasks WHERE security_id = ? AND tf = ? "
                                "AND window_end = ?", key).fetchone()
-            if row is not None and it.get("fresh") and row["state"] not in ("queued", "leased"):
+            if row is not None and row["state"] not in ("queued", "leased") and (
+                    it.get("fresh") or it["window_start"] < row["window_start"]):  # its raw file misses the earlier days
                 conn.execute("DELETE FROM sync_tasks WHERE id = ?", (row["id"],))
                 row = None
             if row is None:
