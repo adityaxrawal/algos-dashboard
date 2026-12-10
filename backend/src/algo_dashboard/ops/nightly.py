@@ -112,6 +112,9 @@ class SubprocessRunner:
 def build_steps(algod: str, today: date) -> list[Step]:
     month_ago = (today - timedelta(days=30)).isoformat()
     return [
+        # P2-4: Dhan ids change when a stock moves between EQ and BE; the sync must resolve against today's master
+        Step("instruments-eq", [algod, "instruments", "--segment", "NSE_EQ"]),
+        Step("instruments-fno", [algod, "instruments", "--segment", "NSE_FNO"]),
         Step("nse-fetch", [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--days", "7"], NSE_TIMEOUT_S),
         # M32.18: Dhan bars come from the data sync (the server's code path); a no-op with a note while a server leads
         Step("data-sync", [algod, "data-sync", "--once"], SYNC_TIMEOUT_S),

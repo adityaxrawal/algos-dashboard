@@ -102,11 +102,14 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 
 **`algod nightly`** runs these steps in order (`ops/nightly.py`):
 
-1. `algod nse-fetch <NIGHTLY_NSE_DATASETS> --days 7`
-2. `algod data-sync --once`
-3. `algod nse-prices`
-4. `algod constituents-scan --from <30 days ago> --to <today>`
-5. `algod margins-import`
+1. `algod instruments --segment NSE_EQ` and `--segment NSE_FNO` (Dhan ids change on EQ↔BE moves)
+2. `algod nse-fetch <NIGHTLY_NSE_DATASETS> --days 7`
+3. `algod data-sync --once`
+4. `algod nse-prices`
+5. `algod constituents-scan --from <30 days ago> --to <today>`
+6. `algod margins-import`
+
+One run at a time; each step has a timeout and one retry (see the runbook, "Nightly job hardening").
 
 **`algod generate-launchd`** installs `com.algod.nightly` (`caffeinate -is algod nightly`, 22:00 Mon–Fri). Load it with:
 
