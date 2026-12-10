@@ -29,8 +29,9 @@ def put_credentials(body: CredentialsRequest) -> None:
 def token_renew() -> dict[str, Any]:
     """BRK-03 — revalidate the stored token against Dhan.
 
-    Dhan has no renewal API (tokens are generated manually on
-    web.dhan.co → Profile → Trading & Data APIs); this endpoint forces a
+    Tokens are renewed by hand (owner decision Q6, 2026-12-08): generated on
+    web.dhan.co → Profile → Trading & Data APIs, valid 24 h. Dhan's
+    `GET /v2/RenewToken` is deliberately not called. This endpoint forces a
     fresh profile round-trip and reports expiry truth. To install a *new*
     token, PUT /broker/credentials.
     """

@@ -47,6 +47,33 @@ active one and marks the older errored rows `stopped` (error text "stopped by mi
 5. With the data sync on: the top-bar `SYNC` chip reads `CURRENT` before 09:15 (yesterday's official bars are in) and,
    with live capture on, `LIVE n/m · HH:MM` keeps moving during the session. Anything else: see the next section.
 
+## Dhan token renewal (OPS-5)
+
+A Dhan access token generated on web.dhan.co lasts **24 hours** from the moment it is generated. Owner decision
+(2026-12-08, Q6): it is renewed **by hand**; the app warns but never renews it. When it lapses: paper/live deployments
+pause ("broker auth failed"), the data sync and live capture park (`SYNC WAITING TOKEN`), and the nightly job's Dhan
+steps fail with `DH-901` (the NSE steps still run). That happened on 2026-12-09 at 22:00.
+
+**When:** every trading day **between 08:00 and 09:00 IST**. A token made then covers the session (live pre-flight
+needs ≥ 2 h left), the 22:00 nightly run and the next morning's catch-up, and lapses before the next renewal is due.
+Renewing later in the day moves the expiry into the next session. F9 shows the expiry; RT-01 alerts 60 and 15 minutes
+before it.
+
+**Steps:**
+1. [web.dhan.co](https://web.dhan.co) → **Profile → Trading & Data APIs → Generate Access Token** (24 h). Leave the
+   postback URL empty. Copy the token; do not paste it anywhere else (chat, notes, shell history).
+2. Dashboard **F9 → credentials**: paste the token (client id unchanged) and save. It is written to `.env` and applied
+   to the running API at once; it is never shown again.
+3. F9 shows `valid` and an expiry about 24 h ahead. The sync and live capture resume by themselves.
+4. A deployment paused by the old token stays paused: **F1 → RESUME** (the live pre-flight runs again).
+5. If last night's nightly run failed on the token (F6 `nightly: failed`; `data/logs/nightly-<date>.log` shows
+   `DH-901`), run it again once: `make algod ARGS="nightly"`.
+6. A long CLI job (`fno-backfill`, `bars-backfill`) stops on an expired token; re-run the same command after step 2,
+   because it skips what is already on disk.
+
+Dhan also offers `GET /v2/RenewToken`, which extends a still-valid web token by 24 h. The app does not call it (Q6);
+automating it would be a new owner decision.
+
 ## Data sync and live capture (M32)
 
 One backend per data directory: the server takes `data/state/server.lock` at start, and a second one refuses with

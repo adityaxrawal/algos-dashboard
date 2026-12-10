@@ -2,8 +2,9 @@
 
 What this codebase uses from Dhan's Trading + Data API (v2), and how it maps to
 `backend/src/algo_dashboard/`. Base URL: `https://api.dhan.co/v2`. Auth: header
-`access-token` + `client-id` (both from Dhan web → Profile → Access Token;
-tokens are valid until 30 days or regenerate-on-demand — see Dhan docs).
+`access-token` + `client-id` (both from Dhan web → Profile → Trading & Data APIs;
+a web-generated token is valid for 24 hours; `GET /v2/RenewToken` extends a still-valid one by 24 h — not used, see
+the runbook's token renewal section).
 
 Official SDK: [`dhanhq`](https://github.com/dhan-oss/DhanHQ-py) (`pip install dhanhq`).
 This repo wraps it behind our own interfaces so tests run offline and a paper
@@ -144,8 +145,8 @@ this — **never hardcode security IDs or lot sizes.**
   per-IST-day allotments that survive restarts — sync 15,000, bulk 83,000 (the CLI `--max-requests` default), all
   together 100,000. A 429 in any process starts a 30 s cooldown every process waits out. Orders stay on the
   in-process limiter. A process started before this change (e.g. a long backfill) does not see the budget.
-- **Access token expiry:** regenerate from the Dhan web console; store in
-  `.env` (`DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN`) — never commit it.
+- **Access token expiry:** 24 h; regenerate each trading morning from the Dhan web console and save it in F9
+  (written to `.env` as `DHAN_ACCESS_TOKEN`) — never commit it. Steps: runbook § Dhan token renewal (OPS-5).
 - **Errors:** treat any non-`success` `status` in the response body as a failed
   call (`DhanAPIError`); order rejections carry exchange messages — log them
   verbatim in the trade journal.

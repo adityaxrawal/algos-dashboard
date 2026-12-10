@@ -3579,7 +3579,7 @@
     },
     "/api/v1/broker/token/renew": {
       "post": {
-        "description": "BRK-03 — revalidate the stored token against Dhan.\n\nDhan has no renewal API (tokens are generated manually on\nweb.dhan.co → Profile → Trading & Data APIs); this endpoint forces a\nfresh profile round-trip and reports expiry truth. To install a *new*\ntoken, PUT /broker/credentials.",
+        "description": "BRK-03 — revalidate the stored token against Dhan.\n\nTokens are renewed by hand (owner decision Q6, 2026-12-08): generated on\nweb.dhan.co → Profile → Trading & Data APIs, valid 24 h. Dhan's\n`GET /v2/RenewToken` is deliberately not called. This endpoint forces a\nfresh profile round-trip and reports expiry truth. To install a *new*\ntoken, PUT /broker/credentials.",
         "operationId": "token_renew_api_v1_broker_token_renew_post",
         "responses": {
           "200": {

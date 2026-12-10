@@ -84,7 +84,7 @@ Legend: **Sync** = plain request/response; **Async** = 202 + job.
 |---|---|---|---|---|---|
 | BRK-01 | GET `/api/v1/broker/status` | client id (masked), token issued/expiry/scopes, last validation, API health, data plan | — → `BrokerStatusResponse` | — | Sync |
 | BRK-02 | PUT `/api/v1/broker/credentials` | **write-only** credential store (env/keyring; never echoed) | `{client_id, access_token}` → `204` | `INVALID_PARAMS`, `UNAUTHORIZED` | Sync |
-| BRK-03 | POST `/api/v1/broker/token/renew` | revalidate the stored token against Dhan's profile (Dhan has **no renew API** — tokens are generated manually on web.dhan.co; install a new one via BRK-02) | `{}` → `BrokerStatusResponse` | `UPSTREAM_ERROR`, `PRECONDITION_FAILED` (no creds) | Sync |
+| BRK-03 | POST `/api/v1/broker/token/renew` | revalidate the stored token against Dhan's profile (tokens are renewed by hand, owner Q6: generated on web.dhan.co, valid 24 h; Dhan's `GET /v2/RenewToken` is not called; install a new one via BRK-02) | `{}` → `BrokerStatusResponse` | `UPSTREAM_ERROR`, `PRECONDITION_FAILED` (no creds) | Sync |
 | BRK-04 | GET `/api/v1/broker/ip-status` | static-IP whitelist verdict — prefers Dhan's own `detectedIP`/`ipMatchStatus`/`ordersAllowed` (live-verified 2026-11-30), falls back to local egress-vs-registered comparison | — → `IpStatusResponse{current_ip, dhan_detected_ip, ip_match_status, orders_allowed, registered_ips, whitelisted, checked_at}` | `UPSTREAM_ERROR`, `PRECONDITION_FAILED` | Sync |
 
 ### Account (`ACC-*`)
