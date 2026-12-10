@@ -74,29 +74,40 @@ def sync_instrument_master(log, params: dict[str, Any]) -> dict[str, Any]:
     return {"segments": per_segment, "total_rows": total_rows, "synced_at": synced_at}
 
 
+def _str_or_none(it: dict[str, Any], key: str) -> str | None:
+    """str(value) when the key holds a value (0 included), else None."""
+    return str(it[key]) if it.get(key) is not None else None
+
+
+def _text_or_none(it: dict[str, Any], key: str) -> str | None:
+    """The text, or None when it is missing or blank (0 counts as blank)."""
+    return str(it.get(key) or "") or None
+
+
+def _instrument_row(it: dict[str, Any], synced_at: str) -> tuple:
+    return (
+        instrument_id(it),
+        str(it.get("symbol") or "").upper(),
+        it.get("name"),
+        str(it.get("segment") or ""),
+        str(it.get("instrument") or "").upper(),
+        _text_or_none(it, "security_id"),
+        int(it["lot_size"]) if it.get("lot_size") is not None else None,
+        _str_or_none(it, "tick_size"),
+        _str_or_none(it, "expiry"),
+        _str_or_none(it, "strike"),
+        _text_or_none(it, "option_type"),
+        _text_or_none(it, "underlying"),
+        _str_or_none(it, "margin_pct"),
+        None,
+        None,
+        synced_at,
+        str(it.get("kind") or "contract"),
+    )
+
+
 def upsert_instruments(db, items: list[dict[str, Any]], synced_at: str) -> int:
-    rows = [
-        (
-            instrument_id(it),
-            str(it.get("symbol") or "").upper(),
-            it.get("name"),
-            str(it.get("segment") or ""),
-            str(it.get("instrument") or "").upper(),
-            str(it.get("security_id") or "") or None,
-            int(it["lot_size"]) if it.get("lot_size") is not None else None,
-            str(it["tick_size"]) if it.get("tick_size") is not None else None,
-            str(it["expiry"]) if it.get("expiry") is not None else None,
-            str(it["strike"]) if it.get("strike") is not None else None,
-            str(it.get("option_type") or "") or None,
-            str(it.get("underlying") or "") or None,
-            str(it["margin_pct"]) if it.get("margin_pct") is not None else None,
-            None,
-            None,
-            synced_at,
-            str(it.get("kind") or "contract"),
-        )
-        for it in items
-    ]
+    rows = [_instrument_row(it, synced_at) for it in items]
     if not rows:
         return 0
     with db.transaction() as conn:
