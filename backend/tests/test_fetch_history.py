@@ -49,7 +49,7 @@ def test_readjusted_overlap_refetches_the_whole_history(tmp_path, monkeypatch):
     assert len(out) == 60 and out["close"].iloc[0] == 50.0
 
 
-def test_one_symbol_failing_does_not_stop_the_rest_and_the_command_still_fails(tmp_path, monkeypatch):
+def test_one_symbol_failing_does_not_stop_the_rest_and_the_command_still_fails(tmp_path, monkeypatch, capsys):
     """`make data-dhan` fetches ~500 stocks in one call: one bad symbol must not drop the ones after it."""
     import pytest
 
@@ -67,7 +67,7 @@ def test_one_symbol_failing_does_not_stop_the_rest_and_the_command_still_fails(t
     monkeypatch.setattr(cli, "_client", lambda settings: Flaky(history))
     with pytest.raises(SystemExit) as exit_:
         cli.main(["fetch-history", "--symbols", "BAD:1", "GOOD:2", "--from", "2025-01-01", "--to", "2025-03-31"])
-    assert exit_.value.code not in (0, None) and "BAD" in str(exit_.value.code)
+    assert exit_.value.code == 1 and "BAD" in capsys.readouterr().err  # exit_codes.PARTIAL
     assert len(BarStore(tmp_path).load("GOOD", "daily")) == 20
 
 

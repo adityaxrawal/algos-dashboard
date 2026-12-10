@@ -140,11 +140,11 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   `--workers 3 --rate 2.5`. Members Dhan no longer lists (delisted, renamed) are printed and left out.
   `make data-bars-backfill` runs the dry run and then the fetch.
 - **One bulk Dhan fetch at a time (enforced since 2026-12-09).** `fno-backfill`, `bars-backfill` and `fetch-history`
-  take `data/logs/dhan-bulk-fetch.lock`; a second one exits at once naming the one running (each process limits only
-  its own rate, so two together exceed Dhan's 5 req/s and start its 429 cooldown). The OS releases the lock if the
+  take `data/logs/dhan-bulk-fetch.lock`; a second one exits at once (code 3) naming the one running. The request rate
+  itself is shared across processes since M32.2 (`data/state/dhan_budget.db`); the lock keeps two bulk writers apart. The OS releases the lock if the
   process dies. The per-day request count in `data/logs/fno-backfill-budget.json` is shared and re-read on every add.
 - `fno-backfill` now waits out a Dhan 429 the same way (60 s doubling to 5 min, ~22 min in all) and asks for the same
-  series again; if the 429s outlast that it stops (`rate-limit`, exit 2) and prints where to resume. Option files are
+  series again; if the 429s outlast that it stops (`rate-limit`, exit 1) and prints where to resume. Option files are
   written atomically, so a run killed mid-write never leaves a half file that would count as fetched.
 - `fetch-history` with many symbols skips a symbol that errors, carries on, and exits non-zero at the end listing the
   failed ones (re-run to retry them); an expired token stops it at once. `make data-*` targets run every step even if

@@ -40,6 +40,16 @@ missing days are retried. Progress is shown on screen and also appended to `data
 command runs.
 `make data-help` prints just this list.
 
+Every data command ends with one of these exit codes (the nightly job counts any non-zero code as a failed step):
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 0 | Done: everything asked for is stored (or already was). A day NSE has not published (404) is not a failure. | nothing |
+| 1 | Partial failure: some days, stocks or files errored (network, upstream, Dhan rate limit). The rest were saved. | run the same command again |
+| 2 | Dhan rejected the access token | renew the token, then run again |
+| 3 | Busy: another bulk Dhan fetch holds the lock | wait for it to finish |
+| 4 | The day's Dhan request budget is used up (shared daily cap or `--max-requests`) | run again tomorrow, or raise the cap |
+
 | Command | What it does | Time |
 |---|---|---|
 | `make data-update` | Tops up everything for the last 7 days: NSE files, Dhan daily + 5-minute for the indices and NIFTY 500, new press releases. Run any evening after 22:00 IST. | ~10 min |

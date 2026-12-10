@@ -61,6 +61,7 @@ from .data.instruments import InstrumentMaster
 from .data.layout import DataLayout
 from .data.store import BarStore
 from .errors import AppError, sanitize_text
+from .exit_codes import BUSY, PARTIAL, for_stop
 from .logging_setup import configure_logging
 
 logger = logging.getLogger("algod")
@@ -140,10 +141,13 @@ def cmd_fetch_history(args, settings: Settings) -> None:
                     logger.error("fetch-history %s (%s) failed: %s", symbol, tf, exc)
                     failed.append(symbol)
     except BulkFetchBusy as exc:
-        sys.exit(f"fetch-history: {exc}")
+        print(f"fetch-history: {exc}", file=sys.stderr)
+        sys.exit(BUSY)
     if failed:
-        sys.exit(f"fetch-history: {len(failed)} of {len(specs)} symbol(s) failed ({', '.join(failed[:20])}"
-                 f"{' ...' if len(failed) > 20 else ''}); the rest were saved. Run the same command again to retry them.")
+        print(f"fetch-history: {len(failed)} of {len(specs)} symbol(s) failed ({', '.join(failed[:20])}"
+              f"{' ...' if len(failed) > 20 else ''}); the rest were saved. Run the same command again to retry them.",
+              file=sys.stderr)
+        sys.exit(PARTIAL)
 
 
 def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: str, tf: str, to: str) -> None:
@@ -257,6 +261,8 @@ def cmd_nse_fetch(args, settings: Settings) -> None:
             counts[r.status] = counts.get(r.status, 0) + 1
         summary[dataset] = counts
     print(json.dumps(summary, indent=2))
+    if any(c.get("error") for c in summary.values()):  # not_published (404) is not a failure: not out yet / holiday
+        sys.exit(PARTIAL)
 
 
 def cmd_nse_report(args, settings: Settings) -> None:
@@ -328,7 +334,10 @@ def cmd_constituents_scan(args, settings: Settings) -> None:
 
     start, end = _date_range(args)
     out = settings.data_dir / "nse" / "constituents" / "press_releases"
-    print(json.dumps(scan_press_releases(out, start, end), indent=2))
+    counts = scan_press_releases(out, start, end)
+    print(json.dumps(counts, indent=2))
+    if counts["errors"]:
+        sys.exit(PARTIAL)
 
 
 def cmd_constituents_apply(args, settings: Settings) -> None:
@@ -880,9 +889,10 @@ def cmd_fno_backfill(args, settings: Settings) -> None:
                            start=start, end=end, offsets=args.offsets, interval=args.interval,
                            max_requests=args.max_requests, retry_missing=args.retry_missing)
     except BulkFetchBusy as exc:
-        sys.exit(f"fno-backfill: {exc}")
-    if res.stopped in ("auth", "upstream", "rate-limit"):
-        sys.exit(2)
+        print(f"fno-backfill: {exc}", file=sys.stderr)
+        sys.exit(BUSY)
+    if res.stopped:
+        sys.exit(for_stop(res.stopped))
 
 
 def cmd_bars_backfill(args, settings: Settings) -> None:
@@ -933,9 +943,12 @@ def cmd_bars_backfill(args, settings: Settings) -> None:
         res = run_bars_backfill(client, store, settings.data_dir, targets, timeframe=args.timeframe, start=start,
                                 end=end, workers=args.workers, max_requests=args.max_requests)
     except BulkFetchBusy as exc:
-        sys.exit(f"bars-backfill: {exc}")
-    if res.stopped in ("auth", "upstream"):
-        sys.exit(2)
+        print(f"bars-backfill: {exc}", file=sys.stderr)
+        sys.exit(BUSY)
+    if res.stopped:
+        sys.exit(for_stop(res.stopped))
+    if res.failures:
+        sys.exit(PARTIAL)
 
 
 def _margin_fetcher():

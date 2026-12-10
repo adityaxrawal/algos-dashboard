@@ -16,6 +16,8 @@ implemented until the owner approves a phase.
 | D-6 | Q-3: press-release grace = 7 calendar days | "no PDF" is final only for dates ≥ 7 days old (P1-3) |
 | D-7 | Q-4: deferred to Phase 3 | current default and request maths shown before Phase 3 |
 | D-8 | Q-5: laptop only for now, kept always on; cloud deployment later | P8-1 = `pmset` stopgap + ADR now; the cloud design is written so it can be followed later |
+| D-9 | Backfill stops on rate-limit / upstream → exit 1 (was 2) | exit 2 always means "renew the token" (P1-2) |
+| D-10 | Any budget stop (shared daily cap or own `--max-requests`) → exit 4 | same as `data-sync`; the nightly records it as failed (P1-2) |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 

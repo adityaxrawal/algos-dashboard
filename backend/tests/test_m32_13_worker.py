@@ -325,3 +325,16 @@ def test_the_job_fails_with_the_reason(env):
     with pytest.raises(AppError) as e:
         ds.work_task(_worker(env, FakeClient(error=DhanAuthError("expired"))), tid)
     assert e.value.error_code == "DHAN_AUTH_ERROR"
+
+
+def test_sync_once_exits_4_when_the_day_budget_is_used_up(env):
+    """Fix plan P1-2 / D-5: a budget stop is its own exit code (the nightly records the step as failed)."""
+    from algo_dashboard.data.dhan_budget import BudgetExhausted
+    from algo_dashboard.services import data_sync_config
+
+    tmp, db, clock = env
+    ds.enqueue(db, [_task()])
+    data_sync_config.put(db, {"live_universe": ""})
+    rc, rep = ds.sync_once(db, tmp, client_factory=lambda: FakeClient(error=BudgetExhausted("sync", 10, 10)),
+                           owner="cli:1", clock=clock)
+    assert rc == 4 and "budget" in rep["note"]

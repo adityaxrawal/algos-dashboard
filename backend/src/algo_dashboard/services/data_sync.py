@@ -24,6 +24,7 @@ from ..clock import IST, parse_utc, utc_iso
 from ..data.calendar import NSECalendar
 from ..db import Database
 from ..errors import AppError
+from ..exit_codes import BUDGET
 
 logger = logging.getLogger(__name__)
 
@@ -676,7 +677,7 @@ def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str,
               after_run=None) -> tuple[int, dict[str, Any]]:
     """`algod data-sync --once`: take the sync leader lease (or do nothing, with a note, when a server holds it), plan
     like a catch-up, then work the queue until it is empty or the budget / token / network says stop. Returns (exit
-    code, report): 0 = done or budget used up for today (the next run continues), 1 = failed tasks or the network,
+    code, report): 0 = done, 4 = budget used up for today (the next run continues), 1 = failed tasks or the network,
     2 = waiting for a new Dhan token."""
     from collections import Counter
 
@@ -710,7 +711,7 @@ def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str,
         if result == "waiting_token":
             return 2, {**report, "note": "Dhan rejected the token: store a new one, then run again"}
         if result == "budget":
-            return 0, {**report, "note": "today's sync budget is used up; the next run continues"}
+            return BUDGET, {**report, "note": "today's sync budget is used up; the next run continues"}
         return (1 if counts["failed"] or result == "circuit_open" else 0), report
     finally:
         hb.stop()
