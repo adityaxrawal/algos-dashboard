@@ -46,12 +46,6 @@ def test_stored_files_are_checked_without_a_request(data_dir, capsys):
     assert json.loads(capsys.readouterr().out)["underlyings"]["NIFTY"]
 
 
-def test_the_retired_fetch_flag_points_at_nse_fetch(data_dir, capsys):
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["fo-reference-check", "--from", START, "--to", END, "--fetch"])
-    assert exc.value.code == 2 and "nse-fetch" in capsys.readouterr().err
-
-
 def test_fno_expiry_check_dhan_reads_the_option_cache_only(data_dir, monkeypatch, capsys):
     from algo_dashboard.data import fo_reference_check as frc
 

@@ -177,7 +177,7 @@ under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` s
 ## Phase 3: One writer per dataset (consolidation, D-1)
 
 **Status: done 2026-12-10, owner gate open** (P3-1…P3-8). Gate: the run-twice harness has no `xfail` left; the
-owner runs `make data-dhan` twice and confirms the second run reports 0 requests. P3-6: `--fetch` is retired (notice, exit 2); a sample or expiry day not stored fails the
+owner runs `make data-dhan` twice and confirms the second run reports 0 requests. P3-6: `--fetch` is retired; a sample or expiry day not stored fails the
 check (exit 1) with the `nse-fetch` command. P3-7: `fno-expiry-check --dhan` reads the option cache through a client
 that never sends a request; uncached series are listed as missing with `fill_with: algod fno-backfill`. data-sync's
 F&O step already called `fno_backfill.run_backfill`, so that half needed no change. P3-5: a `--only` run writes `nightly-partial-status.json`, so it never hides a failed or
@@ -188,6 +188,10 @@ estimate left out; its daily history starts at 2000-01-01 (data-sync's `history_
 shape (`rate_waits` stays 0). P3-2 deviations: `--oi` is retired (the queue stores
 price bars only); bars before the first stored one need `--refetch`, which is queued as a fresh *increment* (merged over the stored
 bars, shrink guard on), never a rebase, since a rebase drops every bar before its window; a token stop now exits 2 (it exited 1).
+
+**Removal done 2026-12-10 (owner decision):** `collect-bars`, `scripts/collect_bars.py`, `fetch-history --oi` and
+`fo-reference-check --fetch` are deleted outright, skipping the one-release notice, so none of them can run. The parser
+rejects them, and any bad command line now exits 1, not argparse's 2, so exit 2 means only "renew the token" (D-9).
 
 **P3-1 Remove `collect-bars` (O1).** Deprecation first: for one release it prints "removed: use `algod data-sync`" and exits
 2; then delete `cmd_collect_bars`, `scripts/collect_bars.py`, parser entry, docs. Update `docs/` and the `quant-data` skill references.

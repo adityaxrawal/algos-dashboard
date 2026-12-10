@@ -48,8 +48,7 @@ running it twice is cheap (one request) and keeps the Dhan ids current.
 
 | Command | Purpose | Key flags |
 |---|---|---|
-| `algod fetch-history` | Daily or intraday bars, through the data-sync queue (P3-2): one manual `sync_tasks` window per symbol, worked by the sync worker (raw → curate → catalog). Starts at the last stored session; a window already stored sends no request | `--symbols SYM:ID ...` (or `--security-id` for a single symbol), `--segment NSE_EQ\|NSE_FNO\|IDX_I`, `--instrument EQUITY\|FUTIDX\|OPTIDX\|FUTSTK\|OPTSTK\|INDEX`, `--from` (default 2022-01-01), `--to`, `--timeframe daily\|1m\|5m\|15m\|25m\|60m`, `--refetch` (ask again for the whole window; also the way to reach bars before the first stored one). `--oi` is retired |
-| `algod collect-bars` | **Retired** (P3-1): prints a notice to use `algod data-sync` and exits 2; deleted next release | — |
+| `algod fetch-history` | Daily or intraday bars, through the data-sync queue (P3-2): one manual `sync_tasks` window per symbol, worked by the sync worker (raw → curate → catalog). Starts at the last stored session; a window already stored sends no request | `--symbols SYM:ID ...` (or `--security-id` for a single symbol), `--segment NSE_EQ\|NSE_FNO\|IDX_I`, `--instrument EQUITY\|FUTIDX\|OPTIDX\|FUTSTK\|OPTSTK\|INDEX`, `--from` (default 2022-01-01), `--to`, `--timeframe daily\|1m\|5m\|15m\|25m\|60m`, `--refetch` (ask again for the whole window; also the way to reach bars before the first stored one). |
 | `algod instruments` | Refresh the Dhan instrument master | `--segment` (default NSE_FNO) |
 | `algod bars-backfill` | Bulk, resumable intraday backfill for a point-in-time universe, through the data-sync queue (P3-3: one task per 90-day request; tail and missing head) | `--universe` (required), `--timeframe`, `--from`, `--to`, `--workers 3`, `--rate 2.5`, `--max-requests 83000`, `--dry-run` |
 | `algod fno-backfill` | Bulk 1-min index-option series into `data/fno` (resumable, daily request cap) | `--underlying` (required), `--from 2021-12-01`, `--to`, `--offsets 10`, `--interval 1`, `--max-requests 83000`, `--retry-missing`, `--rate`, `--dry-run` |
@@ -86,7 +85,7 @@ running it twice is cheap (one request) and keeps the Dhan ids current.
 | `algod nse-report <dataset>` | Quality report for one NSE dataset | `--from` (required), `--to` |
 | `algod nse-holidays` | Weekdays the bhavcopy archive proves were holidays | `--from` (required), `--to` |
 | `algod index-close-check` | Dhan daily index close vs NSE official close | `--symbol NIFTY`, `--index "Nifty 50" ...`, `--from` (required), `--to` |
-| `algod fo-reference-check` | Expiry rules and lot sizes vs the stored NSE F&O bhavcopies (read-only, P3-6: a day not stored fails with the `nse-fetch` command) | `--underlying`, `--from` (required), `--to`, `--expiry-days` (`--fetch` retired) |
+| `algod fo-reference-check` | Expiry rules and lot sizes vs the stored NSE F&O bhavcopies (read-only, P3-6: a day not stored fails with the `nse-fetch` command) | `--underlying`, `--from` (required), `--to`, `--expiry-days` |
 | `algod fno-expiry-check` | NSE settlement vs official close; optional Dhan expiry-day option bars from the cache (read-only, P3-7: gaps listed, filled by `fno-backfill`) | `--underlying`, `--from` (required), `--to`, `--dhan`, `--strikes 2`, `--interval 1`, `--full` |
 | `algod fno-coverage` | Option cache coverage per session and per probe | `--underlying` (required), `--from`, `--to`, `--offsets 10`, `--interval 1`, `--probes` |
 
@@ -128,7 +127,6 @@ It also writes `com.algod.scheduler` (`algod eod-report --flush-alerts`, 15:40 M
 | Script | Equivalent |
 |---|---|
 | `python backend/scripts/fetch_history.py <args>` | `algod fetch-history <args>` |
-| `python backend/scripts/collect_bars.py <args>` | Retired with `collect-bars`: use `algod data-sync` |
 | `python backend/scripts/e2e_server.py [port]` | Seeded fake-broker API with throwaway data (used by `make demo` / `make e2e`; no real fetching) |
 
 ## 5. Examples

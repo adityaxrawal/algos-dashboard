@@ -2,7 +2,6 @@
 
 Commands:
   fetch-history   Pull daily bars from Dhan into the local parquet store
-  collect-bars    Retired: prints a notice to use data-sync
   instruments     Refresh the instrument master CSV for a segment
   data-report     Coverage and data quality report for stored bars
   nse-fetch       Fetch NSE public archive files (bhavcopy, ban list, participant OI, index close)
@@ -131,8 +130,6 @@ def cmd_fetch_history(args, settings: Settings) -> None:
     tf = getattr(args, "timeframe", "daily") or "daily"
     if tf != "daily" and tf not in ds._INTERVAL:
         sys.exit(f"invalid timeframe {tf!r}; expected 'daily' or '1m'|'5m'|'15m'|'25m'|'60m'")
-    if getattr(args, "oi", False):
-        sys.exit("fetch-history: --oi is no longer supported (the sync queue stores price bars only)")
     specs = _symbol_specs(args)
     start = date.fromisoformat(args.from_)
     end = date.fromisoformat(args.to) if args.to else RealClock().today_ist()
@@ -176,15 +173,6 @@ def cmd_fetch_history(args, settings: Settings) -> None:
               f"{' ...' if len(failed) > 20 else ''}); the rest were saved. Run the same command again to retry them.",
               file=sys.stderr)
         sys.exit(PARTIAL)
-
-
-def cmd_collect_bars(args, settings: Settings) -> None:
-    """Retired (fix plan P3-1): `data-sync` keeps every stored series current. Deleted in the next release."""
-    print("collect-bars: removed. Use `algod data-sync` (the nightly runs it); it keeps every stored series current "
-          "without re-requesting bars it already has.", file=sys.stderr)
-    sys.exit(2)
-
-
 
 
 def cmd_instruments(args, settings: Settings) -> None:
@@ -812,10 +800,6 @@ def cmd_fo_reference_check(args, settings: Settings) -> None:
     from .data.fno_reference import FnoReference
     from .db import Database
 
-    if args.fetch:
-        print("fo-reference-check: --fetch is retired (fix plan P3-6): fetch with `algod nse-fetch fo_bhavcopy_legacy` / "
-              "`algod nse-fetch fo_bhavcopy` (or `make data-fno`), then rerun without --fetch", file=sys.stderr)
-        sys.exit(2)
     start, end = _date_range(args)
     archive = _nse_archive(settings)
     samples = frc.weekly_sample_dates(start, end)
@@ -1456,8 +1440,19 @@ def _add_instrument_flags(p: argparse.ArgumentParser) -> None:
     )
 
 
+class _Parser(argparse.ArgumentParser):
+    """A rejected command line exits 1, not argparse's 2: exit 2 means only "renew the token" (`exit_codes.AUTH`).
+    Subparsers inherit this class, so a bad subcommand flag exits 1 too."""
+
+    def error(self, message: str):
+        from .exit_codes import PARTIAL
+
+        self.print_usage(sys.stderr)
+        self.exit(PARTIAL, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="algod", description="Indian market algo toolkit")
+    parser = _Parser(prog="algod", description="Indian market algo toolkit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     common = {
@@ -1473,16 +1468,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_", default="2022-01-01")
     p.add_argument("--to", default=None)
     p.add_argument("--timeframe", default="daily", help="daily | 1m | 5m | 15m | 25m | 60m")
-    p.add_argument("--oi", action="store_true", help=argparse.SUPPRESS)  # retired in P3-2: exits with a notice
     p.add_argument("--refetch", action="store_true", help="request the window again even when the store holds it")
     p.set_defaults(func=cmd_fetch_history)
-
-    p = sub.add_parser("collect-bars", help="retired: use data-sync")
-    for name, kw in common.items():
-        p.add_argument(f"--{name}", **kw)
-    p.add_argument("--interval", type=int, default=5, choices=[1, 5, 15, 25, 60])
-    p.add_argument("--days", type=int, default=7, help="lookback calendar days (up to 5 years)")
-    p.set_defaults(func=cmd_collect_bars)
 
     p = sub.add_parser("instruments", help="refresh the instrument master")
     p.add_argument("--segment", default="NSE_FNO")
@@ -1647,7 +1634,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
-    p.add_argument("--fetch", action="store_true", help=argparse.SUPPRESS)  # retired in P3-6: exits with a notice
     p.add_argument("--expiry-days", action="store_true", help="also check each expiry day (its file must be stored)")
     p.set_defaults(func=cmd_fo_reference_check)
 

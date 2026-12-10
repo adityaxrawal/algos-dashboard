@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Data commands fix plan
+
+- **Removed:** `algod collect-bars`, `backend/scripts/collect_bars.py`, `fetch-history --oi` and
+  `fo-reference-check --fetch`. The parser rejects them; use `algod data-sync` and `algod nse-fetch`.
+- **Changed:** a bad command line (unknown command or flag) now exits 1, not 2, so exit 2 means only "renew the
+  token".
+
 ### M32: data platform (background sync and live capture)
 
 - **Added:** raw layer (`data/raw/`, immutable, sha256 manifest), curated rebuilds from raw, the `bar_series` catalog
