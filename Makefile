@@ -154,12 +154,8 @@ data-help:
 
 data-update:
 	@mkdir -p data/logs
-	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
-	  $(ALGOD) nse-fetch $(NSE_DAILY) --days 7; \
-	  $(ALGOD) data-sync --once; \
-	  $(ALGOD) nse-prices; \
-	  $(ALGOD) constituents-scan --from $(MONTH_AGO) --to $(TODAY); exit $$rc' 2>&1 | tee -a $(LOG)
-	@echo "done - log: $(LOG)"
+	$(AWAKE) $(ALGOD) nightly 2>&1 | tee -a $(LOG)
+	@echo "done - log: $(LOG); status: data/logs/nightly-status.json"
 
 data-nse:
 	@mkdir -p data/logs

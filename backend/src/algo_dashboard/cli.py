@@ -1349,6 +1349,7 @@ def cmd_nightly(args, settings: Settings) -> None:
     status = run_nightly(
         settings.data_dir, str(sibling if sibling.exists() else "algod"), SubprocessRunner(),
         now=clock.now_utc, today=clock.today_ist(), token_expires_at=token_expiry(settings.dhan_access_token),
+        only=[n.strip() for n in args.only.split(",") if n.strip()] if args.only else None,
     )
     if status["state"] == "busy":  # P2-2: another run holds logs/nightly.lock; it sends the alerts
         print(json.dumps(status, indent=2))
@@ -1738,6 +1739,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_eod_report)
 
     p = sub.add_parser("nightly", help="nightly data job: NSE files + Dhan daily/5-min bars; records data/logs/nightly-status.json")
+    p.add_argument("--only", default=None, help="comma-separated steps, e.g. nse-fetch,data-sync (recorded to "
+                   "data/logs/nightly-partial-status.json)")
     p.set_defaults(func=cmd_nightly)
 
     p = sub.add_parser("data-health", help="freshness of every dataset; exit 1 when one is red")

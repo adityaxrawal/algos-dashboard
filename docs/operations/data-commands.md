@@ -14,7 +14,7 @@ All fetch commands are safe to re-run (stored days are skipped, failed days retr
 | Command | What it runs | Source | ~Time |
 |---|---|---|---|
 | `make data-help` | Prints the data commands | – | instant |
-| `make data-update` | `nse-fetch bhavcopy fo_ban participant_oi index_close delivery_mto --days 7` → `data-sync --once` → `nse-prices` → `constituents-scan --from <30d ago> --to <today>` | NSE + Dhan | ~10 min |
+| `make data-update` | `algod nightly` (P3-5: the one step list in `ops/nightly.py` — instruments, `nse-fetch --since-last-ok`, `data-sync --once`, `nse-prices`, `constituents-scan`, `margins-import`; writes `data/logs/nightly-status.json`). For part of it: `algod nightly --only nse-fetch,data-sync` (recorded to `nightly-partial-status.json`) | NSE + Dhan | ~10 min |
 | `make data-nse` | `nse-fetch` for index_close (2012-06-01→), participant_oi (2012-01-01→), bhavcopy (2019-10-01→), delivery_mto (2002→), fo_ban (2008→tomorrow), bhavcopy_legacy (1995→2024-07-05), fo_bhavcopy_legacy (2011→2024-07-05), fo_bhavcopy (2024-07-08→); then `fut-continuous --underlying NIFTY` | NSE | ~10 h |
 | `make data-dhan [BACKFILL_CAP=1100]` | `instruments --segment NSE_EQ` → `data-sync --once --backfill-cap 1100 --timeframes daily,5m` (P3-4: every data-sync target — the live universe's members, the indices, deployed instruments — daily from 2000 and 5m for 5 years; at most 1,100 new full-history series this run, D-13) → `nse-prices`. A rerun continues from the queue and sends nothing for what is stored | Dhan | ~1 h first run |
 | `make data-releases` | `constituents-scan --from 2005-01-01 --to <today>` | NSE Indices | ~6 h |

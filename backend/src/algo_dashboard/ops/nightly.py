@@ -29,6 +29,7 @@ from ..data.layout import DataLayout
 from .launchd import NIGHTLY_NSE_DATASETS
 
 STATUS_FILE = "nightly-status.json"
+PARTIAL_STATUS_FILE = "nightly-partial-status.json"  # P3-5: `--only` runs; never hides a failed or missed scheduled run
 LOCK_FILE = "nightly.lock"
 TIMEOUT_RC = 124  # what coreutils `timeout` returns
 STEP_TIMEOUT_S = 30 * 60
@@ -166,11 +167,21 @@ def run_nightly(
     today: date,
     sleep: Callable[[float], None] = time.sleep,
     token_expires_at: datetime | None = None,
+    only: list[str] | None = None,
 ) -> dict[str, Any]:
+    """`only` (P3-5, `algod nightly --only`): run just those steps, in the nightly's order, recorded to
+    PARTIAL_STATUS_FILE. An unknown step name raises ValueError before anything runs."""
+    if only is not None:
+        known = [s.name for s in build_steps(algod, today)]
+        unknown = sorted(set(only) - set(known))
+        if unknown:
+            raise ValueError(f"unknown nightly step(s): {', '.join(unknown)} (steps: {', '.join(known)})")
+        only = [n for n in known if n in only]
     logs = DataLayout(data_dir).logs()
     try:
         with nightly_lock(logs):
-            return _run_locked(logs, algod, runner, now=now, today=today, sleep=sleep, token_expires_at=token_expires_at)
+            return _run_locked(logs, algod, runner, now=now, today=today, sleep=sleep, token_expires_at=token_expires_at,
+                               only=only)
     except NightlyBusy as exc:
         return {"state": "busy", "note": str(exc), "steps": []}
 
@@ -198,8 +209,9 @@ def _token_warning(expires_at: datetime | None, start: datetime) -> str | None:
 
 
 def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], datetime], today: date,
-                sleep: Callable[[float], None], token_expires_at: datetime | None = None) -> dict[str, Any]:
-    path = logs / STATUS_FILE
+                sleep: Callable[[float], None], token_expires_at: datetime | None = None,
+                only: list[str] | None = None) -> dict[str, Any]:
+    path = logs / (STATUS_FILE if only is None else PARTIAL_STATUS_FILE)
     previous = _previous_interrupted(path)
     log_name = f"nightly-{today.isoformat()}.log"
     status: dict[str, Any] = {
@@ -207,6 +219,8 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
     }
     if previous:
         status["previous"] = previous
+    if only is not None:
+        status["only"] = only
     warning = _token_warning(token_expires_at, now())
     status["warnings"] = [warning] if warning else []
     _write_status(path, status)
@@ -219,6 +233,8 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
         if previous:
             log.write(f"== the run started {previous['started_at']} was interrupted after {previous['steps_done']} step(s)\n")
         for step in build_steps(algod, today):
+            if only is not None and step.name not in only:
+                continue
             t0 = now()
             log.flush()
             offset = log_path.stat().st_size
