@@ -42,6 +42,7 @@ Commands:
   nightly         The nightly data job: NSE files + Dhan daily/5-min bars; writes data/logs/nightly-status.json
   data-health     Freshness of every dataset (green/amber/red); --alert queues one email per red dataset per day
   data-audit      Holes inside stored bars, NSE archive datasets and the option cache; --fix queues bar repairs
+  data-reconcile  Dhan daily closes vs NSE's official ones (read-only; feeds data-health)
   data-runs       The last data command runs from the data_runs ledger (what ran, exit code, requests, written, failed)
   data-verify     Re-hash the raw NSE and Dhan files against their ledger/manifest (exit 1 on a mismatch)
   data-status     data-health + data-report + nse-report + fno-coverage in one report, by section
@@ -71,6 +72,7 @@ logger = logging.getLogger("algod")
 from .checks import (
     cmd_data_audit,
     cmd_data_health,
+    cmd_data_reconcile,
     cmd_data_runs,
     cmd_data_status,
     cmd_data_verify,
@@ -785,6 +787,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fix", action="store_true", help="queue a repair task per bar hole (worked by data-sync)")
     p.add_argument("--json", action="store_true", help="print the whole report as JSON")
     p.set_defaults(func=cmd_data_audit)
+
+    p = sub.add_parser("data-reconcile", help="Dhan daily closes vs NSE's: NIFTY/BANKNIFTY exactly, an equity sample by tolerance")
+    p.add_argument("--days", type=int, default=30, help="how many calendar days back to compare")
+    p.add_argument("--as-of", default=None, help="IST date to treat as today (YYYY-MM-DD)")
+    p.set_defaults(func=cmd_data_reconcile)
 
     p = sub.add_parser("data-runs", help="the last data command runs (the data_runs ledger)")
     p.add_argument("name", nargs="?", help="only this command")

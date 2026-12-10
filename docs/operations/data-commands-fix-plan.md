@@ -280,6 +280,12 @@ onto every fetcher (each keeps its own, already tested flags); `scanned.txt` and
 under `data/quarantine/`. Scope: the NSE archive datasets (Dhan bars already pass `validate_ohlcv` and the quality report).
 P6-2 done: `algod data-verify` (`services/data_verify.py`) and `data_run` on raw manifest lines (set from the CLI run's id). Deviation: curated
 bars are not stamped with a run id: a new column would change every series' content hash (v2) and so every stored run's reproducibility.
+P6-3 done: `algod data-reconcile` (`services/reconcile.py`), a nightly step before `data-audit`, and a `reconciliation` row in data-health
+(shown under the `nse` section of data-status). Index-close mismatch = red, equity mismatch or stale report = amber; with no
+report yet the row is shown but not monitored. Equities are compared to the unadjusted bhavcopy close, so a corporate action
+inside the window is reported until `nse-prices` repairs the series.
+P6-4 done: `tests/test_p6_4_point_in_time.py` (seeded random clocks over the NSE archive's `available_at` and the raw bars'
+`fetched_at`; no `hypothesis` dependency). **Phase 6 done 2026-12-10.**
 The freshness SLA is declared and tested (`is_stale`); `data-health` keeps its own expected-date rule.
 
 **P6-1 Data contracts (D1).** `data/contracts.py`: per dataset schema, key, freshness SLA and row-count range; checked at ingest. Violations go to `data/quarantine/<dataset>/<date>.csv` plus a `data_runs` warning, never overwrite good data, never raise for the whole range.

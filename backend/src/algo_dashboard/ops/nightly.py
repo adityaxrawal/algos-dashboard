@@ -127,6 +127,8 @@ def build_steps(algod: str, today: date, cfg: DataCommandSettings | None = None)
         Step("nse-prices", [algod, "nse-prices"], cfg.step_timeout_s),
         Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()], cfg.step_timeout_s),
         Step("margins-import", [algod, "margins-import"], cfg.step_timeout_s),  # M26.6: Dhan's leverage + surveillance sheet
+        # fix plan P6-3: read-only; Dhan closes vs NSE's, feeds data-health's `reconciliation` row
+        Step("data-reconcile", [algod, "data-reconcile"], cfg.step_timeout_s),
         # fix plan P4-2: read-only; its totals (holes per dataset) become this step's summary in the status file. It
         # reads the whole option cache (D-25), hence the longer timeout
         Step("data-audit", [algod, "data-audit"], cfg.nse_timeout_s),

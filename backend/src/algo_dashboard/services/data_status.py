@@ -21,7 +21,7 @@ from . import data_health
 SECTIONS = ("bars", "nse", "fno", "press", "margins", "reference", "nightly")
 SECTION_ROWS: dict[str, tuple[str, ...]] = {
     "bars": tuple(spec.id for _, spec in data_health.DHAN_SPECS),
-    "nse": tuple(spec.id for spec in data_health.NSE_SPECS),
+    "nse": (*(spec.id for spec in data_health.NSE_SPECS), "reconciliation"),
     "fno": ("fno_options",),
     "press": ("press_releases",),
     "margins": ("margins", "fno_margin_sample"),

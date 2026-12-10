@@ -1,12 +1,12 @@
 ### algod
 usage: algod [-h]
-             {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-runs,data-verify,data-status,generate-launchd}
+             {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-reconcile,data-runs,data-verify,data-status,generate-launchd}
              ...
 
 Indian market algo toolkit
 
 positional arguments:
-  {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-runs,data-verify,data-status,generate-launchd}
+  {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-reconcile,data-runs,data-verify,data-status,generate-launchd}
     fetch-history       fetch daily or intraday bars into the parquet store
     instruments         refresh the instrument master
     data-report         coverage and data quality report for stored bars
@@ -60,6 +60,8 @@ positional arguments:
                         data/logs/nightly-status.json
     data-health         freshness of every dataset; exit 1 when one is red
     data-audit          holes inside stored bars, NSE datasets and the option cache (read-only)
+    data-reconcile      Dhan daily closes vs NSE's: NIFTY/BANKNIFTY exactly, an equity sample by
+                        tolerance
     data-runs           the last data command runs (the data_runs ledger)
     data-verify         re-hash raw NSE and Dhan files against their ledger; exit 1 on a mismatch
     data-status         every dataset's freshness and quality in one report; exit 1 when one is
@@ -186,6 +188,14 @@ usage: algod data-health [-h] [--alert]
 options:
   -h, --help  show this help message and exit
   --alert     queue (and send) one email per red dataset per day
+
+### algod data-reconcile
+usage: algod data-reconcile [-h] [--days DAYS] [--as-of AS_OF]
+
+options:
+  -h, --help     show this help message and exit
+  --days DAYS    how many calendar days back to compare
+  --as-of AS_OF  IST date to treat as today (YYYY-MM-DD)
 
 ### algod data-report
 usage: algod data-report [-h] [--timeframe TIMEFRAME] [--symbols SYMBOLS [SYMBOLS ...]]

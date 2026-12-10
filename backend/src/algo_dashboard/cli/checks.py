@@ -236,3 +236,25 @@ def cmd_data_verify(args, settings: Settings) -> None:
     print(json.dumps(rep))
     if not rep["ok"]:
         sys.exit(1)
+
+
+def cmd_data_reconcile(args, settings: Settings) -> None:
+    """Fix plan P6-3: Dhan daily closes against NSE's (indices exactly, an equity sample by tolerance). Read-only; exit 0
+    when it ran, mismatches or not: data-health turns them amber/red."""
+    from ..data.layout import DataLayout
+    from ..services import reconcile
+
+    today = _cli._today(args)
+    rep = reconcile.run(settings.data_dir, _cli._nse_archive(settings), today, window_days=args.days)
+    out = DataLayout(settings.data_dir).reports()
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"reconcile-{rep['as_of']}.json"  # named by the compared day, so `--as-of` replays are deterministic
+    path.write_text(json.dumps(rep, indent=2, default=str))
+    for sym, r in rep["index"].items():
+        for m in r["mismatches"][:20]:
+            print(f"index {sym} {m['date']}: dhan {m['dhan']} nse {m['nse']}")
+    for m in rep["equity"]["mismatches"][:20]:
+        print(f"equity {m['symbol']} {m['date']}: dhan {m['dhan']} nse {m['nse']} ({m['rel_diff']:+.2%})")
+    print(f"report: {path}")
+    print(json.dumps({"compared": rep["compared"], "index_mismatches": rep["index_mismatches"],
+                      "equity_mismatches": rep["equity_mismatches"]}))

@@ -36,6 +36,7 @@ def stub(monkeypatch):
     for name, idx in (("_press_releases", 0), ("_fno_cache", 1)):
         monkeypatch.setattr(dh, name, lambda root, _i=idx: st["extra"][_i])
     monkeypatch.setattr(dh, "_margins", lambda root, cal, now: st["extra"][2])
+    monkeypatch.setattr(dh, "_reconciliation", lambda root, cal, now: _ds("reconciliation", "info", False))  # P6-3
     monkeypatch.setattr(dh, "_calendar", lambda cal, now: st["extra"][3])
     monkeypatch.setattr(dh, "_fno_margin_sample", lambda root: st["extra"][4])
     monkeypatch.setattr(dh, "_events_calendar", lambda root, now: st["extra"][5])
@@ -54,7 +55,7 @@ def test_all_green(stub):
     out = stub["run"]([_ds("d1", "green"), _ds("d5", "green")], [_ds("n1", "missing")])
     assert out["summary"] == {"status": "green", "red": [], "amber": []}
     assert out["as_of"] == "2026-12-01T15:30:00+05:30" and out["token"] == {} and out["report"] == {"name": "r"}
-    assert [d["id"] for d in out["datasets"]] == ["d1", "d5", "n1", "press", "fno", "margins", "calendar", "fno_margin_sample", "events"]
+    assert [d["id"] for d in out["datasets"]] == ["d1", "d5", "n1", "press", "fno", "margins", "reconciliation", "calendar", "fno_margin_sample", "events"]
     assert list(out) == ["as_of", "datasets", "nightly", "token", "report", "summary"]
 
 

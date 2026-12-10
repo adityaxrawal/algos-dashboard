@@ -116,6 +116,15 @@ freshness of every dataset; exit 1 when one is red
 |---|---|
 | `--alert` | queue (and send) one email per red dataset per day |
 
+## `algod data-reconcile`
+
+Dhan daily closes vs NSE's: NIFTY/BANKNIFTY exactly, an equity sample by tolerance
+
+| Argument | Meaning |
+|---|---|
+| `--days DAYS` | how many calendar days back to compare (default 30) |
+| `--as-of AS_OF` | IST date to treat as today (YYYY-MM-DD) |
+
 ## `algod data-report`
 
 coverage and data quality report for stored bars

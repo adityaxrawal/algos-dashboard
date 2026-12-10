@@ -222,6 +222,38 @@ def _expected_nightly(cal: NSECalendar, now: datetime) -> date:
     return d
 
 
+RECONCILE_SPEC = _Spec("reconciliation", "Dhan closes vs NSE official closes", "Dhan", True)
+
+
+def _reconciliation(root: Path, cal: NSECalendar, now: datetime) -> dict[str, Any]:
+    """Fix plan P6-3: the newest `data-reconcile` report. Red on an index-close mismatch (options settle on it), amber on an
+    equity mismatch or a stale report. Never run: shown, not monitored, so a fresh install does not alert."""
+    expected = _expected_nightly(cal, now)
+    out = _base(RECONCILE_SPEC, expected)
+    reports = DataLayout(root).reports()
+    files = sorted(reports.glob("reconcile-????-??-??.json")) if reports.exists() else []
+    if not files:
+        out["monitored"] = False
+        return out
+    try:
+        body = json.loads(files[-1].read_text())
+        last = date.fromisoformat(body["as_of"])
+        idx, eq = int(body["index_mismatches"]), int(body["equity_mismatches"])
+    except (OSError, ValueError, KeyError):
+        logger.warning("data health: unreadable %s", files[-1], exc_info=True)
+        out["errors"], out["error_sample"] = 1, f"unreadable {files[-1].name}"
+        return out
+    lag = _lag(cal, last, expected)
+    status = _status(lag, 0)
+    if eq and status == "green":
+        status = "amber"
+    if idx:
+        status = "red"
+    out.update(last_date=last.isoformat(), lag_days=lag, rows=body.get("compared"), status=status,
+               errors=idx, error_sample=f"{idx} index close mismatch(es), {eq} equity mismatch(es)" if idx or eq else "")
+    return out
+
+
 def _margins(root: Path, cal: NSECalendar, now: datetime) -> dict[str, Any]:
     """M26.6: age of the newest margin-sheet snapshot (`algod margins-import`, nightly) and the size of its diff."""
     expected = _expected_nightly(cal, now)
@@ -408,7 +440,7 @@ def compute(
     root = Path(data_dir)
     datasets = [_dhan_dataset(root, tf, spec, cal, now) for tf, spec in DHAN_SPECS]
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
-    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _calendar(cal, now),
+    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _reconciliation(root, cal, now), _calendar(cal, now),
                  _fno_margin_sample(root), _events_calendar(root, now)]
     nightly = _nightly(root, now, home or Path.home())
     tok = token or {}
