@@ -35,6 +35,8 @@ jobs:
         run: python backend/scripts/check_no_strategy_names.py
       - name: OpenAPI client is up to date
         run: python backend/scripts/check_openapi.py
+      - name: Command reference is up to date
+        run: python backend/scripts/gen_command_docs.py --check || (echo "run python backend/scripts/gen_command_docs.py and commit docs/operations/data-commands-reference.md"; exit 1)
       - name: Dependency audit (Python)
         run: pip-audit --strict --progress-spinner off || true  # advisory until a baseline of accepted findings exists
       - name: Tests

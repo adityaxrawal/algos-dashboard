@@ -298,7 +298,12 @@ The freshness SLA is declared and tested (`is_stale`); `data-health` keeps its o
 
 ## Phase 7: Testing and observability
 
-**Status: in progress.** P7-2 done 2026-12-10: log lines of a recorded data command carry `run_id` (`data-<ledger id>`) and `worker`
+**Status: done 2026-12-10 (P7-1…P7-3).** P7-1: `test_p7_1_fault_injection.py` drives `nse-fetch` through kill mid-run, a 429 storm, a truncated
+file and a full disk (no partial file counts as done, exit codes per the table, the rerun asks only for what is missing);
+the token exit (2) and budget exit (4) are pinned by the exit-code tests of P1-2. Dhan-side fault scenarios are covered by the
+existing data-sync / backfill tests (retry policy, circuit, shrink guard), not re-implemented. P7-3: CI already runs the whole
+suite (help snapshot, run-twice harness, generated-docs test); it now also checks the command reference, and
+`test_p7_3_ci_dry_runs.py` runs every `--dry-run` job on a bare data dir with a broker that fails on any call. P7-2 done 2026-12-10: log lines of a recorded data command carry `run_id` (`data-<ledger id>`) and `worker`
 (the command); `GET /api/v1/data/metrics` (DHL-04: per-command runs/failures/requests/rows from `data_runs`, plus every
 dataset's lag). Not done: 429 counts (the ledger does not record them) and the lag-SLO widget on the data-health screen
 (frontend work; the endpoint carries the data).
