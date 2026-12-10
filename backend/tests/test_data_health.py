@@ -297,7 +297,10 @@ def _events(root, *days: str) -> None:
     (cfg / "events.csv").write_text("\n".join(lines) + "\n")
 
 
-def test_event_calendar_row_turns_amber_when_the_listed_events_run_out(tmp_path):
+def test_event_calendar_row_turns_amber_when_the_listed_events_run_out(tmp_path, monkeypatch):
+    # With no config/ beside the data dir the row falls back to ./config (as the API does): run from tmp_path so the
+    # repository's own config/events.csv is not found when pytest starts at the repo root.
+    monkeypatch.chdir(tmp_path)
     root = tmp_path / "data"
     root.mkdir()
     assert dh._events_calendar(root, NOW)["status"] == "missing"
