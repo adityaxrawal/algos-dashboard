@@ -127,6 +127,30 @@ def build_steps(algod: str, today: date) -> list[Step]:
     ]
 
 
+SUMMARY_MAX_CHARS = 2000
+
+
+def summary_from_output(text: str) -> dict[str, Any] | None:
+    """P2-8: the last JSON object a step printed (its run summary), or None. Over SUMMARY_MAX_CHARS only its keys."""
+    decoder = json.JSONDecoder()
+    found = None
+    i = text.find("{")
+    while i != -1:
+        try:
+            obj, end = decoder.raw_decode(text, i)
+        except ValueError:
+            i = text.find("{", i + 1)
+            continue
+        if isinstance(obj, dict):
+            found = obj
+        i = text.find("{", end)
+    if found is None:
+        return None
+    if len(json.dumps(found, default=str)) > SUMMARY_MAX_CHARS:
+        return {"truncated": True, "keys": list(found)}
+    return found
+
+
 def _write_status(path: Path, status: dict[str, Any]) -> None:
     tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
     tmp.write_text(json.dumps(status, indent=2))
@@ -187,7 +211,8 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
     status["warnings"] = [warning] if warning else []
     _write_status(path, status)
 
-    with (logs / log_name).open("a") as log:
+    log_path = logs / log_name
+    with log_path.open("a") as log:
         log.write(f"== nightly {today.isoformat()} started {status['started_at']}\n")
         if warning:
             log.write(f"== warning: {warning}\n")
@@ -195,14 +220,23 @@ def _run_locked(logs: Path, algod: str, runner: Runner, *, now: Callable[[], dat
             log.write(f"== the run started {previous['started_at']} was interrupted after {previous['steps_done']} step(s)\n")
         for step in build_steps(algod, today):
             t0 = now()
+            log.flush()
+            offset = log_path.stat().st_size
             attempts = [runner.run(step.argv, log, timeout_s=step.timeout_s)]
             if attempts[0] != 0 and attempts[0] not in NO_RETRY:
                 log.write(f"== {step.name} exited {attempts[0]}; retrying in {RETRY_WAIT_S}s\n")
                 log.flush()
                 sleep(RETRY_WAIT_S)
                 attempts.append(runner.run(step.argv, log, timeout_s=step.timeout_s))
-            status["steps"].append({"name": step.name, "rc": attempts[-1], "attempts": attempts,
-                                    "seconds": round((now() - t0).total_seconds(), 1)})
+            entry: dict[str, Any] = {"name": step.name, "rc": attempts[-1], "attempts": attempts,
+                                     "seconds": round((now() - t0).total_seconds(), 1)}
+            log.flush()
+            with log_path.open(errors="replace") as fh:
+                fh.seek(offset)
+                summary = summary_from_output(fh.read())
+            if summary is not None:
+                entry["summary"] = summary
+            status["steps"].append(entry)
             _write_status(path, status)
         failed = [s["name"] for s in status["steps"] if s["rc"] != 0]
         log.write(f"== nightly finished; failed steps: {', '.join(failed) or 'none'}\n")
