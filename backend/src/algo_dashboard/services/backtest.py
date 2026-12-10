@@ -156,7 +156,15 @@ def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any], data_dir: Any = N
         from ..data.fno_margin_sample import resolve_margin_rates
 
         fno = resolve_margin_rates(fno, defaults, data_dir)
-    return {**fno, **{k: (defaults[k] if fno.get(k) is None else fno[k]) for k in defaults}}
+    by_ul = defaults.get("option_spread_ticks_by_underlying") or {}
+    out = {**fno, **{k: (defaults[k] if fno.get(k) is None else fno[k]) for k in defaults if k != "option_spread_ticks_by_underlying"}}
+    if fno.get("option_spread_ticks") is None and by_ul:
+        # one spread per run (the engine prices every option leg with it): the widest of the run's underlyings
+        ticks = [by_ul.get(u["symbol"], defaults.get("option_spread_ticks")) for u in fno.get("underlyings") or []]
+        ticks = [t for t in ticks if t is not None]
+        if ticks:
+            out["option_spread_ticks"] = max(ticks)
+    return out
 
 
 def normalise_universe(raw: Any) -> dict[str, Any]:

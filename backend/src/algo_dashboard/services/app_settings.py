@@ -19,9 +19,10 @@ DEFAULTS: dict[str, Any] = {
     "default_slippage_bps": 5.0,
     "session": {"entry_start": "09:20", "entry_end": "14:45", "square_off": "15:00"},
     # F&O backtests: margin is an editable APPROXIMATION (% of the underlying/contract value), not Dhan's SPAN
-    # option_spread_ticks: full bid-ask spread of an option in ticks; a backtest fill pays half of it (QS-STR-08)
+    # option_spread_ticks: full bid-ask spread of an option in ticks; a backtest fill pays half of it (QS-STR-08).
+    # option_spread_ticks_by_underlying: {SYMBOL: ticks} measured per underlying (OPS-2); the global value is the fallback
     "fno": {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0,
-            "option_spread_ticks": 2},
+            "option_spread_ticks": 2, "option_spread_ticks_by_underlying": {}},
     # M26: Dhan's public margin sheet (leverage + ASM/GSM/ESM/SMS lists) and the cap on equity intraday leverage used in
     # backtest and live sizing: margin = 1 / min(sheet leverage, cap). Dhan's sheet allows up to 5x.
     "margins": {"sheet_id": "1zqhM3geRNW_ZzEx62y0W5U2ZlaXxG-NDn0V8sJk5TQ4", "equity_intraday_leverage_cap": 2.0},
@@ -31,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
                 "account_stop_pct": 15.0, "equity_stop_pct": 15.0, "fno_stop_pct": 20.0},
 }
 SLEEVES = ("equity", "fno")
+_UNDERLYING = re.compile(r"^[A-Z0-9&-]{1,20}$")
 _SHEET_ID = re.compile(r"^[A-Za-z0-9_-]{10,100}$")
 MAX_INTRADAY_LEVERAGE = 5.0
 
@@ -43,6 +45,26 @@ def _hhmm(value: Any, field: str) -> str:
     except ValueError as exc:
         raise AppError(f"{field} must be HH:MM", error_code="INVALID_PARAMS", http_status=400) from exc
     return f"{int(hh):02d}:{mm}"
+
+
+def _spread_by_underlying(raw: Any, current: dict[str, int]) -> dict[str, int]:
+    """Merge `{SYMBOL: ticks | None}` into the stored map; None removes that underlying (it falls back to the global)."""
+    bad = AppError("option_spread_ticks_by_underlying must map underlying symbols to whole ticks 0-100 (null removes one)",
+                   error_code="INVALID_PARAMS", http_status=400)
+    if not isinstance(raw, dict):
+        raise bad
+    out = dict(current)
+    for key, ticks in raw.items():
+        sym = str(key).strip().upper()
+        if not _UNDERLYING.match(sym):
+            raise bad
+        if ticks is None:
+            out.pop(sym, None)
+        elif isinstance(ticks, bool) or not isinstance(ticks, int) or not 0 <= ticks <= 100:
+            raise bad
+        else:
+            out[sym] = ticks
+    return out
 
 
 def get_defaults(db) -> dict[str, Any]:
@@ -138,6 +160,9 @@ def put_settings(db, body: dict[str, Any]) -> dict[str, Any]:
         v = merged_f["option_spread_ticks"]
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 100:
             raise AppError("option_spread_ticks must be a whole number of ticks, 0-100", error_code="INVALID_PARAMS", http_status=400)
+        if "option_spread_ticks_by_underlying" in f:
+            merged_f["option_spread_ticks_by_underlying"] = _spread_by_underlying(
+                f["option_spread_ticks_by_underlying"], cur["fno"].get("option_spread_ticks_by_underlying") or {})
         cur["fno"] = merged_f
     if "margins" in body:
         m = body["margins"]

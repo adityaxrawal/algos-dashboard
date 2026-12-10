@@ -136,7 +136,9 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   `algod fno-expiry-check --from 2021-12-01` (NSE settlement vs official close) and, with `--dhan`, Dhan's expiry-day option bars
   (cached for backtests). Re-run after each NSE lot or expiry change.
 - Option spread (QS-STR-08, needs a trading day, 09:30–15:15 IST): `algod option-spreads --samples 20 --interval 60`
-  (~25 min, NIFTY + BANKNIFTY, ATM±5); set Settings → F&O "option spread (ticks)" from the report's median at ATM±2.
+  (~25 min, NIFTY + BANKNIFTY, ATM±5). Run it at about 10:00, 12:30 and 14:45 on one day, then set Settings → F&O
+  "NIFTY spread" and "BANKNIFTY spread" from each underlying's median at ATM±2 over all samples (owner 2026-12-10). The
+  global "option spread" is the fallback for any other underlying; a run with several underlyings uses the widest.
 - F&O margin rates (M26.5 / OPS-3, trading day, 09:30–15:15 IST): `make algod ARGS="margin-sample"` (≈ 110 read-only
   margin-calculator calls + 2 option chains; < 1 min). It writes `data/reference/margins/fno/<date>.json` and prints, per
   underlying, futures and naked-short rates for NRML and MIS ("MIS = NRML" or "MIS differs") and the hedged structures

@@ -126,13 +126,36 @@ def test_timeframe_must_match_the_fno_data_that_exists():
 def test_settings_carry_editable_fno_margins(fno_env):
     d = app_settings.get_defaults(fno_env["db"])["fno"]
     assert d == {"short_option_margin_pct": 0.15, "futures_margin_pct": 0.12, "expiry_exit_days": 1, "index_expiry_exit_days": 0,
-                 "option_spread_ticks": 2}
+                 "option_spread_ticks": 2, "option_spread_ticks_by_underlying": {}}
     out = app_settings.put_settings(fno_env["db"], {"fno": {"short_option_margin_pct": 0.2}})
     assert out["defaults"]["fno"]["short_option_margin_pct"] == 0.2 and out["defaults"]["fno"]["futures_margin_pct"] == 0.12
     for bad in ({"short_option_margin_pct": 0}, {"short_option_margin_pct": 1.5}, {"expiry_exit_days": -1}, {"expiry_exit_days": 11}, {"nope": 1},
                 {"option_spread_ticks": -1}, {"option_spread_ticks": 101}, {"option_spread_ticks": 1.5}):
         with pytest.raises(AppError):
             app_settings.put_settings(fno_env["db"], {"fno": bad})
+
+
+def test_settings_carry_a_spread_per_underlying(fno_env):
+    # OPS-2 (2026-12-10): NIFTY ~8 ticks, BANKNIFTY ~55 at ATM±2, so one global spread cannot fit both
+    db = fno_env["db"]
+    out = app_settings.put_settings(db, {"fno": {"option_spread_ticks_by_underlying": {"nifty": 8, "BANKNIFTY": 55}}})
+    assert out["defaults"]["fno"]["option_spread_ticks_by_underlying"] == {"NIFTY": 8, "BANKNIFTY": 55}
+    out = app_settings.put_settings(db, {"fno": {"option_spread_ticks_by_underlying": {"BANKNIFTY": None}}})
+    assert out["defaults"]["fno"]["option_spread_ticks_by_underlying"] == {"NIFTY": 8}  # None removes one underlying
+    for bad in ({"NIFTY": -1}, {"NIFTY": 101}, {"NIFTY": 1.5}, {"NIFTY": True}, {"": 3}, {"BAD SYMBOL": 3}, [8]):
+        with pytest.raises(AppError):
+            app_settings.put_settings(db, {"fno": {"option_spread_ticks_by_underlying": bad}})
+
+
+def test_run_spread_resolves_per_underlying():
+    defaults = {**app_settings.DEFAULTS["fno"], "option_spread_ticks": 2, "option_spread_ticks_by_underlying": {"NIFTY": 8, "BANKNIFTY": 55}}
+    one = lambda *syms: {"underlyings": [{"symbol": s, "security_id": "1", "kind": "index"} for s in syms], "option_spread_ticks": None}
+    assert bt.resolve_fno(one("NIFTY"), defaults)["option_spread_ticks"] == 8
+    assert bt.resolve_fno(one("BANKNIFTY"), defaults)["option_spread_ticks"] == 55
+    assert bt.resolve_fno(one("FINNIFTY"), defaults)["option_spread_ticks"] == 2  # no entry -> the global value
+    assert bt.resolve_fno(one("NIFTY", "BANKNIFTY"), defaults)["option_spread_ticks"] == 55  # one value per run: the widest
+    assert bt.resolve_fno({**one("NIFTY"), "option_spread_ticks": 3}, defaults)["option_spread_ticks"] == 3  # a run's own value wins
+    assert "option_spread_ticks_by_underlying" not in bt.resolve_fno(one("NIFTY"), defaults)  # config hash keys unchanged
 
 
 # ---- the run ------------------------------------------------------------------------------------------------------------

@@ -301,10 +301,16 @@ test("F8: F&O margins, lot-size and expiry tables; F4 F&O block enforces a match
   // margins persist (the inputs are disabled until the saved settings have loaded)
   await expect(page.getByTestId("m-short")).toHaveValue("15");
   await page.getByTestId("m-short").fill("20");
+  // OPS-2: a measured spread per underlying; blank = the global value
+  await expect(page.getByTestId("m-spread-nifty")).toHaveValue("");
+  await page.getByTestId("m-spread-nifty").fill("8");
+  await page.getByTestId("m-spread-banknifty").fill("55");
   await page.getByTestId("m-save").click();
   await page.reload();
   await page.keyboard.press("F8");
   await expect(page.getByTestId("m-short")).toHaveValue("20");
+  await expect(page.getByTestId("m-spread-nifty")).toHaveValue("8");
+  await expect(page.getByTestId("m-spread-banknifty")).toHaveValue("55");
 
   // lot size entry
   await page.getByTestId("lot-symbol").fill("TESTX");

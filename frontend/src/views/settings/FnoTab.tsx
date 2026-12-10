@@ -18,13 +18,15 @@ function Margins() {
   const showToast = useTerminalStore((s) => s.showToast);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["v1", "settings"], queryFn: v1.settings });
-  const [f, setF] = useState({ short: "", fut: "", exit: "", idx: "", spread: "" });
+  const [f, setF] = useState({ short: "", fut: "", exit: "", idx: "", spread: "", spreadNifty: "", spreadBank: "" });
   useEffect(() => {
     const d = q.data?.defaults.fno;
-    if (d) setF({ short: String(d.short_option_margin_pct * 100), fut: String(d.futures_margin_pct * 100), exit: String(d.expiry_exit_days), idx: String(d.index_expiry_exit_days), spread: String(d.option_spread_ticks) });
+    if (d) setF({ short: String(d.short_option_margin_pct * 100), fut: String(d.futures_margin_pct * 100), exit: String(d.expiry_exit_days), idx: String(d.index_expiry_exit_days), spread: String(d.option_spread_ticks), spreadNifty: perUl(d, "NIFTY"), spreadBank: perUl(d, "BANKNIFTY") });
   }, [q.data]);
   const save = useMutation({
-    mutationFn: () => v1.putSettings({ fno: { short_option_margin_pct: Number(f.short) / 100, futures_margin_pct: Number(f.fut) / 100, expiry_exit_days: Number(f.exit), index_expiry_exit_days: Number(f.idx), option_spread_ticks: Number(f.spread) } }),
+    mutationFn: () => v1.putSettings({ fno: { short_option_margin_pct: Number(f.short) / 100, futures_margin_pct: Number(f.fut) / 100, expiry_exit_days: Number(f.exit), index_expiry_exit_days: Number(f.idx), option_spread_ticks: Number(f.spread),
+      // blank = remove the underlying's own value (it falls back to the global spread above)
+      option_spread_ticks_by_underlying: { NIFTY: f.spreadNifty.trim() === "" ? null : Number(f.spreadNifty), BANKNIFTY: f.spreadBank.trim() === "" ? null : Number(f.spreadBank) } } }),
     onSuccess: (s) => { qc.setQueryData(["v1", "settings"], s); showToast("F&O defaults saved", "ok"); },
     onError: (e) => showToast(formatError(e), "err"),
   });
@@ -44,6 +46,8 @@ function Margins() {
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("STOCK F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.exit} onChange={(e) => setF({ ...f, exit: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("INDEX F&O: CLOSE N DAYS BEFORE EXPIRY")}<input className="input" inputMode="numeric" value={f.idx} onChange={(e) => setF({ ...f, idx: e.target.value })} /></label>
           <label className="u-d-flex u-fd-column u-gap-3px">{lbl("OPTION BID-ASK SPREAD, TICKS (half paid per fill)")}<input className="input" data-testid="m-spread" inputMode="numeric" value={f.spread} onChange={(e) => setF({ ...f, spread: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("NIFTY SPREAD, TICKS (blank = the value above)")}<input className="input" data-testid="m-spread-nifty" inputMode="numeric" value={f.spreadNifty} onChange={(e) => setF({ ...f, spreadNifty: e.target.value })} /></label>
+          <label className="u-d-flex u-fd-column u-gap-3px">{lbl("BANKNIFTY SPREAD, TICKS (blank = the value above)")}<input className="input" data-testid="m-spread-banknifty" inputMode="numeric" value={f.spreadBank} onChange={(e) => setF({ ...f, spreadBank: e.target.value })} /></label>
         </div>
         </fieldset>
         <div className="u-mt-8px"><button className="btn btn-amber" data-testid="m-save" disabled={save.isPending || !q.data} onClick={() => save.mutate()}>SAVE</button></div>
@@ -51,6 +55,12 @@ function Margins() {
       </div>
     </div>
   );
+}
+
+/** The stored per-underlying spread as form text ("" when the underlying uses the global value). */
+function perUl(d: { option_spread_ticks_by_underlying?: Record<string, number> }, sym: string): string {
+  const v = d.option_spread_ticks_by_underlying?.[sym];
+  return v === undefined ? "" : String(v);
 }
 
 /** M26.5: the latest `algod margin-sample` snapshot, read-only. It overrides the two margin fields above per underlying. */

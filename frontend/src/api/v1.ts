@@ -610,7 +610,9 @@ interface SettingsResp {
     default_capital: string;
     default_slippage_bps: number;
     session: { entry_start: string; entry_end: string; square_off: string };
-    fno: { short_option_margin_pct: number; futures_margin_pct: number; expiry_exit_days: number; index_expiry_exit_days: number; option_spread_ticks: number };
+    fno: { short_option_margin_pct: number; futures_margin_pct: number; expiry_exit_days: number; index_expiry_exit_days: number; option_spread_ticks: number;
+      /** OPS-2: measured spread per underlying (ticks); the global value is the fallback. */
+      option_spread_ticks_by_underlying?: Record<string, number> };
     margins: { sheet_id: string; equity_intraday_leverage_cap: number };
     capital: { live: string; equity: string; fno: string; account_stop_pct: number; equity_stop_pct: number; fno_stop_pct: number };
     updated_at: string | null;

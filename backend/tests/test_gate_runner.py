@@ -99,6 +99,9 @@ def test_fno_margins_and_exit_rules_come_from_settings_when_the_spec_leaves_them
     cfg, _ = build_config(_spec(), toy["settings"], Decimal(250000), fno_defaults=defaults)
     for k in ("short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks"):
         assert cfg["fno"][k] == defaults[k], k
+    per_ul = {**defaults, "option_spread_ticks_by_underlying": {"TESTIDX": 9}}
+    cfg, _ = build_config(_spec(), toy["settings"], Decimal(250000), fno_defaults=per_ul)
+    assert cfg["fno"]["option_spread_ticks"] == 9
     fno = {**SPEC["fno"], "option_spread_ticks": 4}
     cfg, _ = build_config(_spec(fno=fno), toy["settings"], Decimal(250000), fno_defaults=defaults)
     assert cfg["fno"]["option_spread_ticks"] == 4 and cfg["fno"]["futures_margin_pct"] == defaults["futures_margin_pct"]
