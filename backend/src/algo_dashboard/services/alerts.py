@@ -38,27 +38,41 @@ def get_config(db) -> dict[str, Any]:
     }
 
 
+def _invalid(message: str) -> AppError:
+    return AppError(message, error_code="INVALID_PARAMS", http_status=400)
+
+
+def _events(ev: Any, cur: dict[str, bool]) -> dict[str, bool]:
+    if not isinstance(ev, dict) or set(ev) - set(EVENTS) or not all(isinstance(v, bool) for v in ev.values()):
+        raise _invalid(f"events must map {', '.join(EVENTS)} to booleans")
+    return {**cur, **ev}
+
+
+def _recipients(rec: Any, cur: list[str]) -> list[str]:
+    if not isinstance(rec, list) or len(rec) > 10 or not all(isinstance(r, str) and _EMAIL.match(r.strip()) for r in rec):
+        raise _invalid("recipients must be at most 10 valid email addresses")
+    return [r.strip() for r in rec]
+
+
+def _summary_time(value: Any, cur: str) -> str:
+    t = str(value)
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+        raise _invalid("daily_summary_time must be HH:MM")
+    return t
+
+
+_SETTERS = (("events", _events), ("recipients", _recipients), ("daily_summary_time", _summary_time))  # checked in order
+
+
 def put_config(db, body: dict[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(body) - set(DEFAULTS))
     if unknown:
-        raise AppError(f"Unknown alert setting {unknown[0]!r}", error_code="INVALID_PARAMS", http_status=400)
+        raise _invalid(f"Unknown alert setting {unknown[0]!r}")
     cur = get_config(db)
     new = {"events": dict(cur["events"]), "recipients": list(cur["recipients"]), "daily_summary_time": cur["daily_summary_time"]}
-    if "events" in body:
-        ev = body["events"]
-        if not isinstance(ev, dict) or set(ev) - set(EVENTS) or not all(isinstance(v, bool) for v in ev.values()):
-            raise AppError(f"events must map {', '.join(EVENTS)} to booleans", error_code="INVALID_PARAMS", http_status=400)
-        new["events"].update(ev)
-    if "recipients" in body:
-        rec = body["recipients"]
-        if not isinstance(rec, list) or len(rec) > 10 or not all(isinstance(r, str) and _EMAIL.match(r.strip()) for r in rec):
-            raise AppError("recipients must be at most 10 valid email addresses", error_code="INVALID_PARAMS", http_status=400)
-        new["recipients"] = [r.strip() for r in rec]
-    if "daily_summary_time" in body:
-        t = str(body["daily_summary_time"])
-        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
-            raise AppError("daily_summary_time must be HH:MM", error_code="INVALID_PARAMS", http_status=400)
-        new["daily_summary_time"] = t
+    for key, setter in _SETTERS:
+        if key in body:
+            new[key] = setter(body[key], new[key])
     kv_put(db, KEY, new)
     return get_config(db)
 
