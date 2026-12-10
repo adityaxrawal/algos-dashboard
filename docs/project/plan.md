@@ -1,7 +1,8 @@
 # PLAN — strategy library → batch gate → funnel → live
 
-Status: **approved by the owner 2026-12-08** (§10 answered), written 2026-12-08 on `dev`. M25 in progress (see its table).
-**M32 (data platform) added 2026-12-09** — scope answered by the owner (§2); build starts after the owner reviews the M32 block.
+Status: **approved by the owner 2026-12-08** (§10 answered), written 2026-12-08 on `dev`. **Updated 2026-12-10:** every code milestone M24–M32 is built and merged to `dev`; what is left is owner-run
+(§8 operations, M25 coverage/data check, M32.0 probe, M32.4 freeze, M32.28 soak), gate runs, and the python-doctor refactor
+([findings](python-doctor-findings.md)). M25's downloads finished 2026-12-09; its coverage report is still to run.
 This file replaces `roadmap.md` (milestones M0–M21, kept in §12) and `docs/research/plan-fno-credit-spread.md` (old M22,
 now strategy L07 in §6). What is built and verified stays in [status](status.md). Pass/fail rules stay in
 [quant system requirements](quant-system-requirements.md) §6, **unchanged**.
@@ -94,6 +95,7 @@ in the ledger, and the table shows the §6.2 verdict, not a "best CAGR" sort.
 | 2026-12-09 | **M32 build answers:** (1) the **M32.0 probe command is built first**, so the owner can run it on a trading day while Phase 1 is built; (2) **auto-sync and live capture are off by default** (`data_sync.enabled=false`, `live_capture=false`) until the owner switches them on after the M25 downloads finish — those run on the old per-process limiter, and both together could exceed Dhan's 5 req/s; (3) the 1-min bar builder buckets by `LTT` with the epoch convention in a setting defaulting to **IST-as-UTC** (as `ist_index_from_epoch` assumes), marked unverified until probe V2; (4) until the probe: **EOD-ready 16:15 IST, intraday-API gap fill off** (V3) | owner |
 | 2026-12-09 | **M32 remaining-work answers:** (1) the code-health follow-up (mypy, `test_risk_gates.py`, React fixes, doctor report) is one `chore(health)` commit on the M32 branch; (2) **2027 holidays still wait for NSE's circular** — the rest of M32.10 is built now; (3) **v30 converts every REAL column in `orders`, `fills`, `positions`, `trades`, `drawdown_breakers`** (incl. `ltp`, `spot`, `drawdown_pct`, `limit_pct`) **and `drawdown_breaker_events.drawdown_pct`**; `corporate_actions.factor` and `jobs.progress_pct` stay REAL; (4) M32.16: setting **`fno_same_day` default false** (cache extended after expiry) until probe V5 says same-day works | owner |
 | 2026-12-10 | **M32.18 ingest path:** the UI ingest job enqueues priority-0 sync tasks and **works its own tasks** with the sync worker (lease → fetch → raw → curate → catalog), whether auto-sync is on or off; it keeps progress, cancel and per-symbol counts, and waits while the sync holds that series | owner |
+| 2026-12-10 | **Remaining-work answers:** (1) option spread becomes **per underlying** (NIFTY, BANKNIFTY) in Settings, resolved in services/gate runner, each set from the median of all its ATM±2 samples (morning samples 9–10 Dec: NIFTY ~7.5, BANKNIFTY ~55 ticks vs default 2); (2) python-doctor refactor: **all trading-critical files approved at once** (same tests + golden snapshots, report per file); (3) OPS-4: the owner installs the LaunchAgent from commands Claude checks; (4) M25.9: extend `make data-check` (continuous future, nifty50 PIT check, margin/event-calendar age; F&O coverage stays in `data-fno`) | owner |
 | 2026-12-08 | Margin: Dhan's leverage sheet imported by **CLI + nightly**; equity intraday leverage **capped in Settings** (default 2×); F&O margin = **today's rates sampled from Dhan's margin API**, applied to all history; **ASM/GSM/ESM/SMS stocks excluded and refused** | owner |
 
 ---
@@ -360,7 +362,7 @@ Branch `feat/m29-batch-gate`.
 
 ### M30 — Library screen (frontend)
 
-**Done 2026-12-09** (M30.1–M30.3, M30.5; M30.4's buttons are built with M31.2/M31.3, owner 2026-12-09). Stage order: promotable → gate passed → approved → gate failed → hold-out spent → draft → plugin missing.
+**Done 2026-12-09** (M30.1–M30.5; M30.4's funnel actions shipped with M31.2/M31.3 as the F13 HOLD-OUT and PAPER columns in `LibraryView.tsx`). Stage order: promotable → gate passed → approved → gate failed → hold-out spent → draft → plugin missing.
 
 Branch `feat/m30-library-ui`. New screen **F13 LIBRARY** in the BUILD group (`frontend/src/navConfig.ts`,
 `workspaces.ts`), views in `frontend/src/views/library/`.
@@ -370,7 +372,7 @@ Branch `feat/m30-library-ui`. New screen **F13 LIBRARY** in the BUILD group (`fr
 | M30.1 | **Table**: one row per strategy — name, sleeve, instrument, underlying(s), prereg state (draft / approved / gated / hold-out / paper n/20 / live), data coverage, **verdict (PASS / FAIL / not run)**, then OOS net Sharpe, Deflated Sharpe, PBO, max DD (vs sleeve limit), 2× cost, trades/bets, post-Oct-2024, stress, trials. Default sort = funnel stage, then name (**never by Sharpe**). Checkbox per approved row + "Run selected" | `LibraryView.tsx`, `libraryTable.ts` | Vitest: sort order, badge per state, disabled checkbox when prereg not approved or already gated |
 | M30.2 | **Batch progress**: per strategy progress, ETA, cancel, live updates via the existing WebSocket (job events) with polling fallback | `BatchProgress.tsx` | Vitest + Playwright (fake data) |
 | M30.3 | **Detail page**: verdict and the 11 checks with thresholds; walk-forward fold table; grid heatmap (Sharpe per point, plateau visible); OOS equity and drawdown; trade list of the selected parameters; costs gross vs net; warnings (coverage, survivorship, margin date); prereg text; ledger rows; "open in F4" (re-runs the selected params as a normal backtest, counted as a trial) | `LibraryDetail.tsx`, reuses `views/backtest/*` charts | Playwright: open a run, every section renders |
-| M30.4 | **Funnel actions**: from a PASS row: "Run hold-out" (M31.2), "Create paper deployment" (M31.3) — each button only enabled in the right stage | `LibraryDetail.tsx` | negative Vitest: buttons hidden in wrong stage |
+| M30.4 | **Funnel actions**: from a PASS row: "Run hold-out" (M31.2), "Create paper deployment" (M31.3) — each button only enabled in the right stage | `LibraryDetail.tsx` | negative Vitest: buttons hidden in wrong stage **Done 2026-12-09** with M31.2/M31.3: F13 HOLD-OUT and PAPER columns (`LibraryView.tsx`) |
 | M30.5 | Accessibility + contrast (existing tests) and `npm run build` | — | `make verify-all` |
 
 ### M31 — Funnel: hold-out → paper → promotion → live minimum
@@ -380,9 +382,9 @@ Branch `feat/m31-funnel`.
 | Task | What / why | Where | How | Tests | Done when |
 |---|---|---|---|---|---|
 | M31.1 | **Warm-up from the local store** (status item 10): paper/live warm up only 90 days, too short for EMA(200)/ATR(20) daily | `execution/runner.py` (`daily_warmup_days`), `data/store.py` | warm up from the parquet store, top up the last days from Dhan; warm-up length = plugin `warmup_bars` | runner test: 250-day warm-up served from store with 0 Dhan calls for stored days | L08 starts in paper with a full EMA(200) |
-| M31.2 | **Hold-out run** (§6.3) from the UI/CLI, once per prereg | `services/gate_runner.py` (`final` mode), existing `research/holdout.py` | pass = Sharpe > 0 and DD within §6.2; writes the `final` ledger row; closes the hold-out for good | refusal on second attempt; refusal before §6.2 pass | — |
-| M31.3 | **Paper deployment from a gated config** (PRC-4 link already exists) | `services/deployments.py` | creates a paper deployment with the **selected** params and the prereg id; edits to params are refused (a change = new prereg) | negative test: edited params refused | — |
-| M31.4 | **Paper checks** (§6.4): per-trade slippage ≤ 1.5 × model, drift report | `services/drift.py`, `services/promotion.py` | promotion review shows slippage ratio and drift; review blocked when outside | tests on synthetic fills | — |
+| M31.2 | **Hold-out run** (§6.3) from the UI/CLI, once per prereg | `services/gate_runner.py` (`final` mode), existing `research/holdout.py` | pass = Sharpe > 0 and DD within §6.2; writes the `final` ledger row; closes the hold-out for good | refusal on second attempt; refusal before §6.2 pass | **Done 2026-12-09** (see [status](status.md)) |
+| M31.3 | **Paper deployment from a gated config** (PRC-4 link already exists) | `services/deployments.py` | creates a paper deployment with the **selected** params and the prereg id; edits to params are refused (a change = new prereg) | negative test: edited params refused | **Done 2026-12-09** (see [status](status.md)) |
+| M31.4 | **Paper checks** (§6.4): per-trade slippage ≤ 1.5 × model, drift report | `services/drift.py`, `services/promotion.py` | promotion review shows slippage ratio and drift; review blocked when outside | tests on synthetic fills | **Done 2026-12-09** (see [status](status.md)) |
 | M31.5 | **Live at minimum size** | existing live start flow (typed `<strategy> LIVE`, pre-flight) | requires OPS-1 (real broker verification) done | existing tests | first live strategy only after OPS-1 |
 
 ### M23 — Monitoring (kept from the quant track)
@@ -396,7 +398,7 @@ Branch `feat/m31-funnel`.
 ### M32 — Data platform: foundation → auto-sync → live capture → UI
 
 Branch `feat/m32-data-platform` (one PR per phase into it is fine; the milestone merges to `dev` once). Added
-2026-12-09 from the data-layer review; owner answers in §2. **Not started — build after the owner reviews this block.**
+2026-12-09 from the data-layer review; owner answers in §2. **Built and merged to `dev` 2026-12-10** (tested against the fake Dhan only); the owner runs M32.0, M32.4 and M32.28.
 
 **Goal.** The store is always current without a manual fetch: on backend start the app fills every gap since the
 last stored bar; during market hours it streams NIFTY 500 + indices and builds 1-min bars the UI shows live; after

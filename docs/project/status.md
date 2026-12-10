@@ -168,6 +168,17 @@ from secondary sources, flagged unverified.
    - Platform changes: signal `returns`/`product` (intraday basis and costs); research runs hand the benchmark to the
      strategy; `validate_request(enforce_limits=False)` for the CLI only; plugin contract data covers declared warm-up.
 
+10. **Data pipeline and live warm-up gaps (found 2026-12-05, not fixed).**
+   - ~~The nightly LaunchAgent fetches NSE files only~~ — **fixed (F2, 2026-12-05):** `algod nightly` (LaunchAgent
+     `com.algod.nightly`, 22:00 IST) also fetches Dhan daily/5-minute bars and writes a status file; the dashboard's data-health
+     screen and a daily email show a stale dataset or a failed run. **Still open:** the agent is not installed on this Mac, and
+     the Dhan access token is renewed by hand (the health screen shows its expiry; there is no automatic renewal).
+   - Paper/live do not read the nightly store: the trading loop polls Dhan quotes every few seconds and builds bars,
+     and warms up from Dhan at start. But daily warm-up is 90 days (`execution/runner.py`, `daily_warmup_days`), too
+     short for 12-month signals (momentum-12-1, high-52w). **Fixed (M31.1, 2026-12-09):** warm-up reads the local bar
+     store first (daily and `<n>m` intraday) and asks Dhan only from the last stored day on; its length is the plugin's
+     `warmup_bars` (default 90 days); fut-trend warms up `3 × ema_n + atr_n` daily bars.
+
 11. **M32 data platform — not yet run for real (2026-12-10).** Every M32 path is verified against the fakes only; no
    real Dhan WebSocket connection has been made. Before switching on (runbook §Data sync and live capture): finish the
    M25 downloads (old limiter; both together could exceed 5 req/s), run `algod data-freeze-legacy` once, run
@@ -185,14 +196,3 @@ from secondary sources, flagged unverified.
 - Paper/live fills for a stopped-with-hold deployment are restored from the per-deployment journal on next start.
 - `SIMULATED_FEED=true` gives an always-in-session clock and random-walk quotes (demo/e2e only; opt-in).
 - The Playwright suite and `backend/scripts/e2e_server.py` force every `DhanClient` onto the in-process fake and never read `.env`.
-
-10. **Data pipeline and live warm-up gaps (found 2026-12-05, not fixed).**
-   - ~~The nightly LaunchAgent fetches NSE files only~~ — **fixed (F2, 2026-12-05):** `algod nightly` (LaunchAgent
-     `com.algod.nightly`, 22:00 IST) also fetches Dhan daily/5-minute bars and writes a status file; the dashboard's data-health
-     screen and a daily email show a stale dataset or a failed run. **Still open:** the agent is not installed on this Mac, and
-     the Dhan access token is renewed by hand (the health screen shows its expiry; there is no automatic renewal).
-   - Paper/live do not read the nightly store: the trading loop polls Dhan quotes every few seconds and builds bars,
-     and warms up from Dhan at start. But daily warm-up is 90 days (`execution/runner.py`, `daily_warmup_days`), too
-     short for 12-month signals (momentum-12-1, high-52w). **Fixed (M31.1, 2026-12-09):** warm-up reads the local bar
-     store first (daily and `<n>m` intraday) and asks Dhan only from the last stored day on; its length is the plugin's
-     `warmup_bars` (default 90 days); fut-trend warms up `3 × ema_n + atr_n` daily bars.
