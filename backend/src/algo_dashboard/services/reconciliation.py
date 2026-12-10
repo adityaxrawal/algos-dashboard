@@ -52,10 +52,9 @@ def _signature(diffs: list[dict[str, Any]]) -> str:
     return hashlib.sha256(json.dumps(diffs, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def reconcile(db, broker_positions: list[dict[str, Any]], broker_open_orders: list[dict[str, Any]]) -> dict[str, Any]:
-    local = _local_live_positions(db)
-    # match by security id when both sides have one (symbol naming differs between Dhan and the master)
-    broker = _broker_positions(broker_positions)
+def _position_diffs(local: dict[tuple[str, str], int], broker: dict[tuple[str, str], int]) -> list[dict[str, Any]]:
+    """Quantity differences, matched by security id when a side has one (symbol naming differs between Dhan and the
+    master), else by symbol; sorted by that key."""
     local_by_sid = {sid or sym: (sym, q) for (sym, sid), q in local.items()}
     broker_by_sid = {sid or sym: (sym, q) for (sym, sid), q in broker.items()}
     diffs = []
@@ -64,15 +63,23 @@ def reconcile(db, broker_positions: list[dict[str, Any]], broker_open_orders: li
         bsym, bq = broker_by_sid.get(key, ("", 0))
         if lq != bq:
             diffs.append({"symbol": bsym or lsym, "security_id": key, "local_qty": lq, "broker_qty": bq, "delta": bq - lq})
+    return diffs
+
+
+def _status(diffs: list, open_orders: list, prev: dict[str, Any], sig: str) -> str:
+    if not diffs and not open_orders:
+        return "match"
+    if prev.get("acknowledged_signature") == sig and not open_orders:
+        return "acknowledged"
+    return "mismatch"
+
+
+def reconcile(db, broker_positions: list[dict[str, Any]], broker_open_orders: list[dict[str, Any]]) -> dict[str, Any]:
+    diffs = _position_diffs(_local_live_positions(db), _broker_positions(broker_positions))
     open_orders = [o for o in broker_open_orders if str(o.get("orderStatus", "")).upper() in ("PENDING", "TRANSIT", "PART_TRADED")]
     prev, _ = kv_get(db, KEY)
     sig = _signature(diffs)
-    if not diffs and not open_orders:
-        status = "match"
-    elif prev.get("acknowledged_signature") == sig and not open_orders:
-        status = "acknowledged"
-    else:
-        status = "mismatch"
+    status = _status(diffs, open_orders, prev, sig)
     state = {
         "status": status, "diffs": diffs, "signature": sig,
         "unknown_open_orders": [{"order_id": o.get("orderId"), "status": o.get("orderStatus")} for o in open_orders],
