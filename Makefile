@@ -133,15 +133,14 @@ MONTH_AGO := $(shell date -v-30d +%F 2>/dev/null || date -d "30 days ago" +%F)
 AWAKE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -is)
 LOG = data/logs/$@-$(TODAY).log
 NSE_DAILY := bhavcopy fo_ban participant_oi index_close delivery_mto
-INDICES := NIFTY:13 BANKNIFTY:25 INDIAVIX:21
-STOCKS = $$($(ALGOD) dhan-ids nifty500)
-IDX := --segment IDX_I --instrument INDEX
-EQ := --segment NSE_EQ --instrument EQUITY
+# make data-dhan: new full-history series one run may start (fix plan D-13: the whole NIFTY 500 + indices, daily + 5m,
+# ~11,000 requests inside the sync lane's 15,000 a day). The nightly keeps the data_sync setting's own cap.
+BACKFILL_CAP ?= 1100
 
 data-help:
 	@echo "make data-update      Top up everything for the last week (any evening after 22:00 IST)   ~10 min"
 	@echo "make data-nse         NSE archives, full history from 1995 (resumes where it stopped)      ~10 h"
-	@echo "make data-dhan        Dhan prices: indices + NIFTY 500, daily (full) + 5-minute (5 years)  ~1-2 h"
+	@echo "make data-dhan        Dhan prices via data-sync: indices + NIFTY 500, daily + 5-min, cap 1100  ~1 h"
 	@echo "                      (first refreshes the Dhan instrument list: ids change with EQ<->BE)"
 	@echo "                      (both then run nse-prices: past members from NSE, Dhan repairs)      ~1 min"
 	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
@@ -180,10 +179,7 @@ data-dhan:
 	@mkdir -p data/logs
 	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
 	  $(ALGOD) instruments --segment NSE_EQ; \
-	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from 1990-01-01; \
-	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from 2000-01-01; \
-	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from 1990-01-01; \
-	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --timeframe 5m --from 2000-01-01; \
+	  $(ALGOD) data-sync --once --backfill-cap $(BACKFILL_CAP) --timeframes daily,5m; \
 	  $(ALGOD) nse-prices; exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "done - log: $(LOG)"
 

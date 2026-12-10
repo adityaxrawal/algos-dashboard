@@ -1145,11 +1145,16 @@ def cmd_data_sync(args, settings: Settings) -> None:
     from .data.locks import BulkFetchBusy, bulk_fetch_lock
 
     db = Database(settings.data_dir / "algo.db")
+    overrides: dict = {}  # P3-4: this run's planning only (make data-dhan, D-13); the stored settings are untouched
+    if args.backfill_cap is not None:
+        overrides["backfill_cap"] = args.backfill_cap
+    if args.timeframes:
+        overrides["timeframes"] = [t.strip() for t in args.timeframes.split(",") if t.strip()]
 
     def run() -> tuple[int, dict]:
         return ds.sync_once(db, settings.data_dir, client_factory=ds.dhan_client_factory,
                             owner=f"cli:{socket.gethostname()}:{_os.getpid()}", dry_run=args.dry_run,
-                            after_run=ds.fno_step(db, settings.data_dir))
+                            after_run=ds.fno_step(db, settings.data_dir), overrides=overrides)
 
     if args.dry_run:
         rc, rep = run()
@@ -1663,6 +1668,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("data-sync", help="M32.18: one data-sync pass (plan + fetch); a no-op while a server runs the sync")
     p.add_argument("--once", action="store_true", help="plan, work the queue until empty or a stop, then exit")
     p.add_argument("--dry-run", action="store_true", help="print the plan; fetch nothing")
+    p.add_argument("--backfill-cap", type=int, default=None,
+                   help="this run only: new full-history series it may start (default: the data_sync setting)")
+    p.add_argument("--timeframes", default=None, help="this run only: e.g. daily,5m (default: the data_sync setting)")
     p.set_defaults(func=cmd_data_sync)
     p = sub.add_parser("data-catalog", help="M32.6: refresh the series catalog (bar_series) from data/<tf>/*.parquet")
     p.add_argument("--rebuild", action="store_true", help="re-read every file, not only changed ones")

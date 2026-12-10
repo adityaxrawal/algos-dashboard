@@ -176,7 +176,9 @@ under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` s
 
 ## Phase 3: One writer per dataset (consolidation, D-1)
 
-**Status: approved 2026-12-10, in progress** (P3-1, P3-2, P3-3 done). P3-3: one manual sync task per 90-day request
+**Status: approved 2026-12-10, in progress** (P3-1…P3-4 done). P3-4: `data-sync --once` takes `--backfill-cap` / `--timeframes` for one run (validated,
+never stored); `make data-dhan` passes `--timeframes daily,5m` because the setting's default includes 1m, which Q-4's
+estimate left out; its daily history starts at 2000-01-01 (data-sync's `history_start`), not 1990. P3-3: one manual sync task per 90-day request
 (exact `--max-requests` accounting, per-chunk resume), `bulk` budget lane, retry policy per D-14; the report keeps its
 shape (`rate_waits` stays 0). P3-2 deviations: `--oi` is retired (the queue stores
 price bars only); bars before the first stored one need `--refetch`, which is queued as a fresh *increment* (merged over the stored

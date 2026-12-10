@@ -242,7 +242,7 @@ class EodScheduler:
     tick (catch-up) plans even when the EOD run was done, and puts failed tasks back in the queue."""
 
     def __init__(self, db: Database, data_dir: str | Path, *, clock=None, calendar: NSECalendar | None = None,
-                 live_flushed=lambda day: True, after_run=None) -> None:
+                 live_flushed=lambda day: True, after_run=None, overrides: dict[str, Any] | None = None) -> None:
         from ..clock import RealClock
 
         self.db = db
@@ -251,12 +251,13 @@ class EodScheduler:
         self.calendar = calendar or NSECalendar()
         self.live_flushed = live_flushed
         self.after_run = after_run  # e.g. the F&O day extension (M32.16); its failure never undoes the run
+        self.overrides = overrides or {}  # one run's planning settings (P3-4: `data-sync --once --backfill-cap`); never stored
 
     def tick(self, trigger: str = "eod") -> str:
         """off | paused (not for "manual": `algod data-sync --once` is explicit) | not_due | waiting_live | ran"""
         from . import data_sync_config
 
-        cfg = data_sync_config.get(self.db)
+        cfg = {**data_sync_config.get(self.db), **self.overrides}
         if not cfg["enabled"] and trigger != "manual":  # `algod data-sync --once` runs with auto-sync off too
             return "off"
         now = self.clock.now_utc()
@@ -675,15 +676,17 @@ STOP_RESULTS = ("idle", "budget", "circuit_open", "waiting_token")
 
 
 def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str, clock=None, dry_run: bool = False,
-              after_run=None) -> tuple[int, dict[str, Any]]:
+              after_run=None, overrides: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
     """`algod data-sync --once`: take the sync leader lease (or do nothing, with a note, when a server holds it), plan
     like a catch-up, then work the queue until it is empty or the budget / token / network says stop. Returns (exit
     code, report): 0 = done, 4 = budget used up for today (the next run continues), 1 = failed tasks or the network,
     2 = waiting for a new Dhan token."""
     from collections import Counter
 
+    from . import data_sync_config
     from .instance import LeaderHeartbeat, SyncLeader
 
+    overrides = data_sync_config.validate(dict(overrides or {}))  # P3-4: refused before anything runs; never stored
     leader = SyncLeader(db, owner, clock=clock)
     if not leader.try_acquire():
         return 0, {"state": "skipped", "note": f"the sync lease is held by {leader.holder()}; that process runs the sync"}
@@ -692,14 +695,13 @@ def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str,
     try:
         if dry_run:
             from ..clock import utc_now
-            from . import data_sync_config
 
             now = clock.now_utc() if clock is not None else utc_now()
-            tasks = plan_from_db(db, data_dir, now, data_sync_config.get(db))
+            tasks = plan_from_db(db, data_dir, now, {**data_sync_config.get(db), **overrides})
             return 0, {"state": "dry_run", "planned": len(tasks),
                        "tasks": [{"symbol": t.symbol, "tf": t.tf, "from": t.window_start, "to": t.window_end, "kind": t.kind}
                                  for t in tasks[:50]]}
-        EodScheduler(db, data_dir, clock=clock, after_run=after_run).tick(trigger="manual")
+        EodScheduler(db, data_dir, clock=clock, after_run=after_run, overrides=overrides).tick(trigger="manual")
         worker = SyncWorker(db, data_dir, client_factory=client_factory, clock=clock, owner=owner)
         counts: Counter[str] = Counter()
         result = "idle"
