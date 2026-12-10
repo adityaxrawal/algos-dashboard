@@ -22,6 +22,11 @@ implemented until the owner approves a phase.
 | D-12 | P2-7 rescoped: Dhan tokens last 24 h, so no '3 days ahead'. The CLI reads `exp` from the JWT (no network): red when expired (dashboard too), amber under 6 h, emailed by the morning check; the nightly warns at start if the token lapses within 3 h | P2-7 |
 | D-13 | Q-4: `make data-dhan` uses `--backfill-cap 1100` (whole NIFTY 500 + indices in one run, ~11,000 requests inside the 15,000/day sync lane); the nightly keeps its own cap | P3-4 |
 | D-14 | P3-3: bars-backfill takes the sync worker's retry policy (owner choice): a retryable error is asked again until the worker's circuit opens (5 in a row), which stops the run with exit 1; the 60 s → 5 min waits and the '5 failed stocks in a row' stop are gone | P3-3 |
+| D-15 | P4-1: repairs are their own task kind (owner, 2026-12-10) | Migration 33 rebuilds `sync_tasks` so `kind` allows `repair`; reports and the F6 panel can tell repairs from syncs |
+| D-16 | P4-1: no-data days = bhavcopy + one try (owner, 2026-12-10) | A missing day the stored NSE bhavcopy shows the symbol did not trade is not a hole. Any other hole gets one repair; a day Dhan answers with no bar is recorded in `series_no_data` and never asked again |
+| D-17 | P4-1: before 2011 use archive-proven holidays (owner, 2026-12-10) | The calendar lists holidays from 2011. Earlier, a weekday is a holiday when the stored NSE archive proves it (`nse-holidays` logic); a day neither can settle is reported as `unverifiable`, never queued |
+| D-18 | P4-3: the old status commands stay (owner, 2026-12-10) | `data-status` is added beside `data-health`, `data-report`, `nse-report` and `fno-coverage`; none becomes an alias or is removed (the morning check keeps `data-health --alert`) |
+| D-19 | P4-2 defaults (approved with the Phase 4 plan, 2026-12-10) | Intraday series are audited by whole missing sessions, not missing minutes. `data-audit` exits 0 when it ran, holes or not (it is a report); exit 1 only when the audit itself failed, so the nightly never retries over holes |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 
@@ -220,6 +225,8 @@ Add `algod nightly --only nse-fetch,data-sync` for partial runs.
 *Gate:* run-twice harness has no `xfail` left; `make verify`; owner runs `make data-dhan` twice and confirms the second run reports 0 requests.
 
 ## Phase 4: Gap healing and one status command
+
+**Status: approved 2026-12-10, in progress.** Decisions D-15…D-19.
 
 **P4-1 Hole detection (A6).** `services/data_audit.py`: for each series in `bar_series`, compare stored session dates with `NSECalendar` over [first bar, last official session]; produce `repair` tasks (new `kind='repair'`, same queue) for contiguous missing ranges, excluding known no-data spans (listing dates, suspensions from the instrument/corporate-action data). Dhan-served series only. *Test first:* delete 3 days from the middle of a fixture series → one repair task for exactly that range; after the worker runs, the audit is clean.
 
