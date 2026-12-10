@@ -80,3 +80,32 @@ def cmd_nse_prices(args, settings: Settings) -> None:
               + ", ".join(no_base[:20]))
     if no_data:
         print(f"no NSE rows ({len(no_data)}): {' '.join(no_data[:40])}{' ...' if len(no_data) > 40 else ''}")
+
+
+def cmd_nse_layout(args, settings: Settings) -> None:
+    """Fix plan P8-4 (ADR 0013): the parsed NSE files, one per trading day. `status` shows each dataset's layout, `migrate`
+    copies the older year files into day files and compares every day, `finalize` moves a verified older file aside (never
+    deletes it), `compact` merges a year's day files into one. Exit 1 on a mismatch or a refused year."""
+    from ..data import nse_parsed
+    from ..data.nse_archives import DATASETS
+
+    root = settings.data_dir / "nse"
+    names = args.dataset or [n for n in DATASETS if (root / n / "parsed").exists() or (root / n / "parsed_legacy").exists()]
+    out: dict = {}
+    failed = False
+    for name in names:
+        ds_dir = root / name
+        pdir = ds_dir / "parsed"
+        if args.action == "status":
+            out[name] = nse_parsed.status(ds_dir)
+        elif args.action == "migrate":
+            out[name] = nse_parsed.migrate(pdir, args.year)
+            failed |= any(r["mismatched"] for r in out[name])
+        elif args.action == "finalize":
+            out[name] = nse_parsed.finalize(pdir, args.year)
+            failed |= bool(out[name]["refused"])
+        else:
+            out[name] = nse_parsed.compact(pdir, args.year)
+    print(json.dumps(out, indent=2))
+    if failed:
+        sys.exit(PARTIAL)

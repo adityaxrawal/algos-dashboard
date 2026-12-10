@@ -16,6 +16,8 @@
 - **Changed:** `cli.py` is now the `cli/` package (`dhan`, `nse`, `constituents`, `checks`, `ops`, `research`); help text unchanged
   (golden snapshot). `nse-prices` and `constituents-apply` logic moved to `data/nse_prices.run` and
   `data/constituents.apply_corrections`.
+- **Added:** `algod data-sync --workers N` (parallel Dhan fetch within the shared budget) and `algod nse-layout` (parsed NSE files as one
+  file per trading day: migrate, finalize, compact). Both are off until the owner runs the steps in ADR 0013.
 - **Added:** `algod backup --data` (incremental, checksummed snapshots of `data/`; nightly step; data-health row), the wake line printed by
   `generate-launchd`, and incremental `nse-prices` (`--full` on Fridays). ADRs 0011-0013 record the host, single-host coordination, and the
   deferred parallel-fetch / partitioned-storage designs.

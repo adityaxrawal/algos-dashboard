@@ -29,7 +29,6 @@ rescales Dhan's bars *before* the break; the recent part, adjusted to today's sh
 
 from __future__ import annotations
 
-import glob
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -69,16 +68,19 @@ class Break:
 
 def load_bhavcopy(data_dir: str | Path, symbols: set[str] | None = None) -> pd.DataFrame:
     """Every stored bhavcopy row (legacy format to 2024-07-05, the full format after), EQ/BE/BZ series only."""
+    from . import nse_parsed
+
     root = Path(data_dir) / "nse"
     cols = ["trade_date", "symbol", "series", "open", "high", "low", "close", "volume"]
     frames = []
     last_legacy = None
-    for p in sorted(glob.glob(str(root / "bhavcopy_legacy" / "parsed" / "*.parquet"))):
-        f = pd.read_parquet(p, columns=[*cols, "isin"])
+    far = (date(1990, 1, 1), date(2100, 1, 1))
+    f = nse_parsed.read(root / "bhavcopy_legacy" / "parsed", *far, columns=[*cols, "isin"])
+    if not f.empty:
         frames.append(f)
-        last_legacy = max(last_legacy or f["trade_date"].max(), f["trade_date"].max())
-    for p in sorted(glob.glob(str(root / "bhavcopy" / "parsed" / "*.parquet"))):
-        f = pd.read_parquet(p, columns=cols)
+        last_legacy = f["trade_date"].max()
+    f = nse_parsed.read(root / "bhavcopy" / "parsed", *far, columns=cols)
+    if not f.empty:
         frames.append(f if last_legacy is None else f[f["trade_date"] > last_legacy])
     if not frames:
         return pd.DataFrame(columns=[*cols, "isin"])

@@ -44,7 +44,7 @@ from ..clock import IST, UTC, Clock, RealClock, utc_iso
 from ..config import ensure_within
 from ..db import Database
 from ..errors import atomic_write_bytes, atomic_write_text
-from .store import _atomic_write_parquet, _file_lock
+from . import nse_parsed
 
 logger = logging.getLogger(__name__)
 
@@ -629,17 +629,12 @@ class NSEArchive:
         return results
 
     def _write_parsed(self, dataset: str, trade_date: date, frame: pd.DataFrame) -> None:
+        """One atomic file for the day (P8-4); the older year files are never rewritten."""
         frame = frame.copy()
         frame.insert(0, "trade_date", pd.Timestamp(trade_date))
         frame["available_at"] = pd.Timestamp(available_at(dataset, trade_date))
-        path = self._dir(dataset) / "parsed" / f"{trade_date.year}.parquet"
-        with _file_lock(path.with_suffix(".parquet.lock")):
-            if path.exists():
-                existing = pd.read_parquet(path)
-                existing = existing[existing["trade_date"] != pd.Timestamp(trade_date)]
-                frame = pd.concat([existing, frame], ignore_index=True) if not existing.empty else frame
-            frame = frame.sort_values(["trade_date", *_dataset(dataset).key], kind="stable").reset_index(drop=True)
-            _atomic_write_parquet(frame, path)
+        frame = frame.sort_values(list(_dataset(dataset).key), kind="stable").reset_index(drop=True)
+        nse_parsed.write_day(self._dir(dataset) / "parsed", trade_date, frame)
 
     def _record(self, res: IngestResult, raw_path: Path | None = None) -> IngestResult:
         with self.db.transaction() as conn:
@@ -681,15 +676,9 @@ class NSEArchive:
 
     def load(self, dataset: str, start: date, end: date, *, as_of: datetime | None = None) -> pd.DataFrame:
         """Parsed rows for trade dates in [start, end]; with ``as_of`` only rows available by then (point-in-time)."""
-        frames = []
-        for year in range(start.year, end.year + 1):
-            path = self._dir(dataset) / "parsed" / f"{year}.parquet"
-            if path.exists():
-                with _file_lock(path.with_suffix(".parquet.lock")):
-                    frames.append(pd.read_parquet(path))
-        if not frames:
-            return pd.DataFrame()
-        df = pd.concat(frames, ignore_index=True)
+        df = nse_parsed.read(self._dir(dataset) / "parsed", start, end)
+        if df.empty:
+            return df
         df = df[(df["trade_date"] >= pd.Timestamp(start)) & (df["trade_date"] <= pd.Timestamp(end))]
         if as_of is not None:
             df = df[df["available_at"] <= pd.Timestamp(as_of).tz_convert(UTC)]

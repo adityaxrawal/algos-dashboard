@@ -75,13 +75,13 @@ def archive(tmp_path, monkeypatch):
 
 def test_a_breaking_file_is_quarantined_and_good_data_is_kept(archive, tmp_path):
     assert archive.ingest("participant_oi", D).status == "ok"
-    good = pd.read_parquet(tmp_path / "nse" / "participant_oi" / "parsed" / "2026.parquet")
+    good = archive.load("participant_oi", D, D)
     archive.state["frame"] = archive.state["frame"].head(2)  # NSE re-publishes a truncated file
     res = archive.ingest("participant_oi", D, force=True)
     assert res.status == "error" and res.error.startswith("contract:")
     q = tmp_path / "quarantine" / "participant_oi"
     assert (q / f"{D.isoformat()}.csv").exists() and "rows" in (q / f"{D.isoformat()}.reason.txt").read_text()
-    after = pd.read_parquet(tmp_path / "nse" / "participant_oi" / "parsed" / "2026.parquet")
+    after = archive.load("participant_oi", D, D)
     pd.testing.assert_frame_equal(good, after)  # the good day is untouched
 
 

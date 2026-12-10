@@ -397,6 +397,8 @@ def cmd_data_sync(args, settings: Settings) -> None:
 
     if not args.once:
         sys.exit("data-sync: only --once is supported (the server runs the continuous sync)")
+    if not 1 <= args.workers <= ds.MAX_WORKERS:
+        sys.exit(f"data-sync: --workers must be 1..{ds.MAX_WORKERS}")
     from ..data.locks import BulkFetchBusy, bulk_fetch_lock
 
     db = Database(settings.data_dir / "algo.db")
@@ -409,7 +411,8 @@ def cmd_data_sync(args, settings: Settings) -> None:
     def run() -> tuple[int, dict]:
         return ds.sync_once(db, settings.data_dir, client_factory=ds.dhan_client_factory,
                             owner=f"cli:{socket.gethostname()}:{_os.getpid()}", dry_run=args.dry_run,
-                            after_run=ds.fno_step(db, settings.data_dir), overrides=overrides)
+                            after_run=ds.fno_step(db, settings.data_dir), overrides=overrides,
+                            workers=args.workers)
 
     if args.dry_run:
         rc, rep = run()

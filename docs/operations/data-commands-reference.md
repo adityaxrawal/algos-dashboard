@@ -166,6 +166,7 @@ M32.18: one data-sync pass (plan + fetch); a no-op while a server runs the sync
 | `--dry-run` | print the plan; fetch nothing |
 | `--backfill-cap BACKFILL_CAP` | this run only: new full-history series it may start (default: the data_sync setting) |
 | `--timeframes TIMEFRAMES` | this run only: e.g. daily,5m (default: the data_sync setting) |
+| `--workers WORKERS` | Dhan requests in flight at once (1..4; every worker shares the account's budget lanes; ADR 0013) (default 1) |
 
 ## `algod data-verify`
 
@@ -428,6 +429,16 @@ weekdays the NSE bhavcopy archive proves were holidays
 |---|---|
 | `--from FROM_` |  |
 | `--to TO` |  |
+
+## `algod nse-layout`
+
+parsed NSE files, one per trading day: status | migrate | finalize | compact (ADR 0013)
+
+| Argument | Meaning |
+|---|---|
+| `<action> {status,migrate,finalize,compact}` |  |
+| `--dataset DATASET` | only these datasets (default: every one with parsed files) |
+| `--year YEAR` | only these years |
 
 ## `algod nse-prices`
 

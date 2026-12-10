@@ -1,12 +1,12 @@
 ### algod
 usage: algod [-h]
-             {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-reconcile,data-runs,data-verify,data-status,generate-launchd}
+             {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-layout,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-reconcile,data-runs,data-verify,data-status,generate-launchd}
              ...
 
 Indian market algo toolkit
 
 positional arguments:
-  {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-reconcile,data-runs,data-verify,data-status,generate-launchd}
+  {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-layout,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-reconcile,data-runs,data-verify,data-status,generate-launchd}
     fetch-history       fetch daily or intraday bars into the parquet store
     instruments         refresh the instrument master
     data-report         coverage and data quality report for stored bars
@@ -22,6 +22,8 @@ positional arguments:
     constituents-scan   download NSE Indices press releases (PDF + text) for a date range
     constituents-check  replay a change log back from the latest snapshot; list conflicts
     constituents-apply  write changes.csv from changes_draft.csv plus corrections.csv
+    nse-layout          parsed NSE files, one per trading day: status | migrate | finalize |
+                        compact (ADR 0013)
     nse-prices          build past members' daily bars from NSE; repair Dhan daily series
     signal-test         test a registered signal; every run is recorded in the research ledger
     strategy-test       requirements §6.2 for a strategy; every grid point lands in the ledger
@@ -235,7 +237,7 @@ options:
 
 ### algod data-sync
 usage: algod data-sync [-h] [--once] [--dry-run] [--backfill-cap BACKFILL_CAP]
-                       [--timeframes TIMEFRAMES]
+                       [--timeframes TIMEFRAMES] [--workers WORKERS]
 
 options:
   -h, --help            show this help message and exit
@@ -246,6 +248,8 @@ options:
                         data_sync setting)
   --timeframes TIMEFRAMES
                         this run only: e.g. daily,5m (default: the data_sync setting)
+  --workers WORKERS     Dhan requests in flight at once (1..4; every worker shares the account's
+                        budget lanes; ADR 0013)
 
 ### algod data-verify
 usage: algod data-verify [-h]
@@ -553,6 +557,20 @@ options:
   -h, --help    show this help message and exit
   --from FROM_
   --to TO
+
+### algod nse-layout
+usage: algod nse-layout [-h] [--dataset DATASET [DATASET ...]] [--year YEAR [YEAR ...]]
+                        {status,migrate,finalize,compact}
+
+positional arguments:
+  {status,migrate,finalize,compact}
+
+options:
+  -h, --help            show this help message and exit
+  --dataset DATASET [DATASET ...]
+                        only these datasets (default: every one with parsed files)
+  --year YEAR [YEAR ...]
+                        only these years
 
 ### algod nse-prices
 usage: algod nse-prices [-h] [--universe UNIVERSE] [--full]

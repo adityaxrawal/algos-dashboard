@@ -19,7 +19,7 @@ logger = logging.getLogger("algod")
 DATA_COMMANDS = frozenset({
     "fetch-history", "instruments", "dhan-ids", "bars-backfill", "fno-backfill", "margins-import", "margin-sample",
     "dhan-probe", "data-freeze-legacy", "data-sync", "data-catalog", "option-spreads", "fut-continuous", "nse-fetch",
-    "nse-prices", "constituents-snapshot", "constituents-scan", "data-audit", "nightly"})
+    "nse-prices", "nse-layout", "constituents-snapshot", "constituents-scan", "data-audit", "nightly"})
 
 _ZERO = {"requests": 0, "written": 0, "skipped": 0, "failed": 0, "holes": 0}
 

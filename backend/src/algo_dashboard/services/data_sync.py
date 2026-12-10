@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from ..clock import IST, parse_utc, utc_iso
@@ -713,8 +714,54 @@ def dhan_client_factory():
 STOP_RESULTS = ("idle", "budget", "circuit_open", "waiting_token")
 
 
+MAX_WORKERS = 4
+
+
+def _run_parallel(db: Database, data_dir: str | Path, *, client_factory, owner: str, clock, hb, workers: int,
+                  counts) -> str:
+    """Fix plan P8-3: `workers` threads lease from the one queue. Leasing is one IMMEDIATE transaction, so no task is
+    taken twice; every request goes through the process's budget lanes; curation runs under the single data lock, so a
+    series file has one writer. The first stop result (token, budget, circuit) stops all of them. Returns that result,
+    or `idle`."""
+    import threading
+
+    stop = threading.Event()
+    lock = threading.Lock()
+    stops: list[str] = []
+
+    def loop(i: int) -> None:
+        w = SyncWorker(db, data_dir, client_factory=client_factory, clock=clock, owner=f"{owner}#{i}")
+        while hb.is_leader and not stop.is_set():
+            result = w.run_once()
+            with lock:
+                counts[result] += 1
+                if result in STOP_RESULTS and result != "idle":
+                    stops.append(result)
+            if result == "idle":
+                return
+            if result in STOP_RESULTS:
+                stop.set()
+                return
+
+    threads = [threading.Thread(target=loop, args=(i,), name=f"sync-worker-{i}", daemon=True) for i in range(workers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if not stops:  # a retryable failure requeued after the others went idle: finish it on one worker
+        w = SyncWorker(db, data_dir, client_factory=client_factory, clock=clock, owner=owner)
+        while hb.is_leader:
+            result = w.run_once()
+            counts[result] += 1
+            if result in STOP_RESULTS:
+                if result != "idle":
+                    stops.append(result)
+                break
+    return stops[0] if stops else "idle"
+
+
 def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str, clock=None, dry_run: bool = False,
-              after_run=None, overrides: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+              after_run=None, overrides: dict[str, Any] | None = None, workers: int = 1) -> tuple[int, dict[str, Any]]:
     """`algod data-sync --once`: take the sync leader lease (or do nothing, with a note, when a server holds it), plan
     like a catch-up, then work the queue until it is empty or the budget / token / network says stop. Returns (exit
     code, report): 0 = done, 4 = budget used up for today (the next run continues), 1 = failed tasks or the network,
@@ -725,6 +772,8 @@ def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str,
     from .instance import LeaderHeartbeat, SyncLeader
 
     overrides = data_sync_config.validate(dict(overrides or {}))  # P3-4: refused before anything runs; never stored
+    if not 1 <= workers <= MAX_WORKERS:
+        raise ValueError(f"workers must be 1..{MAX_WORKERS}, got {workers}")
     leader = SyncLeader(db, owner, clock=clock)
     if not leader.try_acquire():
         return 0, {"state": "skipped", "note": f"the sync lease is held by {leader.holder()}; that process runs the sync"}
@@ -740,15 +789,25 @@ def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str,
                        "tasks": [{"symbol": t.symbol, "tf": t.tf, "from": t.window_start, "to": t.window_end, "kind": t.kind}
                                  for t in tasks[:50]]}
         EodScheduler(db, data_dir, clock=clock, after_run=after_run, overrides=overrides).tick(trigger="manual")
-        worker = SyncWorker(db, data_dir, client_factory=client_factory, clock=clock, owner=owner)
         counts: Counter[str] = Counter()
         result = "idle"
-        while hb.is_leader:
-            result = worker.run_once()
-            counts[result] += 1
-            if result in STOP_RESULTS:
-                break
+        t0 = monotonic()
+        if workers > 1:
+            result = _run_parallel(db, data_dir, client_factory=client_factory, owner=owner, clock=clock, hb=hb,
+                                   workers=workers, counts=counts)
+        else:
+            worker = SyncWorker(db, data_dir, client_factory=client_factory, clock=clock, owner=owner)
+            while hb.is_leader:
+                result = worker.run_once()
+                counts[result] += 1
+                if result in STOP_RESULTS:
+                    break
         report = {"state": "done" if result == "idle" else result, "results": dict(counts)}
+        elapsed = monotonic() - t0
+        report["seconds"] = round(elapsed, 1)  # for the P8-3 benchmark (ADR 0013): tasks per minute at 1, 2, 3 workers
+        report["tasks_per_minute"] = round(counts["done"] * 60 / elapsed, 1) if elapsed > 0 else 0.0
+        if workers > 1:
+            report["workers"] = workers
         if result == "waiting_token":
             return 2, {**report, "note": "Dhan rejected the token: store a new one, then run again"}
         if result == "budget":

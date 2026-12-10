@@ -109,6 +109,7 @@ from .dhan import (
 from .nse import (
     cmd_nse_fetch,
     cmd_nse_holidays,
+    cmd_nse_layout,
     cmd_nse_prices,
     cmd_nse_report,
 )
@@ -547,6 +548,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("index", help="constituent slug, e.g. nifty500")
     p.set_defaults(func=cmd_constituents_apply)
 
+    p = sub.add_parser("nse-layout", help="parsed NSE files, one per trading day: status | migrate | finalize | compact (ADR 0013)")
+    p.add_argument("action", choices=("status", "migrate", "finalize", "compact"))
+    p.add_argument("--dataset", nargs="+", default=None, help="only these datasets (default: every one with parsed files)")
+    p.add_argument("--year", nargs="+", type=int, default=None, help="only these years")
+    p.set_defaults(func=cmd_nse_layout)
+
     p = sub.add_parser("nse-prices", help="build past members' daily bars from NSE; repair Dhan daily series")
     p.add_argument("--universe", default="nifty500-pit", help="point-in-time universe whose members need bars")
     p.add_argument("--full", action="store_true", help="recheck every symbol, not only those whose NSE rows or stored series changed")
@@ -709,6 +716,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backfill-cap", type=int, default=None,
                    help="this run only: new full-history series it may start (default: the data_sync setting)")
     p.add_argument("--timeframes", default=None, help="this run only: e.g. daily,5m (default: the data_sync setting)")
+    p.add_argument("--workers", type=int, default=1,
+                   help="Dhan requests in flight at once (1..4; every worker shares the account's budget lanes; ADR 0013)")
     p.set_defaults(func=cmd_data_sync)
     p = sub.add_parser("data-catalog", help="M32.6: refresh the series catalog (bar_series) from data/<tf>/*.parquet")
     p.add_argument("--rebuild", action="store_true", help="re-read every file, not only changed ones")

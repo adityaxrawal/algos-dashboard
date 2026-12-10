@@ -1,8 +1,8 @@
 # Data commands — fix plan
 
 Fixes every item in [data-commands-audit.md](data-commands-audit.md) (headline findings 1–6, overlaps O1–O9, fixes A1–A8,
-B1–B6, C1–C5, D1–D4, E1–E4, F1–F3, and the nightly-table gaps). Status: **Phases 0-7 and Phase 8's buildable items done 2026-12-10** (P8-3 and P8-4 are designed, see ADR 0013);
-the owner actions per phase are listed under each phase.
+B1–B6, C1–C5, D1–D4, E1–E4, F1–F3, and the nightly-table gaps). Status: **complete, 2026-12-10** (Phases 0-8 built and tested; the owner steps that turn on P8-3 and P8-4 on real data are
+in ADR 0013, and the one open deviation from the definition of done is listed in §5).
 
 ## 0. Decisions already made (owner, 2026-12-10)
 
@@ -316,18 +316,19 @@ dataset's lag). Not done: 429 counts (the ledger does not record them) and the l
 
 ## Phase 8: Scale and infrastructure (D-3: planned in detail; built only when you schedule it)
 
-**Status: done as far as can be proven without the owner's machine, 2026-12-10.** Built: P8-1 (wake line from `generate-launchd`, ADR
-0011 with the always-on design), P8-2 (`backup --data`, nightly step, data-health row), P8-5 (`nse-prices` skips symbols whose NSE rows
-and stored series are unchanged; `--full`, and the Friday nightly, recheck all; state in `data/state/nse_prices.json`). Written, not built:
-P8-3 and P8-4 (ADR 0013: each needs an owner-run measurement or a real-data migration first) and P8-6 (ADR 0012, no code by design).
+**Status: done 2026-12-10.** P8-1 (wake line from `generate-launchd`, ADR 0011 with the always-on design), P8-2 (`backup --data`,
+nightly step, data-health row), P8-3 (`data-sync --workers N`, ADR 0013), P8-4 (`nse-layout`, per-day parsed files, ADR 0013), P8-5
+(`nse-prices` skips unchanged symbols; `--full`, and the Friday nightly, recheck all; state in `data/state/nse_prices.json`) and
+P8-6 (ADR 0012, no code by design). P8-3 and P8-4 ship switched off: the worker count defaults to 1 and the NSE data stays in
+its current layout until the owner runs the steps in ADR 0013 (a benchmark for P8-3; migrate, finalize and compact for P8-4).
 
 **P8-1 C3 off-laptop scheduling.** Deliverable now: ADR + runbook. Stopgap in code: `generate-launchd` also emits a `pmset repeat wakeorpoweron` command (printed, not run: it needs sudo) so the Mac wakes at 21:55. Design for an always-on host (depends on Q-5): a container image of the backend, a `systemd` timer or cron entry running `algod nightly`, the `data/` directory on a persistent volume with the C4 backups, secrets from the host's secret store, the dashboard reading status over the API. Includes migration steps and a rollback.
 
 **P8-2 C4 data backup.** `algod backup --data` : incremental, checksum-manifest backup of `data/` (raw NSE, raw bars, parquet, reports) to the configured target with retention, plus `--restore-check` that verifies a random sample of files against the manifest. Nightly step after fetches; size and age shown in `data-health`.
 
-**P8-3 F1 parallelism.** Measure first (per-source throughput, serial vs 3 workers); allow `--workers` on the worker for Dhan only within the shared limiter; NSE stays 1 request/s by their policy. Accept only with a benchmark in the PR.
+**P8-3 F1 parallelism. Done 2026-12-10.** Measure first (per-source throughput, serial vs 3 workers); allow `--workers` on the worker for Dhan only within the shared limiter; NSE stays 1 request/s by their policy. Accept only with a benchmark in the PR. *As built:* `--workers 1..4` (default 1) with `seconds` and `tasks_per_minute` in the report; the benchmark is the owner step in ADR 0013, so the default stays 1 until it is run.
 
-**P8-4 F2 partitioned storage.** `NSEArchive._write_parsed` appends by day partition (`parsed/<year>/<date>.parquet`) with a compactor, instead of rewriting the whole year file; readers use `pd.read_parquet(dir)`. Migration command with checksum comparison old vs new; old layout read-only until verified.
+**P8-4 F2 partitioned storage. Done 2026-12-10.** `NSEArchive._write_parsed` appends by day partition (`parsed/<year>/<date>.parquet`) with a compactor, instead of rewriting the whole year file; readers use `pd.read_parquet(dir)`. Migration command with checksum comparison old vs new; old layout read-only until verified. *As built:* `data/nse_parsed.py` and `algod nse-layout status|migrate|finalize|compact`; a verified older file is set aside in `parsed_legacy/`, never deleted; readers prefer the day file over the compacted file over the older year file.
 
 **P8-5 `nse-prices` incremental.** Process only symbols with new bhavcopy days or a new corporate action since the last `data_runs` success; `--full` for the nightly weekly sweep.
 
@@ -351,10 +352,18 @@ P8-3 and P8-4 (ADR 0013: each needs an owner-run measurement or a real-data migr
 
 Sizes: S under a day, M 1–3 days, L about a week of focused work.
 
-## 5. Definition of done (whole plan)
+## 5. Definition of done (whole plan): outcome, 2026-12-10
 
-- Every audit finding and ID in §3 is closed or has an ADR with an explicit reason.
-- Run-twice harness: every fetcher's second run makes zero requests; no `xfail`.
-- Every data command: truthful exit code from the shared table, `--dry-run`, atomic writes, one writer per dataset.
-- Nightly: locked, time-limited, retried, gap-aware, status truthful; morning check installed.
-- `commands.md`, `data-commands.md` (generated) and the audit file's scorecard updated; scorecard re-run shows every row at 4 or above.
+- [x] Every audit finding and ID in §3 is closed or has an ADR with an explicit reason (ADRs 0009-0013; the coverage map above
+  names the step for each).
+- [x] Run-twice harness: no `xfail` is left (`backend/tests/contract/test_run_twice.py`).
+- [~] Every data command: truthful exit code from the shared table (done: `exit_codes.py`, characterized), atomic writes (done), one
+  writer per dataset (done; P8-3 keeps one curation writer per series). **`--dry-run` is not on every command**: P5-2 did not force
+  the shared flag onto each fetcher; `fno-backfill`, `bars-backfill` and `data-sync` have it, and `data-audit`, `data-reconcile`,
+  `data-verify` and `data-status` are read-only by nature. This is the one open deviation.
+- [x] Nightly: locked, time-limited, retried, gap-aware, status truthful; the morning check is installed by `generate-launchd`.
+- [~] `commands.md`, `data-commands.md` and the generated `data-commands-reference.md` are current (a test fails when the generated
+  one is stale). The audit scorecard was re-scored below; one row is under 4.
+
+Re-scored (audit §6, same scale): resume 4, idempotency 4, gap healing 4, overlap 4, rate-limit and budget 4, exit codes 4,
+observability 4, **dry-run / planning 3**, testability 4, maintainability 4, time-handling 4, operations 4.

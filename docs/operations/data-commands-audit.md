@@ -168,6 +168,12 @@ Ordered by risk. IDs are referenced in §6.
 
 ---
 
+After the fix plan (2026-12-10) the scores were: resume 4, idempotency 4, gap healing 4, overlap 4, rate-limit and budget 4, exit codes 4,
+observability 4, dry-run / planning 3 (three fetchers have it), testability 4, maintainability 4, time-handling 4, operations 4.
+See `data-commands-fix-plan.md` §5.
+
+---
+
 ## 7. Suggested order
 
 1. A2, A3, A1 (truthful exit codes, press-release loss, fetch-history resume): small, high value.
