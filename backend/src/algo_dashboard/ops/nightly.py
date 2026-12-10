@@ -34,6 +34,7 @@ TIMEOUT_RC = 124  # what coreutils `timeout` returns
 STEP_TIMEOUT_S = 30 * 60
 NSE_TIMEOUT_S = 2 * 3600
 SYNC_TIMEOUT_S = 6 * 3600
+CATCH_UP_DAYS = 60  # P2-5 cap, same as nse-fetch --since-last-ok
 RETRY_WAIT_S = 300  # D-11
 NO_RETRY = frozenset({2, 4})  # token rejected, budget used up: a retry fails the same way
 
@@ -110,16 +111,17 @@ class SubprocessRunner:
 
 
 def build_steps(algod: str, today: date) -> list[Step]:
-    month_ago = (today - timedelta(days=30)).isoformat()
+    # P2-5: wide enough to catch up after a long outage; stored days cost no request
+    window_start = (today - timedelta(days=CATCH_UP_DAYS)).isoformat()
     return [
         # P2-4: Dhan ids change when a stock moves between EQ and BE; the sync must resolve against today's master
         Step("instruments-eq", [algod, "instruments", "--segment", "NSE_EQ"]),
         Step("instruments-fno", [algod, "instruments", "--segment", "NSE_FNO"]),
-        Step("nse-fetch", [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--days", "7"], NSE_TIMEOUT_S),
+        Step("nse-fetch", [algod, "nse-fetch", *NIGHTLY_NSE_DATASETS, "--since-last-ok"], NSE_TIMEOUT_S),
         # M32.18: Dhan bars come from the data sync (the server's code path); a no-op with a note while a server leads
         Step("data-sync", [algod, "data-sync", "--once"], SYNC_TIMEOUT_S),
         Step("nse-prices", [algod, "nse-prices"]),
-        Step("constituents-scan", [algod, "constituents-scan", "--from", month_ago, "--to", today.isoformat()]),
+        Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()]),
         Step("margins-import", [algod, "margins-import"]),  # M26.6: Dhan's leverage + surveillance sheet
     ]
 

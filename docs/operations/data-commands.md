@@ -61,7 +61,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 
 | Command | Purpose | Key flags |
 |---|---|---|
-| `algod nse-fetch <datasets...>` | Download NSE public archive files (1 request/s) | datasets: `bhavcopy`, `bhavcopy_legacy`, `delivery_mto`, `fo_ban`, `participant_oi`, `index_close`, `fo_bhavcopy_legacy`, `fo_bhavcopy`; `--from`, `--to` (default today, IST), `--days N` (with `--as-of YYYY-MM-DD` to replay another day), `--force` |
+| `algod nse-fetch <datasets...>` | Download NSE public archive files (1 request/s) | datasets: `bhavcopy`, `bhavcopy_legacy`, `delivery_mto`, `fo_ban`, `participant_oi`, `index_close`, `fo_bhavcopy_legacy`, `fo_bhavcopy`; `--from`, `--to` (default today, IST), `--days N` (with `--as-of YYYY-MM-DD` to replay another day), `--since-last-ok [--max-days 60]` (per dataset from its last stored day), `--force`, `--recheck-missing` (ask again for weekdays recorded as holidays) |
 | `algod nse-prices` | Build past members' daily bars from NSE bhavcopy; repair breaks in Dhan's daily series | `--universe nifty500-pit` |
 | `algod fut-continuous` | Continuous near-month index future from F&O bhavcopies + gap check | `--underlying NIFTY`, `--from 2011-01-01`, `--to`, `--roll-days 3` |
 | `algod constituents-snapshot <index>` | Save today's NSE constituent list (`nifty50`, `nifty100`, `nifty200`, `nifty500`, ...) | – |
@@ -103,10 +103,10 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 **`algod nightly`** runs these steps in order (`ops/nightly.py`):
 
 1. `algod instruments --segment NSE_EQ` and `--segment NSE_FNO` (Dhan ids change on EQ↔BE moves)
-2. `algod nse-fetch <NIGHTLY_NSE_DATASETS> --days 7`
+2. `algod nse-fetch <NIGHTLY_NSE_DATASETS> --since-last-ok` (per dataset from its last stored day; at least 7, at most 60 days)
 3. `algod data-sync --once`
 4. `algod nse-prices`
-5. `algod constituents-scan --from <30 days ago> --to <today>`
+5. `algod constituents-scan --from <60 days ago> --to <today>` (scanned days cost no request)
 6. `algod margins-import`
 
 One run at a time; each step has a timeout and one retry (see the runbook, "Nightly job hardening").

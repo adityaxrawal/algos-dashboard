@@ -243,8 +243,27 @@ def _date_range(args) -> tuple[date, date]:
     return date.fromisoformat(args.from_), end
 
 
+def _status_counts(results) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r.status] = counts.get(r.status, 0) + 1
+    return counts
+
+
 def cmd_nse_fetch(args, settings: Settings) -> None:
     archive = _nse_archive(settings)
+    if args.since_last_ok:  # P2-5: per dataset, from its last good day (7..max days back) through tomorrow
+        today = _today(args)
+        summary = {}
+        for dataset in args.datasets:
+            start = archive.since_last_ok_start(dataset, today, max_days=args.max_days)
+            results = archive.ingest_range(dataset, start, today + timedelta(days=1), force=args.force,
+                                           recheck_missing=args.recheck_missing)
+            summary[dataset] = {"from": start.isoformat(), **_status_counts(results)}
+        print(json.dumps(summary, indent=2))
+        if any(c.get("error") for c in summary.values()):
+            sys.exit(PARTIAL)
+        return
     if args.days is not None:
         # Nightly window: the last N days through tomorrow (tomorrow's ban list is published tonight).
         today = _today(args)
@@ -1450,6 +1469,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
     p.add_argument("--recheck-missing", action="store_true",
                    help="ask again for weekdays recorded as holidays from a 404 (if the calendar was wrong)")
+    p.add_argument("--since-last-ok", action="store_true",
+                   help="instead of --from/--days: per dataset, from its last stored day (at least 7 days back) through tomorrow")
+    p.add_argument("--max-days", type=int, default=60, help="with --since-last-ok: never reach back further than this")
     p.add_argument("--as-of", default=None, help="with --days: count the window back from this YYYY-MM-DD (default: today, IST)")
     p.set_defaults(func=cmd_nse_fetch)
 

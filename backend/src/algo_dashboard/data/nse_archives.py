@@ -489,6 +489,8 @@ class Fetcher(Protocol):
     def get(self, url: str) -> tuple[int, bytes]: ...
 
 
+SINCE_LAST_OK_MIN_DAYS = 7
+SINCE_LAST_OK_MAX_DAYS = 60  # owner-approved cap (Phase 2)
 HOLIDAY_404 = "404 on an NSE calendar holiday"
 
 
@@ -697,6 +699,16 @@ class NSEArchive:
             "duplicates": dups,
             "violations": _violations(dataset, frame),
         }
+
+    def since_last_ok_start(self, dataset: str, today: date, *, min_days: int = SINCE_LAST_OK_MIN_DAYS,
+                            max_days: int = SINCE_LAST_OK_MAX_DAYS) -> date:
+        """Fix plan P2-5: the first day of a catch-up window: the day after the newest `ok` day, but covering at least the
+        last `min_days` and at most `max_days` (stored days in the window are skipped without a request)."""
+        _, newest = self._ok_span(dataset)
+        floor, recent = today - timedelta(days=max_days), today - timedelta(days=min_days)
+        if newest is None:
+            return floor
+        return max(floor, min(recent, date.fromisoformat(newest) + timedelta(days=1)))
 
     def _ok_span(self, dataset: str) -> tuple[str | None, str | None]:
         with self.db.connection() as conn:

@@ -39,7 +39,7 @@ def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync()
     assert steps[3].argv == ["algod", "data-sync", "--once"]  # M32.18: one code path with the server's sync
     assert steps[-1].argv == ["algod", "margins-import"]
     nse = steps[2].argv
-    assert nse[:2] == ["algod", "nse-fetch"] and set(nse[2:-2]) == set(NIGHTLY_NSE_DATASETS) and nse[-2:] == ["--days", "7"]
+    assert nse[:2] == ["algod", "nse-fetch"] and set(nse[2:-1]) == set(NIGHTLY_NSE_DATASETS) and nse[-1] == "--since-last-ok"
     assert not any(a == "fetch-history" for st in steps for a in st.argv)
 
 
