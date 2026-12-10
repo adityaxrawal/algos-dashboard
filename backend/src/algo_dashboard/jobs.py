@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from .clock import ist_now, utc_iso
+from .clock import RealClock, ist_now, utc_iso
 from .config import Settings
 from .data.dhan_client import DhanAuthError, DhanClient
 from .data.instruments import InstrumentMaster
@@ -115,7 +115,7 @@ def _resolve_date_range(
     if raw_to is not None and str(raw_to).strip():
         to_d_obj = date.fromisoformat(str(raw_to).strip()[:10])
     elif default_days is not None or raw_range:
-        to_d_obj = date.today()
+        to_d_obj = RealClock().today_ist()
 
     from_d_obj: date | None = None
     if raw_from is not None and str(raw_from).strip():
@@ -124,15 +124,15 @@ def _resolve_date_range(
         if raw_range == "all":
             from_d_obj = None
         elif raw_range == "7d":
-            anchor = to_d_obj or date.today()
+            anchor = to_d_obj or RealClock().today_ist()
             from_d_obj = anchor - timedelta(days=7)
         elif raw_range in _RANGE_PRESET_MONTHS:
-            anchor = to_d_obj or date.today()
+            anchor = to_d_obj or RealClock().today_ist()
             from_d_obj = _shift_months(anchor, _RANGE_PRESET_MONTHS[raw_range])
         else:
             raise ValueError(f"Unsupported range preset '{raw_range}' (expected 7d, 1m, 3m, 6m, 1y, 5y, 10y, or all)")
     elif default_days is not None:
-        anchor = to_d_obj or date.today()
+        anchor = to_d_obj or RealClock().today_ist()
         from_d_obj = anchor - timedelta(days=default_days)
 
     if from_d_obj and to_d_obj and from_d_obj > to_d_obj:
@@ -140,7 +140,7 @@ def _resolve_date_range(
 
     warning: str | None = None
     if max_years is not None and from_d_obj is not None:
-        min_allowed = _shift_months(date.today(), max_years * 12)
+        min_allowed = _shift_months(RealClock().today_ist(), max_years * 12)
         if from_d_obj < min_allowed:
             warning = (
                 f"Requested from_date {from_d_obj.isoformat()} exceeds {max_years}Y intraday limit; "

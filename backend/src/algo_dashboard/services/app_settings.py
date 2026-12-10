@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from ..clock import RealClock
 from ..config import Settings
 from ..data.calendar import ALL_NSE_HOLIDAYS
 from ..errors import AppError
@@ -80,7 +81,7 @@ def get_defaults(db) -> dict[str, Any]:
 
 def calendar_slice(days: int = 120) -> dict[str, Any]:
     all_holidays = ALL_NSE_HOLIDAYS
-    today = date.today()
+    today = RealClock().today_ist()
     horizon = today + timedelta(days=days)
     return {
         "timezone": "Asia/Kolkata",

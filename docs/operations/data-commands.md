@@ -61,7 +61,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 
 | Command | Purpose | Key flags |
 |---|---|---|
-| `algod nse-fetch <datasets...>` | Download NSE public archive files (1 request/s) | datasets: `bhavcopy`, `bhavcopy_legacy`, `delivery_mto`, `fo_ban`, `participant_oi`, `index_close`, `fo_bhavcopy_legacy`, `fo_bhavcopy`; `--from`, `--to`, `--days N`, `--force` |
+| `algod nse-fetch <datasets...>` | Download NSE public archive files (1 request/s) | datasets: `bhavcopy`, `bhavcopy_legacy`, `delivery_mto`, `fo_ban`, `participant_oi`, `index_close`, `fo_bhavcopy_legacy`, `fo_bhavcopy`; `--from`, `--to` (default today, IST), `--days N` (with `--as-of YYYY-MM-DD` to replay another day), `--force` |
 | `algod nse-prices` | Build past members' daily bars from NSE bhavcopy; repair breaks in Dhan's daily series | `--universe nifty500-pit` |
 | `algod fut-continuous` | Continuous near-month index future from F&O bhavcopies + gap check | `--underlying NIFTY`, `--from 2011-01-01`, `--to`, `--roll-days 3` |
 | `algod constituents-snapshot <index>` | Save today's NSE constituent list (`nifty50`, `nifty100`, `nifty200`, `nifty500`, ...) | – |
@@ -77,7 +77,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 
 | Command | Purpose | Key flags |
 |---|---|---|
-| `algod data-report` | Coverage and quality report for stored bars (JSON) | `--timeframe daily`, `--symbols ...` |
+| `algod data-report` | Coverage and quality report for stored bars (JSON) | `--timeframe daily`, `--symbols ...`, `--as-of YYYY-MM-DD` |
 | `algod data-health` | Freshness of every dataset; exit 1 if any is red | `--alert` (email per red dataset per day) |
 | `algod nse-report <dataset>` | Quality report for one NSE dataset | `--from` (required), `--to` |
 | `algod nse-holidays` | Weekdays the bhavcopy archive proves were holidays | `--from` (required), `--to` |

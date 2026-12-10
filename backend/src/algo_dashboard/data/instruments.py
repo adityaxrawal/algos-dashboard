@@ -18,6 +18,7 @@ from typing import Any
 import pandas as pd
 import requests
 
+from ..clock import RealClock
 from ..errors import atomic_write_text
 from ..types import Instrument, Segment
 from .dhan_client import DhanAPIError, DhanAuthError
@@ -224,7 +225,7 @@ class InstrumentMaster:
         if rows.empty:
             return None
 
-        row = _pick_nearest_contract(rows, exp_col, as_of or date.today())
+        row = _pick_nearest_contract(rows, exp_col, as_of or RealClock().today_ist())
         sec_col = _first_col(frame, ("security_id", "securityid", "sem_smst_security_id"))
         lot_col = _first_col(frame, ("lot_size", "sem_lot_units"))
         tick_col = _first_col(frame, ("tick_size", "sem_tick_size"))
@@ -307,7 +308,7 @@ class InstrumentMaster:
         """
         q = query.strip().upper()
         allowed_types = {t.upper() for t in instrument_types} if instrument_types else None
-        today = as_of or date.today()
+        today = as_of or RealClock().today_ist()
         results: list[dict[str, Any]] = []
         seen: set[tuple[str, str, str, str]] = set()
 

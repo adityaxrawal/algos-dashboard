@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
 
+from ..clock import RealClock
 from ..data.corporate_actions import CorporateActionStore, adjust_daily_volume
 from ..data.liquidity import LiquidUniverse
 from ..data.store import BarStore
@@ -46,7 +47,7 @@ def scan_universe(
     if not syms or len(syms) > MAX_SCAN_SYMBOLS:
         raise AppError(f"give 1-{MAX_SCAN_SYMBOLS} symbols", error_code="INVALID_PARAMS", http_status=400)
     try:
-        when = date.fromisoformat(as_of) if as_of else date.today()
+        when = date.fromisoformat(as_of) if as_of else RealClock().today_ist()
     except ValueError as exc:
         raise AppError("as_of must be YYYY-MM-DD", error_code="INVALID_PARAMS", http_status=400) from exc
     store, actions = BarStore(data_dir()), CorporateActionStore(db())

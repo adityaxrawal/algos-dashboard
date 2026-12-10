@@ -54,7 +54,7 @@ import re
 import sys
 from datetime import date, datetime, timedelta
 
-from .clock import utc_iso
+from .clock import Clock, RealClock, utc_iso
 from .config import Settings
 from .data.dhan_client import DhanClient
 from .data.instruments import InstrumentMaster
@@ -101,6 +101,17 @@ def _symbol_specs(args) -> list[tuple[str, str]]:
         else:
             sys.exit(f"missing security ids for {missing}; use SYMBOL:SECURITY_ID or --security-id (single symbol)")
     return pairs
+
+
+def _clock() -> Clock:
+    """The CLI's clock (tests swap it). "Today" is always the IST date from here, never the machine's (rule 7)."""
+    return RealClock()
+
+
+def _today(args=None) -> date:
+    """IST today, or `--as-of` where a command offers it (deterministic replays)."""
+    as_of = getattr(args, "as_of", None)
+    return date.fromisoformat(as_of) if as_of else _clock().today_ist()
 
 
 def cmd_fetch_history(args, settings: Settings) -> None:
@@ -178,8 +189,9 @@ def cmd_collect_bars(args, settings: Settings) -> None:
     client = _client(settings)
     store = BarStore(settings.data_dir)
     days = int(getattr(args, "days", INTRADAY_WINDOW_DAYS) or INTRADAY_WINDOW_DAYS)
-    to = date.today().isoformat()
-    from_ = (date.today() - timedelta(days=days)).isoformat()
+    today = _today()
+    to = today.isoformat()
+    from_ = (today - timedelta(days=days)).isoformat()
     for symbol, security_id in _symbol_specs(args):
         frame = client.intraday_minute(
             security_id=security_id,
@@ -210,7 +222,7 @@ def cmd_instruments(args, settings: Settings) -> None:
 def cmd_data_report(args, settings: Settings) -> None:
     store = BarStore(settings.data_dir)
     symbols = args.symbols if args.symbols else None
-    reports = store.quality_report(symbols=symbols, timeframe=args.timeframe, as_of_date=date.today())
+    reports = store.quality_report(symbols=symbols, timeframe=args.timeframe, as_of_date=_today(args))
     payload = [r.as_dict() for r in reports]
     print(json.dumps(payload, indent=2))
 
@@ -223,7 +235,7 @@ def _nse_archive(settings: Settings):
 
 
 def _date_range(args) -> tuple[date, date]:
-    end = date.fromisoformat(args.to) if args.to else date.today()
+    end = date.fromisoformat(args.to) if args.to else _today()
     return date.fromisoformat(args.from_), end
 
 
@@ -231,7 +243,8 @@ def cmd_nse_fetch(args, settings: Settings) -> None:
     archive = _nse_archive(settings)
     if args.days is not None:
         # Nightly window: the last N days through tomorrow (tomorrow's ban list is published tonight).
-        start, end = date.today() - timedelta(days=args.days), date.today() + timedelta(days=1)
+        today = _today(args)
+        start, end = today - timedelta(days=args.days), today + timedelta(days=1)
     elif args.from_:
         start, end = _date_range(args)
     else:
@@ -261,8 +274,9 @@ def cmd_nse_holidays(args, settings: Settings) -> None:
 def cmd_constituents_snapshot(args, settings: Settings) -> None:
     from .data.constituents import ConstituentStore
 
-    frame = ConstituentStore(settings.data_dir).fetch_snapshot(args.index, date.today())
-    print(json.dumps({"index": args.index, "as_of": date.today().isoformat(), "members": len(frame)}))
+    today = _today()  # a snapshot is today's live list: no --as-of (it cannot be fetched for another day)
+    frame = ConstituentStore(settings.data_dir).fetch_snapshot(args.index, today)
+    print(json.dumps({"index": args.index, "as_of": today.isoformat(), "members": len(frame)}))
 
 
 def cmd_constituents_build(args, settings: Settings) -> None:
@@ -1391,6 +1405,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("data-report", help="coverage and data quality report for stored bars")
     p.add_argument("--timeframe", default="daily")
     p.add_argument("--symbols", nargs="+", default=None)
+    p.add_argument("--as-of", default=None, help="YYYY-MM-DD to judge freshness against (default: today, IST)")
     p.set_defaults(func=cmd_data_report)
 
     from .data.nse_archives import DATASETS
@@ -1401,6 +1416,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=None, help="instead of --from: the last N days through tomorrow")
     p.add_argument("--to", default=None)
     p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
+    p.add_argument("--as-of", default=None, help="with --days: count the window back from this YYYY-MM-DD (default: today, IST)")
     p.set_defaults(func=cmd_nse_fetch)
 
     p = sub.add_parser("nse-report", help="quality report for one NSE archive dataset")
