@@ -1052,6 +1052,53 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE sync_tasks ADD COLUMN instrument TEXT;
         """,
     ),
+    (
+        33,
+        "sync_task_repair",
+        # Fix plan P4-1 (D-15, D-16): `kind` allows 'repair' (a hole inside a stored series). SQLite cannot change a CHECK
+        # in place, so the table is rebuilt with every row and id kept (nothing references it by foreign key).
+        # `series_no_data` holds the days Dhan answered a repair with no bar, so the audit never asks for them again.
+        """
+        CREATE TABLE sync_tasks_v33 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            security_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            segment TEXT NOT NULL,
+            tf TEXT NOT NULL,
+            window_start TEXT NOT NULL,
+            window_end TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'increment' CHECK (kind IN ('increment', 'rebase', 'backfill', 'repair')),
+            priority INTEGER NOT NULL DEFAULT 100,
+            state TEXT NOT NULL DEFAULT 'queued'
+                CHECK (state IN ('queued', 'leased', 'done', 'failed', 'waiting_token', 'cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            lease_owner TEXT,
+            lease_expires_at TEXT,
+            last_error TEXT,
+            run_id INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            instrument TEXT,
+            UNIQUE (security_id, tf, window_end)
+        );
+        INSERT INTO sync_tasks_v33 (id, security_id, symbol, segment, tf, window_start, window_end, kind, priority, state,
+            attempts, lease_owner, lease_expires_at, last_error, run_id, created_at, updated_at, instrument)
+            SELECT id, security_id, symbol, segment, tf, window_start, window_end, kind, priority, state, attempts,
+            lease_owner, lease_expires_at, last_error, run_id, created_at, updated_at, instrument FROM sync_tasks;
+        DROP TABLE sync_tasks;
+        ALTER TABLE sync_tasks_v33 RENAME TO sync_tasks;
+        CREATE INDEX IF NOT EXISTS ix_sync_tasks_state ON sync_tasks(state, priority, id);
+        CREATE TABLE IF NOT EXISTS series_no_data (
+            security_id TEXT NOT NULL,
+            tf TEXT NOT NULL,
+            day TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            task_id INTEGER,
+            recorded_at TEXT NOT NULL,
+            PRIMARY KEY (security_id, tf, day)
+        );
+        """,
+    ),
 ]
 
 

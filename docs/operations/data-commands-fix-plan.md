@@ -32,7 +32,7 @@ implemented until the owner approves a phase.
 
 - Failing test first; `make verify` green before each commit; `make verify-all` before merge. One phase at a time, one AC at a time.
 - No strategy code outside `strategies/`; every order via `execution/risk.py` (not touched here).
-- Migrations append-only: schema is at version 32, so any new table is migration 33+, tested fresh and upgrade-from-backup.
+- Migrations append-only: schema is at version 33 (P4-1), so any new table is migration 34+, tested fresh and upgrade-from-backup.
 - Money as Decimal; time through `clock.py`, never `date.today()` / `datetime.now()`.
 - **Long jobs are run by the owner**, never by me: every phase that needs a real fetch ends with the exact command for the owner to run.
 - All work inline, no subagents. Plan approval per phase before execution.

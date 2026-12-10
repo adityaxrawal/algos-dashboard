@@ -2,7 +2,7 @@
 
 SQLite (WAL, `data/algo.db`) for state; parquet (`data/<timeframe>/<SYMBOL>.parquet`) for curated candles, built from
 the immutable raw layer `data/raw/` (M32.3–M32.5); JSON/CSV artifacts under `data/backtests/`. Migrations are append-only
-(`db/migrations.py`, currently **v1–v32**). **Money** in SQLite is decimal TEXT everywhere since v30 (`db/money.py`
+(`db/migrations.py`, currently **v1–v33**). **Money** in SQLite is decimal TEXT everywhere since v30 (`db/money.py`
 `to_db`/`from_db`; only `corporate_actions.factor` and `jobs.progress_pct` are REAL, neither is money). **Timestamps** are
 fixed-width UTC text `YYYY-MM-DDTHH:MM:SS.ffffffZ` since v31 (`clock.utc_iso`), so text order is time order; date
 columns (`*_date`, `date_from/to`, `ex_date`, `effective_from`, `valid_from/to`, `window_start/end`) stay `YYYY-MM-DD`.
@@ -39,6 +39,7 @@ columns (`*_date`, `date_from/to`, `ex_date`, `effective_from`, `valid_from/to`,
 | 30 | `orders`, `fills`, `positions`, `trades`, `drawdown_breakers`, `drawdown_breaker_events` (rebuilt) | every REAL column becomes decimal TEXT `str(Decimal(repr(x)))`; foreign keys off for this migration only, checked before commit (M32.8) |
 | 31 | — (data) | the timestamp columns listed in `V31_TIMESTAMP_COLUMNS` normalised to the fixed-width UTC form (M32.9) |
 | 32 | `sync_tasks.instrument` | Dhan `instrument` of a manual (UI ingest) task, e.g. FUTIDX; NULL = derived from the segment (M32.18) |
+| 33 | `sync_tasks` (rebuilt), `series_no_data` | `kind` also allows `repair` (a hole inside a stored series; ids and rows kept); one row per (security id, timeframe, day) Dhan answered a repair with no bar, never asked again (fix plan P4-1, D-15/D-16) |
 
 ## Key relations & rules
 
