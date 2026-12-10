@@ -49,7 +49,7 @@
 - [ ] `structure/large-file` (medium) backend/src/algo_dashboard/cli.py:0 — 1712 lines (consider splitting)
 - [ ] `structure/large-file` (medium) backend/src/algo_dashboard/backtest/engine.py:0 — 1508 lines (consider splitting)
 - [ ] `structure/large-file` (medium) backend/src/algo_dashboard/execution/runner.py:0 — 1588 lines (consider splitting)
-- [ ] `structure/large-file` (medium) backend/src/algo_dashboard/db/migrations.py:0 — 1263 lines (consider splitting)
+- [x] `structure/large-file` (medium) backend/src/algo_dashboard/db/migrations.py:0 — 1263 lines (consider splitting) — **accepted (append-only migration log; not split per owner decision, CLAUDE.md rule 6)**
 - [ ] `structure/large-file` (medium) backend/src/algo_dashboard/services/deployments.py:0 — 1419 lines (consider splitting)
 - [ ] `structure/large-file` (medium) backend/src/algo_dashboard/services/backtest.py:0 — 1104 lines (consider splitting)
 - [x] `structure/no-license` (medium) :0 — No LICENSE file found — **false-positive (LICENSE at repo root; scan targets backend/)**
@@ -137,7 +137,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC20` backend/src/algo_dashboard/data/expiry_check.py:104 — Function 'run' has complexity 20
 - [ ] `radon/CC20` backend/src/algo_dashboard/data/live_bars.py:106 — Function 'on_packet' has complexity 20
 - [ ] `radon/CC20` backend/src/algo_dashboard/services/deployments.py:605 — Function '_monitor' has complexity 20
-- [ ] `radon/CC20` backend/src/algo_dashboard/services/gate_batch.py:173 — Function 'run_batch' has complexity 20
+- [x] `radon/CC20` backend/src/algo_dashboard/services/gate_batch.py:173 — Function 'run_batch' has complexity 20 — **fixed (_precheck_row/_gate_row/_record_done; CC 20 → 12; branch + log tests added)**
 - [ ] `radon/CC19` backend/src/algo_dashboard/api.py:53 — Function '_lifespan' has complexity 19
 - [x] `radon/CC19` backend/src/algo_dashboard/research/strategy_gate.py:156 — Function 'coverage_precheck' has complexity 19 — **fixed (_scan_probes + _coverage_check)**
 - [ ] `radon/CC19` backend/src/algo_dashboard/execution/runner.py:1022 — Function '_service_brackets' has complexity 19
@@ -187,12 +187,12 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC16` backend/src/algo_dashboard/execution/runner.py:998 — Function '_register_bracket' has complexity 16
 - [ ] `radon/CC16` backend/src/algo_dashboard/data/catalog.py:57 — Function 'refresh' has complexity 16
 - [ ] `radon/CC16` backend/src/algo_dashboard/data/curate.py:121 — Function 'build' has complexity 16
-- [ ] `radon/CC16` backend/src/algo_dashboard/services/alerts.py:41 — Function 'put_config' has complexity 16
+- [x] `radon/CC16` backend/src/algo_dashboard/services/alerts.py:41 — Function 'put_config' has complexity 16 — **fixed (per-key setters; CC 16 → ≤7; exact-message tests added)**
 - [ ] `radon/CC16` backend/src/algo_dashboard/services/data_sync.py:769 — Function 'work_task' has complexity 16
-- [ ] `radon/CC16` backend/src/algo_dashboard/services/holdout_run.py:146 — Function 'data_gap' has complexity 16
-- [ ] `radon/CC16` backend/src/algo_dashboard/services/broker.py:237 — Function 'ip_status' has complexity 16
+- [x] `radon/CC16` backend/src/algo_dashboard/services/holdout_run.py:146 — Function 'data_gap' has complexity 16 — **fixed (_fno_staleness + _equity_staleness; CC 16 → 4; path tests added)**
+- [x] `radon/CC16` backend/src/algo_dashboard/services/broker.py:237 — Function 'ip_status' has complexity 16 — **fixed (_read_ip_items + _whitelisted; CC 16 → 4; branch tests added)**
 - [ ] `radon/CC16` backend/src/algo_dashboard/services/backtest.py:937 — Function 'resolve_symbols_from_db' has complexity 16
-- [ ] `radon/CC16` backend/src/algo_dashboard/services/gate_batch.py:421 — Function 'data_gaps' has complexity 16
+- [x] `radon/CC16` backend/src/algo_dashboard/services/gate_batch.py:421 — Function 'data_gaps' has complexity 16 — **fixed (_fno_gaps + _equity_gaps; CC 16 → 2; exact-message tests added)**
 
 ## zen (99)
 
