@@ -43,6 +43,7 @@ Commands:
   data-health     Freshness of every dataset (green/amber/red); --alert queues one email per red dataset per day
   data-audit      Holes inside stored bars, NSE archive datasets and the option cache; --fix queues bar repairs
   data-runs       The last data command runs from the data_runs ledger (what ran, exit code, requests, written, failed)
+  data-verify     Re-hash the raw NSE and Dhan files against their ledger/manifest (exit 1 on a mismatch)
   data-status     data-health + data-report + nse-report + fno-coverage in one report, by section
 """
 
@@ -72,6 +73,7 @@ from .checks import (
     cmd_data_health,
     cmd_data_runs,
     cmd_data_status,
+    cmd_data_verify,
     cmd_fno_expiry_check,
     cmd_fo_reference_check,
     cmd_index_close_check,
@@ -789,6 +791,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_data_runs)
+
+    p = sub.add_parser("data-verify", help="re-hash raw NSE and Dhan files against their ledger; exit 1 on a mismatch")
+    p.set_defaults(func=cmd_data_verify)
 
     p = sub.add_parser("data-status", help="every dataset's freshness and quality in one report; exit 1 when one is red")
     p.add_argument("--section", nargs="+", choices=("bars", "nse", "fno", "press", "margins", "reference", "nightly"),

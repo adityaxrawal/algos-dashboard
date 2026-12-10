@@ -221,3 +221,18 @@ def cmd_data_runs(args, settings: Settings) -> None:
         print(f"{r['id']:>6}  {r['started_at'][:19]}  {r['command']:<22}{state:<10}"
               f"req {r['requests']} wrote {r['written']} skipped {r['skipped']} failed {r['failed']} holes {r['holes']}"
               + (f"  [{r['error']}]" if r["error"] else ""))
+
+
+def cmd_data_verify(args, settings: Settings) -> None:
+    """Fix plan P6-2: re-hash raw NSE and Dhan files against their ledger/manifest; exit 1 on any mismatch."""
+    from ..db import Database
+    from ..services import data_verify
+
+    rep = data_verify.verify_all(settings.data_dir, Database(settings.data_dir / "algo.db"))
+    for area in ("nse", "raw"):
+        for kind in ("bad", "missing"):
+            for item in rep[area][kind][:50]:
+                print(f"{area} {kind}: {item}")
+    print(json.dumps(rep))
+    if not rep["ok"]:
+        sys.exit(1)

@@ -1,12 +1,12 @@
 ### algod
 usage: algod [-h]
-             {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-runs,data-status,generate-launchd}
+             {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-runs,data-verify,data-status,generate-launchd}
              ...
 
 Indian market algo toolkit
 
 positional arguments:
-  {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-runs,data-status,generate-launchd}
+  {fetch-history,instruments,data-report,nse-fetch,nse-report,nse-holidays,constituents-snapshot,constituents-build,universe-lock,dhan-ids,constituents-scan,constituents-check,constituents-apply,nse-prices,signal-test,strategy-test,library,signal-accept,constituents-extract,fo-reference-check,fno-expiry-check,fno-backfill,bars-backfill,margins-import,fno-coverage,fut-continuous,margin-sample,data-sync,data-catalog,data-freeze-legacy,dhan-probe,option-spreads,index-close-check,db-init,preflight,backup,new-strategy,report,eod-report,nightly,data-health,data-audit,data-runs,data-verify,data-status,generate-launchd}
     fetch-history       fetch daily or intraday bars into the parquet store
     instruments         refresh the instrument master
     data-report         coverage and data quality report for stored bars
@@ -61,6 +61,7 @@ positional arguments:
     data-health         freshness of every dataset; exit 1 when one is red
     data-audit          holes inside stored bars, NSE datasets and the option cache (read-only)
     data-runs           the last data command runs (the data_runs ledger)
+    data-verify         re-hash raw NSE and Dhan files against their ledger; exit 1 on a mismatch
     data-status         every dataset's freshness and quality in one report; exit 1 when one is
                         red
     generate-launchd    generate macOS LaunchAgents + caffeinate plists
@@ -231,6 +232,12 @@ options:
                         data_sync setting)
   --timeframes TIMEFRAMES
                         this run only: e.g. daily,5m (default: the data_sync setting)
+
+### algod data-verify
+usage: algod data-verify [-h]
+
+options:
+  -h, --help  show this help message and exit
 
 ### algod db-init
 usage: algod db-init [-h]

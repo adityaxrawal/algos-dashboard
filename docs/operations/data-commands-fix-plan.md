@@ -278,6 +278,8 @@ onto every fetcher (each keeps its own, already tested flags); `scanned.txt` and
 
 **Status: in progress.** P6-1 done 2026-12-10: `data/contracts.py`, `NSEArchive(enforce_contracts=...)` (on in the CLI), quarantine
 under `data/quarantine/`. Scope: the NSE archive datasets (Dhan bars already pass `validate_ohlcv` and the quality report).
+P6-2 done: `algod data-verify` (`services/data_verify.py`) and `data_run` on raw manifest lines (set from the CLI run's id). Deviation: curated
+bars are not stamped with a run id: a new column would change every series' content hash (v2) and so every stored run's reproducibility.
 The freshness SLA is declared and tested (`is_stale`); `data-health` keeps its own expected-date rule.
 
 **P6-1 Data contracts (D1).** `data/contracts.py`: per dataset schema, key, freshness SLA and row-count range; checked at ingest. Violations go to `data/quarantine/<dataset>/<date>.csv` plus a `data_runs` warning, never overwrite good data, never raise for the whole range.

@@ -81,6 +81,8 @@ class RawStore:
         entry = {"file": final.relative_to(self.dataset_dir(timeframe)).as_posix(), "sha256": _sha256(final),
                  "rows": len(rows), "symbol": symbol, "security_id": str(security_id), "fetched_at": utc_iso(at), "kind": kind,
                  "request_id": str(rows["request_id"].iloc[0])}
+        if os.environ.get("ALGOD_RUN_ID", "").isdigit():  # P6-2: lineage to the data_runs row of the command that fetched it
+            entry["data_run"] = int(os.environ["ALGOD_RUN_ID"])
         self._append_manifest(timeframe, entry)
         return final
 

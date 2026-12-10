@@ -156,6 +156,10 @@ M32.18: one data-sync pass (plan + fetch); a no-op while a server runs the sync
 | `--backfill-cap BACKFILL_CAP` | this run only: new full-history series it may start (default: the data_sync setting) |
 | `--timeframes TIMEFRAMES` | this run only: e.g. daily,5m (default: the data_sync setting) |
 
+## `algod data-verify`
+
+re-hash raw NSE and Dhan files against their ledger; exit 1 on a mismatch
+
 ## `algod db-init`
 
 initialize/migrate SQLite WAL database

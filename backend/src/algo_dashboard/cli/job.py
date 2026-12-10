@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -98,6 +99,8 @@ def run_recorded(command: str, argv: list[str], settings, handler: Callable[[], 
     tee = _Tee(sys.stdout)
     code, error = 0, None
     sys.stdout = tee
+    if run_id is not None:
+        os.environ["ALGOD_RUN_ID"] = str(run_id)  # P6-2: raw manifest lines name the run that wrote them
     try:
         handler()
     except SystemExit as exc:
@@ -109,6 +112,7 @@ def run_recorded(command: str, argv: list[str], settings, handler: Callable[[], 
         raise
     finally:
         sys.stdout = tee._inner
+        os.environ.pop("ALGOD_RUN_ID", None)
         tee.finish()
         if db is not None and run_id is not None:
             try:
