@@ -13,7 +13,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -220,6 +220,30 @@ def _expected_nightly(cal: NSECalendar, now: datetime) -> date:
             return d
         d -= timedelta(days=1)
     return d
+
+
+BACKUP_SPEC = _Spec("data_backup", "Backup of data/ (newest snapshot)", "Local", True)
+BACKUP_AMBER_DAYS = 3
+
+
+def _data_backup(home: Path, now: datetime) -> dict[str, Any]:
+    """Fix plan P8-2: age of the newest `algod backup --data` snapshot (the default location). None yet: shown, not monitored."""
+    from ..ops.backup import default_backup_root, newest_data_backup
+
+    out = _base(BACKUP_SPEC, None)
+    snap = newest_data_backup((home / "Backups" / "algo-dashboard" if home else default_backup_root()) / "data")
+    if snap is None:
+        out["monitored"] = False
+        return out
+    try:
+        taken = datetime.strptime(snap.name.removeprefix("data-"), "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        out["errors"], out["error_sample"] = 1, f"unreadable snapshot name {snap.name}"
+        return out
+    age = max(0, (now - taken).days)
+    out.update(last_date=taken.astimezone(IST).date().isoformat(), lag_days=age,
+               status="green" if age <= BACKUP_AMBER_DAYS else "amber")
+    return out
 
 
 RECONCILE_SPEC = _Spec("reconciliation", "Dhan closes vs NSE official closes", "Dhan", True)
@@ -440,7 +464,8 @@ def compute(
     root = Path(data_dir)
     datasets = [_dhan_dataset(root, tf, spec, cal, now) for tf, spec in DHAN_SPECS]
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
-    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _reconciliation(root, cal, now), _calendar(cal, now),
+    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _reconciliation(root, cal, now),
+                 _data_backup(home or Path.home(), now), _calendar(cal, now),
                  _fno_margin_sample(root), _events_calendar(root, now)]
     nightly = _nightly(root, now, home or Path.home())
     tok = token or {}

@@ -16,7 +16,7 @@ All fetch commands are safe to re-run (stored days are skipped, failed days retr
 | Command | What it runs | Source | ~Time |
 |---|---|---|---|
 | `make data-help` | Prints the data commands | – | instant |
-| `make data-update` | `algod nightly` (P3-5: the one step list in `ops/nightly.py` — instruments, `nse-fetch --since-last-ok`, `data-sync --once`, `nse-prices`, `constituents-scan`, `margins-import`, read-only `data-reconcile` and `data-audit`; writes `data/logs/nightly-status.json`). For part of it: `algod nightly --only nse-fetch,data-sync` (recorded to `nightly-partial-status.json`) | NSE + Dhan | ~10 min |
+| `make data-update` | `algod nightly` (P3-5: the one step list in `ops/nightly.py` — instruments, `nse-fetch --since-last-ok`, `data-sync --once`, `nse-prices`, `constituents-scan`, `margins-import`, `backup --data`, read-only `data-reconcile` and `data-audit`; writes `data/logs/nightly-status.json`). For part of it: `algod nightly --only nse-fetch,data-sync` (recorded to `nightly-partial-status.json`) | NSE + Dhan | ~10 min |
 | `make data-nse` | `nse-fetch` for index_close (2012-06-01→), participant_oi (2012-01-01→), bhavcopy (2019-10-01→), delivery_mto (2002→), fo_ban (2008→tomorrow), bhavcopy_legacy (1995→2024-07-05), fo_bhavcopy_legacy (2011→2024-07-05), fo_bhavcopy (2024-07-08→); then `fut-continuous --underlying NIFTY` | NSE | ~10 h |
 | `make data-dhan [BACKFILL_CAP=1100]` | `instruments --segment NSE_EQ` → `data-sync --once --backfill-cap 1100 --timeframes daily,5m` (P3-4: every data-sync target — the live universe's members, the indices, deployed instruments — daily from 2000 and 5m for 5 years; at most 1,100 new full-history series this run, D-13) → `nse-prices`. A rerun continues from the queue and sends nothing for what is stored | Dhan | ~1 h first run |
 | `make data-releases` | `constituents-scan --from 2005-01-01 --to <today>` | NSE Indices | ~6 h |
@@ -67,7 +67,7 @@ running it twice is cheap (one request) and keeps the Dhan ids current.
 | Command | Purpose | Key flags |
 |---|---|---|
 | `algod nse-fetch <datasets...>` | Download NSE public archive files (1 request/s) | datasets: `bhavcopy`, `bhavcopy_legacy`, `delivery_mto`, `fo_ban`, `participant_oi`, `index_close`, `fo_bhavcopy_legacy`, `fo_bhavcopy`; `--from`, `--to` (default today, IST), `--days N` (with `--as-of YYYY-MM-DD` to replay another day), `--since-last-ok [--max-days 60]` (per dataset from its last stored day), `--force`, `--recheck-missing` (ask again for weekdays recorded as holidays) |
-| `algod nse-prices` | Build past members' daily bars from NSE bhavcopy; repair breaks in Dhan's daily series | `--universe nifty500-pit` |
+| `algod nse-prices` | Build past members' daily bars from NSE bhavcopy; repair breaks in Dhan's daily series. Fix plan P8-5: skips symbols whose NSE rows and stored daily file are unchanged since their last pass (`data/state/nse_prices.json`); the nightly passes `--full` on Fridays | `--universe nifty500-pit`, `--full` |
 | `algod fut-continuous` | Continuous near-month index future from F&O bhavcopies + gap check | `--underlying NIFTY`, `--from 2011-01-01`, `--to`, `--roll-days 3` |
 | `algod constituents-snapshot <index>` | Save today's NSE constituent list (`nifty50`, `nifty100`, `nifty200`, `nifty500`, ...) | – |
 | `algod constituents-scan` | Download NSE Indices press releases (PDF + text). A day with no release is recorded as done only once it is 7 days old, so late releases are still picked up | `--from` (required), `--to`, `--recheck` (ignore `scanned.txt` for the range) |
@@ -104,6 +104,7 @@ running it twice is cheap (one request) and keeps the Dhan ids current.
 | `algod generate-launchd [--out-dir DIR]` | Write the macOS LaunchAgents/caffeinate plists (nightly data job at 22:00 IST Mon–Fri) |
 | `algod db-init` | Initialize / migrate the SQLite database |
 | `algod backup [--target DIR] [--retention 30] [--restore-check]` | Back up DB + config/journal; optional restore drill |
+| `algod backup --data [--target DIR] [--keep 14] [--restore-check]` | Fix plan P8-2 (ADR 0011): a dated snapshot of `data/` under `<target>/data/data-<UTC stamp>`; unchanged files are hard-linked to the previous snapshot, `manifest.json` has size, mtime and sha256 per file; skips logs, quarantine, `state/`, `algo.db*` (the plain `backup` covers the DB) and lock/tmp files; keeps the newest N; `--restore-check` re-hashes a random sample. A nightly step; `data-health` shows the newest snapshot's age (amber after 3 days) |
 | `algod preflight [--skip-ip-check]` | Verify Dhan token, static IP, kill-switch and live readiness |
 
 ---

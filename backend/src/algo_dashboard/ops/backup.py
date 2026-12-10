@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -206,3 +207,83 @@ def rotate_old_logs(logs_dir: Path, *, max_age_days: int = 90, now: datetime | N
             p.unlink()
             deleted += 1
     return {"compressed": compressed, "deleted": deleted}
+
+
+# --- fix plan P8-2 (ADR 0011): incremental, checksum-manifested backup of `data/` ---------------------------------------
+
+_DATA_SNAPSHOT = "data-"
+_SKIP_TOP = {"logs", "quarantine", "state", "__pycache__"}  # logs rotate, quarantine is scratch, live.db is in use
+_SKIP_NAMES = {"algo.db", "algo.db-wal", "algo.db-shm"}      # SQLite has its own online backup (`algod backup`)
+_SKIP_SUFFIXES = (".lock", ".tmp", ".part")
+
+
+def _data_files(data_dir: Path):
+    for p in sorted(data_dir.rglob("*")):
+        if not p.is_file() or p.is_symlink():
+            continue
+        rel = p.relative_to(data_dir)
+        if rel.parts[0] in _SKIP_TOP or p.name in _SKIP_NAMES or p.name.endswith(_SKIP_SUFFIXES) or p.name.startswith("."):
+            continue
+        yield rel.as_posix(), p
+
+
+def _snapshots(root: Path) -> list[Path]:
+    return sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith(_DATA_SNAPSHOT)) if root.exists() else []
+
+
+def backup_data(data_dir: str | Path, root: str | Path, *, keep: int = 14, now: datetime | None = None) -> dict[str, Any]:
+    """One dated snapshot of `data_dir` under `root`. A file unchanged since the previous snapshot (same size and mtime) is
+    hard-linked to it and keeps its recorded hash, so a daily run reads and stores only what changed. `manifest.json` lists
+    every file with size, mtime and sha256. Snapshots beyond `keep` are deleted (links keep the survivors whole)."""
+    data_dir, root = Path(data_dir), Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    stamp = (now.astimezone(timezone.utc) if now else utc_now()).strftime("%Y%m%d-%H%M%S")
+    snap = root / f"{_DATA_SNAPSHOT}{stamp}"
+    if snap.exists():
+        raise FileExistsError(f"snapshot {snap.name} already exists")
+    prev_dirs = _snapshots(root)
+    prev_dir = prev_dirs[-1] if prev_dirs else None
+    prev: dict[str, Any] = {}
+    if prev_dir and (prev_dir / "manifest.json").exists():
+        prev = json.loads((prev_dir / "manifest.json").read_text())["files"]
+    files: dict[str, dict[str, Any]] = {}
+    copied = linked = nbytes = 0
+    tmp = root / f".{snap.name}.partial"
+    shutil.rmtree(tmp, ignore_errors=True)
+    for rel, src in _data_files(data_dir):
+        st = src.stat()
+        dst = tmp / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        old = prev.get(rel)
+        if old and prev_dir and old["size"] == st.st_size and old["mtime_ns"] == st.st_mtime_ns and (prev_dir / rel).exists():
+            os.link(prev_dir / rel, dst)
+            files[rel] = old
+            linked += 1
+            continue
+        shutil.copy2(src, dst)
+        files[rel] = {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": _sha256_file(dst)}
+        copied += 1
+        nbytes += st.st_size
+    manifest = {"created_at": utc_iso(now or utc_now()), "source": str(data_dir), "files": files}
+    (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
+    tmp.rename(snap)  # a snapshot appears whole or not at all
+    for old_snap in _snapshots(root)[:-keep] if keep > 0 else []:
+        shutil.rmtree(old_snap)
+    return {"snapshot_dir": str(snap), "files": len(files), "copied": copied, "linked": linked, "bytes_copied": nbytes}
+
+
+def verify_data_backup(snapshot_dir: str | Path, *, sample: int = 25, seed: int | None = None) -> dict[str, Any]:
+    """Re-hash a random sample of a snapshot's files against its manifest (`--restore-check`)."""
+    import random
+
+    snap = Path(snapshot_dir)
+    files = json.loads((snap / "manifest.json").read_text())["files"]
+    names = sorted(files)
+    picked = random.Random(seed).sample(names, min(sample, len(names)))  # nosec B311 - sampling, not security
+    bad = [n for n in picked if not (snap / n).exists() or _sha256_file(snap / n) != files[n]["sha256"]]
+    return {"checked": len(picked), "bad": sorted(bad), "passed": not bad, "snapshot": snap.name}
+
+
+def newest_data_backup(root: str | Path) -> Path | None:
+    snaps = _snapshots(Path(root))
+    return snaps[-1] if snaps else None

@@ -11,6 +11,8 @@ run online SQLite + config/journal backup and optional restore drill
 |---|---|
 | `--target TARGET` | backup root directory (default ~/Backups/algo-dashboard) |
 | `--retention RETENTION` |  (default 30) |
+| `--data` | instead: an incremental, checksum-manifested snapshot of data/ under <target>/data (ADR 0011) |
+| `--keep KEEP` | with --data: how many snapshots to keep (default 14) |
 | `--restore-check` | verify SHA256 checksums and SQLite integrity |
 
 ## `algod bars-backfill`
@@ -434,6 +436,7 @@ build past members' daily bars from NSE; repair Dhan daily series
 | Argument | Meaning |
 |---|---|
 | `--universe UNIVERSE` | point-in-time universe whose members need bars (default nifty500-pit) |
+| `--full` | recheck every symbol, not only those whose NSE rows or stored series changed |
 
 ## `algod nse-report`
 

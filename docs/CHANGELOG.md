@@ -16,6 +16,9 @@
 - **Changed:** `cli.py` is now the `cli/` package (`dhan`, `nse`, `constituents`, `checks`, `ops`, `research`); help text unchanged
   (golden snapshot). `nse-prices` and `constituents-apply` logic moved to `data/nse_prices.run` and
   `data/constituents.apply_corrections`.
+- **Added:** `algod backup --data` (incremental, checksummed snapshots of `data/`; nightly step; data-health row), the wake line printed by
+  `generate-launchd`, and incremental `nse-prices` (`--full` on Fridays). ADRs 0011-0013 record the host, single-host coordination, and the
+  deferred parallel-fetch / partitioned-storage designs.
 - **Added:** `algod data-verify` (re-hash raw files) and `algod data-reconcile` (Dhan vs NSE closes; nightly step and a data-health row).
 - **Added:** NSE data contracts checked at ingest, with a quarantine folder (`ALGOD_NSE_CONTRACTS=off` to disable).
 - **Added:** `data_runs` ledger (migration 34) written by `main` for every data command, and `algod data-runs`.

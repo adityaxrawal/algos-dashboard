@@ -11,10 +11,10 @@ rate-limited and Dhan re-adjusts old bars, so a lost raw layer is not recoverabl
 **Decision, now (built).**
 - `algod generate-launchd` also prints the `pmset` line that wakes or powers the Mac on at 21:55 on weekdays
   (`sudo pmset repeat wakeorpoweron MTWRF 21:55:00`). It is printed, never run: it needs `sudo`.
-- `algod backup --data [--to DIR] [--keep N]` writes an incremental, checksum-manifested copy of `data/` (everything
+- `algod backup --data [--target DIR] [--keep N]` writes an incremental, checksum-manifested copy of `data/` (everything
   except `logs/`, `state/live.db*`, `quarantine/` and caches) into a dated folder that hard-links unchanged files to the
   previous backup, so a daily backup costs only what changed. `algod backup --data --restore-check` re-hashes a random
-  sample of the newest backup against its manifest. The nightly runs the backup as its last step; `data-health` shows the
+  sample of the newest backup against its manifest. The nightly runs the backup after the fetches, before the read-only checks; `data-health` shows the
   newest backup's age and flags one older than 3 days.
 
 **Design for an always-on host (not built; follow when a host exists).** One small Linux VM (or a home server):
@@ -28,5 +28,5 @@ rate-limited and Dhan re-adjusts old bars, so a lost raw layer is not recoverabl
    Never run both hosts at once: the nightly lock is a local flock, not a distributed lock (ADR 0012).
 
 **Consequences.** The laptop stays a single point of failure for the schedule until the owner picks a host; the backup
-removes the single point of failure for the data. Backups on the same disk do not survive a disk loss: `--to` should point
+removes the single point of failure for the data. Backups on the same disk do not survive a disk loss: `--target` should point
 at another volume or a synced folder, which the owner chooses.

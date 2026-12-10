@@ -284,11 +284,21 @@ def nse_bars(rows: pd.DataFrame, symbol: str, renames: list[tuple[date, str, str
     return bars
 
 
-def run(data_dir, members: set[str], renames: list) -> dict:
-    """Fix plan P5-1: the `algod nse-prices` work. Build daily bars from NSE bhavcopy for members Dhan has no history
-    for, and repair level breaks / bad days in every Dhan daily series. Idempotent; returns the counts the CLI prints."""
-    from pathlib import Path
+def _fingerprint(data_dir, symbol: str, raw: pd.DataFrame) -> list:
+    """What `run` looked at for one symbol: the NSE rows it has and the stored daily file. Unchanged = nothing new to do."""
+    path = Path(data_dir) / "daily" / f"{symbol}.parquet"
+    st = path.stat() if path.exists() else None
+    last = raw.index.max().date().isoformat() if len(raw) else ""
+    return [len(raw), last, st.st_size if st else 0, st.st_mtime_ns if st else 0]
 
+
+def run(data_dir, members: set[str], renames: list, *, state_path=None, full: bool = False) -> dict:
+    """Fix plan P5-1 / P8-5: the `algod nse-prices` work. Build daily bars from NSE bhavcopy for members Dhan has no history
+    for, and repair level breaks / bad days in every Dhan daily series. Idempotent. With `state_path`, a symbol whose NSE
+    rows and stored daily file are unchanged since its last pass is skipped (`full` rechecks all); returns the counts."""
+    import json
+
+    from ..errors import atomic_write_text
     from . import curate
     from .store import BarStore
 
@@ -298,12 +308,23 @@ def run(data_dir, members: set[str], renames: list) -> dict:
     daily_dir = data_dir / "daily"
     on_disk = {p.stem for p in daily_dir.glob("*.parquet")} if daily_dir.exists() else set()
     rows = load_bhavcopy(data_dir)
-    built = repaired = breaks = patched = 0
+    seen: dict = {}
+    if state_path is not None and Path(state_path).exists() and not full:
+        try:
+            seen = json.loads(Path(state_path).read_text())
+        except (OSError, ValueError):
+            seen = {}
+    fresh: dict = {}
+    built = repaired = breaks = patched = skipped = 0
     no_data: list[str] = []
     for symbol in sorted(members | on_disk):
+        raw = raw_daily(rows, symbol, renames)
+        if state_path is not None and seen.get(symbol) == _fingerprint(data_dir, symbol, raw):
+            fresh[symbol] = seen[symbol]
+            skipped += 1
+            continue
         existing = store.load_raw(symbol, "daily") if symbol in on_disk else None
         from_dhan = existing is not None and existing["source"].astype(str).str.contains("dhan").any()
-        raw = raw_daily(rows, symbol, renames)
         if from_dhan:
             if len(raw) < 2 * BREAK_WINDOW + 1:
                 continue  # an index, or a symbol NSE's equity files never had
@@ -318,6 +339,7 @@ def run(data_dir, members: set[str], renames: list) -> dict:
                 repaired += 1
                 breaks += report["breaks"]
                 patched += report["patched_days"]
+            fresh[symbol] = _fingerprint(data_dir, symbol, raw)
             continue
         if symbol not in members:
             continue
@@ -327,5 +349,8 @@ def run(data_dir, members: set[str], renames: list) -> dict:
             continue
         store.save(symbol, bars, "daily", source="nse", adjusted=True)
         built += 1
-    return {"built": built, "repaired": repaired, "breaks": breaks, "patched": patched,
+        fresh[symbol] = _fingerprint(data_dir, symbol, raw)
+    if state_path is not None:
+        atomic_write_text(Path(state_path), json.dumps(fresh, sort_keys=True))
+    return {"built": built, "repaired": repaired, "breaks": breaks, "patched": patched, "skipped_unchanged": skipped,
             "no_base": no_base, "no_data": no_data}

@@ -34,8 +34,19 @@ def cmd_preflight(args, settings: Settings) -> None:
 def cmd_backup(args, settings: Settings) -> None:
     from pathlib import Path as _Path
 
+    from ..ops import backup as bk
     from ..ops import create_backup, verify_backup_restore
 
+    if args.data:  # P8-2: incremental checksummed copy of data/ (the SQLite online backup is the plain `backup`)
+        root = (_Path(args.target) if args.target else bk.default_backup_root()) / "data"
+        rep = bk.backup_data(settings.data_dir, root, keep=args.keep)
+        out = {"data_backup": rep}
+        if args.restore_check:
+            out["restore_check"] = bk.verify_data_backup(rep["snapshot_dir"])
+        print(json.dumps(out, indent=2))
+        if args.restore_check and not out["restore_check"]["passed"]:
+            sys.exit(1)
+        return
     snap = create_backup(
         settings.data_dir,
         _Path("config"),
@@ -132,4 +143,6 @@ def cmd_generate_launchd(args, settings: Settings) -> None:
         repo_dir=_Path.cwd(),
         target_dir=_Path(args.out_dir) if args.out_dir else None,
     )
-    print(json.dumps({"written": [str(p) for p in written]}, indent=2))
+    # P8-1 (ADR 0011): wake the Mac for the nightly. Printed, never run: it needs sudo.
+    print(json.dumps({"written": [str(p) for p in written],
+                      "pmset": "sudo pmset repeat wakeorpoweron MTWRF 21:55:00"}, indent=2))

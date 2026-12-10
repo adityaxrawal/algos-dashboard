@@ -32,12 +32,12 @@ class FakeRunner:
 def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync():
     steps = build_steps("algod", TODAY)
     assert [s.name for s in steps] == ["instruments-eq", "instruments-fno", "nse-fetch", "data-sync", "nse-prices",
-                                       "constituents-scan", "margins-import", "data-reconcile", "data-audit"]
+                                       "constituents-scan", "margins-import", "data-backup", "data-reconcile", "data-audit"]
     # P2-4: Dhan ids move between EQ and BE; refresh the master before the sync uses it
     assert steps[0].argv == ["algod", "instruments", "--segment", "NSE_EQ"]
     assert steps[1].argv == ["algod", "instruments", "--segment", "NSE_FNO"]
     assert steps[3].argv == ["algod", "data-sync", "--once"]  # M32.18: one code path with the server's sync
-    assert steps[-3].argv == ["algod", "margins-import"]
+    assert steps[-4].argv == ["algod", "margins-import"]
     assert steps[-1].argv == ["algod", "data-audit"]  # fix plan P4-2: read-only
     nse = steps[2].argv
     assert nse[:2] == ["algod", "nse-fetch"] and set(nse[2:-1]) == set(NIGHTLY_NSE_DATASETS) and nse[-1] == "--since-last-ok"
@@ -47,7 +47,7 @@ def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync()
 def test_run_writes_status_log_and_exit_code(tmp_path):
     r = FakeRunner()
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY, sleep=lambda s: None)
-    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 9
+    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 10
     saved = json.loads((tmp_path / "logs" / "nightly-status.json").read_text())
     assert saved["state"] == "ok" and saved["log"] == "nightly-2026-12-04.log"
     assert "nse-fetch" in (tmp_path / "logs" / saved["log"]).read_text()

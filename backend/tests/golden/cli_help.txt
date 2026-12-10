@@ -72,12 +72,16 @@ options:
   -h, --help            show this help message and exit
 
 ### algod backup
-usage: algod backup [-h] [--target TARGET] [--retention RETENTION] [--restore-check]
+usage: algod backup [-h] [--target TARGET] [--retention RETENTION] [--data] [--keep KEEP]
+                    [--restore-check]
 
 options:
   -h, --help            show this help message and exit
   --target TARGET       backup root directory (default ~/Backups/algo-dashboard)
   --retention RETENTION
+  --data                instead: an incremental, checksum-manifested snapshot of data/ under
+                        <target>/data (ADR 0011)
+  --keep KEEP           with --data: how many snapshots to keep
   --restore-check       verify SHA256 checksums and SQLite integrity
 
 ### algod bars-backfill
@@ -551,11 +555,13 @@ options:
   --to TO
 
 ### algod nse-prices
-usage: algod nse-prices [-h] [--universe UNIVERSE]
+usage: algod nse-prices [-h] [--universe UNIVERSE] [--full]
 
 options:
   -h, --help           show this help message and exit
   --universe UNIVERSE  point-in-time universe whose members need bars
+  --full               recheck every symbol, not only those whose NSE rows or stored series
+                       changed
 
 ### algod nse-report
 usage: algod nse-report [-h] --from FROM_ [--to TO]

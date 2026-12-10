@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 from .. import cli as _cli
 from ..config import Settings
+from ..data.layout import DataLayout
 from ..exit_codes import PARTIAL
 
 
@@ -67,8 +68,11 @@ def cmd_nse_prices(args, settings: Settings) -> None:
 
     renames = _cli._symbol_changes(settings)
     members = set(load_point_in_time(settings.data_dir, args.universe).members_over(date(1990, 1, 1), date(2100, 1, 1)))
-    res = npx.run(settings.data_dir, members, renames)
+    res = npx.run(settings.data_dir, members, renames, state_path=DataLayout(settings.data_dir).state("nse_prices.json"),
+                  full=getattr(args, "full", False))
     built, repaired, breaks, patched = res["built"], res["repaired"], res["breaks"], res["patched"]
+    if res["skipped_unchanged"]:
+        print(f"unchanged since the last run, skipped: {res['skipped_unchanged']} symbols (--full rechecks them)")
     no_base, no_data = res["no_base"], res["no_data"]
     print(f"built from NSE: {built} symbols; Dhan series repaired: {repaired} ({breaks} level breaks, {patched} bad days)")
     if no_base:

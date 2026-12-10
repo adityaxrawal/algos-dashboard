@@ -1,8 +1,8 @@
 # Data commands — fix plan
 
 Fixes every item in [data-commands-audit.md](data-commands-audit.md) (headline findings 1–6, overlaps O1–O9, fixes A1–A8,
-B1–B6, C1–C5, D1–D4, E1–E4, F1–F3, and the nightly-table gaps). Status: **proposed, awaiting approval**; nothing is
-implemented until the owner approves a phase.
+B1–B6, C1–C5, D1–D4, E1–E4, F1–F3, and the nightly-table gaps). Status: **Phases 0-7 and Phase 8's buildable items done 2026-12-10** (P8-3 and P8-4 are designed, see ADR 0013);
+the owner actions per phase are listed under each phase.
 
 ## 0. Decisions already made (owner, 2026-12-10)
 
@@ -315,6 +315,11 @@ dataset's lag). Not done: 429 counts (the ledger does not record them) and the l
 **P7-3 CI (E4).** CI workflow: `make verify`, the `--help` snapshot test, a plan-only dry-run of every job against a fixture data dir, the run-twice harness. (`make verify-all` on merge.)
 
 ## Phase 8: Scale and infrastructure (D-3: planned in detail; built only when you schedule it)
+
+**Status: done as far as can be proven without the owner's machine, 2026-12-10.** Built: P8-1 (wake line from `generate-launchd`, ADR
+0011 with the always-on design), P8-2 (`backup --data`, nightly step, data-health row), P8-5 (`nse-prices` skips symbols whose NSE rows
+and stored series are unchanged; `--full`, and the Friday nightly, recheck all; state in `data/state/nse_prices.json`). Written, not built:
+P8-3 and P8-4 (ADR 0013: each needs an owner-run measurement or a real-data migration first) and P8-6 (ADR 0012, no code by design).
 
 **P8-1 C3 off-laptop scheduling.** Deliverable now: ADR + runbook. Stopgap in code: `generate-launchd` also emits a `pmset repeat wakeorpoweron` command (printed, not run: it needs sudo) so the Mac wakes at 21:55. Design for an always-on host (depends on Q-5): a container image of the backend, a `systemd` timer or cron entry running `algod nightly`, the `data/` directory on a persistent volume with the C4 backups, secrets from the host's secret store, the dashboard reading status over the API. Includes migration steps and a rollback.
 

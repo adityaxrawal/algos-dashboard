@@ -105,7 +105,8 @@ def test_each_step_has_a_timeout():
     t = {s.name: s.timeout_s for s in build_steps("algod", TODAY)}
     assert t["nse-fetch"] == 2 * 3600 and t["data-sync"] == 6 * 3600
     assert t["data-audit"] == 2 * 3600  # fix plan P4-2: it reads the whole option cache (D-25)
-    assert all(v == 30 * 60 for k, v in t.items() if k not in ("nse-fetch", "data-sync", "data-audit"))
+    assert t["data-backup"] == 2 * 3600  # fix plan P8-2: copies what changed under data/
+    assert all(v == 30 * 60 for k, v in t.items() if k not in ("nse-fetch", "data-sync", "data-audit", "data-backup"))
 
 
 def test_the_runner_gets_the_step_timeout(tmp_path):

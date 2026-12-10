@@ -181,7 +181,7 @@ in the ledger, and the table shows the §6.2 verdict, not a "best CAGR" sort.
 | **M31** | Funnel: hold-out run → paper → promotion → live minimum | M29–M30, OPS-1, OPS-5 | M build | 20+ trading days per strategy |
 | **M23** | Monitoring: edge decay, sleeve reports, intervention reasons | M31 first paper deployment | M | — |
 | **M32** | Data platform: foundation → auto-sync → live capture → UI | M25 fetches finished (M25.3, M25.8: the budget change lowers their cap); OPS-4 superseded by M32.18 | L (4 phases) | 1 trading day (M32.0) + 5 trading days soak (M32.28) |
-| **Fix plan** | Data commands fix plan, Phases 1–8 ([`data-commands-fix-plan.md`](../operations/data-commands-fix-plan.md)): Phases 1–3 done; Phase 4 (gap healing, one status command) approved 2026-12-10 | M32 | per phase | owner gates per phase |
+| **Fix plan** | Data commands fix plan, Phases 1–8 ([`data-commands-fix-plan.md`](../operations/data-commands-fix-plan.md)): Phases 0–7 done 2026-12-10; Phase 8 built except P8-3 (parallel fetch) and P8-4 (partitioned NSE storage), which need an owner-run measurement first (ADR 0013) | M32 | per phase | owner gates per phase |
 | **OPS** | Operations track (§8) | various | — | trading days |
 
 ```

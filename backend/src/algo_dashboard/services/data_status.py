@@ -25,7 +25,7 @@ SECTION_ROWS: dict[str, tuple[str, ...]] = {
     "fno": ("fno_options",),
     "press": ("press_releases",),
     "margins": ("margins", "fno_margin_sample"),
-    "reference": ("calendar", "events"),
+    "reference": ("calendar", "events", "data_backup"),
 }
 _QUALITY_SUMS = ("duplicate_timestamps", "zero_or_negative_prices", "ohlc_inconsistencies", "outside_session_bars",
                  "holiday_bars", "missing_trading_days")

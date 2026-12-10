@@ -549,6 +549,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("nse-prices", help="build past members' daily bars from NSE; repair Dhan daily series")
     p.add_argument("--universe", default="nifty500-pit", help="point-in-time universe whose members need bars")
+    p.add_argument("--full", action="store_true", help="recheck every symbol, not only those whose NSE rows or stored series changed")
     p.set_defaults(func=cmd_nse_prices)
 
     p = sub.add_parser("signal-test", help="test a registered signal; every run is recorded in the research ledger")
@@ -753,6 +754,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("backup", help="run online SQLite + config/journal backup and optional restore drill")
     p.add_argument("--target", default=None, help="backup root directory (default ~/Backups/algo-dashboard)")
     p.add_argument("--retention", type=int, default=30)
+    p.add_argument("--data", action="store_true",
+                   help="instead: an incremental, checksum-manifested snapshot of data/ under <target>/data (ADR 0011)")
+    p.add_argument("--keep", type=int, default=14, help="with --data: how many snapshots to keep")
     p.add_argument("--restore-check", action="store_true", help="verify SHA256 checksums and SQLite integrity")
     p.set_defaults(func=cmd_backup)
 

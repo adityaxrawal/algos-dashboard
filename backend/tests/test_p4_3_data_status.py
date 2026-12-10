@@ -64,7 +64,7 @@ def test_every_health_row_is_in_exactly_one_section_and_the_summary_is_data_heal
     health = data_health.compute(data_dir, Database(data_dir / "algo.db"), NSECalendar(), NOW, token={})
     assert sorted(ids) == sorted(d["id"] for d in health["datasets"]) and len(ids) == len(set(ids))
     assert rep["summary"] == health["summary"]
-    assert [d["id"] for d in rep["sections"]["reference"]["datasets"]] == ["calendar", "events"]
+    assert [d["id"] for d in rep["sections"]["reference"]["datasets"]] == ["calendar", "events", "data_backup"]
 
 
 def test_bars_section_carries_the_quality_summary(data_dir, capsys):

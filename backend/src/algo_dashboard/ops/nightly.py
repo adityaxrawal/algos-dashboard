@@ -124,9 +124,12 @@ def build_steps(algod: str, today: date, cfg: DataCommandSettings | None = None)
         Step("nse-fetch", [algod, "nse-fetch", *cfg.nse_datasets, "--since-last-ok"], cfg.nse_timeout_s),
         # M32.18: Dhan bars come from the data sync (the server's code path); a no-op with a note while a server leads
         Step("data-sync", [algod, "data-sync", "--once"], cfg.sync_timeout_s),
-        Step("nse-prices", [algod, "nse-prices"], cfg.step_timeout_s),
+        # P8-5: only symbols whose inputs changed; the Friday run rechecks everything
+        Step("nse-prices", [algod, "nse-prices", *(["--full"] if today.weekday() == 4 else [])], cfg.step_timeout_s),
         Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()], cfg.step_timeout_s),
         Step("margins-import", [algod, "margins-import"], cfg.step_timeout_s),  # M26.6: Dhan's leverage + surveillance sheet
+        # fix plan P8-2 (ADR 0011): after the fetches; hard-links what did not change, so a night costs only what is new
+        Step("data-backup", [algod, "backup", "--data"], cfg.nse_timeout_s),
         # fix plan P6-3: read-only; Dhan closes vs NSE's, feeds data-health's `reconciliation` row
         Step("data-reconcile", [algod, "data-reconcile"], cfg.step_timeout_s),
         # fix plan P4-2: read-only; its totals (holes per dataset) become this step's summary in the status file. It
