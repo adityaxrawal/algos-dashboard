@@ -1,7 +1,9 @@
 # Data commands — complete reference
 
+> Every command's arguments: [data-commands-reference.md](data-commands-reference.md), generated from the parser (`python backend/scripts/gen_command_docs.py`; a test fails when it is stale).
+
 Every command in the repo that fetches, stores, checks or reports on market data. Built from `Makefile`,
-`backend/src/algo_dashboard/cli.py` (`algod`), `backend/scripts/`, and `ops/nightly.py` / `ops/launchd.py`.
+`backend/src/algo_dashboard/cli/` (`algod`), `backend/scripts/`, and `ops/nightly.py` / `ops/launchd.py`.
 Run from the repository root. `make algod ARGS="<subcommand> ..."` runs any `algod` command without activating the venv.
 
 Needs: Dhan credentials in `.env` for anything marked **Dhan**; NSE / NSE Indices files are public (**NSE**).
