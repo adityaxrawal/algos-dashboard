@@ -89,7 +89,7 @@ def test_section11_orders_date_filter_uses_ist_day(tmp_path):
         )
     assert orders_svc.count_orders(db, date_from="2026-12-01", date_to="2026-12-01")["count"] == 0
     assert orders_svc.count_orders(db, date_from="2026-12-02", date_to="2026-12-02")["count"] == 1
-    rows_dec2, _ = orders_svc.list_orders(db, date_from="2026-12-02", date_to="2026-12-02")
+    rows_dec2, _ = orders_svc.list_orders(db, filters=orders_svc.OrderFilter(date_from="2026-12-02", date_to="2026-12-02"))
     assert len(rows_dec2) == 1
 
 
@@ -149,7 +149,7 @@ def test_orders_bad_date_filter_is_a_400_not_a_500(tmp_path):
     db = Database(tmp_path / "t.db")
     for kw in ({"date_from": "garbage"}, {"date_to": "2026-13-01"}):
         with pytest.raises(AppError) as ei:
-            order_svc.list_orders(db, limit=10, **kw)
+            order_svc.list_orders(db, limit=10, filters=order_svc.OrderFilter(**kw))
         assert ei.value.http_status == 400
         with pytest.raises(AppError) as ei:
             order_svc.count_orders(db, **kw)

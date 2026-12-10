@@ -292,10 +292,9 @@ def list_orders(
     limit = max(1, min(limit, 200))
     cur = decode_cursor(cursor)
     after = (str(cur["c"]), str(cur["i"])) if cur.get("c") and cur.get("i") else None
-    items, more = order_svc.list_orders(
-        db(), mode=mode, status=status, symbol=symbol, deployment_id=deployment_id, side=side, reason=reason,
-        date_from=from_, date_to=to, limit=limit, after=after,
-    )
+    filters = order_svc.OrderFilter(mode=mode, status=status, symbol=symbol, deployment_id=deployment_id, side=side,
+                                    reason=reason, date_from=from_, date_to=to)
+    items, more = order_svc.list_orders(db(), filters=filters, limit=limit, after=after)
     nxt = encode_cursor({"c": items[-1]["created_at"], "i": items[-1]["order_id"]}) if more and items else None
     return page(items, nxt, more)
 

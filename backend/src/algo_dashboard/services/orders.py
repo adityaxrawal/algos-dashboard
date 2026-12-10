@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -62,32 +63,56 @@ def _order(r) -> dict[str, Any]:
     }
 
 
-def list_orders(
-    db, *, mode=None, status=None, symbol=None, deployment_id=None, side=None, reason=None,
-    date_from=None, date_to=None, limit=50, after=None,
-) -> tuple[list[dict[str, Any]], bool]:
-    if date_from and date_to:
-        try:
-            span = (date.fromisoformat(date_to) - date.fromisoformat(date_from)).days
-        except ValueError as exc:
-            raise AppError("from/to must be YYYY-MM-DD", error_code="INVALID_PARAMS", http_status=400) from exc
-        if span > 366 or span < 0:
-            raise AppError("date range must be 0-366 days", error_code="INVALID_PARAMS", http_status=400)
+@dataclass(frozen=True)
+class OrderFilter:
+    """The blotter's filters (ORD-01); empty values do not filter. Dates are IST days, YYYY-MM-DD."""
+
+    mode: str | None = None
+    status: str | None = None
+    symbol: str | None = None
+    deployment_id: str | None = None
+    side: str | None = None
+    reason: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+
+
+def _check_range(date_from: str | None, date_to: str | None) -> None:
+    if not (date_from and date_to):
+        return
+    try:
+        span = (date.fromisoformat(date_to) - date.fromisoformat(date_from)).days
+    except ValueError as exc:
+        raise AppError("from/to must be YYYY-MM-DD", error_code="INVALID_PARAMS", http_status=400) from exc
+    if span > 366 or span < 0:
+        raise AppError("date range must be 0-366 days", error_code="INVALID_PARAMS", http_status=400)
+
+
+def _filter_where(f: OrderFilter) -> tuple[list[str], list[Any]]:
     where, args = [], []
-    for col, val in (("d.mode", mode), ("o.state", status), ("o.symbol", symbol), ("o.run_id", deployment_id), ("o.side", side)):
+    for col, val in (("d.mode", f.mode), ("o.state", f.status), ("o.symbol", f.symbol), ("o.run_id", f.deployment_id),
+                     ("o.side", f.side)):
         if val:
             where.append(f"{col} = ?")
             args.append(val.upper() if col in ("o.side",) else val)
-    if reason:
+    if f.reason:
         where.append("o.reject_reason LIKE ?")
-        args.append(f"%{reason}%")
-    lo_utc, hi_utc = _ist_bounds(date_from, date_to)
+        args.append(f"%{f.reason}%")
+    lo_utc, hi_utc = _ist_bounds(f.date_from, f.date_to)
     if lo_utc:
         where.append("o.created_at >= ?")
         args.append(lo_utc)
     if hi_utc:
         where.append("o.created_at < ?")
         args.append(hi_utc)
+    return where, args
+
+
+def list_orders(db, *, filters: OrderFilter | None = None, limit: int = 50,
+                after: tuple[str, str] | None = None) -> tuple[list[dict[str, Any]], bool]:
+    f = filters or OrderFilter()
+    _check_range(f.date_from, f.date_to)
+    where, args = _filter_where(f)
     if after:
         where.append("(o.created_at < ? OR (o.created_at = ? AND o.order_uid < ?))")
         args += [after[0], after[0], after[1]]
