@@ -146,7 +146,7 @@ data-help:
 	@echo "                      (both then run nse-prices: past members from NSE, Dhan repairs)      ~1 min"
 	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
 	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
-	@echo "make data-check       Quality, holiday and closing-price checks -> data/reports/           ~2 min"
+	@echo "make data-check       Quality, holiday, closing-price and M25 dataset checks -> data/reports/ ~3 min"
 	@echo "make data-fno         NSE F&O bhavcopies; expiry rules, lot sizes, settlement vs NSE (M19) ~10 min"
 	@echo "make data-fno-backfill UL=NIFTY  1-min options, every session, ATM±10, CE+PE (M25)    ~5 h/run; RATE=2.5 in market hours"
 	@echo "                      95,000 requests a day; one underlying a night; re-run to resume"
@@ -216,7 +216,11 @@ data-check:
 	  echo "== holidays derived from the NSE archive"; \
 	  $(ALGOD) nse-holidays --from 2001-01-01 --to $(TODAY); \
 	  $(ALGOD) index-close-check --symbol NIFTY --from 2012-06-01 --to $(TODAY); \
-	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY); exit $$rc' \
+	  $(ALGOD) index-close-check --symbol BANKNIFTY --index "Nifty Bank" "CNX Bank" "Bank Nifty" --from 2012-06-01 --to $(TODAY); \
+	  echo "== M25 datasets: continuous NIFTY future (gaps), NIFTY 50 point-in-time change log, freshness (margins, events, calendar)"; \
+	  $(ALGOD) fut-continuous --underlying NIFTY; \
+	  $(ALGOD) constituents-check nifty50 --file changes.csv; \
+	  $(ALGOD) data-health; exit $$rc' \
 	  2>&1 | tee data/reports/data-check-$(TODAY).txt
 	@echo "report: data/reports/data-check-$(TODAY).txt"
 

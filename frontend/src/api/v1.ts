@@ -349,6 +349,8 @@ export interface DatasetHealth {
   last_diff?: { leverage: number; surveillance: number } | null;
   /** Holiday calendar only: days until the official NSE list ends (negative once past). */
   days_left?: number;
+  /** M25.9 fno_margin_sample row: false = the sample was taken outside market hours. */
+  in_session?: boolean | null;
 }
 export interface NightlyStep { name: string; rc: number; seconds: number }
 export interface NightlyCard {

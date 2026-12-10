@@ -270,6 +270,60 @@ def _calendar(cal: NSECalendar, now: datetime) -> dict[str, Any]:
     return out
 
 
+FNO_MARGIN_SAMPLE_SPEC = _Spec("fno_margin_sample", "F&O margin sample (algod margin-sample)", "Dhan", False)
+
+
+def _fno_margin_sample(root: Path) -> dict[str, Any]:
+    """M25.9: the newest `algod margin-sample` snapshot (re-run after an NSE/SEBI margin change; none = Settings rates)."""
+    out = _base(FNO_MARGIN_SAMPLE_SPEC, None)
+    folder = root / "reference" / "margins" / "fno"
+    days = []
+    if folder.exists():
+        for p in folder.glob("*.json"):
+            try:
+                days.append(date.fromisoformat(p.stem))
+            except ValueError:
+                continue
+    if not days:
+        return out
+    last = max(days)
+    out.update(last_date=last.isoformat(), status="info")
+    try:
+        body = json.loads((folder / f"{last.isoformat()}.json").read_text())
+        out.update(rows=len(body.get("underlyings") or {}), in_session=body.get("in_session"))
+    except (OSError, ValueError):
+        logger.warning("data health: unreadable margin sample %s", last, exc_info=True)
+        out.update(status="red", error_sample=f"{last.isoformat()}.json unreadable")
+    return out
+
+
+EVENTS_SPEC = _Spec("events", "Event calendar (config/events.csv)", "Reference", False)
+EVENTS_WARN_DAYS = 30
+
+
+def _events_calendar(root: Path, now: datetime) -> dict[str, Any]:
+    """M25.9: how far ahead `config/events.csv` lists events; amber within 30 days of the last one, red once none is ahead."""
+    from ..data.events import load_event_calendar
+
+    out = _base(EVENTS_SPEC, None)
+    cfg = root.parent / "config"
+    path = (cfg if cfg.exists() else Path("config")) / "events.csv"
+    if not path.exists():
+        return out
+    try:
+        events = load_event_calendar(path)
+    except (OSError, ValueError) as exc:
+        out.update(status="red", errors=1, error_sample=str(exc))
+        return out
+    if not events:
+        return out
+    last = events[-1].day
+    left = (last - now.astimezone(IST).date()).days
+    out.update(last_date=last.isoformat(), days_left=left, rows=len(events),
+               status="red" if left < 0 else "amber" if left <= EVENTS_WARN_DAYS else "green")
+    return out
+
+
 def _next_run(now: datetime) -> str:
     d = now.astimezone(IST)
     cand = datetime.combine(d.date(), NIGHTLY_AT, tzinfo=IST)
@@ -317,7 +371,8 @@ def compute(
     root = Path(data_dir)
     datasets = [_dhan_dataset(root, tf, spec, cal, now) for tf, spec in DHAN_SPECS]
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
-    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _calendar(cal, now)]
+    datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _calendar(cal, now),
+                 _fno_margin_sample(root), _events_calendar(root, now)]
     nightly = _nightly(root, now, home or Path.home())
     tok = token or {}
     return {

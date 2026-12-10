@@ -60,6 +60,8 @@ function storeUnit(d: DatasetHealth): string {
 }
 
 function storeCountLabel(d: DatasetHealth): string {
+  if (d.id === "events") return `${fmtNum(d.rows ?? 0, 0)} events · event-aware strategies skip nothing after the last one`;
+  if (d.id === "fno_margin_sample") return `${fmtNum(d.rows ?? 0, 0)} underlyings${d.in_session === false ? " · taken outside market hours" : ""} · none = Settings rates`;
   if (d.days_left !== undefined) return `${fmtNum(d.rows ?? 0, 0)} holidays in ${(d.last_date ?? "").slice(0, 4)} · after that every weekday counts as a session`;
   if (d.last_diff !== undefined) {
     const rows = d.rows === null ? "" : `${fmtNum(d.rows, 0)} scrips`;

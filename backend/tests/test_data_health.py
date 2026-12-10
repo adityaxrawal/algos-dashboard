@@ -272,3 +272,43 @@ def test_a_stale_margin_snapshot_is_red_and_none_is_missing(tmp_path):
     _margins(tmp_path, "2026-12-01")
     m = _ds(dh.compute(tmp_path, db, CAL, NOW, home=tmp_path / "home"), "margins")
     assert m["status"] == "red" and m["lag_days"] == 3 and m["last_diff"] is None
+
+
+# ---- M25.9: the M25 reference datasets (F&O margin sample, event calendar) -------------------------------------------
+
+
+def test_fno_margin_sample_row_shows_the_newest_sample_and_none_is_missing(tmp_path):
+    row = dh._fno_margin_sample(tmp_path)
+    assert row["id"] == "fno_margin_sample" and row["status"] == "missing" and row["monitored"] is False
+    folder = tmp_path / "reference" / "margins" / "fno"
+    folder.mkdir(parents=True)
+    for day, in_session in (("2026-12-03", True), ("2026-12-04", False)):
+        (folder / f"{day}.json").write_text(json.dumps({"date": day, "in_session": in_session, "underlyings": {"NIFTY": {}, "BANKNIFTY": {}}}))
+    (folder / "notes.txt").write_text("x")
+    row = dh._fno_margin_sample(tmp_path)
+    assert row["status"] == "info" and row["last_date"] == "2026-12-04" and row["rows"] == 2
+    assert row["in_session"] is False  # taken outside market hours: shown, the operator decides
+
+
+def _events(root, *days: str) -> None:
+    cfg = root.parent / "config"
+    cfg.mkdir(exist_ok=True)
+    lines = ["date,type,label,source"] + [f"{d},rbi_policy,RBI MPC,https://rbi.org.in" for d in days]
+    (cfg / "events.csv").write_text("\n".join(lines) + "\n")
+
+
+def test_event_calendar_row_turns_amber_when_the_listed_events_run_out(tmp_path):
+    root = tmp_path / "data"
+    root.mkdir()
+    assert dh._events_calendar(root, NOW)["status"] == "missing"
+    _events(root, "2026-02-01", "2027-06-04")
+    row = dh._events_calendar(root, NOW)
+    assert row["id"] == "events" and row["monitored"] is False
+    assert row["status"] == "green" and row["last_date"] == "2027-06-04" and row["rows"] == 2 and row["days_left"] == 181
+    _events(root, "2026-02-01", "2026-12-20")
+    assert dh._events_calendar(root, NOW)["status"] == "amber"  # within 30 days
+    _events(root, "2026-02-01")
+    assert dh._events_calendar(root, NOW)["status"] == "red"  # nothing ahead: event-aware strategies skip nothing
+    (root.parent / "config" / "events.csv").write_text("date,type,label,source\nnot-a-date,rbi_policy,x,https://x\n")
+    bad = dh._events_calendar(root, NOW)
+    assert bad["status"] == "red" and "row 1" in bad["error_sample"]

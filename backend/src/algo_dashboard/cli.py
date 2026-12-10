@@ -1327,7 +1327,7 @@ def cmd_data_health(args, settings: Settings) -> None:
     health = data_health.compute(settings.data_dir, db, NSECalendar(), RealClock().now_utc())
     for d in health["datasets"]:
         lag = "" if d["lag_days"] is None else f" lag {d['lag_days']}d"
-        print(f"{d['status']:<8}{d['id']:<16}last {d['last_date'] or '-':<11}expected {d['expected_date'] or '-'}{lag}")
+        print(f"{d['status']:<8}{d['id']:<18} last {d['last_date'] or '-':<11}expected {d['expected_date'] or '-'}{lag}")
     print(f"nightly: {health['nightly']['state']} (installed: {health['nightly']['installed']})  summary: {health['summary']['status']}")
     if args.alert:
         print(json.dumps(_health_alerts(settings, flush=True)))

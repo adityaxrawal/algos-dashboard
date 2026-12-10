@@ -19,7 +19,8 @@ def _ds(i, status, monitored=True):
 @pytest.fixture()
 def stub(monkeypatch):
     st = {"dhan": [], "nse": [], "extra": [_ds("press", "green"), _ds("fno", "green"), _ds("margins", "green"),
-                                          _ds("calendar", "green")], "nightly": {"state": "ok"}}
+                                          _ds("calendar", "green"), _ds("fno_margin_sample", "info", False),
+                                          _ds("events", "green", False)], "nightly": {"state": "ok"}}
     monkeypatch.setattr(dh, "DHAN_SPECS", [("1m", None), ("5m", None)])
     monkeypatch.setattr(dh, "NSE_SPECS", ["a"])
     it = {"dhan": iter(()), "nse": iter(())}
@@ -36,6 +37,8 @@ def stub(monkeypatch):
         monkeypatch.setattr(dh, name, lambda root, _i=idx: st["extra"][_i])
     monkeypatch.setattr(dh, "_margins", lambda root, cal, now: st["extra"][2])
     monkeypatch.setattr(dh, "_calendar", lambda cal, now: st["extra"][3])
+    monkeypatch.setattr(dh, "_fno_margin_sample", lambda root: st["extra"][4])
+    monkeypatch.setattr(dh, "_events_calendar", lambda root, now: st["extra"][5])
     monkeypatch.setattr(dh, "_nightly", lambda root, now, home: st["nightly"])
     monkeypatch.setattr(dh, "_latest_report", lambda root: {"name": "r"})
 
@@ -51,7 +54,7 @@ def test_all_green(stub):
     out = stub["run"]([_ds("d1", "green"), _ds("d5", "green")], [_ds("n1", "missing")])
     assert out["summary"] == {"status": "green", "red": [], "amber": []}
     assert out["as_of"] == "2026-12-01T15:30:00+05:30" and out["token"] == {} and out["report"] == {"name": "r"}
-    assert [d["id"] for d in out["datasets"]] == ["d1", "d5", "n1", "press", "fno", "margins", "calendar"]
+    assert [d["id"] for d in out["datasets"]] == ["d1", "d5", "n1", "press", "fno", "margins", "calendar", "fno_margin_sample", "events"]
     assert list(out) == ["as_of", "datasets", "nightly", "token", "report", "summary"]
 
 
