@@ -162,3 +162,11 @@ The nightly's limits live in `ops/data_settings.py` (`DataCommandSettings`); the
 before. Override in `.env` or the environment: `ALGOD_NIGHTLY_STEP_TIMEOUT_S` (1800), `ALGOD_NIGHTLY_NSE_TIMEOUT_S` (7200),
 `ALGOD_NIGHTLY_SYNC_TIMEOUT_S` (21600), `ALGOD_NIGHTLY_CATCH_UP_DAYS` (60), `ALGOD_NIGHTLY_RETRY_WAIT_S` (300),
 `ALGOD_NIGHTLY_TOKEN_HORIZON_HOURS` (3), `ALGOD_NIGHTLY_NSE_DATASETS` (comma list). A bad value fails the nightly at start.
+
+## Data contracts (fix plan P6-1)
+
+`data/contracts.py` declares per NSE dataset the required columns, the unique key, a plausible row-count range and a
+freshness SLA (sessions). The CLI's archive checks every parsed day at ingest: a file that breaks its contract is
+written to `data/quarantine/<dataset>/<date>.csv` with a `<date>.reason.txt`, recorded as an `error` for that date
+(`contract: ...`, retried next run, listed by `data-audit`), and never overwrites stored data or stops the range. Switch
+off with `ALGOD_NSE_CONTRACTS=off` (for example when NSE changes a file's shape and you have checked the quarantine).

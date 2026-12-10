@@ -276,6 +276,10 @@ onto every fetcher (each keeps its own, already tested flags); `scanned.txt` and
 
 ## Phase 6: Data quality and governance
 
+**Status: in progress.** P6-1 done 2026-12-10: `data/contracts.py`, `NSEArchive(enforce_contracts=...)` (on in the CLI), quarantine
+under `data/quarantine/`. Scope: the NSE archive datasets (Dhan bars already pass `validate_ohlcv` and the quality report).
+The freshness SLA is declared and tested (`is_stale`); `data-health` keeps its own expected-date rule.
+
 **P6-1 Data contracts (D1).** `data/contracts.py`: per dataset schema, key, freshness SLA and row-count range; checked at ingest. Violations go to `data/quarantine/<dataset>/<date>.csv` plus a `data_runs` warning, never overwrite good data, never raise for the whole range.
 
 **P6-2 Lineage and versions (D2).** Every written bar carries `run_id` (from `data_runs`) in addition to `source`/`fetched_at`; raw stays immutable (already sha256-checked); `data-verify` re-hashes raw files against the ledger.

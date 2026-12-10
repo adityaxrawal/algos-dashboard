@@ -280,6 +280,8 @@ def test_quality_report_flags_participant_totals_that_do_not_balance(archive):
 def test_cli_nse_fetch_then_report(tmp_path, monkeypatch, capsys):
     import json
 
+    monkeypatch.setenv("ALGOD_NSE_CONTRACTS", "off")  # a 7-row fixture is below the real files' row-count contract
+
     from algo_dashboard import cli
 
     monkeypatch.setenv("ALGO_DATA_DIR", str(tmp_path))

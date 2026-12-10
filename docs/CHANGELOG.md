@@ -16,6 +16,7 @@
 - **Changed:** `cli.py` is now the `cli/` package (`dhan`, `nse`, `constituents`, `checks`, `ops`, `research`); help text unchanged
   (golden snapshot). `nse-prices` and `constituents-apply` logic moved to `data/nse_prices.run` and
   `data/constituents.apply_corrections`.
+- **Added:** NSE data contracts checked at ingest, with a quarantine folder (`ALGOD_NSE_CONTRACTS=off` to disable).
 - **Added:** `data_runs` ledger (migration 34) written by `main` for every data command, and `algod data-runs`.
 
 ### M32: data platform (background sync and live capture)

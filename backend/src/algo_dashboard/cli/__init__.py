@@ -51,6 +51,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from datetime import date
 
@@ -183,7 +184,7 @@ def _nse_archive(settings: Settings):
     from ..data.nse_archives import NSEArchive
     from ..db import Database
 
-    return NSEArchive(settings.data_dir, Database(settings.data_dir / "algo.db"))
+    return NSEArchive(settings.data_dir, Database(settings.data_dir / "algo.db"), enforce_contracts=os.environ.get("ALGOD_NSE_CONTRACTS", "on").strip().lower() != "off")  # P6-1
 
 
 def _date_range(args) -> tuple[date, date]:

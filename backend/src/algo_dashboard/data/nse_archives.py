@@ -43,7 +43,7 @@ import requests
 from ..clock import IST, UTC, Clock, RealClock, utc_iso
 from ..config import ensure_within
 from ..db import Database
-from ..errors import atomic_write_bytes
+from ..errors import atomic_write_bytes, atomic_write_text
 from .store import _atomic_write_parquet, _file_lock
 
 logger = logging.getLogger(__name__)
@@ -535,7 +535,9 @@ class NSEArchive:
         fetcher: Fetcher | None = None,
         clock: Clock | None = None,
         delay_s: float = 1.0,
+        enforce_contracts: bool = False,
     ) -> None:
+        self.enforce_contracts = enforce_contracts  # P6-1: the CLI turns it on; a bare archive (tests, tools) stays lenient
         self.root = Path(root)
         self.db = db
         self.fetcher = fetcher or HttpFetcher()
@@ -581,11 +583,28 @@ class NSEArchive:
         except (ParseError, KeyError, ValueError, IndexError, TypeError, csv.Error) as exc:
             # A bad file is logged for this date (nse-report lists it); it never stops a range.
             return self._record(IngestResult(dataset, trade_date, "error", error=f"parse: {exc}"[:500]))
+        if self.enforce_contracts:
+            breaches = self._contract_breaches(dataset, frame)
+            if breaches:
+                self._quarantine(dataset, trade_date, frame, breaches)
+                return self._record(IngestResult(dataset, trade_date, "error", error=f"contract: {'; '.join(breaches)}"[:500]))
         sha = hashlib.sha256(raw).hexdigest()
         raw_path = self._dir(dataset) / "raw" / f"{trade_date.isoformat()}.csv"
         atomic_write_bytes(raw_path, raw)
         self._write_parsed(dataset, trade_date, frame)
         return self._record(IngestResult(dataset, trade_date, "ok", len(frame), sha), raw_path)
+
+    @staticmethod
+    def _contract_breaches(dataset: str, frame: pd.DataFrame) -> list[str]:
+        from .contracts import CONTRACTS, check
+
+        return check(CONTRACTS[dataset], frame)
+
+    def _quarantine(self, dataset: str, trade_date: date, frame: pd.DataFrame, breaches: list[str]) -> None:
+        """A file that breaks its contract is kept for inspection, away from the stored data (never read by anything)."""
+        qdir = ensure_within(self.root / "quarantine" / dataset, self.root)
+        atomic_write_text(qdir / f"{trade_date.isoformat()}.csv", frame.to_csv(index=False))
+        atomic_write_text(qdir / f"{trade_date.isoformat()}.reason.txt", "\n".join(breaches) + "\n")
 
     def ingest_range(self, dataset: str, start: date, end: date, *, force: bool = False,
                      recheck_missing: bool = False) -> list[IngestResult]:
