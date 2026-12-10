@@ -127,3 +127,40 @@ def test_intraday_history_limit_is_measured_from_the_clients_ist_clock():
     client.session.request = lambda method, url, json=None, timeout=None: (sent.append(json), Resp())[1]
     client.intraday_minute("13", "IDX_I", "INDEX", "2000-01-01", "2025-02-01", interval=5)
     assert sent[0]["fromDate"] == "2025-01-15 09:00:00"
+
+
+def test_background_lane_outlasts_a_minutes_long_429_episode():
+    """data-dhan 2026-12-10: Dhan answered 429 for ~3 min; three tries (~60 s of cooldown) dropped TECHNOE (5m).
+    Bulk/sync jobs keep retrying 429s; any other retryable error still gets the normal three tries."""
+    from algo_dashboard.data import dhan_budget
+
+    clock = SimulatedClock()
+    sleeps: list[float] = []
+    clock.sleep = lambda s: sleeps.append(s)  # type: ignore[method-assign]
+    with FakeDhanServer() as srv:
+        client = _client(srv, limiter_enabled=False, clock=clock)
+        srv.state.faults.force_dh904_remaining = 6
+        with dhan_budget.lane("bulk"):
+            assert client.profile().dhanClientId == "1000000001"  # seventh attempt succeeds
+        assert srv.state.rate_limited_responses == 6
+        assert len(sleeps) == 6 and max(sleeps) <= 15.5  # backoff grows but stays capped
+
+        # an interactive caller (the dashboard) still gives up after the normal three tries
+        srv.state.faults.force_dh904_remaining = 6
+        srv.state.rate_limited_responses = 0
+        with dhan_budget.lane("interactive"), pytest.raises(DhanAPIError) as ei:
+            client.profile()
+        assert ei.value.retryable is True and srv.state.rate_limited_responses == 3
+
+
+def test_background_lane_429_retries_are_still_bounded():
+    from algo_dashboard.data import dhan_budget
+
+    clock = SimulatedClock()
+    clock.sleep = lambda s: None  # type: ignore[method-assign]
+    with FakeDhanServer() as srv:
+        client = _client(srv, limiter_enabled=False, clock=clock)
+        srv.state.faults.force_dh904_remaining = 99
+        with dhan_budget.lane("bulk"), pytest.raises(DhanAPIError):
+            client.profile()
+        assert srv.state.rate_limited_responses == DhanClient.BACKGROUND_RATE_LIMIT_ATTEMPTS

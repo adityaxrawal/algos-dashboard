@@ -91,6 +91,12 @@ def _num(v: Any) -> float | None:
 
 
 class DhanClient:
+    # A background job (bulk/sync lane) keeps retrying 429s: Dhan can throttle an account for minutes even under its
+    # published limits (data-dhan 2026-12-10: ~3 min, TECHNOE dropped after three tries). Each 429 also starts the
+    # shared 30 s cooldown, so this many tries outlasts ~5 min. Interactive callers keep `max_retries`.
+    BACKGROUND_RATE_LIMIT_ATTEMPTS = 10
+    MAX_BACKOFF_S = 15.0
+
     def __init__(
         self,
         client_id: str,
@@ -120,6 +126,15 @@ class DhanClient:
 
     # ---- low level -------------------------------------------------------
 
+    def _rate_limit_attempts(self) -> int:
+        """How many 429s a request tolerates: more for background lanes (bulk/sync), `max_retries` otherwise."""
+        from . import dhan_budget
+
+        _, lane = dhan_budget.current()
+        if lane in dhan_budget.BACKGROUND:
+            return max(self.max_retries, self.BACKGROUND_RATE_LIMIT_ATTEMPTS)
+        return self.max_retries
+
     def _request(
         self,
         method: str,
@@ -132,7 +147,9 @@ class DhanClient:
     ) -> Any:
         url = f"{self.base_url}{path}"
         last_err: Exception | None = None
-        for attempt in range(self.max_retries):
+        rate_limit_cap = self._rate_limit_attempts()
+        failures = throttled = 0
+        while True:
             self.rate_limiter.acquire(category)
             try:
                 resp = self.session.request(method, url, json=payload, timeout=self.timeout)
@@ -195,18 +212,20 @@ class DhanClient:
                 if not exc.retryable:
                     raise
                 last_err = exc
-                if attempt < self.max_retries - 1:
-                    jitter = random.uniform(0.05, 0.35)  # nosec B311 - retry-backoff jitter, not security
-                    self.clock.sleep(1.5 * (attempt + 1) + jitter)
-                    continue
-                break
+                if exc.http_status == 429:
+                    throttled += 1
+                    tries, cap = throttled, rate_limit_cap
+                else:
+                    failures += 1
+                    tries, cap = failures, self.max_retries
             except requests.RequestException as exc:
                 last_err = exc
-                if attempt < self.max_retries - 1:
-                    jitter = random.uniform(0.05, 0.35)  # nosec B311 - retry-backoff jitter, not security
-                    self.clock.sleep(1.5 * (attempt + 1) + jitter)
-                    continue
+                failures += 1
+                tries, cap = failures, self.max_retries
+            if tries >= cap:
                 break
+            jitter = random.uniform(0.05, 0.35)  # nosec B311 - retry-backoff jitter, not security
+            self.clock.sleep(min(1.5 * tries, self.MAX_BACKOFF_S) + jitter)
         raise DhanAPIError(
             f"request to {path} failed after retries: {last_err}",
             error_code="DHAN_UNAVAILABLE",
