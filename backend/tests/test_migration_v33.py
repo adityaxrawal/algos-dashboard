@@ -33,7 +33,7 @@ def _insert(conn, kind, window_end="2025-02-01"):
 def test_upgrade_keeps_every_task_and_allows_repair():
     conn = _db_at(32)
     rows = _seed_v32(conn)
-    assert m.apply_migrations(conn) == [33]
+    assert m.apply_migrations(conn)[:1] == [33]
     assert [tuple(r) for r in conn.execute(f"SELECT {_TASK_COLS} FROM sync_tasks ORDER BY id")] == rows  # nosec B608
     _insert(conn, "repair")
     assert conn.execute("SELECT id FROM sync_tasks WHERE kind = 'repair'").fetchone()[0] == 10  # ids keep counting

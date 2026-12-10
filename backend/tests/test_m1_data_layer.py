@@ -112,7 +112,7 @@ def test_migration_fresh_and_upgrade(tmp_path):
     fresh = tmp_path / "fresh.db"
     conn = sqlite3.connect(fresh)
     conn.row_factory = sqlite3.Row
-    assert apply_migrations(conn) == list(range(1, 34))
+    assert apply_migrations(conn) == list(range(1, 35))
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"instruments", "candle_coverage"} <= tables
     assert "configs" not in tables

@@ -42,6 +42,7 @@ Commands:
   nightly         The nightly data job: NSE files + Dhan daily/5-min bars; writes data/logs/nightly-status.json
   data-health     Freshness of every dataset (green/amber/red); --alert queues one email per red dataset per day
   data-audit      Holes inside stored bars, NSE archive datasets and the option cache; --fix queues bar repairs
+  data-runs       The last data command runs from the data_runs ledger (what ran, exit code, requests, written, failed)
   data-status     data-health + data-report + nse-report + fno-coverage in one report, by section
 """
 
@@ -60,6 +61,7 @@ from ..data.layout import DataLayout
 from ..errors import AppError, sanitize_text
 from ..exit_codes import PARTIAL
 from ..logging_setup import configure_logging
+from . import job
 
 logger = logging.getLogger("algod")
 
@@ -67,6 +69,7 @@ logger = logging.getLogger("algod")
 from .checks import (
     cmd_data_audit,
     cmd_data_health,
+    cmd_data_runs,
     cmd_data_status,
     cmd_fno_expiry_check,
     cmd_fo_reference_check,
@@ -780,6 +783,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print the whole report as JSON")
     p.set_defaults(func=cmd_data_audit)
 
+    p = sub.add_parser("data-runs", help="the last data command runs (the data_runs ledger)")
+    p.add_argument("name", nargs="?", help="only this command")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_data_runs)
+
     p = sub.add_parser("data-status", help="every dataset's freshness and quality in one report; exit 1 when one is red")
     p.add_argument("--section", nargs="+", choices=("bars", "nse", "fno", "press", "margins", "reference", "nightly"),
                    help="only these sections (each is computed in full)")
@@ -801,7 +810,12 @@ def main(argv: list[str] | None = None) -> None:
         from ..data import dhan_budget
 
         dhan_budget.configure_for(settings, "bulk")  # M32.2: CLI fetches share the account budget with the dashboard
-        args.func(args, settings)
+        command = getattr(args, "command", None)
+        if command in job.DATA_COMMANDS:
+            job.run_recorded(command, list(argv if argv is not None else sys.argv[1:]), settings,
+                             lambda: args.func(args, settings))
+        else:
+            args.func(args, settings)
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)
         sys.exit(130)

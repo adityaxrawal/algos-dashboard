@@ -205,3 +205,19 @@ def cmd_data_health(args, settings: Settings) -> None:
         print(json.dumps(_cli._health_alerts(settings, flush=True)))
     if health["summary"]["red"]:
         sys.exit(1)
+
+
+def cmd_data_runs(args, settings: Settings) -> None:
+    """Fix plan P5-3: the last data command runs from the `data_runs` ledger (read-only)."""
+    from ..db import Database
+    from ..services import data_runs
+
+    rows = data_runs.recent(Database(settings.data_dir / "algo.db"), args.name, limit=args.limit)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return
+    for r in rows:
+        state = "running" if r["ended_at"] is None else f"exit {r['exit_code']}"
+        print(f"{r['id']:>6}  {r['started_at'][:19]}  {r['command']:<22}{state:<10}"
+              f"req {r['requests']} wrote {r['written']} skipped {r['skipped']} failed {r['failed']} holes {r['holes']}"
+              + (f"  [{r['error']}]" if r["error"] else ""))

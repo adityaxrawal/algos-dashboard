@@ -1099,6 +1099,31 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        34,
+        "data_runs",
+        # Fix plan P5-3: one row per data command run (written by `main`): what ran, how it ended, what it did. The
+        # nightly, data-health and the dashboard read it; unfinished rows (ended_at NULL) are swept as 'interrupted'.
+        """
+        CREATE TABLE data_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            command TEXT NOT NULL,
+            args_hash TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            exit_code INTEGER,
+            requests INTEGER NOT NULL DEFAULT 0,
+            written INTEGER NOT NULL DEFAULT 0,
+            skipped INTEGER NOT NULL DEFAULT 0,
+            failed INTEGER NOT NULL DEFAULT 0,
+            holes INTEGER NOT NULL DEFAULT 0,
+            error TEXT,
+            host TEXT NOT NULL DEFAULT '',
+            pid INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX idx_data_runs_command ON data_runs (command, started_at);
+        """,
+    ),
 ]
 
 

@@ -83,7 +83,7 @@ def test_the_repair_reference_is_kept_and_applied_on_every_rebuild(tmp_path, mon
 def test_nse_prices_no_longer_saves_dhan_series_in_place():
     import inspect
 
-    from algo_dashboard import cli
+    from algo_dashboard.data import nse_prices
 
-    src = inspect.getsource(cli.cmd_nse_prices)
+    src = inspect.getsource(nse_prices.run)  # P5-1: the work moved out of the CLI handler
     assert "store.save(symbol, fixed" not in src and "curate.rebuild" in src

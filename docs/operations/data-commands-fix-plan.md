@@ -255,6 +255,12 @@ below is superseded.
 
 ## Phase 5: Architecture and maintainability
 
+**Status: in progress (2026-12-10).** P5-1 done (f89eba2, 621b0ed). P5-2/P5-3 done together: the ledger is migration
+**34** (33 was taken by P4-1), written by `cli.main` for every data command through `cli/job.py` (`run_recorded`,
+`uniform_summary`: the five counters are read from the JSON summary a command already prints, so no command had to be
+rewritten); `algod data-runs` reads it. Deviations: the shared `--dry-run/--from/--to/--resume` flags were not forced
+onto every fetcher (each keeps its own, already tested flags); `scanned.txt` and the per-command JSON logs are kept.
+
 **P5-1 Split `cli.py` (B1).** Mechanical first, behaviour-preserving: `cli/__init__.py` (`main`, `build_parser`), `cli/dhan.py`, `cli/nse.py`,
 `cli/constituents.py`, `cli/checks.py`, `cli/ops.py`, `cli/research.py` (the non-data commands), each registering its subparsers. *Test first:* snapshot test of
 `algod --help` and every `<cmd> --help` before and after (byte-identical). Then move business logic out of handlers

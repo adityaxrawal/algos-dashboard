@@ -13,6 +13,10 @@
   with a read-only audit and records its totals.
 - **Added:** `algod data-status [--section ...] [--json]`: freshness and quality of every dataset in one report (P4-3);
   `make data-check` uses it. `data-health`, `data-report`, `nse-report` and `fno-coverage` remain.
+- **Changed:** `cli.py` is now the `cli/` package (`dhan`, `nse`, `constituents`, `checks`, `ops`, `research`); help text unchanged
+  (golden snapshot). `nse-prices` and `constituents-apply` logic moved to `data/nse_prices.run` and
+  `data/constituents.apply_corrections`.
+- **Added:** `data_runs` ledger (migration 34) written by `main` for every data command, and `algod data-runs`.
 
 ### M32: data platform (background sync and live capture)
 
