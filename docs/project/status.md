@@ -141,8 +141,10 @@ from secondary sources, flagged unverified.
      Apr 2021 (lots) / Dec 2021 (rules) stay unverified seeds. A far quarterly traded before its mid-life lot switch gets the later lot.
    - **Leg groups** all-or-none in backtest, paper and live (pre-check incl. Dhan `/margincalculator/multi`, BUY legs first,
      cancel-and-unwind, alerts) — tested against the paper broker and the fake Dhan only; no real order has been sent (item 1).
-   - **Open — option spread:** default 2 ticks is still unmeasured. Run `algod option-spreads` on a trading day (runbook) and set the
-     default from the ATM±2 median.
+   - **Option spread — partly measured (OPS-2).** `algod option-spreads` ran 2026-12-09 09:31–09:51 and 2026-12-10 09:58–10:18
+     (20 samples each, ATM±5). ATM±2 median: **NIFTY 7–8 ticks, BANKNIFTY 54–57 ticks** (far strikes similar), against the 2-tick
+     default, so L01–L07 costs were understated. The 12:30 and 14:45 runs are still to do (one trading day). Since 2026-12-10
+     Settings → F&O holds a spread **per underlying** (owner); set NIFTY and BANKNIFTY from all samples' medians once those runs exist.
    - **Approximations kept:** hedged margin is the strike-gap worst case, not SPAN; F&O stamp duty secondary-sourced (item 3).
 
 9. **M20 equity sleeve — result (2026-12-05).** Preregs in `docs/research/prereg/` (owner-approved, committed before
@@ -178,6 +180,13 @@ from secondary sources, flagged unverified.
      short for 12-month signals (momentum-12-1, high-52w). **Fixed (M31.1, 2026-12-09):** warm-up reads the local bar
      store first (daily and `<n>m` intraday) and asks Dhan only from the last stored day on; its length is the plugin's
      `warmup_bars` (default 90 days); fut-trend warms up `3 × ema_n + atr_n` daily bars.
+
+12. **Operations, 2026-12-10.** OPS-3 done: `margin-sample` at 11:38 IST in session — NIFTY futures 11.4 %, short option 11.7 %;
+   BANKNIFTY 11.3 % / 11.4 %; MIS = NRML for both (Settings defaults were 12 % / 15 %). OPS-4 done: `com.algod.nightly` installed
+   since 2026-12-08; its 2026-12-09 run failed only on the Dhan steps (`DH-901`, token expired at 22:00). OPS-5 documented
+   (runbook § Dhan token renewal: by hand, 08:00–09:00 IST each trading day). M25.9 code done: `make data-check` adds the
+   continuous NIFTY future, the NIFTY 50 change-log check and data health (new rows: F&O margin sample, event calendar);
+   the run is the owner's. NSE's 2027 holiday circular was not out on 2026-12-10.
 
 11. **M32 data platform — not yet run for real (2026-12-10).** Every M32 path is verified against the fakes only; no
    real Dhan WebSocket connection has been made. Before switching on (runbook §Data sync and live capture): finish the
