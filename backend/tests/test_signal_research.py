@@ -147,7 +147,7 @@ def test_ic_t_stat_uses_non_overlapping_periods():
 
 def test_report_on_a_perfect_signal_and_on_noise():
     panel = _panel(seed=1)
-    perfect = ev.evaluate(_Perfect().compute(panel), panel["close"], horizon=1, decay_horizons=5, folds=4)
+    perfect = ev.evaluate(_Perfect().compute(panel), panel["close"], horizon=1, options=ev.EvalOptions(decay_horizons=5, folds=4))
     assert perfect.ic_mean > 0.95 and perfect.t_stat > 50 and perfect.folds_same_sign == 1.0
     assert perfect.quantile_spread > 0 and perfect.coverage == pytest.approx(1.0, abs=0.01)
     assert perfect.decay[0] > 0.95 and abs(perfect.decay[1]) < 0.2 and perfect.half_life == 1
@@ -155,7 +155,7 @@ def test_report_on_a_perfect_signal_and_on_noise():
     rng = np.random.default_rng(9)
     noise = pd.DataFrame(rng.uniform(-1, 1, panel["close"].shape), index=panel["close"].index,
                          columns=panel["close"].columns)
-    rep = ev.evaluate(noise, panel["close"], horizon=1, decay_horizons=5, folds=4)
+    rep = ev.evaluate(noise, panel["close"], horizon=1, options=ev.EvalOptions(decay_horizons=5, folds=4))
     assert abs(rep.t_stat) < 3 and abs(rep.ic_mean) < 0.05
 
 
@@ -166,7 +166,7 @@ def test_decay_is_measured_past_the_holding_period():
     drift = np.linspace(-0.004, 0.004, 30)
     close = pd.DataFrame(100 * np.exp(np.cumsum(drift + rng.normal(0, 0.01, (300, 30)), axis=0)), index=days)
     sig = pd.DataFrame(np.tile(np.linspace(-1, 1, 30), (300, 1)), index=days, columns=close.columns)
-    rep = ev.evaluate(sig, close, horizon=21, decay_horizons=20, folds=2, cost=Decimal("0.003"))
+    rep = ev.evaluate(sig, close, horizon=21, options=ev.EvalOptions(decay_horizons=20, folds=2, cost=Decimal("0.003")))
     assert len(rep.decay) >= 22 and rep.half_life_censored and rep.half_life >= 21
     assert not any("half-life" in f for f in ev.verdict(rep, {}).failures)
 
@@ -186,8 +186,8 @@ def test_universe_mask_limits_names_and_coverage():
     sig = _Mom().compute(panel)
     mask = pd.DataFrame(True, index=sig.index, columns=sig.columns)
     mask.iloc[:, 10:] = False
-    rep = ev.evaluate(sig, panel["close"], horizon=5, universe=mask, decay_horizons=3, folds=2)
-    full = ev.evaluate(sig.iloc[:, :10], panel["close"].iloc[:, :10], horizon=5, decay_horizons=3, folds=2)
+    rep = ev.evaluate(sig, panel["close"], horizon=5, universe=mask, options=ev.EvalOptions(decay_horizons=3, folds=2))
+    full = ev.evaluate(sig.iloc[:, :10], panel["close"].iloc[:, :10], horizon=5, options=ev.EvalOptions(decay_horizons=3, folds=2))
     assert rep.ic_mean == pytest.approx(full.ic_mean)
 
 
@@ -196,7 +196,7 @@ def test_exposures_by_group_and_size():
     size = panel["close"] * panel["volume"]
     sig = size.rank(axis=1, pct=True) * 2 - 1  # a pure size bet
     groups = pd.Series({s: ("bank" if i < 10 else "it") for i, s in enumerate(sig.columns)})
-    rep = ev.evaluate(sig, panel["close"], horizon=1, size=size, groups=groups, decay_horizons=2, folds=2)
+    rep = ev.evaluate(sig, panel["close"], horizon=1, size=size, groups=groups, options=ev.EvalOptions(decay_horizons=2, folds=2))
     assert rep.size_exposure == pytest.approx(1.0)
     assert set(rep.group_exposure) == {"bank", "it"}
 
@@ -231,15 +231,14 @@ def _intraday_peek(panel, k: int = 1):
 def test_next_open_to_close_basis_measures_the_next_session_intraday_return():
     panel = _panel(seed=4, n_days=120, n_sym=20)
     sig = _intraday_peek(panel)
-    intraday = ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close", open_=panel["open"],
-                           decay_horizons=3, folds=2)
+    intraday = ev.evaluate(sig, panel["close"], horizon=1, open_=panel["open"], options=ev.EvalOptions(decay_horizons=3, folds=2, returns="next_open_to_close"))
     assert intraday.ic_mean == pytest.approx(1.0)
     assert intraday.decay[0] == pytest.approx(1.0)  # decay uses the same basis, k sessions ahead
     assert abs(intraday.decay[1]) < 0.3
-    c2c = ev.evaluate(sig, panel["close"], horizon=1, decay_horizons=3, folds=2)
+    c2c = ev.evaluate(sig, panel["close"], horizon=1, options=ev.EvalOptions(decay_horizons=3, folds=2))
     assert c2c.ic_mean < 0.95  # close-to-close includes the overnight gap: not the same measurement
     with pytest.raises(ValueError, match="open"):
-        ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close")
+        ev.evaluate(sig, panel["close"], horizon=1, options=ev.EvalOptions(returns="next_open_to_close"))
 
 
 def test_next_open_to_close_basis_pays_a_full_round_trip_every_period():
@@ -247,8 +246,7 @@ def test_next_open_to_close_basis_pays_a_full_round_trip_every_period():
     quantile turnover: both legs pay a whole round trip each time."""
     panel = _panel(seed=8, n_days=120, n_sym=20)
     sig = _Mom().compute(panel)  # slow-moving: quantile turnover far below 1
-    rep = ev.evaluate(sig, panel["close"], horizon=1, returns="next_open_to_close", open_=panel["open"],
-                      cost=Decimal("0.002"), decay_horizons=2, folds=2)
+    rep = ev.evaluate(sig, panel["close"], horizon=1, open_=panel["open"], options=ev.EvalOptions(decay_horizons=2, folds=2, returns="next_open_to_close", cost=Decimal("0.002")))
     assert rep.turnover < 0.5
     assert rep.net_spread == pytest.approx(rep.quantile_spread - 2 * 0.002)
 
@@ -265,7 +263,7 @@ def test_next_open_to_close_basis_spans_the_horizon():
 def test_net_spread_subtracts_cost_for_the_implied_turnover():
     panel = _panel(seed=1)
     sig = _Perfect().compute(panel)
-    rep = ev.evaluate(sig, panel["close"], horizon=1, cost=Decimal("0.01"), decay_horizons=2, folds=2)
+    rep = ev.evaluate(sig, panel["close"], horizon=1, options=ev.EvalOptions(decay_horizons=2, folds=2, cost=Decimal("0.01")))
     expected = rep.quantile_spread - 2 * rep.turnover * 0.01  # two legs, each replaces `turnover` of its names
     assert rep.net_spread == pytest.approx(expected)
 
@@ -286,13 +284,12 @@ def test_overlap_flags_a_near_copy_of_an_accepted_signal():
 
 def test_verdict_applies_the_pre_registered_thresholds():
     panel = _panel(seed=1)
-    rep = ev.evaluate(_Perfect().compute(panel), panel["close"], horizon=1, cost=Decimal("0.003"),
-                      decay_horizons=3, folds=4)
+    rep = ev.evaluate(_Perfect().compute(panel), panel["close"], horizon=1, options=ev.EvalOptions(decay_horizons=3, folds=4, cost=Decimal("0.003")))
     v = ev.verdict(rep, overlaps={"x": 0.2})
     assert v.passed, v.failures
     v2 = ev.verdict(rep, overlaps={"x": 0.75})
     assert not v2.passed and any("0.7" in f for f in v2.failures)
-    weak = ev.evaluate(_Perfect().compute(panel) * 0, panel["close"], horizon=1, decay_horizons=2, folds=2)
+    weak = ev.evaluate(_Perfect().compute(panel) * 0, panel["close"], horizon=1, options=ev.EvalOptions(decay_horizons=2, folds=2))
     assert not ev.verdict(weak, overlaps={}).passed
 
 
@@ -379,19 +376,16 @@ def test_run_signal_test_records_every_run_and_never_reads_the_hold_out(tmp_path
             seen.append(p["close"].index.max())
             return super().compute(p)
 
-    res = ev.run_signal_test(Spy(), panel, prereg="sig-001", ledger=led, register=reg, holdout=h,
-                             reports_dir=tmp_path / "reports", decay_horizons=3, folds=4)
+    res = ev.run_signal_test(Spy(), panel, prereg="sig-001", ctx=ev.SignalTestContext(ledger=led, register=reg, holdout=h, reports_dir=tmp_path / "reports"), decay_horizons=3, folds=4)
     assert max(seen) < pd.Timestamp("2023-12-01")
     assert led.trials("sig-001") == 1 and res.verdict.passed
     assert res.report_path.exists() and "Rank IC" in res.report_path.read_text()
     assert res.report.window_end < pd.Timestamp("2023-12-01")
 
-    final = ev.run_signal_test(Spy(), panel, prereg="sig-001", ledger=led, register=reg, holdout=h,
-                               reports_dir=tmp_path / "reports", decay_horizons=3, folds=4, final=True)
+    final = ev.run_signal_test(Spy(), panel, prereg="sig-001", ctx=ev.SignalTestContext(ledger=led, register=reg, holdout=h, reports_dir=tmp_path / "reports"), decay_horizons=3, folds=4, final=True)
     assert final.report.window_start >= pd.Timestamp("2023-12-01")
     with pytest.raises(HoldoutError):
-        ev.run_signal_test(Spy(), panel, prereg="sig-001", ledger=led, register=reg, holdout=h,
-                           reports_dir=tmp_path / "reports", final=True)
+        ev.run_signal_test(Spy(), panel, prereg="sig-001", ctx=ev.SignalTestContext(ledger=led, register=reg, holdout=h, reports_dir=tmp_path / "reports"), final=True)
 
 
 def test_run_signal_test_uses_the_spec_return_basis_and_product_cost(tmp_path):
@@ -405,9 +399,7 @@ def test_run_signal_test_uses_the_spec_return_basis_and_product_cost(tmp_path):
         def compute(self, p):
             return _intraday_peek(p)
 
-    res = ev.run_signal_test(IntradayPeek(), _panel(seed=7, n_days=200), prereg="sig-003", ledger=led,
-                             register=reg, holdout=Holdout(start=date(2023, 9, 1)), reports_dir=tmp_path,
-                             decay_horizons=3, folds=2)
+    res = ev.run_signal_test(IntradayPeek(), _panel(seed=7, n_days=200), prereg="sig-003", ctx=ev.SignalTestContext(ledger=led, register=reg, holdout=Holdout(start=date(2023, 9, 1)), reports_dir=tmp_path), decay_horizons=3, folds=2)
     assert res.report.ic_mean == pytest.approx(1.0)
     assert res.report.cost == pytest.approx(float(ev.round_trip_cost(CostModel(), product="INTRADAY")))
     text = res.report_path.read_text()
@@ -424,9 +416,7 @@ def test_run_signal_test_checks_overlap_against_accepted_signals(tmp_path):
         class MomCopy(_Mom):
             spec = sg.SignalSpec(id="test-mom-copy", version=1, horizon=5, kind="score", rationale="copy")
 
-        res = ev.run_signal_test(MomCopy(), _panel(seed=2), prereg="sig-002", ledger=led, register=reg,
-                                 holdout=Holdout(start=date(2024, 6, 1)), reports_dir=tmp_path,
-                                 decay_horizons=3, folds=2)
+        res = ev.run_signal_test(MomCopy(), _panel(seed=2), prereg="sig-002", ctx=ev.SignalTestContext(ledger=led, register=reg, holdout=Holdout(start=date(2024, 6, 1)), reports_dir=tmp_path), decay_horizons=3, folds=2)
         assert res.overlaps["test-mom"] == pytest.approx(1.0)
         assert not res.verdict.passed and any("test-mom" in f for f in res.verdict.failures)
     finally:

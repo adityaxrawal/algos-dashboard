@@ -363,7 +363,7 @@ def cmd_signal_test(args, settings: Settings) -> None:
     from .research.ledger import ResearchLedger
     from .research.panel import load_daily_panel
     from .research.register import SignalRegister
-    from .research.signal_eval import run_signal_test
+    from .research.signal_eval import SignalTestContext, run_signal_test
     from .services.universes import load_point_in_time
 
     sg.discover()
@@ -380,9 +380,10 @@ def cmd_signal_test(args, settings: Settings) -> None:
                else Holdout.last_months(loaded.panel["close"].index, 12))
     research = _Path(args.research_dir)
     ledger = ResearchLedger(research / "ledger.md")
+    ctx = SignalTestContext(ledger=ledger, register=SignalRegister(research / "signals.md"), holdout=holdout,
+                            reports_dir=research / "reports")
     res = run_signal_test(
-        cls(), loaded.panel, prereg=args.prereg, ledger=ledger, register=SignalRegister(research / "signals.md"),
-        holdout=holdout, reports_dir=research / "reports", final=args.final, what_changed=args.what_changed,
+        cls(), loaded.panel, prereg=args.prereg, ctx=ctx, final=args.final, what_changed=args.what_changed,
         universe=loaded.universe, params={"universe": args.universe, "from": str(start), "to": str(end)},
     )
     rep = res.report

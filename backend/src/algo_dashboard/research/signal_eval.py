@@ -19,7 +19,7 @@ Accepts any forecast frame (dates × symbols); never names a signal or strategy 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from decimal import Decimal
 from pathlib import Path
 
@@ -189,68 +189,100 @@ class SignalReport:
         return "\n".join(lines) + "\n"
 
 
+@dataclass(frozen=True)
+class EvalOptions:
+    """How `evaluate` measures a forecast (the data it measures against are `evaluate`'s own arguments)."""
+
+    quantiles: int = 5
+    decay_horizons: int = 20
+    folds: int = 5
+    min_names: int = 5
+    returns: str = "close_to_close"
+    cost: Decimal | None = None
+
+
+def _align(signal: pd.DataFrame, close: pd.DataFrame, universe: pd.DataFrame | None
+           ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """(signal, close, membership) on the close's dates and the symbols both have; outside the universe -> NaN."""
+    signal = signal.reindex(index=close.index, columns=signal.columns.intersection(close.columns))
+    close = close[signal.columns]
+    if universe is None:
+        return signal, close, close.notna()
+    member = universe.reindex(index=signal.index, columns=signal.columns).fillna(False).astype(bool)
+    return signal.where(member), close, member
+
+
+def _decay(signal: pd.DataFrame, one_day: pd.DataFrame, n_decay: int, min_names: int
+           ) -> tuple[list[float], float, bool]:
+    """(IC decay over k = 0..n-1, half-life, censored)."""
+    decay = [float(rank_ic(signal, one_day.shift(-k), min_names).mean()) for k in range(n_decay)]
+    if not (decay and decay[0] > 0):
+        return decay, math.nan, False
+    below = [k for k in range(1, len(decay)) if decay[k] <= decay[0] / 2]
+    return (decay, float(below[0]), False) if below else (decay, float(len(decay)), True)
+
+
+def _fold_consistency(st: dict, folds: int) -> tuple[list[float], float]:
+    """(per-fold mean IC, share of folds with the overall IC sign)."""
+    chunks = [c for c in np.array_split(st["sample"].to_numpy(), folds) if len(c)] if st["n"] else []
+    fold_means = [float(c.mean()) for c in chunks]
+    sign = np.sign(st["mean"]) if st["n"] else 0.0
+    same = float(np.mean([np.sign(m) == sign and sign != 0 for m in fold_means])) if fold_means else math.nan
+    return fold_means, same
+
+
+def _spread_and_turnover(signal: pd.DataFrame, fwd: pd.DataFrame, horizon: int, opts: EvalOptions
+                         ) -> tuple[float, float, float | None]:
+    """(gross quantile spread, turnover, net spread after costs or None without a cost)."""
+    spread = quantile_spread(signal, fwd, opts.quantiles, horizon, opts.min_names)
+    turn = quantile_turnover(signal, opts.quantiles, horizon, opts.min_names)
+    gross = float(spread.mean()) if len(spread) else math.nan
+    turnover = float(turn.mean()) if len(turn) else 0.0
+    # Held from the close (close_to_close): only replaced names trade. Opened at the next open and closed by the
+    # horizon's close (next_open_to_close): every name is bought and sold every period, so the traded share is 1.
+    traded = 1.0 if opts.returns == "next_open_to_close" else turnover
+    net = None if opts.cost is None else gross - 2 * traded * float(opts.cost)
+    return gross, turnover, net
+
+
+def _exposures(signal: pd.DataFrame, size: pd.DataFrame | None, groups: pd.Series | None, min_names: int
+               ) -> tuple[float | None, dict[str, float]]:
+    size_exp = float(rank_ic(signal, size, min_names).mean()) if size is not None else None
+    if groups is None:
+        return size_exp, {}
+    stacked = signal.stack()
+    by = stacked.index.get_level_values(1).map(groups)
+    return size_exp, {str(g): float(v) for g, v in stacked.groupby(by).mean().items()}
+
+
 def evaluate(
     signal: pd.DataFrame,
     close: pd.DataFrame,
     *,
     horizon: int,
-    quantiles: int = 5,
     universe: pd.DataFrame | None = None,
-    cost: Decimal | None = None,
-    decay_horizons: int = 20,
-    folds: int = 5,
     size: pd.DataFrame | None = None,
     groups: pd.Series | None = None,
-    min_names: int = 5,
-    returns: str = "close_to_close",
     open_: pd.DataFrame | None = None,
+    options: EvalOptions | None = None,
 ) -> SignalReport:
-    signal = signal.reindex(index=close.index, columns=signal.columns.intersection(close.columns))
-    close = close[signal.columns]
-    if universe is not None:
-        member = universe.reindex(index=signal.index, columns=signal.columns).fillna(False).astype(bool)
-        signal = signal.where(member)
-    else:
-        member = close.notna()
-
+    opts = options or EvalOptions()
+    signal, close, member = _align(signal, close, universe)
     if open_ is not None:
         open_ = open_.reindex(index=close.index, columns=close.columns)
-    fwd = forward_returns(close, horizon, returns, open_)
-    ic = rank_ic(signal, fwd, min_names)
+    fwd = forward_returns(close, horizon, opts.returns, open_)
+    ic = rank_ic(signal, fwd, opts.min_names)
     st = ic_stats(ic, horizon)
 
-    one_day = forward_returns(close, 1, returns, open_)
+    one_day = forward_returns(close, 1, opts.returns, open_)
     # At least one lag past the holding period, so "half-life ≥ horizon" is decided, not cut off by the window.
-    n_decay = max(decay_horizons, horizon + 1)
-    decay = [float(rank_ic(signal, one_day.shift(-k), min_names).mean()) for k in range(n_decay)]
-    half_life, censored = math.nan, False
-    if decay and decay[0] > 0:
-        below = [k for k in range(1, len(decay)) if decay[k] <= decay[0] / 2]
-        half_life, censored = (float(below[0]), False) if below else (float(len(decay)), True)
-
-    chunks = [c for c in np.array_split(st["sample"].to_numpy(), folds) if len(c)] if st["n"] else []
-    fold_means = [float(c.mean()) for c in chunks]
-    sign = np.sign(st["mean"]) if st["n"] else 0.0
-    same = float(np.mean([np.sign(m) == sign and sign != 0 for m in fold_means])) if fold_means else math.nan
-
-    spread = quantile_spread(signal, fwd, quantiles, horizon, min_names)
-    turn = quantile_turnover(signal, quantiles, horizon, min_names)
-    gross = float(spread.mean()) if len(spread) else math.nan
-    turnover = float(turn.mean()) if len(turn) else 0.0
-    # Held from the close (close_to_close): only replaced names trade. Opened at the next open and closed by the
-    # horizon's close (next_open_to_close): every name is bought and sold every period, so the traded share is 1.
-    traded = 1.0 if returns == "next_open_to_close" else turnover
-    net = None if cost is None else gross - 2 * traded * float(cost)
+    decay, half_life, censored = _decay(signal, one_day, max(opts.decay_horizons, horizon + 1), opts.min_names)
+    fold_means, same = _fold_consistency(st, opts.folds)
+    gross, turnover, net = _spread_and_turnover(signal, fwd, horizon, opts)
 
     denom = member.sum(axis=1)
     cov = (signal.notna().sum(axis=1) / denom.replace(0, np.nan)).dropna()
-
-    size_exp = float(rank_ic(signal, size, min_names).mean()) if size is not None else None
-    group_exp: dict[str, float] = {}
-    if groups is not None:
-        stacked = signal.stack()
-        by = stacked.index.get_level_values(1).map(groups)
-        group_exp = {str(g): float(v) for g, v in stacked.groupby(by).mean().items()}
+    size_exp, group_exp = _exposures(signal, size, groups, opts.min_names)
 
     valid = signal.dropna(how="all").index
     return SignalReport(
@@ -260,9 +292,9 @@ def evaluate(
         ic=ic, ic_mean=st["mean"], ic_std=st["std"], t_stat=st["t_stat"], n_ic=st["n"],
         decay=decay, half_life=half_life, half_life_censored=censored,
         fold_means=fold_means, folds_same_sign=same,
-        quantile_spread=gross, turnover=turnover, cost=None if cost is None else float(cost), net_spread=net,
+        quantile_spread=gross, turnover=turnover, cost=None if opts.cost is None else float(opts.cost), net_spread=net,
         coverage=float(cov.mean()) if len(cov) else math.nan,
-        size_exposure=size_exp, group_exposure=group_exp, returns=returns,
+        size_exposure=size_exp, group_exposure=group_exp, returns=opts.returns,
     )
 
 
@@ -301,42 +333,22 @@ class SignalTestResult:
     report_path: Path
 
 
-def run_signal_test(
-    signal: sg.Signal,
-    panel: sg.Panel,
-    *,
-    prereg: str,
-    ledger: ResearchLedger,
-    register: SignalRegister,
-    holdout: Holdout,
-    reports_dir: str | Path,
-    final: bool = False,
-    params: dict | None = None,
-    what_changed: str = "",
-    cost: Decimal | None = None,
-    **evaluate_kwargs,
-) -> SignalTestResult:
-    """The one way a signal is tested: research runs never see the hold-out, the final run happens once per
-    prereg, overlap is checked against every accepted signal, and every run lands in the ledger."""
-    spec = signal.spec
-    data = holdout.final_view(panel, ledger, prereg) if final else holdout.research_view(panel)
-    cut = pd.Timestamp(holdout.start)
+@dataclass(frozen=True)
+class SignalTestContext:
+    """Where a signal test reads and records: the ledger, the accepted-signal register, the hold-out, the reports."""
 
-    def forecast_of(sig: sg.Signal) -> pd.DataFrame:
-        out = sig.compute(data)
-        sg.validate_forecast(sig.spec, out, data)
-        return out[out.index >= cut] if final else out
+    ledger: ResearchLedger
+    register: SignalRegister
+    holdout: Holdout
+    reports_dir: str | Path
 
-    forecast = forecast_of(signal)
-    def window(frame: pd.DataFrame | None) -> pd.DataFrame | None:
-        return frame[frame.index >= cut] if final and frame is not None else frame
 
-    close = window(data["close"])
-    cost = round_trip_cost(CostModel(), product=spec.product) if cost is None else cost
-    report = evaluate(forecast, close, horizon=spec.horizon, cost=cost, returns=spec.returns,
-                      open_=window(data.get("open")), **evaluate_kwargs)
-    report.product = spec.product
+_OPTION_KEYS = frozenset(f.name for f in fields(EvalOptions)) - {"returns", "cost"}  # returns/cost come from the spec
 
+
+def _overlaps(spec: sg.SignalSpec, forecast: pd.DataFrame, register: SignalRegister, forecast_of
+              ) -> tuple[dict[str, float], list[str]]:
+    """(rank correlation with every accepted signal, failures for accepted signals that are not registered)."""
     overlaps: dict[str, float] = {}
     unchecked: list[str] = []
     for entry in register.accepted():
@@ -347,29 +359,79 @@ def run_signal_test(
             unchecked.append(f"accepted signal {entry['id']} v{entry['version']} is not registered: overlap unchecked")
             continue
         overlaps[entry["id"]] = overlap(forecast, {entry["id"]: forecast_of(cls())})[entry["id"]]
+    return overlaps, unchecked
+
+
+def _write_report(path: Path, title: str, spec: sg.SignalSpec, report: SignalReport, overlaps: dict[str, float],
+                  v: Verdict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = [title, "", f"Rationale: {spec.rationale}", "", report.to_markdown(), "## Overlap with accepted signals", ""]
+    body += [f"- {k}: {c:.3f}" for k, c in sorted(overlaps.items())] or ["- none accepted yet"]
+    body += ["", f"## Verdict (requirements §6.1): {'PASS' if v.passed else 'FAIL'}", ""]
+    body += [f"- {msg}" for msg in v.failures]
+    path.write_text("\n".join(body) + "\n", encoding="utf-8")
+
+
+def _ledger_config(spec: sg.SignalSpec, params: dict | None, evaluate_kwargs: dict) -> dict:
+    """The run's configuration as the ledger hashes it: built from the caller's own keyword arguments, so the hash of
+    every earlier kind of run stays the same."""
+    return {"signal": spec.id, "version": spec.version, "horizon": spec.horizon, "params": params or {},
+            # only when not the default, so the configuration hash of every earlier run stays the same
+            **({"returns": spec.returns} if spec.returns != "close_to_close" else {}),
+            **({"product": spec.product} if spec.product != "CNC" else {}),
+            "evaluate": {k: (val if isinstance(val, int | float | str | bool) else type(val).__name__)
+                         for k, val in sorted(evaluate_kwargs.items())}}
+
+
+def run_signal_test(
+    signal: sg.Signal,
+    panel: sg.Panel,
+    *,
+    prereg: str,
+    ctx: SignalTestContext,
+    final: bool = False,
+    params: dict | None = None,
+    what_changed: str = "",
+    cost: Decimal | None = None,
+    **evaluate_kwargs,
+) -> SignalTestResult:
+    """The one way a signal is tested: research runs never see the hold-out, the final run happens once per
+    prereg, overlap is checked against every accepted signal, and every run lands in the ledger.
+
+    ``evaluate_kwargs``: `EvalOptions` fields (quantiles, decay_horizons, folds, min_names) and `evaluate`'s data
+    arguments (universe, size, groups)."""
+    spec, ledger = signal.spec, ctx.ledger
+    data = ctx.holdout.final_view(panel, ledger, prereg) if final else ctx.holdout.research_view(panel)
+    cut = pd.Timestamp(ctx.holdout.start)
+
+    def forecast_of(sig: sg.Signal) -> pd.DataFrame:
+        out = sig.compute(data)
+        sg.validate_forecast(sig.spec, out, data)
+        return out[out.index >= cut] if final else out
+
+    def window(frame: pd.DataFrame | None) -> pd.DataFrame | None:
+        return frame[frame.index >= cut] if final and frame is not None else frame
+
+    forecast = forecast_of(signal)
+    cost = round_trip_cost(CostModel(), product=spec.product) if cost is None else cost
+    opts = {k: v for k, v in evaluate_kwargs.items() if k in _OPTION_KEYS}
+    frames = {k: v for k, v in evaluate_kwargs.items() if k not in _OPTION_KEYS}
+    report = evaluate(forecast, window(data["close"]), horizon=spec.horizon, open_=window(data.get("open")),
+                      options=EvalOptions(cost=cost, returns=spec.returns, **opts), **frames)
+    report.product = spec.product
+
+    overlaps, unchecked = _overlaps(spec, forecast, ctx.register, forecast_of)
     v = verdict(report, overlaps)
     if unchecked:
         v = Verdict(passed=False, failures=v.failures + unchecked)
 
     run = "final" if final else "research"
     n = len(ledger.rows(prereg)) + 1
-    path = Path(reports_dir) / f"{prereg}-{n:03d}-{spec.id}-v{spec.version}-{run}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    window = f"{report.window_start.date()}..{report.window_end.date()}"
-    body = [f"# {prereg} run {n}: {spec.id} v{spec.version} ({run})", "", f"Rationale: {spec.rationale}", "",
-            report.to_markdown(), "## Overlap with accepted signals", ""]
-    body += [f"- {k}: {c:.3f}" for k, c in sorted(overlaps.items())] or ["- none accepted yet"]
-    body += ["", f"## Verdict (requirements §6.1): {'PASS' if v.passed else 'FAIL'}", ""]
-    body += [f"- {msg}" for msg in v.failures]
-    path.write_text("\n".join(body) + "\n", encoding="utf-8")
+    path = Path(ctx.reports_dir) / f"{prereg}-{n:03d}-{spec.id}-v{spec.version}-{run}.md"
+    _write_report(path, f"# {prereg} run {n}: {spec.id} v{spec.version} ({run})", spec, report, overlaps, v)
 
-    config = {"signal": spec.id, "version": spec.version, "horizon": spec.horizon, "params": params or {},
-              # only when not the default, so the configuration hash of every earlier run stays the same
-              **({"returns": spec.returns} if spec.returns != "close_to_close" else {}),
-              **({"product": spec.product} if spec.product != "CNC" else {}),
-              "evaluate": {k: (val if isinstance(val, int | float | str | bool) else type(val).__name__)
-                           for k, val in sorted(evaluate_kwargs.items())}}
+    span = f"{report.window_start.date()}..{report.window_end.date()}"
     result = f"IC {report.ic_mean:.4f} t {report.t_stat:.2f}, net spread {report.net_spread:.4f}; report {path.name}"
-    ledger.record(prereg, config, what_changed or f"{run} run", window, result, "pass" if v.passed else "fail",
-                  final=final)
+    ledger.record(prereg, _ledger_config(spec, params, evaluate_kwargs), what_changed or f"{run} run", span, result,
+                  "pass" if v.passed else "fail", final=final)
     return SignalTestResult(report, v, overlaps, path)
