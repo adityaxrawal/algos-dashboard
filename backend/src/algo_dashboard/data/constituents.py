@@ -572,3 +572,33 @@ def replay_check(members: set[str], changes: list[dict], renames: list[tuple[dat
                 conflicts.append({**ch, "problem": "removed but still a member before this date"})
             cur.add(ch["symbol"])
     return ReplayCheck(conflicts, cur, min(by_day) if by_day else None)
+
+
+def apply_corrections(base: Path) -> dict:
+    """Fix plan P5-1: changes.csv = changes_draft.csv - corrections ``drop`` rows + corrections ``add`` rows.
+    Corrections that no longer match the draft are listed as ``stale``. Raises ValueError on an unknown op."""
+    key = ["effective_date", "symbol", "action"]
+    draft = pd.read_csv(base / "changes_draft.csv", dtype=str).fillna("")
+    fixes = pd.read_csv(base / "corrections.csv", dtype=str).fillna("")
+    in_draft = set(map(tuple, draft[key].values))
+    stale: list[str] = []
+    drops: set = set()
+    adds: list[dict] = []
+    for fx in fixes.to_dict("records"):
+        k = (fx["effective_date"], fx["symbol"], fx["action"])
+        label = f"{fx['op']} {' '.join(k)}"
+        if fx["op"] == "drop" and k in in_draft:
+            drops.add(k)
+        elif fx["op"] == "drop":
+            stale.append(f"{label}: not in the draft")
+        elif fx["op"] == "add" and k in in_draft:
+            stale.append(f"{label}: already in the draft")
+        elif fx["op"] == "add":
+            adds.append(fx)
+        else:
+            raise ValueError(f"corrections.csv: unknown op {fx['op']!r} (use add or drop)")
+    kept = draft[[tuple(r) not in drops for r in draft[key].values]][[*key, "source"]]
+    out = pd.concat([kept, pd.DataFrame(adds, columns=fixes.columns)[[*key, "source"]]], ignore_index=True)
+    out = out.drop_duplicates(key).sort_values(["effective_date", "action", "symbol"], ascending=[True, False, True])
+    out.to_csv(base / "changes.csv", index=False)
+    return {"changes": len(out), "dropped": len(drops), "added": len(adds), "stale": stale, "file": str(base / "changes.csv")}

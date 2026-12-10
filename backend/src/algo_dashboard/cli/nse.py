@@ -10,7 +10,6 @@ from datetime import date, timedelta
 
 from .. import cli as _cli
 from ..config import Settings
-from ..data.store import BarStore
 from ..exit_codes import PARTIAL
 
 
@@ -63,46 +62,14 @@ def cmd_nse_holidays(args, settings: Settings) -> None:
 def cmd_nse_prices(args, settings: Settings) -> None:
     """QS-DATA-02 prices: build daily bars from NSE bhavcopy for universe members Dhan has no history for, and repair
     level breaks / bad days in every Dhan daily series against NSE. Idempotent; run after any Dhan daily fetch."""
-    from ..data import curate
     from ..data import nse_prices as npx
     from ..services.universes import load_point_in_time
 
-    store = BarStore(settings.data_dir)
-    no_base: list[str] = []
     renames = _cli._symbol_changes(settings)
     members = set(load_point_in_time(settings.data_dir, args.universe).members_over(date(1990, 1, 1), date(2100, 1, 1)))
-    daily_dir = settings.data_dir / "daily"
-    on_disk = {p.stem for p in daily_dir.glob("*.parquet")} if daily_dir.exists() else set()
-    rows = npx.load_bhavcopy(settings.data_dir)
-    built = repaired = breaks = patched = 0
-    no_data = []
-    for symbol in sorted(members | on_disk):
-        existing = store.load_raw(symbol, "daily") if symbol in on_disk else None
-        from_dhan = existing is not None and existing["source"].astype(str).str.contains("dhan").any()
-        raw = npx.raw_daily(rows, symbol, renames)
-        if from_dhan:
-            if len(raw) < 2 * npx.BREAK_WINDOW + 1:
-                continue  # an index, or a symbol NSE's equity files never had
-            _, report = npx.repair_dhan(existing, raw, symbol)
-            if report["breaks"] or report["patched_days"]:
-                # M32.5: no in-place repair - keep the NSE reference, rebuild the curated series from raw + repair
-                curate.save_repair_ref(settings.data_dir, symbol, raw)
-                done = curate.rebuild(settings.data_dir, symbol, "daily")
-                if not done["written"]:
-                    no_base.append(symbol)
-                    continue
-                repaired += 1
-                breaks += report["breaks"]
-                patched += report["patched_days"]
-            continue
-        if symbol not in members:
-            continue
-        bars = npx.nse_bars(rows, symbol, renames)
-        if bars is None:
-            no_data.append(symbol)
-            continue
-        store.save(symbol, bars, "daily", source="nse", adjusted=True)
-        built += 1
+    res = npx.run(settings.data_dir, members, renames)
+    built, repaired, breaks, patched = res["built"], res["repaired"], res["breaks"], res["patched"]
+    no_base, no_data = res["no_base"], res["no_data"]
     print(f"built from NSE: {built} symbols; Dhan series repaired: {repaired} ({breaks} level breaks, {patched} bad days)")
     if no_base:
         print(f"not repaired, no raw fetch or legacy snapshot yet ({len(no_base)}): run `algod data-freeze-legacy` first - "

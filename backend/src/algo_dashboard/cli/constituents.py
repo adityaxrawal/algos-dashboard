@@ -70,34 +70,14 @@ def cmd_constituents_scan(args, settings: Settings) -> None:
 def cmd_constituents_apply(args, settings: Settings) -> None:
     """changes.csv = changes_draft.csv - corrections ``drop`` rows + corrections ``add`` rows. Corrections that no
     longer match the draft (a re-extract now reads them) are listed as ``stale`` so the owner can retire them."""
-    import pandas as pd
+    from ..data.constituents import apply_corrections
 
     base = settings.data_dir / "nse" / "constituents" / args.index
-    key = ["effective_date", "symbol", "action"]
-    draft = pd.read_csv(base / "changes_draft.csv", dtype=str).fillna("")
-    fixes = pd.read_csv(base / "corrections.csv", dtype=str).fillna("")
-    in_draft = set(map(tuple, draft[key].values))
-    stale: list[str] = []
-    drops, adds = set(), []
-    for fx in fixes.to_dict("records"):
-        k = (fx["effective_date"], fx["symbol"], fx["action"])
-        label = f"{fx['op']} {' '.join(k)}"
-        if fx["op"] == "drop" and k in in_draft:
-            drops.add(k)
-        elif fx["op"] == "drop":
-            stale.append(f"{label}: not in the draft")
-        elif fx["op"] == "add" and k in in_draft:
-            stale.append(f"{label}: already in the draft")
-        elif fx["op"] == "add":
-            adds.append(fx)
-        else:
-            raise SystemExit(f"corrections.csv: unknown op {fx['op']!r} (use add or drop)")
-    kept = draft[[tuple(r) not in drops for r in draft[key].values]][[*key, "source"]]
-    out = pd.concat([kept, pd.DataFrame(adds, columns=fixes.columns)[[*key, "source"]]], ignore_index=True)
-    out = out.drop_duplicates(key).sort_values(["effective_date", "action", "symbol"], ascending=[True, False, True])
-    out.to_csv(base / "changes.csv", index=False)
-    print(json.dumps({"index": args.index, "changes": len(out), "dropped": len(drops), "added": len(adds),
-                      "stale": stale, "file": str(base / "changes.csv")}, indent=2))
+    try:
+        res = apply_corrections(base)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps({"index": args.index, **res}, indent=2))
 
 
 def cmd_constituents_check(args, settings: Settings) -> None:

@@ -282,3 +282,50 @@ def nse_bars(rows: pd.DataFrame, symbol: str, renames: list[tuple[date, str, str
     bars = adjust(raw, detect_actions(raw, symbol))
     bars.index = pd.DatetimeIndex(bars.index).tz_localize("Asia/Kolkata")
     return bars
+
+
+def run(data_dir, members: set[str], renames: list) -> dict:
+    """Fix plan P5-1: the `algod nse-prices` work. Build daily bars from NSE bhavcopy for members Dhan has no history
+    for, and repair level breaks / bad days in every Dhan daily series. Idempotent; returns the counts the CLI prints."""
+    from pathlib import Path
+
+    from . import curate
+    from .store import BarStore
+
+    data_dir = Path(data_dir)
+    store = BarStore(data_dir)
+    no_base: list[str] = []
+    daily_dir = data_dir / "daily"
+    on_disk = {p.stem for p in daily_dir.glob("*.parquet")} if daily_dir.exists() else set()
+    rows = load_bhavcopy(data_dir)
+    built = repaired = breaks = patched = 0
+    no_data: list[str] = []
+    for symbol in sorted(members | on_disk):
+        existing = store.load_raw(symbol, "daily") if symbol in on_disk else None
+        from_dhan = existing is not None and existing["source"].astype(str).str.contains("dhan").any()
+        raw = raw_daily(rows, symbol, renames)
+        if from_dhan:
+            if len(raw) < 2 * BREAK_WINDOW + 1:
+                continue  # an index, or a symbol NSE's equity files never had
+            _, report = repair_dhan(existing, raw, symbol)
+            if report["breaks"] or report["patched_days"]:
+                # M32.5: no in-place repair - keep the NSE reference, rebuild the curated series from raw + repair
+                curate.save_repair_ref(data_dir, symbol, raw)
+                done = curate.rebuild(data_dir, symbol, "daily")
+                if not done["written"]:
+                    no_base.append(symbol)
+                    continue
+                repaired += 1
+                breaks += report["breaks"]
+                patched += report["patched_days"]
+            continue
+        if symbol not in members:
+            continue
+        bars = nse_bars(rows, symbol, renames)
+        if bars is None:
+            no_data.append(symbol)
+            continue
+        store.save(symbol, bars, "daily", source="nse", adjusted=True)
+        built += 1
+    return {"built": built, "repaired": repaired, "breaks": breaks, "patched": patched,
+            "no_base": no_base, "no_data": no_data}
