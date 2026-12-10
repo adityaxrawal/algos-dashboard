@@ -251,47 +251,53 @@ def ip_status(resolver: Callable[[], str | None] | None = None) -> dict[str, Any
         )
     resolve = resolver or default_public_ip_resolver
     current_ip = resolve()
-    registered: list[str] = []
-    dhan_detected: str | None = None
-    match_status: str | None = None
-    orders_allowed: bool | None = None
     try:
-        for item in _client(settings).get_ip():
-            for field in ("primaryIP", "secondaryIP"):
-                val = getattr(item, field, None)
-                if val and str(val).strip() and str(val).strip().upper() != "NA":
-                    registered.append(str(val).strip())
-            if getattr(item, "detectedIP", None):
-                dhan_detected = str(item.detectedIP).strip()
-            if getattr(item, "ipMatchStatus", None):
-                match_status = str(item.ipMatchStatus).strip().upper()
-            if getattr(item, "ordersAllowed", None) is not None:
-                orders_allowed = bool(item.ordersAllowed)
+        dhan = _read_ip_items(_client(settings).get_ip())
     except Exception as exc:
         raise AppError(
             f"Could not fetch registered static IPs from Dhan: {type(exc).__name__}",
             error_code="UPSTREAM_ERROR",
             http_status=502,
         ) from exc
-
-    # Prefer Dhan's own verdict (detectedIP/ipMatchStatus/ordersAllowed);
-    # fall back to comparing our egress IP against the registered list.
-    if orders_allowed is not None or match_status is not None:
-        whitelisted = orders_allowed if orders_allowed is not None else (match_status == "MATCH")
-    elif current_ip:
-        whitelisted = current_ip in registered
-    else:
-        whitelisted = None
     return {
         "current_ip": current_ip,
-        "dhan_detected_ip": dhan_detected,
-        "ip_match_status": match_status,
-        "orders_allowed": orders_allowed,
-        "registered_ips": registered,
-        "whitelisted": whitelisted,
+        "dhan_detected_ip": dhan["detected"],
+        "ip_match_status": dhan["match_status"],
+        "orders_allowed": dhan["orders_allowed"],
+        "registered_ips": dhan["registered"],
+        "whitelisted": _whitelisted(dhan, current_ip),
         "checked_at": utc_iso(),
         "note": "Static IPs are managed on web.dhan.co → Profile → Trading & Data APIs",
     }
+
+
+def _read_ip_items(items) -> dict[str, Any]:
+    """Registered IPs of every item (blank / "NA" dropped); the Dhan verdict fields of the last item that has them."""
+    out: dict[str, Any] = {"registered": [], "detected": None, "match_status": None, "orders_allowed": None}
+    for item in items:
+        for field in ("primaryIP", "secondaryIP"):
+            val = getattr(item, field, None)
+            if val and str(val).strip() and str(val).strip().upper() != "NA":
+                out["registered"].append(str(val).strip())
+        if getattr(item, "detectedIP", None):
+            out["detected"] = str(item.detectedIP).strip()
+        if getattr(item, "ipMatchStatus", None):
+            out["match_status"] = str(item.ipMatchStatus).strip().upper()
+        if getattr(item, "ordersAllowed", None) is not None:
+            out["orders_allowed"] = bool(item.ordersAllowed)
+    return out
+
+
+def _whitelisted(dhan: dict[str, Any], current_ip: str | None) -> bool | None:
+    """Prefer Dhan's own verdict (ordersAllowed, then ipMatchStatus); fall back to comparing our egress IP against the
+    registered list; None when there is nothing to compare."""
+    if dhan["orders_allowed"] is not None:
+        return dhan["orders_allowed"]
+    if dhan["match_status"] is not None:
+        return dhan["match_status"] == "MATCH"
+    if current_ip:
+        return current_ip in dhan["registered"]
+    return None
 
 
 # ---- token expiry watcher -------------------------------------------------
