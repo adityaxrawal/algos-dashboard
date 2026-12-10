@@ -100,7 +100,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC26` backend/src/algo_dashboard/jobs.py:103 — Function '_resolve_date_range' has complexity 26
 - [ ] `radon/CC26` backend/src/algo_dashboard/services/research.py:84 — Function 'validate_research_request' has complexity 26
 - [ ] `radon/CC26` backend/src/algo_dashboard/services/backtest.py:667 — Function 'load_run_inputs' has complexity 26
-- [ ] `radon/CC25` backend/src/algo_dashboard/research/mdhtml.py:53 — Function 'render' has complexity 25
+- [x] `radon/CC25` backend/src/algo_dashboard/research/mdhtml.py:53 — Function 'render' has complexity 25 — **fixed (block parsers; CC 25 → 4; characterization test added)**
 - [ ] `radon/CC25` backend/src/algo_dashboard/api_v1/realtime.py:249 — Function 'ws_stream' has complexity 25
 - [ ] `radon/CC25` backend/src/algo_dashboard/strategies/fut_trend/strategy.py:95 — Function '_step' has complexity 25
 - [ ] `radon/CC25` backend/src/algo_dashboard/backtest/engine.py:1140 — Function '_resolve_group' has complexity 25
