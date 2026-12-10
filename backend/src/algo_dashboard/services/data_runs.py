@@ -71,3 +71,35 @@ def close_orphans(db: Database, *, now: str | None = None, older_than_s: int = 1
                 conn.execute("UPDATE data_runs SET ended_at = ?, error = 'interrupted' WHERE id = ?", (stamp, r["id"]))
                 n += 1
     return n
+
+
+def metrics(db: Database, *, days: int = 7, now: str | None = None) -> dict[str, Any]:
+    """Fix plan P7-2: the ledger over the last `days`: per command (runs, failed runs, requests, written, failed items, the
+    last exit code, mean duration of finished runs) and totals. A run that has not finished counts as neither."""
+    from datetime import timedelta
+
+    since = (_parse(now or utc_iso()) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000000Z")
+    with db.connection() as conn:
+        rows = [dict(r) for r in conn.execute(
+            f"SELECT {_COLS} FROM data_runs WHERE started_at >= ? ORDER BY id", (since,))]  # nosec B608 - constant columns
+    by: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        b = by.setdefault(r["command"], {"command": r["command"], "runs": 0, "failed_runs": 0, "requests": 0, "written": 0,
+                                         "failed_items": 0, "last_exit_code": None, "last_started_at": None, "_secs": []})
+        b["runs"] += 1
+        b["failed_runs"] += int(r["exit_code"] not in (None, 0))
+        b["requests"] += r["requests"]
+        b["written"] += r["written"]
+        b["failed_items"] += r["failed"]
+        b["last_exit_code"], b["last_started_at"] = r["exit_code"], r["started_at"]
+        if r["ended_at"]:
+            b["_secs"].append((_parse(r["ended_at"]) - _parse(r["started_at"])).total_seconds())
+    out = []
+    for b in by.values():
+        secs = b.pop("_secs")
+        b["avg_seconds"] = round(sum(secs) / len(secs)) if secs else None
+        out.append(b)
+    totals = {"runs": sum(b["runs"] for b in out), "failed_runs": sum(b["failed_runs"] for b in out),
+              "requests": sum(b["requests"] for b in out), "written": sum(b["written"] for b in out),
+              "failed_items": sum(b["failed_items"] for b in out)}
+    return {"window_days": days, "since": since, "by_command": sorted(out, key=lambda b: b["command"]), "totals": totals}

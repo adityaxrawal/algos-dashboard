@@ -3837,6 +3837,51 @@
         "summary": "Live Bars"
       }
     },
+    "/api/v1/data/metrics": {
+      "get": {
+        "description": "DHL-04 — what the data commands did lately (the `data_runs` ledger: runs, failed runs, requests, rows written, failed\nitems per command) and each monitored dataset's lag, for the lag-SLO view.",
+        "operationId": "data_metrics_api_v1_data_metrics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Data Metrics Api V1 Data Metrics Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Metrics"
+      }
+    },
     "/api/v1/data/nifty500/history": {
       "get": {
         "description": "MIS-6 — NIFTY 500 members on a chosen date, change log, corrections, and open conflicts.",

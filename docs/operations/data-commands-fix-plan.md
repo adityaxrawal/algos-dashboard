@@ -298,6 +298,11 @@ The freshness SLA is declared and tested (`is_stale`); `data-health` keeps its o
 
 ## Phase 7: Testing and observability
 
+**Status: in progress.** P7-2 done 2026-12-10: log lines of a recorded data command carry `run_id` (`data-<ledger id>`) and `worker`
+(the command); `GET /api/v1/data/metrics` (DHL-04: per-command runs/failures/requests/rows from `data_runs`, plus every
+dataset's lag). Not done: 429 counts (the ledger does not record them) and the lag-SLO widget on the data-health screen
+(frontend work; the endpoint carries the data).
+
 **P7-1 Fault injection (E2).** Fake fetcher/clients with switches: kill mid-run, 429 storm, token expiry, disk full, truncated file. Scenarios per fetcher assert: no partial file counts as done; rerun completes; exit code per table.
 
 **P7-2 Structured logs and metrics (E3).** `logging_setup`: JSON lines with `run_id`, `command`, `dataset`, `date`; a `/api/v1/data/metrics` view (requests, 429s, rows, lag per dataset) from `data_runs`; lag SLO shown on the data-health screen.

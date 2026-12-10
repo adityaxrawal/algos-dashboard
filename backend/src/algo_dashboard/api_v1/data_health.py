@@ -41,6 +41,19 @@ def data_health_get() -> dict[str, Any]:
     return data_health.compute(data_dir(), db(), NSECalendar(), RealClock().now_utc(), token=_token())
 
 
+@router.get("/data/metrics")
+def data_metrics(days: int = Query(7, ge=1, le=365)) -> dict[str, Any]:
+    """DHL-04 — what the data commands did lately (the `data_runs` ledger: runs, failed runs, requests, rows written, failed
+    items per command) and each monitored dataset's lag, for the lag-SLO view."""
+    from ..services import data_runs
+
+    out = data_runs.metrics(db(), days=days)
+    health = data_health.compute(data_dir(), db(), NSECalendar(), RealClock().now_utc(), token=_token())
+    out["lag"] = [{"id": d["id"], "label": d["label"], "status": d["status"], "lag_days": d["lag_days"],
+                   "monitored": d["monitored"]} for d in health["datasets"]]
+    return out
+
+
 @router.get("/data/health/{dataset}")
 def data_health_dataset(dataset: str, days: int = Query(60, ge=7, le=400)) -> dict[str, Any]:
     """DHL-02 — coverage calendar (ok / no_session / not_published / error / missing) and quality flags of one NSE dataset."""

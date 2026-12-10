@@ -11,6 +11,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from ..logging_setup import log_context
+
 logger = logging.getLogger("algod")
 
 #: The commands that fetch, write or audit data (the ones the ledger tracks).
@@ -99,6 +101,9 @@ def run_recorded(command: str, argv: list[str], settings, handler: Callable[[], 
     tee = _Tee(sys.stdout)
     code, error = 0, None
     sys.stdout = tee
+    # P7-2: log lines of this command carry the ledger id and the command (JSON logs: run_id, worker)
+    ctx = log_context(run_id=f"data-{run_id}" if run_id is not None else None, worker=command)
+    ctx.__enter__()
     if run_id is not None:
         os.environ["ALGOD_RUN_ID"] = str(run_id)  # P6-2: raw manifest lines name the run that wrote them
     try:
@@ -111,6 +116,7 @@ def run_recorded(command: str, argv: list[str], settings, handler: Callable[[], 
         code, error = 1, f"{type(exc).__name__}: {exc}"[:300]
         raise
     finally:
+        ctx.__exit__(None, None, None)
         sys.stdout = tee._inner
         os.environ.pop("ALGOD_RUN_ID", None)
         tee.finish()
