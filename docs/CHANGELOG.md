@@ -8,6 +8,9 @@
   `fo-reference-check --fetch`. The parser rejects them; use `algod data-sync` and `algod nse-fetch`.
 - **Changed:** a bad command line (unknown command or flag) now exits 1, not 2, so exit 2 means only "renew the
   token".
+- **Added:** `algod data-audit [--fix] [--json]`: holes inside stored bars, NSE archive datasets and the option cache;
+  `--fix` queues `repair` tasks for the data sync (migration 33: `repair` task kind, `series_no_data`). The nightly ends
+  with a read-only audit and records its totals.
 
 ### M32: data platform (background sync and live capture)
 

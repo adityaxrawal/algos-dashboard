@@ -270,3 +270,118 @@ def record_no_data(db: Database, data_dir: str | Path, task: dict[str, Any], now
                          "VALUES (?, ?, ?, ?, ?, ?)",
                          (task["security_id"], task["tf"], day.isoformat(), NO_DATA_REASON, task["id"], utc_iso(now)))
     return len(missing)
+
+
+# ---- P4-2: the whole audit (`algod data-audit`) ----------------------------------------------------------------------
+
+FNO_UNDERLYINGS = ("NIFTY", "BANKNIFTY")
+FNO_FROM = date(2021, 12, 1)  # the option cache's start (`fno-backfill` / `make data-fno`)
+NSE_FINAL = ("ok", "no_session")
+
+
+def _ranges(days: list[date], breaks: Callable[[date], bool]) -> list[tuple[date, date, int]]:
+    """Group sorted `days` into runs that no `breaks` day (a stored session) separates."""
+    out: list[tuple[date, date, int]] = []
+    run: list[date] = []
+    for d in days:
+        if run:
+            cur = run[-1] + timedelta(days=1)
+            while cur < d and not breaks(cur):
+                cur += timedelta(days=1)
+            if cur < d:
+                out.append((run[0], run[-1], len(run)))
+                run = []
+        run.append(d)
+    if run:
+        out.append((run[0], run[-1], len(run)))
+    return out
+
+
+def audit_nse(archive, state: SessionState) -> dict[str, dict[str, Any]]:
+    """Per NSE archive dataset with stored files: sessions inside [first, last `ok` day] never fetched or stored as an
+    error are holes (each run with the `nse-fetch` command that fills it); final 404s are `missing_at_source` (D-24)."""
+    from ..data.nse_archives import DATASETS
+
+    out: dict[str, dict[str, Any]] = {}
+    for name in DATASETS:
+        first, last = archive._ok_span(name)
+        if first is None:
+            continue
+        lo, hi = date.fromisoformat(first), date.fromisoformat(last)
+        status = {r["trade_date"]: r["status"] for r in archive.log(name, lo, hi)}
+        holes: list[date] = []
+        at_source: list[str] = []
+        unverifiable = 0
+        d = lo
+        while d <= hi:
+            st = status.get(d.isoformat())
+            if st not in NSE_FINAL:
+                session = state(d)
+                if session is None:
+                    unverifiable += 1
+                elif session and st == "not_published":
+                    at_source.append(d.isoformat())
+                elif session:
+                    holes.append(d)
+            d += timedelta(days=1)
+        runs = _ranges(holes, lambda x, st=status: st.get(x.isoformat()) in NSE_FINAL)
+        out[name] = {"from": first, "to": last,
+                     "holes": [{"from": a.isoformat(), "to": b.isoformat(), "days": n} for a, b, n in runs],
+                     "missing_days": len(holes), "missing_at_source": at_source, "unverifiable": unverifiable,
+                     "fill": [f"algod nse-fetch {name} --from {a.isoformat()} --to {b.isoformat()}" for a, b, _ in runs]}
+    return out
+
+
+def audit_fno(db: Database, data_dir: str | Path, today: date, calendar: NSECalendar | None = None
+              ) -> dict[str, dict[str, Any]]:
+    """Per index underlying: option-cache series never fetched (`fno-coverage`'s `not_fetched`; series Dhan answered
+    empty are not holes), with the `fno-backfill` command that fills them. Probes are left to the gate."""
+    from ..data import fno_coverage
+    from ..data.fno_reference import FnoReference
+    from ..data.layout import DataLayout
+
+    ref = FnoReference(db, calendar)
+    end = ref.cal.prev_trading_day(today)
+    out: dict[str, dict[str, Any]] = {}
+    for u in FNO_UNDERLYINGS:
+        rep = fno_coverage.coverage_report(DataLayout(data_dir).fno(), ref, u, FNO_FROM, end, probes=[])
+        s = rep["sessions"]
+        listed = [x["day"] for x in s["incomplete_sessions"] if x["not_fetched"]]
+        out[u] = {"from": rep["from"], "to": rep["to"], "sessions": s["sessions"], "not_fetched": s["not_fetched"],
+                  "sessions_not_fetched": len(listed), "empty_at_dhan": s["empty"],
+                  "fill": (f"algod fno-backfill --underlying {u} --from {listed[0]} --to {listed[-1]}" if listed else None)}
+    return out
+
+
+def run_audit(db: Database, data_dir: str | Path, *, now: datetime, fix: bool = False,
+              calendar: NSECalendar | None = None, archive=None) -> dict[str, Any]:
+    """`algod data-audit`: bars, NSE datasets and the option cache; `fix` queues the bar repairs."""
+    from ..data.nse_archives import NSEArchive
+
+    calendar = calendar or NSECalendar()
+    archive = archive if archive is not None else NSEArchive(data_dir, db)
+    reports = audit_bars(db, data_dir, now=now, calendar=calendar, archive=archive)
+    with db.connection() as conn:
+        catalog_rows = conn.execute("SELECT COUNT(*) FROM bar_series").fetchone()[0]
+    nse = audit_nse(archive, session_state_fn(calendar, archive))
+    fno = audit_fno(db, data_dir, now.astimezone(IST).date(), calendar)
+    bars_holes = sum(len(r.holes) for r in reports)
+    nse_holes = sum(len(v["holes"]) for v in nse.values())
+    fno_sessions = sum(v["sessions_not_fetched"] for v in fno.values())
+    summary: dict[str, Any] = {
+        "holes": bars_holes + nse_holes + fno_sessions,
+        "bars_series": len(reports), "bars_holes": bars_holes,
+        "bars_missing_days": sum(len(h.days) for r in reports for h in r.holes),
+        "bars_beyond_window": sum(len(r.beyond_window) for r in reports),
+        "bars_unverifiable": sum(len(r.unverifiable) for r in reports),
+        "bars_behind": sum(1 for r in reports if r.behind),
+        "nse_holes": nse_holes, "nse_missing_days": sum(v["missing_days"] for v in nse.values()),
+        "fno_not_fetched": sum(v["not_fetched"] for v in fno.values()),
+        "catalog_empty": catalog_rows == 0,
+    }
+    if fix:
+        summary["queued"] = enqueue_repairs(db, repair_tasks(reports), now)
+    return {"as_of": utc_iso(now), "summary": summary,
+            "bars": {"series": [r.as_dict() for r in reports if r.holes or r.beyond_window or r.unverifiable
+                                or r.not_traded]},
+            "nse": nse, "fno": fno}

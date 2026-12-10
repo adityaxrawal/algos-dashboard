@@ -31,6 +31,8 @@ implemented until the owner approves a phase.
 | D-21 | P4-1: bhavcopy proof is strict (owner, 2026-12-10) | A missing day is "did not trade" only when that day's bhavcopy is stored without the symbol (or a known earlier name) and the symbol is in the bhavcopy of the stored session right before or after the hole; an unknown old name therefore never hides a hole |
 | D-22 | P4-1: every Dhan series is audited (owner, 2026-12-10) | All `bar_series` rows with source `dhan`, any timeframe. Intraday holes that start before Dhan's 5-year window are reported as `beyond_window`, not queued |
 | D-23 | P4-1: a repair that sees adjusted prices rebases (owner, 2026-12-10) | The repair window reaches one stored session past each side of the hole; a constant price ratio there writes nothing and rebases the series up to its last stored session (a task already ending that day becomes the rebase), so no later bar is lost |
+| D-24 | P4-2: NSE holes = never fetched or errors (owner, 2026-12-10) | Inside each dataset's stored span (first..last `ok` day), a session never attempted or stored as `error` is a hole (with its `nse-fetch` command); a final 404 (`not_published`) is listed as `missing_at_source`, not counted |
+| D-25 | P4-2: the option cache is audited every run, nightly included (owner, 2026-12-10) | `data-audit` always reads `fno-coverage` for NIFTY and BANKNIFTY since 2021-12-01 (series never fetched are holes; empty at Dhan are not; probes are left to the gate); the nightly step gets the 2 h timeout |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 
@@ -236,6 +238,10 @@ kind, `series_no_data`); `services/data_audit.py` (`audit_bars`, `find_holes`, `
 records days still without a bar; the planner never folds a repair into its window. Repairs queue at priority 60, after
 every regular sync. Found while building: the real `bar_series` is empty until `algod data-catalog --rebuild` runs, so
 the audit sees nothing before that (P4-2 says so).
+**P4-2 done 2026-12-10:** `algod data-audit [--fix] [--json]` (`data_audit.run_audit`, `audit_nse`, `audit_fno`): human
+lines per dataset with the fill command, `data/reports/data-audit-<date>.json`, and a last-line totals JSON (`holes` =
+bar holes + NSE holes + option-cache sessions with series never fetched). The nightly's last step is a read-only
+`data-audit`; its totals are that step's `summary`.
 
 **P4-1 Hole detection (A6).** `services/data_audit.py`: for each series in `bar_series`, compare stored session dates with `NSECalendar` over [first bar, last official session]; produce `repair` tasks (new `kind='repair'`, same queue) for contiguous missing ranges, excluding known no-data spans (listing dates, suspensions from the instrument/corporate-action data). Dhan-served series only. *Test first:* delete 3 days from the middle of a fixture series → one repair task for exactly that range; after the worker runs, the audit is clean.
 

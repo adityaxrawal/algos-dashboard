@@ -14,7 +14,7 @@ All fetch commands are safe to re-run (stored days are skipped, failed days retr
 | Command | What it runs | Source | ~Time |
 |---|---|---|---|
 | `make data-help` | Prints the data commands | – | instant |
-| `make data-update` | `algod nightly` (P3-5: the one step list in `ops/nightly.py` — instruments, `nse-fetch --since-last-ok`, `data-sync --once`, `nse-prices`, `constituents-scan`, `margins-import`; writes `data/logs/nightly-status.json`). For part of it: `algod nightly --only nse-fetch,data-sync` (recorded to `nightly-partial-status.json`) | NSE + Dhan | ~10 min |
+| `make data-update` | `algod nightly` (P3-5: the one step list in `ops/nightly.py` — instruments, `nse-fetch --since-last-ok`, `data-sync --once`, `nse-prices`, `constituents-scan`, `margins-import`, read-only `data-audit`; writes `data/logs/nightly-status.json`). For part of it: `algod nightly --only nse-fetch,data-sync` (recorded to `nightly-partial-status.json`) | NSE + Dhan | ~10 min |
 | `make data-nse` | `nse-fetch` for index_close (2012-06-01→), participant_oi (2012-01-01→), bhavcopy (2019-10-01→), delivery_mto (2002→), fo_ban (2008→tomorrow), bhavcopy_legacy (1995→2024-07-05), fo_bhavcopy_legacy (2011→2024-07-05), fo_bhavcopy (2024-07-08→); then `fut-continuous --underlying NIFTY` | NSE | ~10 h |
 | `make data-dhan [BACKFILL_CAP=1100]` | `instruments --segment NSE_EQ` → `data-sync --once --backfill-cap 1100 --timeframes daily,5m` (P3-4: every data-sync target — the live universe's members, the indices, deployed instruments — daily from 2000 and 5m for 5 years; at most 1,100 new full-history series this run, D-13) → `nse-prices`. A rerun continues from the queue and sends nothing for what is stored | Dhan | ~1 h first run |
 | `make data-releases` | `constituents-scan --from 2005-01-01 --to <today>` | NSE Indices | ~6 h |
@@ -82,6 +82,7 @@ running it twice is cheap (one request) and keeps the Dhan ids current.
 |---|---|---|
 | `algod data-report` | Coverage and quality report for stored bars (JSON) | `--timeframe daily`, `--symbols ...`, `--as-of YYYY-MM-DD` |
 | `algod data-health` | Freshness of every dataset; exit 1 if any is red | `--alert` (email per red dataset per day) |
+| `algod data-audit` | Holes (fix plan P4): missing sessions strictly inside each stored Dhan bar series, inside each NSE archive dataset's stored span (never fetched or an error; final 404s listed as missing at source), and option-cache series never fetched (NIFTY, BANKNIFTY since 2021-12-01). Prints the fill command per dataset, saves `data/reports/data-audit-<date>.json`, and ends with a one-line totals JSON. Exit 0 when it ran, holes or not. Needs the series catalog: `algod data-catalog --rebuild` once | `--fix` (queue one repair task per bar hole; `algod data-sync --once` or the nightly works them), `--json` (the whole report) |
 | `algod nse-report <dataset>` | Quality report for one NSE dataset | `--from` (required), `--to` |
 | `algod nse-holidays` | Weekdays the bhavcopy archive proves were holidays | `--from` (required), `--to` |
 | `algod index-close-check` | Dhan daily index close vs NSE official close | `--symbol NIFTY`, `--index "Nifty 50" ...`, `--from` (required), `--to` |

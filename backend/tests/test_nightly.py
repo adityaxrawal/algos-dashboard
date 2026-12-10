@@ -32,12 +32,13 @@ class FakeRunner:
 def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync():
     steps = build_steps("algod", TODAY)
     assert [s.name for s in steps] == ["instruments-eq", "instruments-fno", "nse-fetch", "data-sync", "nse-prices",
-                                       "constituents-scan", "margins-import"]
+                                       "constituents-scan", "margins-import", "data-audit"]
     # P2-4: Dhan ids move between EQ and BE; refresh the master before the sync uses it
     assert steps[0].argv == ["algod", "instruments", "--segment", "NSE_EQ"]
     assert steps[1].argv == ["algod", "instruments", "--segment", "NSE_FNO"]
     assert steps[3].argv == ["algod", "data-sync", "--once"]  # M32.18: one code path with the server's sync
-    assert steps[-1].argv == ["algod", "margins-import"]
+    assert steps[-2].argv == ["algod", "margins-import"]
+    assert steps[-1].argv == ["algod", "data-audit"]  # fix plan P4-2: read-only
     nse = steps[2].argv
     assert nse[:2] == ["algod", "nse-fetch"] and set(nse[2:-1]) == set(NIGHTLY_NSE_DATASETS) and nse[-1] == "--since-last-ok"
     assert not any(a == "fetch-history" for st in steps for a in st.argv)
@@ -46,7 +47,7 @@ def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync()
 def test_run_writes_status_log_and_exit_code(tmp_path):
     r = FakeRunner()
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY, sleep=lambda s: None)
-    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 7
+    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 8
     saved = json.loads((tmp_path / "logs" / "nightly-status.json").read_text())
     assert saved["state"] == "ok" and saved["log"] == "nightly-2026-12-04.log"
     assert "nse-fetch" in (tmp_path / "logs" / saved["log"]).read_text()
@@ -57,7 +58,7 @@ def test_a_failing_step_does_not_stop_the_rest_and_marks_the_run_failed(tmp_path
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY, sleep=lambda s: None)
     assert st["state"] == "failed" and st["exit_code"] == 1
     assert [s["rc"] for s in st["steps"]].count(1) == 1
-    assert st["steps"][-1]["name"] == "margins-import"  # ran after the failure
+    assert st["steps"][-1]["name"] == "data-audit"  # ran after the failure
 
 
 def test_a_failed_sync_marks_the_run_failed(tmp_path):

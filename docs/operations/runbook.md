@@ -148,6 +148,11 @@ Short form: [data commands](commands.md) (`make data-help`). The commands below 
   while another runs). A run that died shows as `interrupted` (red, alerted) until the next run starts. Each step has a
   timeout (NSE 2 h, `data-sync` 6 h, others 30 min; a timed-out step exits 124) and one retry 5 minutes later, except
   exit 2 (renew the token) and 4 (budget used up). `nightly-status.json` lists every attempt per step.
+- **Hole audit (fix plan P4-2).** The nightly ends with a read-only `algod data-audit` (2 h timeout: it reads the
+  whole option cache); its totals (`holes`, `bars_holes`, `nse_holes`, `fno_not_fetched`, ...) are that step's
+  `summary` in `nightly-status.json`. To fill bar holes: `algod data-audit --fix`, then `algod data-sync --once`. A
+  day Dhan answers with no bar is recorded in `series_no_data` and never asked again. The audit reads the series
+  catalog, so run `algod data-catalog --rebuild` once first.
 - **One bulk Dhan fetch at a time (enforced since 2026-12-09).** `fno-backfill`, `bars-backfill`, `fetch-history` and
   (since fix plan P2-1) `data-sync --once`, so the nightly, take `data/logs/dhan-bulk-fetch.lock`; a second one exits at once (code 3) naming the one running. The request rate
   itself is shared across processes since M32.2 (`data/state/dhan_budget.db`); the lock keeps two bulk writers apart. The OS releases the lock if the

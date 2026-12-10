@@ -41,6 +41,7 @@ Commands:
   generate-launchd  Generate macOS LaunchAgents + caffeinate plists
   nightly         The nightly data job: NSE files + Dhan daily/5-min bars; writes data/logs/nightly-status.json
   data-health     Freshness of every dataset (green/amber/red); --alert queues one email per red dataset per day
+  data-audit      Holes inside stored bars, NSE archive datasets and the option cache; --fix queues bar repairs
 """
 
 from __future__ import annotations
@@ -1394,6 +1395,50 @@ def cmd_nightly(args, settings: Settings) -> None:
         sys.exit(status["exit_code"])
 
 
+def cmd_data_audit(args, settings: Settings) -> None:
+    """Fix plan P4-2: holes per dataset. Read-only unless --fix (queues bar repairs for the data sync). Exit 0 when the
+    audit ran, holes or not (D-19); the last line is the totals object the nightly records."""
+    from .clock import RealClock
+    from .db import Database
+    from .services import data_audit as da
+
+    report = da.run_audit(Database(settings.data_dir / "algo.db"), settings.data_dir, now=RealClock().now_utc(),
+                          fix=args.fix, archive=_nse_archive(settings))
+    path = _save_report(settings, "data-audit", report)
+    if args.json:
+        print(json.dumps(report, indent=2, default=str))
+        return
+    s = report["summary"]
+    if s["catalog_empty"]:
+        print("bars: the series catalog is empty: run `algod data-catalog --rebuild` first, then audit again")
+    else:
+        print(f"bars: {s['bars_series']} series; {s['bars_holes']} hole(s), {s['bars_missing_days']} missing day(s); "
+              f"{s['bars_beyond_window']} beyond Dhan's window; {s['bars_unverifiable']} unverifiable day(s); "
+              f"{s['bars_behind']} series behind (the next data-sync fills them)")
+    with_holes = [r for r in report["bars"]["series"] if r["holes"]]
+    for r in with_holes[:30]:
+        h = r["holes"][0]
+        more = f" (+{len(r['holes']) - 1} more hole(s))" if len(r["holes"]) > 1 else ""
+        print(f"  {r['symbol']} {r['tf']}: {h['days']} day(s) {h['from']}..{h['to']}{more}")
+    if len(with_holes) > 30:
+        print(f"  ... {len(with_holes) - 30} more series (see the report)")
+    if "queued" in s:
+        print(f"queued {s['queued']} repair task(s): `algod data-sync --once` works them (the nightly does too)")
+    elif s["bars_holes"]:
+        print("fill: `algod data-audit --fix` queues the repairs, then `algod data-sync --once`")
+    for name, v in report["nse"].items():
+        if v["holes"] or v["missing_at_source"]:
+            print(f"nse {name}: {len(v['holes'])} hole(s), {v['missing_days']} day(s); "
+                  f"{len(v['missing_at_source'])} missing at source")
+            for cmd in v["fill"][:3]:
+                print(f"  fill: {cmd}")
+    for u, v in report["fno"].items():
+        if v["not_fetched"]:
+            print(f"fno {u}: {v['not_fetched']} series not fetched in {v['sessions_not_fetched']} session(s); fill: {v['fill']}")
+    print(f"report: {path}")
+    print(json.dumps(s))
+
+
 def cmd_data_health(args, settings: Settings) -> None:
     from .data.calendar import NSECalendar
     from .data.token_expiry import token_facts
@@ -1779,6 +1824,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("data-health", help="freshness of every dataset; exit 1 when one is red")
     p.add_argument("--alert", action="store_true", help="queue (and send) one email per red dataset per day")
     p.set_defaults(func=cmd_data_health)
+
+    p = sub.add_parser("data-audit", help="holes inside stored bars, NSE datasets and the option cache (read-only)")
+    p.add_argument("--fix", action="store_true", help="queue a repair task per bar hole (worked by data-sync)")
+    p.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    p.set_defaults(func=cmd_data_audit)
 
     p = sub.add_parser("generate-launchd", help="generate macOS LaunchAgents + caffeinate plists")
     p.add_argument("--out-dir", default=None, help="target directory (default ~/Library/LaunchAgents)")

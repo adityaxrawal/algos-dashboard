@@ -125,6 +125,9 @@ def build_steps(algod: str, today: date) -> list[Step]:
         Step("nse-prices", [algod, "nse-prices"]),
         Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()]),
         Step("margins-import", [algod, "margins-import"]),  # M26.6: Dhan's leverage + surveillance sheet
+        # fix plan P4-2: read-only; its totals (holes per dataset) become this step's summary in the status file. It
+        # reads the whole option cache (D-25), hence the longer timeout
+        Step("data-audit", [algod, "data-audit"], NSE_TIMEOUT_S),
     ]
 
 
