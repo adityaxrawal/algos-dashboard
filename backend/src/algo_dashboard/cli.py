@@ -21,7 +21,7 @@ Commands:
   strategy-test   Requirements §6.2 for a strategy over a point-in-time universe (grid, walk-forward, DSR, PBO,
                   2x costs, plateau, sub-periods, drawdown, bets); records every grid point in the ledger
   index-close-check      Compare Dhan's daily index close with NSE's official close
-  fo-reference-check     Check expiry rules and lot sizes against NSE's F&O bhavcopies (fetches them with --fetch)
+  fo-reference-check     Check expiry rules and lot sizes against the stored NSE F&O bhavcopies (read-only)
   fno-expiry-check       NSE settlement vs official close on every expiry; Dhan expiry-day option bars (gaps, right contract)
   fno-backfill           Bulk-fetch 1-min index option series (every session x ATM±N x CE/PE) into data/fno; resumable, capped
   bars-backfill          Bulk-fetch intraday bars of a point-in-time universe into data/<tf>; resumable, rides out rate limits
@@ -780,41 +780,87 @@ def _save_report(settings: Settings, name: str, report: dict):
     return path
 
 
+def _missing_fo_days(archive, days) -> list[date]:
+    """Days whose F&O bhavcopy is not stored (no final `ok` / `no_session` row in nse_ingests)."""
+    from .data.nse_archives import fo_bhavcopy_dataset
+
+    out = []
+    for d in sorted(set(days)):
+        row = archive._log_row(fo_bhavcopy_dataset(d), d)
+        if row is None or row["status"] not in ("ok", "no_session"):
+            out.append(d)
+    return out
+
+
+def _fail_missing_fo(missing: list[date]) -> None:
+    from .data.nse_archives import fo_bhavcopy_dataset
+
+    spans: dict[str, list[date]] = {}
+    for d in missing:
+        spans.setdefault(fo_bhavcopy_dataset(d), []).append(d)
+    cmds = [f"algod nse-fetch {ds} --from {min(v)} --to {max(v)}" for ds, v in spans.items()]
+    shown = ", ".join(d.isoformat() for d in missing[:20]) + (" ..." if len(missing) > 20 else "")
+    print(f"fo-reference-check: {len(missing)} F&O bhavcopy day(s) not stored ({shown}). It reads stored files only "
+          f"(fix plan P3-6); fetch them first:\n  " + "\n  ".join(cmds), file=sys.stderr)
+    sys.exit(PARTIAL)
+
+
 def cmd_fo_reference_check(args, settings: Settings) -> None:
+    """Expiry rules and lot sizes against the stored NSE F&O bhavcopies. Read-only (fix plan P3-6): a day not stored
+    fails the check with the `nse-fetch` command that fills it."""
     from .data import fo_reference_check as frc
     from .data.fno_reference import FnoReference
-
-    start, end = _date_range(args)
-    archive = _nse_archive(settings)
-    fetched: dict[str, dict[str, int]] = {}
-    samples = frc.weekly_sample_dates(start, end)
-    if args.fetch:
-        fetched["weekly"] = _status_counts(frc.fetch(archive, samples))
-    frame = frc.load_index_fo(archive, start, end)
     from .db import Database
 
+    if args.fetch:
+        print("fo-reference-check: --fetch is retired (fix plan P3-6): fetch with `algod nse-fetch fo_bhavcopy_legacy` / "
+              "`algod nse-fetch fo_bhavcopy` (or `make data-fno`), then rerun without --fetch", file=sys.stderr)
+        sys.exit(2)
+    start, end = _date_range(args)
+    archive = _nse_archive(settings)
+    samples = frc.weekly_sample_dates(start, end)
     ref = FnoReference(Database(settings.data_dir / "algo.db"))
+    missing = _missing_fo_days(archive, samples)
+    if missing:
+        _fail_missing_fo(missing)
+    frame = frc.load_index_fo(archive, start, end)
     report: dict = {"from": start.isoformat(), "to": end.isoformat(), "weekly_files": len(samples), "underlyings": {}}
     covered_from = samples[0] if samples else start
     for u in args.underlying:
         listed = frc.actual_expiries(frame, u, start, end)
         generated = sorted(set(ref.expiries(u, "weekly", start, end)) | set(ref.expiries(u, "monthly", start, end)))
-        if args.fetch and args.expiry_days:  # every candidate day: what NSE listed and what our rules say
-            fetched[f"{u}_expiry_days"] = _status_counts(frc.fetch(archive, sorted(set(listed) | set(generated))))
+        if args.expiry_days:  # every candidate day must be stored: what NSE listed and what our rules say
+            missing = _missing_fo_days(archive, sorted(set(listed) | set(generated)))
+            if missing:
+                _fail_missing_fo(missing)
         entry = {"listed": frc.compare_expiries(listed, generated, covered_from, end),
                  "lot_sizes": frc.lot_changes(frc.observed_lot_sizes(frame, u))}
         if args.expiry_days:
-            frame = frc.load_index_fo(archive, start, end)
             entry["settled"] = frc.compare_expiries(frc.settled_expiries(frame, u), generated, covered_from, end)
             entry["settled_lots"] = frc.check_settled_lots(frame, u, lambda d, u=u: (ref.lot_size_on(u, d) or (None,))[0])
         report["underlyings"][u] = entry
-    report["fetched"] = fetched
+    report["fetched"] = {}  # kept for the report's shape (the F&O checks screen); nothing is fetched since P3-6
     _save_report(settings, "fo-reference-check", report)
     print(json.dumps(report, indent=2))
 
 
+class _CacheOnly:
+    """A client for FnoDataService that never sends a request (fix plan P3-7): a series not in the option cache comes
+    back as missing (FnoDataService records it and caches nothing), to be filled by `algod fno-backfill`."""
+
+    def rolling_option(self, *a, **k):
+        from .data.dhan_client import DhanAPIError
+
+        raise DhanAPIError("not in the option cache (read-only check): run algod fno-backfill")
+
+    def historical_daily(self, *a, **k):
+        from .data.dhan_client import DhanAPIError
+
+        raise DhanAPIError("read-only check: no request")
+
+
 def cmd_fno_expiry_check(args, settings: Settings) -> None:
-    """Every settled expiry in [from, to] (NSE F&O bhavcopy; run fo-reference-check --fetch --expiry-days first)."""
+    """Every settled expiry in [from, to] (stored NSE F&O bhavcopies; `make data-fno` fetches them first)."""
     from .data import fo_reference_check as frc
     from .data.expiry_check import check_settlement, nse_settlement_prices, run
     from .data.fno_data import FnoDataService
@@ -829,15 +875,16 @@ def cmd_fno_expiry_check(args, settings: Settings) -> None:
     u = args.underlying.upper()
     expiries = frc.settled_expiries(frame, u)
     if not expiries:
-        sys.exit(f"No settled {u} expiries stored for {start}..{end}: run fo-reference-check --fetch --expiry-days first")
+        sys.exit(f"No settled {u} expiries stored for {start}..{end}: run `make data-fno` (nse-fetch fo_bhavcopy*) first")
     closes = official_closes(archive, [u], start, end).get(u, {})
     report: dict = {"underlying": u, "from": start.isoformat(), "to": end.isoformat(), "settled_expiries": len(expiries),
                     "settlement": check_settlement(nse_settlement_prices(frame, u), closes)}
     if args.dhan:
         ref = FnoReference(Database(settings.data_dir / "algo.db"))
-        svc = FnoDataService(_client(settings), settings.data_dir, ref)  # the cache backtests read (data/fno)
+        svc = FnoDataService(_CacheOnly(), settings.data_dir, ref)  # P3-7: the cache backtests read; no request
         offsets = list(range(-args.strikes, args.strikes + 1))
         report["dhan"] = run(svc, ref, closes, u, INDEX_SEEDS[u].security_id, expiries, offsets, interval=args.interval)
+        report["dhan"]["fill_with"] = f"algod fno-backfill --underlying {u} (fills the gaps listed as missing)"
         if not args.full:
             report["dhan"]["per_expiry"] = [r for r in report["dhan"]["per_expiry"]
                                             if r["missing"] or r["thin"] or r["ends_early"] or r["not_this_expiry"]]
@@ -1600,15 +1647,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--underlying", nargs="+", default=["NIFTY", "BANKNIFTY"])
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
-    p.add_argument("--fetch", action="store_true", help="download the weekly sample files first (1 request/s)")
-    p.add_argument("--expiry-days", action="store_true", help="with --fetch: also download each expiry day's file")
+    p.add_argument("--fetch", action="store_true", help=argparse.SUPPRESS)  # retired in P3-6: exits with a notice
+    p.add_argument("--expiry-days", action="store_true", help="also check each expiry day (its file must be stored)")
     p.set_defaults(func=cmd_fo_reference_check)
 
     p = sub.add_parser("fno-expiry-check", help="NSE settlement vs official close; Dhan expiry-day option bars")
     p.add_argument("--underlying", default="NIFTY")
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
-    p.add_argument("--dhan", action="store_true", help="also fetch/check Dhan's expired-option bars (cached; read-only API)")
+    p.add_argument("--dhan", action="store_true", help="also check Dhan's expired-option bars in the cache (no request; gaps: fno-backfill)")
     p.add_argument("--strikes", type=int, default=2, help="strike offsets each side of ATM")
     p.add_argument("--interval", type=int, default=1, help="bar minutes")
     p.add_argument("--full", action="store_true", help="list every expiry, not just those with findings")

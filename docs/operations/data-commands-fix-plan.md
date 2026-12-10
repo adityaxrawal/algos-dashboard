@@ -176,7 +176,11 @@ under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` s
 
 ## Phase 3: One writer per dataset (consolidation, D-1)
 
-**Status: approved 2026-12-10, in progress** (P3-1…P3-5 done). P3-5: a `--only` run writes `nightly-partial-status.json`, so it never hides a failed or
+**Status: done 2026-12-10, owner gate open** (P3-1…P3-8). Gate: the run-twice harness has no `xfail` left; the
+owner runs `make data-dhan` twice and confirms the second run reports 0 requests. P3-6: `--fetch` is retired (notice, exit 2); a sample or expiry day not stored fails the
+check (exit 1) with the `nse-fetch` command. P3-7: `fno-expiry-check --dhan` reads the option cache through a client
+that never sends a request; uncached series are listed as missing with `fill_with: algod fno-backfill`. data-sync's
+F&O step already called `fno_backfill.run_backfill`, so that half needed no change. P3-5: a `--only` run writes `nightly-partial-status.json`, so it never hides a failed or
 missed scheduled run from data-health or the morning check. P3-4: `data-sync --once` takes `--backfill-cap` / `--timeframes` for one run (validated,
 never stored); `make data-dhan` passes `--timeframes daily,5m` because the setting's default includes 1m, which Q-4's
 estimate left out; its daily history starts at 2000-01-01 (data-sync's `history_start`), not 1990. P3-3: one manual sync task per 90-day request

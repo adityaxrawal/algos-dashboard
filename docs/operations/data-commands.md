@@ -20,12 +20,16 @@ All fetch commands are safe to re-run (stored days are skipped, failed days retr
 | `make data-releases` | `constituents-scan --from 2005-01-01 --to <today>` | NSE Indices | ~6 h |
 | `make data-universe` | `instruments --segment NSE_EQ` → `constituents-snapshot nifty500` → `dhan-ids nifty500` → `constituents-extract nifty500 --names "Nifty 500" "CNX 500" "S&P CNX 500"` → `constituents-check nifty500` → (if `corrections.csv` exists) `constituents-apply nifty500` + `constituents-check nifty500 --file changes.csv` → same for `nifty50` → `constituents-build nifty50 --from 2011-03-01` | NSE + Dhan | ~1 min |
 | `make data-check` | `nse-report <dataset> --from 1995-01-01 --to <today>` for all 8 datasets → `nse-holidays --from 2001-01-01` → `index-close-check` for NIFTY and BANKNIFTY. Writes `data/reports/data-check-<date>.txt` | local | ~2 min |
-| `make data-fno` | `fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --fetch --expiry-days` → `fno-expiry-check` (NIFTY, BANKNIFTY) → `fno-coverage` (NIFTY, BANKNIFTY) | NSE | ~10 min |
+| `make data-fno` | `nse-fetch fo_bhavcopy_legacy` (2021-12-01→2024-07-05) and `fo_bhavcopy` (2024-07-08→) → `fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --expiry-days` (read-only since P3-6) → `fno-expiry-check` (NIFTY, BANKNIFTY) → `fno-coverage` (NIFTY, BANKNIFTY) | NSE | ~10 min (first run longer: every day's file) |
 | `make data-fno-backfill UL=NIFTY [RATE=2.5]` | `fno-backfill --underlying $UL --dry-run`, then the real run (1-min options, ATM±10, CE+PE). Re-run to resume | Dhan | ~5 h/run |
 | `make data-bars-backfill [UNIVERSE=nifty500-pit] [TF=5m]` | `bars-backfill --universe $UNIVERSE --timeframe $TF --dry-run`, then the real run | Dhan | ~1–3 h |
 | `make data-everything` | `data-nse` → `data-dhan` → `data-releases` → `data-check` | all | ~18 h |
 
 Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
+
+Not duplicates (fix plan P3-8, audit O9): `instruments` → `constituents-snapshot` → `dhan-ids` → `make data-universe`
+is a chain — each step needs the one before. `make data-universe` and `make data-dhan` both start with `instruments`;
+running it twice is cheap (one request) and keeps the Dhan ids current.
 
 ### Database targets (data storage)
 
@@ -34,7 +38,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 | `make db-init` | Create / migrate `data/algo.db` (`algod db-init`) |
 | `make db-status` | DB size, schema version, table count, NSE download progress by dataset/status (`sqlite3` queries on `nse_ingests`) |
 | `make db-shell` | SQL prompt on `data/algo.db` |
-| `make db-backup` | `algod backup --restore-check` |
+| `make db-backup` | `algod backup --restore-check` (an alias kept on purpose: P3-8, audit O8) |
 
 ---
 
@@ -82,8 +86,8 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 | `algod nse-report <dataset>` | Quality report for one NSE dataset | `--from` (required), `--to` |
 | `algod nse-holidays` | Weekdays the bhavcopy archive proves were holidays | `--from` (required), `--to` |
 | `algod index-close-check` | Dhan daily index close vs NSE official close | `--symbol NIFTY`, `--index "Nifty 50" ...`, `--from` (required), `--to` |
-| `algod fo-reference-check` | Expiry rules and lot sizes vs NSE F&O bhavcopies | `--underlying`, `--from` (required), `--to`, `--fetch`, `--expiry-days` |
-| `algod fno-expiry-check` | NSE settlement vs official close; optional Dhan expiry-day option bars | `--underlying`, `--from` (required), `--to`, `--dhan`, `--strikes 2`, `--interval 1`, `--full` |
+| `algod fo-reference-check` | Expiry rules and lot sizes vs the stored NSE F&O bhavcopies (read-only, P3-6: a day not stored fails with the `nse-fetch` command) | `--underlying`, `--from` (required), `--to`, `--expiry-days` (`--fetch` retired) |
+| `algod fno-expiry-check` | NSE settlement vs official close; optional Dhan expiry-day option bars from the cache (read-only, P3-7: gaps listed, filled by `fno-backfill`) | `--underlying`, `--from` (required), `--to`, `--dhan`, `--strikes 2`, `--interval 1`, `--full` |
 | `algod fno-coverage` | Option cache coverage per session and per probe | `--underlying` (required), `--from`, `--to`, `--offsets 10`, `--interval 1`, `--probes` |
 
 ### 2.4 Jobs, storage and scheduling

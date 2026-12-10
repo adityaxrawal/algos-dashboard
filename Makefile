@@ -218,7 +218,7 @@ data-check:
 
 data-fno:
 	@mkdir -p data/reports data/logs
-	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; 	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --fetch --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-coverage --underlying NIFTY; 	  $(ALGOD) fno-coverage --underlying BANKNIFTY; exit $$rc' 2>&1 | tee -a $(LOG)
+	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; 	  $(ALGOD) nse-fetch fo_bhavcopy_legacy --from 2021-12-01 --to 2024-07-05; 	  $(ALGOD) nse-fetch fo_bhavcopy --from 2024-07-08 --to $(TODAY); 	  $(ALGOD) fo-reference-check --underlying NIFTY BANKNIFTY --from 2021-12-01 --to $(TODAY) --expiry-days; 	  $(ALGOD) fno-expiry-check --underlying NIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-expiry-check --underlying BANKNIFTY --from 2021-12-01 --to $(TODAY); 	  $(ALGOD) fno-coverage --underlying NIFTY; 	  $(ALGOD) fno-coverage --underlying BANKNIFTY; exit $$rc' 2>&1 | tee -a $(LOG)
 	@echo "reports: data/reports/fo-reference-check-$(TODAY).json (settled.nse_only / rules_only / settled_lots.mismatches must be empty)"
 	@echo "         data/reports/fno-coverage-<UL>-$(TODAY).json (series written >= 99 %; probes below 95 % listed)"
 
