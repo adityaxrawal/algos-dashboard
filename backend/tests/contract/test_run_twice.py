@@ -43,13 +43,6 @@ def test_fetch_history_intraday(dhan_cli):
     assert_second_run_is_free(lambda: cli.main(argv), lambda: len(client.calls), data_dir)
 
 
-@pytest.mark.xfail(strict=True, reason="audit O1: collect-bars re-requests its rolling window (removed in P3-1)")
-def test_collect_bars(dhan_cli):
-    data_dir, client = dhan_cli
-    argv = ["collect-bars", "--symbols", "ABC:123"]
-    assert_second_run_is_free(lambda: cli.main(argv), lambda: len(client.calls), data_dir)
-
-
 def test_bars_backfill(tmp_path):
     client, store = FakeDhan(), BarStore(tmp_path)
     clock = ReplayClock(datetime(2026, 12, 8, 13, 0, tzinfo=timezone.utc))

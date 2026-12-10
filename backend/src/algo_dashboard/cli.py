@@ -2,7 +2,7 @@
 
 Commands:
   fetch-history   Pull daily bars from Dhan into the local parquet store
-  collect-bars    Append recent minute bars (run daily to build history)
+  collect-bars    Retired: prints a notice to use data-sync
   instruments     Refresh the instrument master CSV for a segment
   data-report     Coverage and data quality report for stored bars
   nse-fetch       Fetch NSE public archive files (bhavcopy, ban list, participant OI, index close)
@@ -189,30 +189,11 @@ def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: 
 
 
 def cmd_collect_bars(args, settings: Settings) -> None:
-    """Persist recent minute bars from Dhan (chunked automatically if > 90 days)."""
-    client = _client(settings)
-    store = BarStore(settings.data_dir)
-    days = int(getattr(args, "days", INTRADAY_WINDOW_DAYS) or INTRADAY_WINDOW_DAYS)
-    today = _today()
-    to = today.isoformat()
-    from_ = (today - timedelta(days=days)).isoformat()
-    for symbol, security_id in _symbol_specs(args):
-        frame = client.intraday_minute(
-            security_id=security_id,
-            exchange_segment=args.segment,
-            instrument=args.instrument,
-            from_date=from_,
-            to_date=to,
-            interval=args.interval,
-        )
-        if frame.empty:
-            logger.warning("no minute bars for %s", symbol)
-            continue
-        merged = store.append(symbol, frame, f"{args.interval}m", source="dhan")
-        logger.info("appended %s: window %d bars, store now %d bars", symbol, len(frame), len(merged))
+    """Retired (fix plan P3-1): `data-sync` keeps every stored series current. Deleted in the next release."""
+    print("collect-bars: removed. Use `algod data-sync` (the nightly runs it); it keeps every stored series current "
+          "without re-requesting bars it already has.", file=sys.stderr)
+    sys.exit(2)
 
-
-INTRADAY_WINDOW_DAYS = 7  # calendar days covering the 5 trading-day API window
 
 
 def cmd_instruments(args, settings: Settings) -> None:
@@ -1451,7 +1432,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--oi", action="store_true", help="include open interest")
     p.set_defaults(func=cmd_fetch_history)
 
-    p = sub.add_parser("collect-bars", help="append recent minute bars (chunked automatically)")
+    p = sub.add_parser("collect-bars", help="retired: use data-sync")
     for name, kw in common.items():
         p.add_argument(f"--{name}", **kw)
     p.add_argument("--interval", type=int, default=5, choices=[1, 5, 15, 25, 60])

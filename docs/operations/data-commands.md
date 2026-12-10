@@ -45,7 +45,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 | Command | Purpose | Key flags |
 |---|---|---|
 | `algod fetch-history` | Daily or intraday bars into the parquet store | `--symbols SYM:ID ...` (or `--security-id` for a single symbol), `--segment NSE_EQ\|NSE_FNO\|IDX_I`, `--instrument EQUITY\|FUTIDX\|OPTIDX\|FUTSTK\|OPTSTK\|INDEX`, `--from` (default 2022-01-01), `--to`, `--timeframe daily\|1m\|5m\|15m\|25m\|60m`, `--oi` |
-| `algod collect-bars` | Append the recent minute-bar window | same symbol flags, `--interval 1\|5\|15\|25\|60`, `--days` (default 7) |
+| `algod collect-bars` | **Retired** (P3-1): prints a notice to use `algod data-sync` and exits 2; deleted next release | — |
 | `algod instruments` | Refresh the Dhan instrument master | `--segment` (default NSE_FNO) |
 | `algod bars-backfill` | Bulk, resumable intraday backfill for a point-in-time universe | `--universe` (required), `--timeframe`, `--from`, `--to`, `--workers 3`, `--rate 2.5`, `--max-requests 83000`, `--dry-run` |
 | `algod fno-backfill` | Bulk 1-min index-option series into `data/fno` (resumable, daily request cap) | `--underlying` (required), `--from 2021-12-01`, `--to`, `--offsets 10`, `--interval 1`, `--max-requests 83000`, `--retry-missing`, `--rate`, `--dry-run` |
@@ -124,7 +124,7 @@ It also writes `com.algod.scheduler` (`algod eod-report --flush-alerts`, 15:40 M
 | Script | Equivalent |
 |---|---|
 | `python backend/scripts/fetch_history.py <args>` | `algod fetch-history <args>` |
-| `python backend/scripts/collect_bars.py <args>` | `algod collect-bars <args>` (run daily via cron/launchd; Dhan serves only the last 5 days of minute bars) |
+| `python backend/scripts/collect_bars.py <args>` | Retired with `collect-bars`: use `algod data-sync` |
 | `python backend/scripts/e2e_server.py [port]` | Seeded fake-broker API with throwaway data (used by `make demo` / `make e2e`; no real fetching) |
 
 ## 5. Examples
@@ -133,7 +133,6 @@ It also writes `com.algod.scheduler` (`algod eod-report --flush-alerts`, 15:40 M
 # a single symbol
 algod fetch-history --symbols NIFTY --security-id 13 --segment IDX_I --instrument INDEX --from 2020-01-01
 algod fetch-history --symbols TCS:11536 HDFCBANK:1333 --timeframe 5m --from 2021-01-01
-algod collect-bars --symbols NIFTY --security-id 13 --segment IDX_I --instrument INDEX --interval 5
 
 # after an index rebalance
 make data-universe

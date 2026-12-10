@@ -30,8 +30,8 @@ source .venv/bin/activate
 algod db-init
 # pull daily history into the local parquet store
 algod fetch-history --symbols NIFTY --security-id 13 --segment IDX_I --instrument FUTIDX --from 2022-01-01
-# start collecting minute bars TODAY (Dhan only serves the last 5 trading days)
-algod collect-bars --symbols NIFTY --security-id 13 --segment IDX_I --instrument FUTIDX --interval 5
+# keep every stored series current (the nightly runs this)
+algod data-sync --once
 algod data-report                # data coverage and quality
 algod preflight                  # token, static IP, kill-switch readiness
 

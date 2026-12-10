@@ -99,7 +99,7 @@ You need three kinds of data:
 2. **Historical intraday (minute bars)** — Dhan `POST /charts/intraday` gives only
    the **last 5 trading days**. This is the single most important limitation to know.
    Options:
-   - Start a **bar collector today** (`backend/scripts/collect_bars.py`) that persists minute
+   - Keep the store current with `algod data-sync` (the nightly runs it), which persists minute
      bars to parquet every day. In ~3–6 months you own enough history to backtest
      properly.
    - Buy deep history from an Indian vendor (TrueData, Global Datafeeds, GDFL) and
@@ -209,7 +209,7 @@ algo-dashboard/
 | Days | Action |
 |---|---|
 | 1–3 | Read this guide and `docs/03-dhan-integration.md`. Write your own strategy hypothesis sentence (template above). |
-| 4–7 | Generate Dhan API credentials. Run `backend/scripts/fetch_history.py` for NIFTY + a few stocks. Start `backend/scripts/collect_bars.py` so minute history accumulates. |
+| 4–7 | Generate Dhan API credentials. Run `backend/scripts/fetch_history.py` for NIFTY + a few stocks. Load the nightly (`algod generate-launchd`) so `data-sync` keeps minute history current. |
 | 8–14 | Follow `docs/project/plan.md`: the data layer and backtest engine land first — validate everything against hand-checkable fixtures. |
 | 15–21 | Paper trade with the platform's paper mode once it ships. Compare against your hand calculations. |
 | 22–30 | Only after the roadmap's live milestone (with kill switch + pre-flight) consider real capital, one strategy at minimum size. |

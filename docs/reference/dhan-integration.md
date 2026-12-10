@@ -50,7 +50,7 @@ broker can substitute cleanly.
 
 - `interval`: 1 | 5 | 15 | 25 | 60 minutes
 - **Hard limitation: only the last 5 trading days.** Plan accordingly
-  (see `backend/scripts/collect_bars.py` — persist bars daily to build your own history).
+  (`algod data-sync` persists bars daily to build your own history).
 
 ### 3. Expired option candles — `POST /charts/rollingoption`
 

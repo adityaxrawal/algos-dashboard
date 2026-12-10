@@ -14,12 +14,13 @@ implemented until the owner approves a phase.
 | D-4 | Standalone plan document | This file; milestone entries in `docs/project/plan.md` are added only when a phase is approved |
 | D-5 | Q-2: budget used up → distinct exit code 4 | `data-sync` exits 4 when it stopped on the day's budget (P1-2); the nightly records that step and the run as `failed` (owner choice, alerts included) |
 | D-6 | Q-3: press-release grace = 7 calendar days | "no PDF" is final only for dates ≥ 7 days old (P1-3) |
-| D-7 | Q-4: deferred to Phase 3 | current default and request maths shown before Phase 3 |
+| D-7 | Q-4: deferred to Phase 3 | answered in D-13 |
 | D-8 | Q-5: laptop only for now, kept always on; cloud deployment later | P8-1 = `pmset` stopgap + ADR now; the cloud design is written so it can be followed later |
 | D-9 | Backfill stops on rate-limit / upstream → exit 1 (was 2) | exit 2 always means "renew the token" (P1-2) |
 | D-10 | Any budget stop (shared daily cap or own `--max-requests`) → exit 4 | same as `data-sync`; the nightly records it as failed (P1-2) |
 | D-11 | Nightly retry: one retry after 5 min for exit 1, 3 and timeouts; none for 2 (token) or 4 (budget) | P2-3 |
 | D-12 | P2-7 rescoped: Dhan tokens last 24 h, so no '3 days ahead'. The CLI reads `exp` from the JWT (no network): red when expired (dashboard too), amber under 6 h, emailed by the morning check; the nightly warns at start if the token lapses within 3 h | P2-7 |
+| D-13 | Q-4: `make data-dhan` uses `--backfill-cap 1100` (whole NIFTY 500 + indices in one run, ~11,000 requests inside the 15,000/day sync lane); the nightly keeps its own cap | P3-4 |
 
 ## 1. Rules that apply to every step (from CLAUDE.md and prior decisions)
 
@@ -173,6 +174,8 @@ under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` s
 *Gate:* nightly tests green; owner runs `algod nightly` once by hand and `algod generate-launchd` to install the morning job.
 
 ## Phase 3: One writer per dataset (consolidation, D-1)
+
+**Status: approved 2026-12-10, in progress** (P3-1 done).
 
 **P3-1 Remove `collect-bars` (O1).** Deprecation first: for one release it prints "removed: use `algod data-sync`" and exits
 2; then delete `cmd_collect_bars`, `scripts/collect_bars.py`, parser entry, docs. Update `docs/` and the `quant-data` skill references.
