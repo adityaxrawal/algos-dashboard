@@ -719,30 +719,58 @@ def sync_once(db: Database, data_dir: str | Path, *, client_factory, owner: str,
 
 
 def enqueue_manual(db: Database, items: list[dict[str, Any]], now: datetime | None = None) -> list[int]:
-    """Queue UI-ingest windows as priority-0 `increment` tasks and return their ids, in order. A task already there for
-    the same series and window end is reused (requeued unless a worker holds it, which the job then waits for)."""
+    """Queue manual windows (UI ingest, `fetch-history`) as priority-0 tasks and return their ids, in order. An item's
+    `kind` defaults to `increment` (`backfill` curates without the shrink guard: only for a series with nothing stored).
+    A task already there for the same series and window end is reused (requeued unless a worker holds it, which the job
+    then waits for), except that an item with `fresh` replaces a finished one with a new task: the worker skips a
+    request whose raw file it already has (keyed by task id and kind), so a deliberate refetch needs a new id."""
     ts = utc_iso(now)
     ids: list[int] = []
     with db.transaction() as conn:
         for it in items:
+            kind = it.get("kind", "increment")
             key = (it["security_id"], it["tf"], it["window_end"])
             row = conn.execute("SELECT id, state, window_start FROM sync_tasks WHERE security_id = ? AND tf = ? "
                                "AND window_end = ?", key).fetchone()
+            if row is not None and it.get("fresh") and row["state"] not in ("queued", "leased"):
+                conn.execute("DELETE FROM sync_tasks WHERE id = ?", (row["id"],))
+                row = None
             if row is None:
                 cur = conn.execute(
                     "INSERT INTO sync_tasks (security_id, symbol, segment, instrument, tf, window_start, window_end, kind, "
-                    "priority, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'increment', ?, 'queued', ?, ?)",
+                    "priority, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
                     (it["security_id"], it["symbol"], it["segment"], it.get("instrument"), it["tf"], it["window_start"],
-                     it["window_end"], MANUAL_PRIORITY, ts, ts))
+                     it["window_end"], kind, MANUAL_PRIORITY, ts, ts))
                 ids.append(int(cur.lastrowid))
                 continue
             if row["state"] != "leased":
                 start = min(row["window_start"], it["window_start"]) if row["state"] == "queued" else it["window_start"]
-                conn.execute("UPDATE sync_tasks SET state = 'queued', priority = ?, kind = 'increment', window_start = ?, "
+                conn.execute("UPDATE sync_tasks SET state = 'queued', priority = ?, kind = ?, window_start = ?, "
                              "instrument = ?, last_error = NULL, updated_at = ? WHERE id = ?",
-                             (MANUAL_PRIORITY, start, it.get("instrument"), ts, row["id"]))
+                             (MANUAL_PRIORITY, kind, start, it.get("instrument"), ts, row["id"]))
             ids.append(int(row["id"]))
     return ids
+
+
+def manual_window(store, symbol: str, tf: str, start: date, end: date, *, refetch: bool = False
+                  ) -> tuple[str, str] | None:
+    """The window and kind a manual fetch of [start, end] needs, or None when the store already holds it (fix plan
+    P3-2). It starts at the last stored session (re-read: the overlap check, M32.14), never before `start`. Bars before
+    the first stored one are not looked for (Dhan answers daily history from the listing, so a gap there is normal):
+    `refetch` asks for the whole window again, as an increment (merged over the stored bars, shrink guard on), never a
+    rebase: a rebase drops every bar before its window."""
+    import pandas as pd
+
+    stored = store.load(symbol, tf)
+    if stored is None or not len(stored):
+        return start.isoformat(), "backfill"
+    if refetch:
+        return start.isoformat(), "increment"
+    last = pd.Timestamp(stored.index[-1])
+    last_session = (last.tz_convert(IST) if last.tzinfo else last).date()
+    if last_session >= end:
+        return None
+    return max(start, last_session).isoformat(), "increment"
 
 
 def cancel_queued(db: Database, ids: list[int], reason: str) -> int:

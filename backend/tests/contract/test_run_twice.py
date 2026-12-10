@@ -29,14 +29,12 @@ def dhan_cli(tmp_path, monkeypatch):
     return tmp_path, client
 
 
-@pytest.mark.xfail(strict=True, reason="audit finding 1: fetch-history re-requests the whole range (fixed in P3-2)")
 def test_fetch_history_daily(dhan_cli):
     data_dir, client = dhan_cli
     argv = ["fetch-history", "--symbols", "ABC:123", "--from", "2025-01-01", "--to", "2025-03-31"]
     assert_second_run_is_free(lambda: cli.main(argv), lambda: len(client.calls), data_dir)
 
 
-@pytest.mark.xfail(strict=True, reason="audit finding 1: fetch-history re-requests the whole range (fixed in P3-2)")
 def test_fetch_history_intraday(dhan_cli):
     data_dir, client = dhan_cli
     argv = ["fetch-history", "--symbols", "ABC:123", "--timeframe", "5m", "--from", "2025-01-01", "--to", "2025-03-31"]

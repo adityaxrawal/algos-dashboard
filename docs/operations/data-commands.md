@@ -44,7 +44,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 
 | Command | Purpose | Key flags |
 |---|---|---|
-| `algod fetch-history` | Daily or intraday bars into the parquet store | `--symbols SYM:ID ...` (or `--security-id` for a single symbol), `--segment NSE_EQ\|NSE_FNO\|IDX_I`, `--instrument EQUITY\|FUTIDX\|OPTIDX\|FUTSTK\|OPTSTK\|INDEX`, `--from` (default 2022-01-01), `--to`, `--timeframe daily\|1m\|5m\|15m\|25m\|60m`, `--oi` |
+| `algod fetch-history` | Daily or intraday bars, through the data-sync queue (P3-2): one manual `sync_tasks` window per symbol, worked by the sync worker (raw → curate → catalog). Starts at the last stored session; a window already stored sends no request | `--symbols SYM:ID ...` (or `--security-id` for a single symbol), `--segment NSE_EQ\|NSE_FNO\|IDX_I`, `--instrument EQUITY\|FUTIDX\|OPTIDX\|FUTSTK\|OPTSTK\|INDEX`, `--from` (default 2022-01-01), `--to`, `--timeframe daily\|1m\|5m\|15m\|25m\|60m`, `--refetch` (ask again for the whole window; also the way to reach bars before the first stored one). `--oi` is retired |
 | `algod collect-bars` | **Retired** (P3-1): prints a notice to use `algod data-sync` and exits 2; deleted next release | — |
 | `algod instruments` | Refresh the Dhan instrument master | `--segment` (default NSE_FNO) |
 | `algod bars-backfill` | Bulk, resumable intraday backfill for a point-in-time universe | `--universe` (required), `--timeframe`, `--from`, `--to`, `--workers 3`, `--rate 2.5`, `--max-requests 83000`, `--dry-run` |

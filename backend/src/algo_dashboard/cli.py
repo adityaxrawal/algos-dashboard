@@ -116,33 +116,61 @@ def _today(args=None) -> date:
 
 
 def cmd_fetch_history(args, settings: Settings) -> None:
-    """Daily or intraday bars for each symbol. One failing symbol is logged and skipped (the rest carry on) and the
-    command exits non-zero at the end; an auth error stops at once. Holds the bulk-fetch lock."""
-    from .clock import RealClock
-    from .data.dhan_client import DhanAPIError, DhanAuthError
+    """Daily or intraday bars for each symbol, through the data-sync queue (fix plan P3-2): each symbol becomes one
+    manual `sync_tasks` window worked by the standard worker (lease, budget, raw -> curate -> catalog). A window the
+    store already holds is not requested again; `--refetch` asks for it anyway. One failing symbol is reported and the
+    rest carry on (exit 1); a token or budget stop ends the run at once (exit 2 / 4). Holds the bulk-fetch lock."""
+    import os as _os
+    import socket
+
     from .data.locks import BulkFetchBusy, bulk_fetch_lock
+    from .db import Database
+    from .exit_codes import AUTH, BUDGET
+    from .services import data_sync as ds
 
     tf = getattr(args, "timeframe", "daily") or "daily"
-    if tf != "daily" and not (tf.endswith("m") and tf[:-1].isdigit()):
+    if tf != "daily" and tf not in ds._INTERVAL:
         sys.exit(f"invalid timeframe {tf!r}; expected 'daily' or '1m'|'5m'|'15m'|'25m'|'60m'")
+    if getattr(args, "oi", False):
+        sys.exit("fetch-history: --oi is no longer supported (the sync queue stores price bars only)")
     specs = _symbol_specs(args)
-    client = _client(settings)
+    start = date.fromisoformat(args.from_)
+    end = date.fromisoformat(args.to) if args.to else RealClock().today_ist()
+    db = Database(settings.data_dir / "algo.db")
     store = BarStore(settings.data_dir)
-    to = args.to or RealClock().today_ist().isoformat()
+    worker = ds.SyncWorker(db, settings.data_dir, client_factory=lambda: _client(settings), lane="interactive",
+                           owner=f"fetch-history:{socket.gethostname()}:{_os.getpid()}")
     failed: list[str] = []
+    skipped = 0
     try:
         with bulk_fetch_lock(DataLayout(settings.data_dir).logs(), f"fetch-history {tf}"):
             for symbol, security_id in specs:
+                window = ds.manual_window(store, symbol, tf, start, end, refetch=args.refetch)
+                if window is None:
+                    skipped += 1
+                    continue
+                (task_id,) = ds.enqueue_manual(db, [{
+                    "security_id": security_id, "symbol": symbol, "segment": args.segment, "instrument": args.instrument,
+                    "tf": tf, "window_start": window[0], "window_end": end.isoformat(), "kind": window[1],
+                    "fresh": args.refetch}])
                 try:
-                    _fetch_one_history(client, store, args, symbol, security_id, tf, to)
-                except DhanAuthError as exc:
-                    sys.exit(f"fetch-history: Dhan rejected the token ({exc}); renew it, then run the same command again")
-                except DhanAPIError as exc:
+                    ds.work_task(worker, task_id)
+                except AppError as exc:
+                    if exc.error_code == "DHAN_AUTH_ERROR":
+                        print(f"fetch-history: Dhan rejected the token ({exc}); renew it, then run the same command "
+                              "again", file=sys.stderr)
+                        sys.exit(AUTH)
+                    if exc.error_code == "BUDGET_EXHAUSTED":
+                        print(f"fetch-history: {exc}; the queued tasks continue on the next run", file=sys.stderr)
+                        sys.exit(BUDGET)
                     logger.error("fetch-history %s (%s) failed: %s", symbol, tf, exc)
                     failed.append(symbol)
     except BulkFetchBusy as exc:
         print(f"fetch-history: {exc}", file=sys.stderr)
         sys.exit(BUSY)
+    if skipped:
+        logger.info("fetch-history: %d of %d symbol(s) already stored through %s; nothing requested for them "
+                    "(--refetch asks again)", skipped, len(specs), end)
     if failed:
         print(f"fetch-history: {len(failed)} of {len(specs)} symbol(s) failed ({', '.join(failed[:20])}"
               f"{' ...' if len(failed) > 20 else ''}); the rest were saved. Run the same command again to retry them.",
@@ -150,49 +178,12 @@ def cmd_fetch_history(args, settings: Settings) -> None:
         sys.exit(PARTIAL)
 
 
-def _fetch_one_history(client, store: BarStore, args, symbol: str, security_id: str, tf: str, to: str) -> None:
-    from_ = args.from_
-    oi = bool(getattr(args, "oi", False))
-    if tf == "daily":
-        def daily(start: str):
-            return client.historical_daily(security_id=security_id, exchange_segment=args.segment,
-                                           instrument=args.instrument, from_date=start, to_date=to, oi=oi)
-
-        frame = daily(from_)
-        if frame.empty:
-            logger.warning("no daily bars for %s", symbol)
-            return
-        stored = store.load(symbol, "daily")
-        if stored is not None and not stored.empty and stored.index[0] < frame.index[0]:
-            # A short window tops up the stored history; it must never replace it. Dhan adjusts its whole
-            # daily series for splits/bonuses, so if the overlapping days changed, fetch everything again.
-            both = stored["close"].align(frame["close"], join="inner")
-            if len(both[0]) and ((both[0] - both[1]).abs() > both[0].abs() * 1e-4).any():
-                full = daily(stored.index[0].date().isoformat())
-                if not full.empty:
-                    store.save(symbol, full, "daily", source="dhan", security_id=security_id)
-                    logger.info("re-fetched %s: prices re-adjusted since last fetch; %d daily bars", symbol, len(full))
-                    return
-            merged = store.append(symbol, frame, "daily", source="dhan", security_id=security_id)
-            logger.info("saved %s: fetched %d daily bars, store total %d", symbol, len(frame), len(merged))
-            return
-        store.save(symbol, frame, "daily", source="dhan", security_id=security_id)
-        logger.info("saved %s: %d daily bars (%s .. %s)", symbol, len(frame), frame.index[0], frame.index[-1])
-        return
-    frame = client.intraday_minute(security_id=security_id, exchange_segment=args.segment, instrument=args.instrument,
-                                   from_date=from_, to_date=to, interval=int(tf[:-1]), oi=oi)
-    if frame.empty:
-        logger.warning("no %s bars for %s", tf, symbol)
-        return
-    merged = store.append(symbol, frame, tf, source="dhan", security_id=security_id)
-    logger.info("saved %s (%s): fetched %d bars, store total %d bars", symbol, tf, len(frame), len(merged))
-
-
 def cmd_collect_bars(args, settings: Settings) -> None:
     """Retired (fix plan P3-1): `data-sync` keeps every stored series current. Deleted in the next release."""
     print("collect-bars: removed. Use `algod data-sync` (the nightly runs it); it keeps every stored series current "
           "without re-requesting bars it already has.", file=sys.stderr)
     sys.exit(2)
+
 
 
 
@@ -1429,7 +1420,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_", default="2022-01-01")
     p.add_argument("--to", default=None)
     p.add_argument("--timeframe", default="daily", help="daily | 1m | 5m | 15m | 25m | 60m")
-    p.add_argument("--oi", action="store_true", help="include open interest")
+    p.add_argument("--oi", action="store_true", help=argparse.SUPPRESS)  # retired in P3-2: exits with a notice
+    p.add_argument("--refetch", action="store_true", help="request the window again even when the store holds it")
     p.set_defaults(func=cmd_fetch_history)
 
     p = sub.add_parser("collect-bars", help="retired: use data-sync")

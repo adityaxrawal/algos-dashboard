@@ -175,7 +175,9 @@ under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` s
 
 ## Phase 3: One writer per dataset (consolidation, D-1)
 
-**Status: approved 2026-12-10, in progress** (P3-1 done).
+**Status: approved 2026-12-10, in progress** (P3-1, P3-2 done). P3-2 deviations: `--oi` is retired (the queue stores
+price bars only); bars before the first stored one need `--refetch`, which is queued as a fresh *increment* (merged over the stored
+bars, shrink guard on), never a rebase, since a rebase drops every bar before its window; a token stop now exits 2 (it exited 1).
 
 **P3-1 Remove `collect-bars` (O1).** Deprecation first: for one release it prints "removed: use `algod data-sync`" and exits
 2; then delete `cmd_collect_bars`, `scripts/collect_bars.py`, parser entry, docs. Update `docs/` and the `quant-data` skill references.

@@ -35,7 +35,7 @@ class FakeDhan:
         idx = pd.DatetimeIndex(index, name="timestamp")
         return pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 10.0}, index=idx)
 
-    def historical_daily(self, *, security_id, exchange_segment, instrument, from_date, to_date, oi=False):
+    def historical_daily(self, security_id, exchange_segment, instrument, from_date, to_date, oi=False):
         self.calls.append(("daily", from_date[:10], to_date[:10]))
         return self._frame([datetime(d.year, d.month, d.day, tzinfo=IST) for d in self._days(from_date, to_date)])
 
