@@ -519,7 +519,7 @@ for corporate actions), **price** = previous close. Eligibility is refreshed onc
 `fno` on BT-01/RES-01: `{underlyings:[{symbol, security_id, kind: index|stock}], options: true, futures: false, expiry_kind: weekly|monthly,
 expiry_code: 1-3, offsets: 0-10, types: [CE,PE], interval: 1|5|15|25|60, allow_shorts: true, short_option_margin_pct?, futures_margin_pct?,
 expiry_exit_days?, index_expiry_exit_days?, option_spread_ticks?}`. Unset margin/exit/spread fields come from Settings (`fno` defaults, edit in F8) and the run records the
-**effective** values (so they are part of `config_hash`). Unknown underlyings default to `kind: stock` (the safer settlement assumption).
+**effective** values (so they are part of `config_hash`). An unset spread takes Settings' `fno.option_spread_ticks_by_underlying` entry for the run's underlying (the widest when several), else `fno.option_spread_ticks`; SET-02 merges that map (`{SYMBOL: ticks 0-100 | null}`, null removes one). Unknown underlyings default to `kind: stock` (the safer settlement assumption).
 
 - **Data** is fetched on demand from Dhan and cached per day. Options: expired rolling series regrouped into fixed-strike contracts
   `UNDERLYING-DDMMMYYYY-STRIKE-CE|PE`; only strikes inside the fetched ATM±`offsets` window have bars (Dhan: ±10 near-expiry index options, ±3 otherwise).
