@@ -11,7 +11,7 @@ def test_nse_fetch_days_window_runs_through_tomorrow(tmp_path, monkeypatch):
     seen = {}
 
     class FakeArchive:
-        def ingest_range(self, dataset, start, end, force=False):
+        def ingest_range(self, dataset, start, end, force=False, recheck_missing=False):
             seen[dataset] = (start, end)
             return []
 

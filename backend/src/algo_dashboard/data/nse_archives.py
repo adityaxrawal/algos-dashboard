@@ -17,7 +17,8 @@ only (FUTIDX/OPTIDX): expiry dates, NSE settlement prices and (UDiFF) lot sizes 
 Pitfalls this module handles:
 - On a holiday or weekend NSE answers the bhavcopy URL with **200 and the previous session's file**. Every parser
   checks the date inside the file; a mismatch raises ``NoSession``. Other files answer 404 (an HTML page).
-- 404 is ``not_published``, not a holiday: it can also mean "not out yet" or "missing at source".
+- 404 is ``not_published``, not a holiday: it can also mean "not out yet" or "missing at source". Exception (fix plan
+  P1-5): a 404 on a weekday the NSE calendar lists as a holiday is ``no_session`` (final; ``--recheck-missing`` asks again).
 - ``available_at`` is the earliest UTC time a strategy may use a row. End-of-day files: 21:00 IST on the trade
   date (they appear ~18:00–19:30). The ban list for date D is published the evening before: 08:00 IST on D.
 """
@@ -488,6 +489,18 @@ class Fetcher(Protocol):
     def get(self, url: str) -> tuple[int, bytes]: ...
 
 
+HOLIDAY_404 = "404 on an NSE calendar holiday"
+
+
+def _calendar_holiday(d: date) -> str | None:
+    """The calendar's holiday name for a weekday with no special session, else None (dates outside its table too)."""
+    from .calendar import ALL_NSE_HOLIDAYS, DEFAULT_SPECIAL_SESSIONS
+
+    if d.weekday() >= 5 or d in DEFAULT_SPECIAL_SESSIONS:
+        return None
+    return ALL_NSE_HOLIDAYS.get(d)
+
+
 class HttpFetcher:
     def __init__(self, timeout_s: float = 30.0) -> None:
         self.session = requests.Session()
@@ -533,14 +546,16 @@ class NSEArchive:
 
     # ingest
 
-    def ingest(self, dataset: str, trade_date: date, *, force: bool = False) -> IngestResult:
+    def ingest(self, dataset: str, trade_date: date, *, force: bool = False,
+               recheck_missing: bool = False) -> IngestResult:
         ds = _dataset(dataset)
         if trade_date.weekday() >= 5 and not force:
             # Weekend: no request. Special weekend sessions (e.g. budget day) need force=True.
             return IngestResult(dataset, trade_date, "no_session")
         if not force:
             prev = self._log_row(dataset, trade_date)
-            if prev and prev["status"] in ("ok", "no_session"):  # both are final answers; 404s and errors retry
+            retry_holiday = recheck_missing and prev and (prev["error"] or "").startswith(HOLIDAY_404)
+            if prev and prev["status"] in ("ok", "no_session") and not retry_holiday:  # final; 404s and errors retry
                 return IngestResult(dataset, trade_date, prev["status"], prev["rows"], prev["sha256"], prev["error"])
         url = url_for(dataset, trade_date)
         try:
@@ -551,6 +566,9 @@ class NSEArchive:
             if self.delay_s:
                 self.clock.sleep(self.delay_s)
         if status_code == 404:
+            holiday = _calendar_holiday(trade_date)
+            if holiday:  # P1-5: the calendar says no session, and NSE agrees: final (--recheck-missing asks again)
+                return self._record(IngestResult(dataset, trade_date, "no_session", error=f"{HOLIDAY_404} ({holiday})"))
             return self._record(IngestResult(dataset, trade_date, "not_published"))
         if status_code != 200:
             return self._record(IngestResult(dataset, trade_date, "error", error=f"HTTP {status_code}"))
@@ -567,7 +585,8 @@ class NSEArchive:
         self._write_parsed(dataset, trade_date, frame)
         return self._record(IngestResult(dataset, trade_date, "ok", len(frame), sha), raw_path)
 
-    def ingest_range(self, dataset: str, start: date, end: date, *, force: bool = False) -> list[IngestResult]:
+    def ingest_range(self, dataset: str, start: date, end: date, *, force: bool = False,
+                     recheck_missing: bool = False) -> list[IngestResult]:
         """Every weekday, plus weekend special sessions the calendar knows (Budget days, Muhurat). ``force`` re-fetches
         stored dates; forcing a single weekend date fetches it too (special sessions before the calendar's range)."""
         from .calendar import NSECalendar
@@ -583,7 +602,7 @@ class NSEArchive:
                 if prev and prev["status"] in ("ok", "no_session"):
                     results.append(IngestResult(dataset, d, prev["status"], prev["rows"] or 0, prev["sha256"] or "", prev["error"] or ""))
                     continue
-            res = self.ingest(dataset, d, force=force or weekend)
+            res = self.ingest(dataset, d, force=force or weekend, recheck_missing=recheck_missing)
             logger.info("nse %s %s: %s (%d rows)%s", dataset, d, res.status, res.rows, f" {res.error}" if res.error else "")
             results.append(res)
         return results

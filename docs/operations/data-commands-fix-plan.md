@@ -70,6 +70,8 @@ implemented until the owner approves a phase.
 
 ## Phase 0: Baselines and spikes (no behaviour change)
 
+**Status: done 2026-12-10** (commit 58e6e60).
+
 **P0-1 Spike: is Dhan's limiter shared across processes?** **Settled on review, no work:** yes, since M32.2 every
 process uses `data/dhan_budget.py` (one SQLite file, `BEGIN IMMEDIATE`). P2-1 is lock-only. Optional: one test that two
 `DhanBudget` instances on the same file share the bucket, if none exists already.
@@ -84,6 +86,12 @@ Initially marked `xfail` for `fetch-history`, `collect-bars` (removed in P3-1, s
 *Gate:* `make verify` green; baseline committed.
 
 ## Phase 1: Truthful and safe (smallest, highest value)
+
+**Status: done 2026-12-10** (commits 46c0fab P1-1, 3acb7f1 P1-2, 2510031 P1-3, 3457c1d P1-4, P1-5 in the commit after).
+Deviations: no `--as-of` on `constituents-snapshot` (a snapshot is today's live list); P1-3 leaves a recent no-release day
+out of `scanned.txt` instead of writing a `?` entry (same effect, file format unchanged); the wall-clock check is a
+pytest (`test_no_wall_clock.py`), so `make verify` runs it without a new script. Owner action:
+`algod constituents-scan --from <30 days ago> --recheck` once, to repair press-release days marked by older versions.
 
 Prerequisite: Q-1.
 
@@ -149,6 +157,10 @@ Rule 5: only `config.mask`ed values anywhere in output.
 
 **P2-8 Richer nightly status (observability gap).** Each step records requests used, rows/files written, items failed, taken
 from the command's JSON summary (needs P5-2 for a uniform summary; until then parse the existing JSON where present).
+
+**P2-9 `bars-backfill --max-requests` with several workers (found in P1-5).** Each worker checks the cap before the
+requests in flight are counted, so a run can overshoot the cap by up to `workers − 1` requests. Reserve the request
+under the lock before sending it. *Test first:* `--workers 3 --max-requests 1` sends exactly 1 request.
 
 *Gate:* nightly tests green; owner runs `algod nightly` once by hand and `algod generate-launchd` to install the morning job.
 

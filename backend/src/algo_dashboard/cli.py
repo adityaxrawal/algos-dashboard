@@ -255,7 +255,7 @@ def cmd_nse_fetch(args, settings: Settings) -> None:
         sys.exit("nse-fetch needs --from or --days")
     summary = {}
     for dataset in args.datasets:
-        results = archive.ingest_range(dataset, start, end, force=args.force)
+        results = archive.ingest_range(dataset, start, end, force=args.force, recheck_missing=args.recheck_missing)
         counts: dict[str, int] = {}
         for r in results:
             counts[r.status] = counts.get(r.status, 0) + 1
@@ -1431,6 +1431,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=None, help="instead of --from: the last N days through tomorrow")
     p.add_argument("--to", default=None)
     p.add_argument("--force", action="store_true", help="re-fetch dates already stored (and weekend dates)")
+    p.add_argument("--recheck-missing", action="store_true",
+                   help="ask again for weekdays recorded as holidays from a 404 (if the calendar was wrong)")
     p.add_argument("--as-of", default=None, help="with --days: count the window back from this YYYY-MM-DD (default: today, IST)")
     p.set_defaults(func=cmd_nse_fetch)
 

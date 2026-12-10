@@ -14,7 +14,7 @@ class _Archive:
     def __init__(self) -> None:
         self.ranges: list[tuple[date, date]] = []
 
-    def ingest_range(self, dataset, start, end, force=False):
+    def ingest_range(self, dataset, start, end, force=False, recheck_missing=False):
         self.ranges.append((start, end))
         return []
 

@@ -83,7 +83,7 @@ def test_bars_backfill_exits_1_when_a_stock_failed(tmp_path, monkeypatch):
 
 
 def test_bars_backfill_exits_4_when_its_request_cap_is_reached(tmp_path, monkeypatch):
-    assert _bars_backfill(tmp_path, monkeypatch, FakeDhan(), "--max-requests", "1") == 4
+    assert _bars_backfill(tmp_path, monkeypatch, FakeDhan(), "--max-requests", "1", "--workers", "1") == 4
 
 
 def test_bars_backfill_exits_1_on_repeated_upstream_failures(tmp_path, monkeypatch):
