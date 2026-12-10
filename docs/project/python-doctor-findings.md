@@ -161,8 +161,8 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC18` backend/src/algo_dashboard/data/nse_archives.py:716 — Function '_violations' has complexity 18
 - [ ] `radon/CC18` backend/src/algo_dashboard/services/data_sync.py:830 — Function 'status' has complexity 18
 - [ ] `radon/CC18` backend/src/algo_dashboard/services/library.py:112 — Function 'data_coverage' has complexity 18
-- [ ] `radon/CC18` backend/src/algo_dashboard/services/instruments.py:77 — Function 'upsert_instruments' has complexity 18
-- [ ] `radon/CC18` backend/src/algo_dashboard/services/data_health.py:314 — Function 'compute' has complexity 18
+- [x] `radon/CC18` backend/src/algo_dashboard/services/instruments.py:77 — Function 'upsert_instruments' has complexity 18 — **fixed (_instrument_row + _str_or_none/_text_or_none; CC 18 → ≤3; exact-parameter tests added)**
+- [x] `radon/CC18` backend/src/algo_dashboard/services/data_health.py:314 — Function 'compute' has complexity 18 — **fixed (_summary + _token_needs_attention; CC 18 → ≤6; summary tests added)**
 - [ ] `radon/CC17` backend/src/algo_dashboard/backtest/engine.py:558 — Function '_enforce_max_hold' has complexity 17
 - [ ] `radon/CC17` backend/src/algo_dashboard/execution/killswitch.py:25 — Function 'trigger_layer1' has complexity 17
 - [ ] `radon/CC17` backend/src/algo_dashboard/execution/runner.py:392 — Function 'warmup' has complexity 17
@@ -173,7 +173,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] `radon/CC17` backend/src/algo_dashboard/data/fno_coverage.py:72 — Function 'parse' has complexity 17
 - [ ] `radon/CC17` backend/src/algo_dashboard/services/data_sync.py:136 — Function 'targets' has complexity 17
 - [ ] `radon/CC17` backend/src/algo_dashboard/services/data_sync.py:553 — Function 'run_once' has complexity 17
-- [ ] `radon/CC17` backend/src/algo_dashboard/services/reconciliation.py:55 — Function 'reconcile' has complexity 17
+- [x] `radon/CC17` backend/src/algo_dashboard/services/reconciliation.py:55 — Function 'reconcile' has complexity 17 — **fixed (_position_diffs + _status; CC 17 → ≤8; state tests added)**
 - [ ] `radon/CC17` backend/src/algo_dashboard/services/deployments.py:802 — Function 'stream_snapshot' has complexity 17
 - [ ] `radon/CC16` backend/src/algo_dashboard/cli.py:627 — Function 'cmd_nse_prices' has complexity 16
 - [ ] `radon/CC16` backend/src/algo_dashboard/api_v1/universes.py:36 — Function 'scan_universe' has complexity 16
@@ -302,7 +302,7 @@ Sorted by cyclomatic complexity (worst first).
 - [ ] backend/src/algo_dashboard/data/bars_backfill.py:161 — Function '_run_bars_backfill' has 11 parameters (max 10)
 - [ ] backend/src/algo_dashboard/data/fno_data.py:152 — Function 'option_contracts' has 11 parameters (max 10)
 - [ ] backend/src/algo_dashboard/data/dhan_client.py:376 — Function 'rolling_option' has 11 parameters (max 10)
-- [ ] backend/src/algo_dashboard/services/orders.py:65 — Function 'list_orders' has 11 parameters (max 10)
+- [x] backend/src/algo_dashboard/services/orders.py:65 — Function 'list_orders' has 11 parameters (max 10) — **fixed (OrderFilter; 11 → 4 params; filter/paging tests added)**
 - [ ] backend/src/algo_dashboard/services/backtest.py:869 — Function '_run_engine' has 13 parameters (max 10)
 
 
