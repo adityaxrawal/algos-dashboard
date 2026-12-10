@@ -44,7 +44,7 @@ command runs.
 |---|---|---|
 | `make data-update` | Tops up everything for the last 7 days: NSE files, Dhan daily + 5-minute for the indices and NIFTY 500, new press releases. Run any evening after 22:00 IST. | ~10 min |
 | `make data-nse` | NSE archives, full history: bhavcopy 1995 → today (with delivery %), delivery file 2002 →, ban list 2008 →, participant OI 2012 →, official index closes 2012 →. | ~10 h |
-| `make data-dhan` | Dhan prices for NIFTY, BANKNIFTY, India VIX and the NIFTY 500 stocks: daily (full history, split/bonus-adjusted) and 5-minute (last 5 years). | ~1–2 h |
+| `make data-dhan` | Dhan prices for NIFTY, BANKNIFTY, India VIX and the NIFTY 500 stocks: daily (full history, split/bonus-adjusted) and 5-minute (last 5 years). Refreshes the Dhan NSE_EQ instrument list first: Dhan's security id changes when NSE moves a stock between the EQ and BE series. | ~1–2 h |
 | `make data-releases` | NSE Indices press releases since 2005, kept as PDF + text: the record of index membership changes. | ~6 h |
 | `make data-universe` | Refreshes the Dhan instrument list and today's NIFTY 500 list, then redrafts the NIFTY 500 change log and replays it against today's list (`conflicts.csv`). | ~1 min |
 | `algod nse-prices` | Daily bars from NSE bhavcopy for past NIFTY 500 members Dhan has no history for (split/bonus/demerger-adjusted), and repair of breaks in Dhan's daily history. Run at the end of `data-update` and `data-dhan`; idempotent. | ~1 min |

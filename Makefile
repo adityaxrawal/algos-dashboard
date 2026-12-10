@@ -142,6 +142,7 @@ data-help:
 	@echo "make data-update      Top up everything for the last week (any evening after 22:00 IST)   ~10 min"
 	@echo "make data-nse         NSE archives, full history from 1995 (resumes where it stopped)      ~10 h"
 	@echo "make data-dhan        Dhan prices: indices + NIFTY 500, daily (full) + 5-minute (5 years)  ~1-2 h"
+	@echo "                      (first refreshes the Dhan instrument list: ids change with EQ<->BE)"
 	@echo "                      (both then run nse-prices: past members from NSE, Dhan repairs)      ~1 min"
 	@echo "make data-releases    NSE Indices press releases since 2005 (index membership changes)    ~6 h"
 	@echo "make data-universe    Refresh NIFTY 500 list + Dhan ids; redraft, apply corrections, check ~1 min"
@@ -178,6 +179,7 @@ data-nse:
 data-dhan:
 	@mkdir -p data/logs
 	$(AWAKE) bash -c 'rc=0; trap "rc=1" ERR; \
+	  $(ALGOD) instruments --segment NSE_EQ; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --from 1990-01-01; \
 	  $(ALGOD) fetch-history --symbols $(INDICES) $(IDX) --timeframe 5m --from 2000-01-01; \
 	  $(ALGOD) fetch-history --symbols $(STOCKS) $(EQ) --from 1990-01-01; \
