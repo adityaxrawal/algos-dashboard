@@ -334,7 +334,7 @@ def cmd_constituents_scan(args, settings: Settings) -> None:
 
     start, end = _date_range(args)
     out = settings.data_dir / "nse" / "constituents" / "press_releases"
-    counts = scan_press_releases(out, start, end)
+    counts = scan_press_releases(out, start, end, clock=_clock(), recheck=args.recheck)
     print(json.dumps(counts, indent=2))
     if counts["errors"]:
         sys.exit(PARTIAL)
@@ -1466,6 +1466,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("constituents-scan", help="download NSE Indices press releases (PDF + text) for a date range")
     p.add_argument("--from", dest="from_", required=True)
     p.add_argument("--to", default=None)
+    p.add_argument("--recheck", action="store_true",
+                   help="ask again for days scanned.txt marks as done (repairs days marked before a release appeared)")
     p.set_defaults(func=cmd_constituents_scan)
 
     p = sub.add_parser("constituents-check", help="replay a change log back from the latest snapshot; list conflicts")

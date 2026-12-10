@@ -65,7 +65,7 @@ Logs: `data/logs/<target>-<date>.log`. Reports: `data/reports/`.
 | `algod nse-prices` | Build past members' daily bars from NSE bhavcopy; repair breaks in Dhan's daily series | `--universe nifty500-pit` |
 | `algod fut-continuous` | Continuous near-month index future from F&O bhavcopies + gap check | `--underlying NIFTY`, `--from 2011-01-01`, `--to`, `--roll-days 3` |
 | `algod constituents-snapshot <index>` | Save today's NSE constituent list (`nifty50`, `nifty100`, `nifty200`, `nifty500`, ...) | – |
-| `algod constituents-scan` | Download NSE Indices press releases (PDF + text) | `--from` (required), `--to` |
+| `algod constituents-scan` | Download NSE Indices press releases (PDF + text). A day with no release is recorded as done only once it is 7 days old, so late releases are still picked up | `--from` (required), `--to`, `--recheck` (ignore `scanned.txt` for the range) |
 | `algod constituents-extract <index>` | Draft an index change log from stored press releases | `--names ...` (required) |
 | `algod constituents-apply <index>` | Write `changes.csv` from `changes_draft.csv` + `corrections.csv` | – |
 | `algod constituents-check <index>` | Replay a change log back from the latest snapshot; list conflicts | `--file changes_draft.csv` |

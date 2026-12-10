@@ -414,6 +414,7 @@ def extract_press_release_changes(text: str, index_names: tuple[str, ...], sourc
 
 log = logging.getLogger(__name__)
 
+PRESS_RELEASE_FINAL_AFTER_DAYS = 7  # D-6: "no PDF" counts as final only for dates at least this old
 PRESS_RELEASE_URL = "https://www.niftyindices.com/Press_Release/ind_prs{ddmmyyyy}.pdf"
 MAX_SAME_DAY_RELEASES = 9  # a day's later releases are ind_prsDDMMYYYY_1.pdf, _2, ... (seen up to _2)
 
@@ -426,6 +427,8 @@ def scan_press_releases(
     fetcher: Fetcher | None = None,
     clock=None,
     delay_s: float = 1.0,
+    final_after_days: int = PRESS_RELEASE_FINAL_AFTER_DAYS,
+    recheck: bool = False,
 ) -> dict:
     """Fetch NSE Indices press releases ``ind_prsDDMMYYYY.pdf`` for every calendar day in [start, end], newest first.
 
@@ -433,7 +436,9 @@ def scan_press_releases(
     extracted text next to them. A day with a release can have more: ``ind_prsDDMMYYYY_1.pdf``, ``_2``, ... (the
     February 2022 and 2023 NIFTY 500 reviews are ``_1`` files); they are fetched until the first one missing.
     ``scanned.txt`` records each day scanned (``DDMMYYYY``) and each day whose later releases were checked
-    (``DDMMYYYY+``), so a re-run skips both; network errors are retried on the next run. One request per ``delay_s``
+    (``DDMMYYYY+``), so a re-run skips both; network errors are retried on the next run. A "no release" answer is
+    recorded only for dates at least ``final_after_days`` old (a release can appear after the nightly run);
+    ``recheck`` ignores ``scanned.txt`` for the range (stored PDFs are not downloaded again). One request per ``delay_s``
     seconds.
     """
     import pypdf
@@ -446,7 +451,9 @@ def scan_press_releases(
     fetcher = fetcher or HttpFetcher()
     clock = clock or RealClock()
     done_file = out / "scanned.txt"
-    done = set(done_file.read_text().split()) if done_file.exists() else set()
+    done = set(done_file.read_text().split()) if done_file.exists() and not recheck else set()
+    # A "no release" answer for a recent day may only mean "not published yet": keep asking until it is old enough.
+    final_before = clock.today_ist() - timedelta(days=final_after_days)
     counts = {"scanned": 0, "pdfs": 0, "errors": 0}
 
     def mark(entry: str) -> None:
@@ -479,18 +486,25 @@ def scan_press_releases(
     d = end
     while d >= start:
         key = d.strftime("%d%m%Y")
-        if key not in done and fetch(f"ind_prs{key}", d) is not None:
-            mark(key)
+        have_pdf = (out / f"ind_prs{key}.pdf").exists()
+        got = None if key in done or (recheck and have_pdf) else fetch(f"ind_prs{key}", d)
+        if got or (got is False and d <= final_before):
+            if key not in done:
+                mark(key)
+                done.add(key)
             counts["scanned"] += 1
             if d.day == 1:
                 log.info("press releases: scanned back to %s (%d new PDFs this run)", d, counts["pdfs"])
         if (out / f"ind_prs{key}.pdf").exists() and f"{key}+" not in done:
             for n in range(1, MAX_SAME_DAY_RELEASES + 1):
+                if (out / f"ind_prs{key}_{n}.pdf").exists():  # stored already (a --recheck run)
+                    continue
                 got = fetch(f"ind_prs{key}_{n}", d)
                 if got is None:
                     break
                 if not got:
-                    mark(f"{key}+")
+                    if d <= final_before:
+                        mark(f"{key}+")
                     break
         d -= timedelta(days=1)
     return counts

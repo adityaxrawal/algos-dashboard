@@ -101,7 +101,6 @@ def test_constituents_scan_past_days(tmp_path):
     assert_second_run_is_free(run, lambda: len(fetcher.calls), tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="audit finding 3: a recent 'no PDF' day is marked final (fixed in P1-3)")
 def test_constituents_scan_rechecks_a_recent_day_with_no_release(tmp_path):
     today = date(2026, 12, 10)
     clock = ReplayClock(datetime(2026, 12, 10, 16, 30, tzinfo=timezone.utc))
