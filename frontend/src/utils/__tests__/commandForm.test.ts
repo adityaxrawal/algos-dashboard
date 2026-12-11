@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandArg, CommandContext, DataCommand } from "../../api/v1";
-import { argvPreview, canRun, initialValues, isRisky, missingRequired, precheckHint, toFields } from "../commandForm";
+import { argvPreview, canRun, initialValues, isRisky, missingRequired, precheckHint, recipeStepPreview, toFields } from "../commandForm";
 
 const arg = (a: Partial<CommandArg> & { name: string }): CommandArg => ({
   flag: `--${a.name.replace(/_$/, "").replace(/_/g, "-")}`, kind: "str", help: "", choices: null, default: null,
@@ -52,6 +52,20 @@ describe("argv preview", () => {
       .toBe("algod nse-fetch bhavcopy fo_ban --days 7 --since-last-ok");
     expect(argvPreview(extract, { index: "nifty500", names: ["Nifty 500", "S&P CNX 500"] }))
       .toBe("algod constituents-extract nifty500 --names 'Nifty 500' 'S&P CNX 500'");
+  });
+});
+
+describe("recipe step preview", () => {
+  it("is the real command line: positionals bare, {today} left for the run to fill in", () => {
+    expect(recipeStepPreview(nseFetch, { command: "nse-fetch", fields: { datasets: ["fo_ban"], from_: "2008-01-01" }, when_file: null }))
+      .toBe("algod nse-fetch fo_ban --from 2008-01-01");
+    expect(recipeStepPreview(extract, { command: "constituents-extract", fields: { index: "nifty50", names: ["Nifty 50"] }, when_file: "x.csv" }))
+      .toBe("algod constituents-extract nifty50 --names 'Nifty 50'   (only if x.csv exists)");
+    expect(recipeStepPreview(nseFetch, { command: "nse-fetch", fields: { datasets: ["bhavcopy"], from_: "{today}" }, when_file: null }))
+      .toBe("algod nse-fetch bhavcopy --from {today}");
+  });
+  it("falls back to the step's fields when the command is not in the list", () => {
+    expect(recipeStepPreview(undefined, { command: "x", fields: { once: true, cap: 5 }, when_file: null })).toBe("algod x --once --cap 5");
   });
 });
 

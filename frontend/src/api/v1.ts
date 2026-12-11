@@ -1210,7 +1210,7 @@ export interface CommandRun {
   progress: number; created_at: string; finished_at: string | null; error: string | null; cancel_requested: boolean;
   exit_code: number | null; meaning: string | null;
   summary: { requests: number; written: number; skipped: number; failed: number; holes: number } | null;
-  steps: { argv: string[]; pid: number; exit_code: number; started_at: string; ended_at: string }[] | null;
+  steps: { argv: string[]; pid: number | null; exit_code: number; started_at: string; ended_at: string }[] | null;
   log_file: string | null; pid: number | null; ledger?: LedgerRow[];
   log?: { offset: number; next_offset: number; size: number; truncated: boolean; text: string };
 }

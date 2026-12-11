@@ -3,7 +3,8 @@
 `python -m algo_dashboard.ops.command_driver <plan.json>`. The server starts it as the leader of its own process group
 with stdout and stderr going to the run's log file, so it outlives a server restart and a cancel (SIGTERM to the group)
 stops it and its children together. The plan names the argv of every step (no shell); a step that fails does not stop
-the later ones (as the `make data-*` recipes do). When all steps are done it writes the exit file: the run's exit code
+the later ones (as the `make data-*` recipes do). While it runs, `caffeinate -is -w <driver pid>` keeps the Mac awake
+(the recipes run under `caffeinate -is` too); it lets go when the driver ends, however it ends. When all steps are done it writes the exit file: the run's exit code
 (a single step's own code; for several, the first non-zero one) and each step's pid, code and times, which is how a
 re-attached server learns the result. No exit file = the run was stopped or the Mac went down."""
 
@@ -15,6 +16,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+CAFFEINATE = "/usr/bin/caffeinate"
+CANNOT_START = 127  # the step's program could not be started
+
+
+def _keep_awake() -> subprocess.Popen | None:
+    """Hold off idle and system sleep until this process exits (`-w`); None where there is no caffeinate."""
+    if not Path(CAFFEINATE).exists():
+        return None
+    try:
+        return subprocess.Popen([CAFFEINATE, "-is", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
 
 
 def _now() -> str:
@@ -29,6 +44,16 @@ def _say(text: str) -> None:
 
 
 def run(plan: dict) -> int:
+    awake = _keep_awake()
+    try:
+        return _run(plan)
+    finally:
+        if awake is not None:
+            awake.terminate()
+            awake.wait()
+
+
+def _run(plan: dict) -> int:
     steps: list[list[str]] = plan["steps"]
     n = len(steps)
     done = []
@@ -37,11 +62,16 @@ def run(plan: dict) -> int:
         shown = " ".join(["algod", *argv[plan.get("prefix_len", 1):]])
         _say(f"== step {i}/{n}: {shown}")
         started = _now()
-        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=subprocess.STDOUT)
-        code = p.wait()
+        try:
+            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=subprocess.STDOUT)
+        except OSError as exc:  # e.g. algod missing: a failed step (127, as a shell says), not a crashed run
+            p, code = None, CANNOT_START
+            _say(f"== step {i}/{n} could not start: {exc}")
+        else:
+            code = p.wait()
         _say(f"== step {i}/{n} exit {code}")
-        done.append({"argv": argv[plan.get("prefix_len", 1):], "pid": p.pid, "exit_code": code, "started_at": started,
-                     "ended_at": _now()})
+        done.append({"argv": argv[plan.get("prefix_len", 1):], "pid": p.pid if p else None, "exit_code": code,
+                     "started_at": started, "ended_at": _now()})
         if code and not rc:
             rc = code
     if plan.get("report"):

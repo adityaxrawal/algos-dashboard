@@ -271,13 +271,14 @@ run.
 
 **What happens when you press RUN.** The server starts `algod <command> <arguments>` itself, as its own process group,
 with no shell: each value is one argument, checked first (type, range, `YYYY-MM-DD` dates, allowed choices; nothing that
-starts with `-` or holds a shell or control character). Output goes to `data/logs/ui/<command>-<UTC time>.log` and is
-shown live in the run console (the last 64 KiB; tokens are redacted). The run writes its `data_runs` row like a terminal
+starts with `-` or holds a shell or control character). Output goes to `data/logs/ui/<command>-<UTC time>.log` (deleted by the daily maintenance once a
+run's files are 90 days old) and is shown live in the run console (the last 64 KiB; tokens are redacted). The run writes its `data_runs` row like a terminal
 run, so it shows in `algod data-runs` and in the history under the console. A recipe runs its steps in order as one run;
 a failing step does not stop the later ones (as `make` does), and `data-check` also saves the log as
 `data/reports/data-check-<today>.txt`.
 
-**The run does not depend on the dashboard.** Closing the browser does nothing to it. If the server restarts, it
+**The run does not depend on the dashboard.** Closing the browser does nothing to it. While it runs the Mac is kept awake
+(`caffeinate -is`, as the `make data-*` recipes do), so a long run started in the evening does not stall on sleep. If the server restarts, it
 re-attaches to runs that are still going and keeps showing their output; a run that finished meanwhile shows its result.
 If the Mac restarts, the run is marked **interrupted**; run it again and it resumes (stored days are skipped). **CANCEL**
 sends SIGTERM to the run's process group and SIGKILL 20 s later if it is still there.
@@ -288,7 +289,7 @@ sends SIGTERM to the run's process group and SIGKILL 20 s later if it is still t
 |---|---|
 | The same command (or recipe) is already running from the dashboard | One run of each at a time |
 | The nightly run is in progress, unless the command only reads local data | The nightly holds `nightly.lock` and writes the same files |
-| Another process holds the Dhan bulk-fetch lock (`data-sync`, `fetch-history`, `bars-backfill`, `fno-backfill`); the holder is named | The command would exit 3 |
+| Another process holds the Dhan bulk-fetch lock (`data-sync`, `fetch-history`, `bars-backfill`, `fno-backfill`), or a dashboard run of one of them (or a recipe with one) is still going; the holder is named | The command would exit 3 |
 | `option-spreads`, `margin-sample`, `dhan-probe session` outside market hours, unless `force` is ticked | They sample live prices |
 | A Dhan command with no token, or an expired one | The command would exit 2 |
 | A risky command without its name typed (`data-freeze-legacy`, `nse-layout migrate/finalize/compact`, `constituents-apply`, `universe-lock`, `generate-launchd`, and the `data-universe` recipe) | It changes stored data or files outside `data/`; these runs are written to the audit log |

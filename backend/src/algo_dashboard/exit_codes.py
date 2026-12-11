@@ -26,6 +26,7 @@ MEANINGS = {
     BUSY: "busy: another run holds the lock; wait for it to finish",
     BUDGET: "budget used up: the day's request budget is spent; run again tomorrow or raise the cap",
     124: "timed out and was stopped",
+    127: "could not start: the algod program was not found (see the log)",
     130: "interrupted",
 }
 

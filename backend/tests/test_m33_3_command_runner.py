@@ -125,7 +125,7 @@ def _orphan(r: cr.CommandRunner, monkeypatch) -> list:
     """Start runs whose monitor 'died with the server': only reap the process (launchd would)."""
     procs = []
 
-    def no_watch(rec, *, proc, pid, log, exit_file, pos):
+    def no_watch(rec, *, proc, pid, log, exit_file, pos, plan=None):
         procs.append(proc)
         threading.Thread(target=proc.wait, daemon=True).start()
 
@@ -162,6 +162,36 @@ def test_reattach_after_a_reboot_marks_the_run_interrupted(data_dir, monkeypatch
     assert done["status"] == "interrupted" and done["exit_code"] is None and "run it again" in done["error"]
 
 
+def test_reattach_ignores_a_reused_pid(data_dir, monkeypatch):
+    """After a reboot the run's old pid can belong to an unrelated process that leads its own group (launchd agents
+    do): re-attach must not take it for the run, and nothing may signal it."""
+    import subprocess
+
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        monkeypatch.setenv("FAKE_ALGOD_SLEEP", "60")
+        old = _runner(data_dir)
+        procs = _orphan(old, monkeypatch)
+        job = old.start("data-audit", {})
+        import os
+
+        os.killpg(procs[0].pid, signal.SIGKILL)  # the Mac went down
+        _wait_for(lambda: procs[0].poll() is not None)
+        db = Database(data_dir / "algo.db")
+        with db.transaction() as conn:  # ...and after the reboot its pid went to `other`
+            row = conn.execute("SELECT params_json FROM jobs WHERE job_id = ?", (job["job_id"],)).fetchone()
+            params = {**json.loads(row[0]), "pid": other.pid}
+            conn.execute("UPDATE jobs SET params_json = ? WHERE job_id = ?", (json.dumps(params), job["job_id"]))
+        new = _runner(data_dir)
+        new.reattach()
+        done = _wait(new, job["job_id"], timeout=5.0)
+        assert done["status"] == "interrupted"
+        assert other.poll() is None  # untouched
+    finally:
+        other.kill()
+        other.wait()
+
+
 def test_refused_while_the_bulk_lock_is_held(data_dir):
     r = _runner(data_dir)
     logs = data_dir / "logs"
@@ -176,6 +206,30 @@ def test_refused_while_the_bulk_lock_is_held(data_dir):
         done = _wait(r, r.start("data-status", {})["job_id"])  # read-only checks still run
         assert done["status"] == "completed"
     assert bulk_lock_holder(logs) is None
+
+
+def test_a_dashboard_bulk_run_holds_the_lock_from_the_start(data_dir, monkeypatch):
+    """Two bulk commands pressed a moment apart: the first has not taken `bulk-fetch.lock` yet, so the file says free.
+    The dashboard's own running bulk run counts as the holder (the fake algod never takes the lock at all)."""
+    monkeypatch.setenv("FAKE_ALGOD_SLEEP", "60")
+    r = _runner(data_dir)
+    first = r.start("bars-backfill", {"universe": "nifty500-pit"})
+    try:
+        assert f"bars-backfill (dashboard run {first['job_id']})" == r.context()["bulk_lock_holder"]
+        for name, fields in (("fetch-history", {}), ("data-sync", {"once": True})):
+            with pytest.raises(AppError) as e:
+                r.start(name, fields)
+            assert e.value.details["reason"] == "bulk_lock" and first["job_id"] in e.value.message
+        with pytest.raises(AppError) as e:
+            r.start_recipe(RECIPES["data-dhan"])  # its data-sync step takes the lock
+        assert e.value.details["reason"] == "bulk_lock"
+        monkeypatch.setenv("FAKE_ALGOD_SLEEP", "0")
+        dry = r.start("data-sync", {"dry_run": True})  # a dry run takes no lock
+        assert _wait(r, dry["job_id"])["status"] == "completed"
+    finally:
+        r.cancel(first["job_id"])
+        _wait(r, first["job_id"])
+    assert r.context()["bulk_lock_holder"] is None
 
 
 def test_refused_while_the_nightly_runs_except_read_only(data_dir):
@@ -278,3 +332,29 @@ def test_history_joins_the_data_runs_ledger_by_pid(data_dir):
     hist = r.history()
     assert hist[0]["ledger"][0]["requests"] == 5 and hist[0]["ledger"][0]["written"] == 4
     assert r.history(status="failed") == []
+
+
+def test_old_dashboard_run_files_are_pruned_as_a_run(tmp_path):
+    """data/logs/ui: a run's log, plan and exit files go together once all are older than 90 days; a run whose log is
+    still being written (old plan, fresh log) and stray files are left alone."""
+    import os
+
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    now = time.time()
+    old = now - 91 * 86400
+
+    def put(name: str, mtime: float) -> Path:
+        p = ui / name
+        p.write_text("x")
+        os.utime(p, (mtime, mtime))
+        return p
+
+    gone = [put(f"nse-fetch-20260901T000000Z{s}", old) for s in (".log", ".plan.json", ".exit.json")]
+    live = [put("bars-backfill-20260902T000000Z.plan.json", old), put("bars-backfill-20260902T000000Z.log", now)]
+    recent = [put(f"data-status-20261210T000000Z{s}", now - 86400) for s in (".log", ".plan.json", ".exit.json")]
+    stray = put(".x.exit.json.123", old)
+    assert cr.prune_run_files(ui, max_age_days=90, now=now) == {"deleted_runs": 1}
+    assert not any(p.exists() for p in gone)
+    assert all(p.exists() for p in [*live, *recent, stray])
+    assert cr.prune_run_files(tmp_path / "missing") == {"deleted_runs": 0}

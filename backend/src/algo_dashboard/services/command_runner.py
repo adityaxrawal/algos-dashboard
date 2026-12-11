@@ -175,12 +175,36 @@ def default_algod() -> list[str]:
     return [str(sibling if sibling.exists() else "algod")]
 
 
-def _alive(pid: int) -> bool:
+DRIVER = "algo_dashboard.ops.command_driver"
+
+
+def _command_line(pid: int) -> str | None:
+    try:
+        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                             check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def _alive(pid: int, plan: str | Path | None = None) -> bool:
+    """The run's driver is still running. With `plan`, the process must also be the driver of that plan: after a reboot
+    the old pid can belong to an unrelated process that leads its own group, and that one must never be taken for the
+    run (nor signalled on cancel)."""
     try:
         os.kill(pid, 0)
-        return os.getpgid(pid) == pid  # we start every run as its own group leader
+        if os.getpgid(pid) != pid:  # we start every run as its own group leader
+            return False
     except (ProcessLookupError, PermissionError):
         return False
+    if plan is None:
+        return True
+    cmd = _command_line(pid)
+    return cmd is not None and DRIVER in cmd and str(plan) in cmd
+
+
+def _plan_of(params: dict[str, Any]) -> str:
+    return params.get("plan") or str(Path(params["log"]).with_suffix(".plan.json"))
 
 
 def _killpg(pid: int, sig: int) -> None:
@@ -203,6 +227,30 @@ def read_tail(log: Path, offset: int | None = None, limit: int = TAIL_BYTES) -> 
     text = sanitize_text(raw.decode("utf-8", errors="replace"), max_len=len(raw) + 64)
     return {"offset": start, "next_offset": start + len(raw), "size": size, "truncated": offset is None and start > 0,
             "text": text}
+
+
+RUN_FILES_KEEP_DAYS = 90  # as the log archives (`ops.backup.rotate_old_logs`)
+
+
+def prune_run_files(ui_dir: Path, *, max_age_days: int = RUN_FILES_KEEP_DAYS, now: float | None = None) -> dict:
+    """Delete dashboard runs' files in `data/logs/ui` (`<cmd>-<utc>.log`, `.plan.json`, `.exit.json`) once every file of
+    the run is older than `max_age_days`: a run still writing its log keeps its old plan. Not compressed, so the console
+    can show any run it still lists. Daily maintenance calls it."""
+    ui_dir = Path(ui_dir)
+    if not ui_dir.is_dir():
+        return {"deleted_runs": 0}
+    cutoff = (time.time() if now is None else now) - max_age_days * 86400
+    runs: dict[str, list[Path]] = {}
+    for f in ui_dir.iterdir():
+        if f.is_file() and not f.name.startswith("."):
+            runs.setdefault(f.name.split(".", 1)[0], []).append(f)
+    deleted = 0
+    for files in runs.values():
+        if all(f.stat().st_mtime < cutoff for f in files):
+            for f in files:
+                f.unlink(missing_ok=True)
+            deleted += 1
+    return {"deleted_runs": deleted}
 
 
 def _summary(text: str) -> dict[str, int] | None:
@@ -265,20 +313,38 @@ class CommandRunner:
             out[p.get("command", "")] = r["job_id"]
         return out
 
+    def dashboard_bulk_holder(self) -> str | None:
+        """A dashboard run that will take the Dhan bulk-fetch lock (a bulk command, or a recipe with one, not a dry run),
+        named as the holder. Its process may not have taken `bulk-fetch.lock` yet, so the file alone would say free."""
+        cat = catalog()
+        with self._db().connection() as conn:
+            rows = conn.execute("SELECT job_id, params_json FROM jobs WHERE job_type = ? AND status IN ('queued', "
+                                "'running') ORDER BY created_at", (KIND,)).fetchall()
+        for r in rows:
+            p = json.loads(r["params_json"] or "{}")
+            for argv in p.get("argv") or []:
+                spec = cat.get(argv[0]) if argv else None
+                if spec is not None and spec.lock == "bulk" and "--dry-run" not in argv:
+                    return f"{p.get('command')} (dashboard run {r['job_id']})"
+        return None
+
+    def _bulk_holder(self, logs: Path) -> str | None:
+        from ..data.locks import bulk_lock_holder
+
+        return bulk_lock_holder(logs) or self.dashboard_bulk_holder()
+
     def context(self) -> dict[str, Any]:
         """What the pre-checks look at, for the COMMANDS screen."""
-        from ..data.locks import bulk_lock_holder
         from ..ops.nightly import nightly_running
 
         logs = self.logs_dir()
         tok = self._token_fn()
         return {"market_open": self._market_open_fn(), "nightly_running": nightly_running(logs),
-                "bulk_lock_holder": bulk_lock_holder(logs), "token": tok, "active": self.active()}
+                "bulk_lock_holder": self._bulk_holder(logs), "token": tok, "active": self.active()}
 
     # -- pre-checks --
 
     def precheck(self, name: str, specs: list[tuple[CommandSpec, dict[str, Any]]]) -> None:
-        from ..data.locks import bulk_lock_holder
         from ..ops.nightly import nightly_running
 
         active = self.active()
@@ -290,7 +356,7 @@ class CommandRunner:
         if any(not s.read_only for s, _ in writes) and nightly_running(logs):
             raise AppError("the nightly run is in progress; wait for it to finish (read-only checks may run now)",
                            error_code="CONFLICT", http_status=409, details={"reason": "nightly_running"})
-        if any(s.lock == "bulk" for s, _ in writes) and (holder := bulk_lock_holder(logs)):
+        if any(s.lock == "bulk" for s, _ in writes) and (holder := self._bulk_holder(logs)):
             raise AppError(f"{holder} holds the Dhan bulk-fetch lock; wait for it to finish", error_code="CONFLICT",
                            http_status=409, details={"reason": "bulk_lock", "holder": holder})
         if any(s.needs_market(f) and not f.get("force") for s, f in specs) and not self._market_open_fn():
@@ -350,17 +416,18 @@ class CommandRunner:
         plan_file, exit_file = log.with_suffix(".plan.json"), log.with_suffix(".exit.json")
         plan_file.write_text(json.dumps({"steps": [prefix + a for a in steps], "prefix_len": len(prefix),
                                          "log": str(log), "exit_file": str(exit_file), "report": report}))
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "ALGOD_STARTED_BY": "dashboard"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         with log.open("ab") as fh:
             proc = subprocess.Popen(
-                [sys.executable, "-m", "algo_dashboard.ops.command_driver", str(plan_file)], stdin=subprocess.DEVNULL,
+                [sys.executable, "-m", DRIVER, str(plan_file)], stdin=subprocess.DEVNULL,
                 stdout=fh, stderr=subprocess.STDOUT, start_new_session=True, cwd=str(paths.REPO_ROOT), env=env)
         params = {"command": name, "argv": steps, "preview": [preview(a) for a in steps], "pid": proc.pid,
-                  "log": str(log), "exit_file": str(exit_file), "started_by": "dashboard", **extra}
+                  "log": str(log), "plan": str(plan_file), "exit_file": str(exit_file), "started_by": "dashboard",
+                  **extra}
         jobs = self._jobs_fn()
         rec = jobs.track(KIND, params)
         jobs.append_log(rec, [f"started: {p}" for p in params["preview"]], progress=1)
-        self._watch(rec, proc=proc, pid=proc.pid, log=log, exit_file=exit_file, pos=0)
+        self._watch(rec, proc=proc, pid=proc.pid, log=log, exit_file=exit_file, pos=0, plan=str(plan_file))
         if extra.get("risky"):
             self._audit(name, rec.job_id, params)
         return self.payload(rec.job_id) or rec.to_dict()
@@ -376,8 +443,8 @@ class CommandRunner:
 
     # -- monitor --
 
-    def _watch(self, rec, *, proc, pid: int, log: Path, exit_file: Path, pos: int) -> None:
-        t = threading.Thread(target=self._monitor, args=(rec, proc, pid, log, exit_file, pos), daemon=True,
+    def _watch(self, rec, *, proc, pid: int, log: Path, exit_file: Path, pos: int, plan: str | None = None) -> None:
+        t = threading.Thread(target=self._monitor, args=(rec, proc, pid, log, exit_file, pos, plan), daemon=True,
                              name=f"algod-cmd-{rec.job_id}")
         self._threads[rec.job_id] = t
         t.start()
@@ -414,13 +481,13 @@ class CommandRunner:
         jobs.append_log(rec, lines, progress=progress)
         return pos, buf
 
-    def _monitor(self, rec, proc, pid: int, log: Path, exit_file: Path, pos: int) -> None:
+    def _monitor(self, rec, proc, pid: int, log: Path, exit_file: Path, pos: int, plan: str | None = None) -> None:
         buf = ""
         term_at: float | None = None
         jobs = self._jobs_fn()
         try:
             while True:
-                alive = proc.poll() is None if proc is not None else _alive(pid)
+                alive = proc.poll() is None if proc is not None else _alive(pid, plan)
                 pos, buf = self._pump(rec, log, pos, buf)
                 if not alive:
                     break
@@ -497,13 +564,14 @@ class CommandRunner:
             params = json.loads(r["params_json"] or "{}")
             rec = jobs.track(KIND, params, job_id=r["job_id"], created_at=r["created_at"])
             log, exit_file, pid = Path(params["log"]), Path(params["exit_file"]), int(params["pid"])
-            alive = _alive(pid)
+            plan = _plan_of(params)
+            alive = _alive(pid, plan)
             jobs.append_log(rec, [f"re-attached after a server restart (process {'running' if alive else 'gone'})"])
             try:
                 start = max(0, log.stat().st_size - TAIL_BYTES)
             except OSError:
                 start = 0
-            self._watch(rec, proc=None, pid=pid, log=log, exit_file=exit_file, pos=start)
+            self._watch(rec, proc=None, pid=pid, log=log, exit_file=exit_file, pos=start, plan=plan)
         return len(rows)
 
     # -- read --

@@ -17,6 +17,15 @@
 - **Changed:** boot recovery no longer fails `command` jobs (they are re-attached).
 - **Fixed:** F6's default ingest window used the UTC date (a day behind before 05:30 IST); the F6 panels share one IST
   formatter.
+- **Fixed (M33 review):** re-attach after a reboot could take a reused pid (any process leading its own group) for
+  the run, keep it "running" and SIGTERM it on CANCEL; it now checks the process is this run's driver.
+- **Fixed (M33 review):** dashboard runs keep the Mac awake (`caffeinate -is -w`), as the `make data-*` recipes do.
+- **Fixed (M33 review):** a step that cannot start fails with exit 127 and the later steps still run (the run used to
+  crash and show `interrupted`).
+- **Fixed (M33 review):** a running dashboard bulk run counts as the bulk-lock holder, so a second bulk command started
+  a moment later is refused instead of exiting 3.
+- **Fixed (M33 review):** the recipe panel shows each step's real command line; dashboard run files in
+  `data/logs/ui/` are deleted after 90 days by the daily maintenance; the unused `ALGOD_STARTED_BY` variable is gone.
 
 ### Data commands fix plan
 

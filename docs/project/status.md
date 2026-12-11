@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2026-12-11 (M33 data command console built) · branch `dev` · backend 2,667 tests, Vitest 273, Playwright 35 flows (thread and process isolation).
+Updated 2026-12-11 (M33 data command console built; review fixes on `fix/m33-review`) · branch `dev` · backend 2,673 tests, Vitest 275, Playwright 35 flows (thread and process isolation).
 
 ## What exists
 
