@@ -392,7 +392,7 @@ class CommandRunner:
         plan_file, exit_file = log.with_suffix(".plan.json"), log.with_suffix(".exit.json")
         plan_file.write_text(json.dumps({"steps": [prefix + a for a in steps], "prefix_len": len(prefix),
                                          "log": str(log), "exit_file": str(exit_file), "report": report}))
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "ALGOD_STARTED_BY": "dashboard"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         with log.open("ab") as fh:
             proc = subprocess.Popen(
                 [sys.executable, "-m", DRIVER, str(plan_file)], stdin=subprocess.DEVNULL,
