@@ -171,7 +171,7 @@ Risky commands (`data-freeze-legacy`, `nse-layout migrate|finalize|compact`, `co
 (`data_command.run`). Run fields: `{job_id, command, recipe, argv[][], preview[], fields, risky, status:
 queued|running|completed|failed|cancelled|interrupted, progress, created_at, finished_at, error, cancel_requested,
 exit_code, meaning, summary:{requests, written, skipped, failed, holes}|null, steps:[{argv, pid, exit_code, started_at,
-ended_at}]|null, log_file}`.
+ended_at}]|null, log_file, pid}` (`pid` = the run's process-group leader).
 
 | ID | Endpoint | Purpose | Request → Response | Errors | Mode |
 |---|---|---|---|---|---|

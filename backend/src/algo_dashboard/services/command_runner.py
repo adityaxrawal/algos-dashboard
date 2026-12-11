@@ -436,9 +436,11 @@ class CommandRunner:
                 time.sleep(self.poll_s)
             pos, buf = self._pump(rec, log, pos, buf + "\n" if buf else buf)
             self._settle(rec, proc, log, exit_file)
-        except Exception:
+        except Exception:  # never leave a job running because the monitor broke
             logger.exception("command monitor for %s failed", rec.job_id)
             jobs.finish(rec, "failed", error="the dashboard lost track of this run; see its log")
+        finally:
+            self._threads.pop(rec.job_id, None)
 
     def _settle(self, rec, proc, log: Path, exit_file: Path) -> None:
         jobs = self._jobs_fn()
@@ -531,7 +533,7 @@ class CommandRunner:
             "cancel_requested": bool(live is not None and live.cancel_event.is_set()),
             "exit_code": (result or {}).get("exit_code"), "meaning": (result or {}).get("meaning"),
             "summary": (result or {}).get("summary"), "steps": (result or {}).get("steps"),
-            "log_file": Path(params.get("log", "")).name or None,
+            "log_file": Path(params.get("log", "")).name or None, "pid": params.get("pid"),
         }
         if with_log and params.get("log"):
             out["log"] = read_tail(Path(params["log"]), offset)

@@ -38,6 +38,8 @@ is **not set** at the moment (`pmset -g sched` is empty). Everything else (backf
 
 ## 1. Which command do I want?
 
+Every command below can also be started from the dashboard: **F6 → COMMANDS** (section 9).
+
 | I want to… | Run |
 |---|---|
 | Top up everything after market close | `make data-update` (the same steps as the nightly job) |
@@ -257,3 +259,49 @@ A bad value fails the nightly at start. Set them in `.env` or the environment.
 | An NSE day shows `contract:` in `data-audit` | The file broke an ingest check | Look in `data/quarantine/<dataset>/<date>.reason.txt` |
 | The nightly shows `missed` | The Mac was asleep or the agent unloaded | Check `launchctl list \| grep algod`, run `make data-update` |
 | `data-verify` lists a changed file | A raw file differs from its recorded hash | Restore it from the last `backup --data` snapshot |
+
+---
+
+## 9. From the dashboard (F6 → COMMANDS)
+
+Every data command in section 3 and every `make data-*` recipe in section 2 can be started from **F6 → COMMANDS**
+(M33; API `CMD-01..07` in the [API reference](../api/reference.md)). The form is generated from the `algod` parser, so
+it has the same arguments, defaults and help as the terminal; the line under the form is the exact command that will
+run.
+
+**What happens when you press RUN.** The server starts `algod <command> <arguments>` itself, as its own process group,
+with no shell: each value is one argument, checked first (type, range, `YYYY-MM-DD` dates, allowed choices; nothing that
+starts with `-` or holds a shell or control character). Output goes to `data/logs/ui/<command>-<UTC time>.log` and is
+shown live in the run console (the last 64 KiB; tokens are redacted). The run writes its `data_runs` row like a terminal
+run, so it shows in `algod data-runs` and in the history under the console. A recipe runs its steps in order as one run;
+a failing step does not stop the later ones (as `make` does), and `data-check` also saves the log as
+`data/reports/data-check-<today>.txt`.
+
+**The run does not depend on the dashboard.** Closing the browser does nothing to it. If the server restarts, it
+re-attaches to runs that are still going and keeps showing their output; a run that finished meanwhile shows its result.
+If the Mac restarts, the run is marked **interrupted**; run it again and it resumes (stored days are skipped). **CANCEL**
+sends SIGTERM to the run's process group and SIGKILL 20 s later if it is still there.
+
+**What is refused, and why** (the same things would make the command itself stop):
+
+| Refused when | Because |
+|---|---|
+| The same command (or recipe) is already running from the dashboard | One run of each at a time |
+| The nightly run is in progress, unless the command only reads local data | The nightly holds `nightly.lock` and writes the same files |
+| Another process holds the Dhan bulk-fetch lock (`data-sync`, `fetch-history`, `bars-backfill`, `fno-backfill`); the holder is named | The command would exit 3 |
+| `option-spreads`, `margin-sample`, `dhan-probe session` outside market hours, unless `force` is ticked | They sample live prices |
+| A Dhan command with no token, or an expired one | The command would exit 2 |
+| A risky command without its name typed (`data-freeze-legacy`, `nse-layout migrate/finalize/compact`, `constituents-apply`, `universe-lock`, `generate-launchd`, and the `data-universe` recipe) | It changes stored data or files outside `data/`; these runs are written to the audit log |
+
+A **DRY RUN** button appears for commands that have `--dry-run`; a dry run skips the lock checks.
+
+**Not in the dashboard:** `db-init` (it would migrate the database under the running server; the server migrates at
+start), `sudo pmset` (needs root), `db-shell` (interactive), `launchctl` for `com.algod.api` (would stop the server that
+issued it), and the non-data commands (`signal-test`, `strategy-test`, `library`, `report`, …), which have their own
+screens.
+
+**Shortcuts from F6 → HEALTH.** A red or amber dataset has **FIX**: it opens COMMANDS with the command that refreshes it
+filled in (for example `nse-fetch bhavcopy --since-last-ok`, `data-sync --once --timeframes daily`, `margins-import`,
+`constituents-build nifty500`); check it and press RUN. The nightly card has **RUN NOW** (the whole nightly, disabled
+while one runs) and **RERUN** per step (`nightly --only <step>`).
+
