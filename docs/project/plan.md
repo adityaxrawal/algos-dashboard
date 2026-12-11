@@ -558,9 +558,9 @@ raw SQL; raw tick archive (decided against, §2).
 
 ### M33 — Data command console (every data command runnable from F6)
 
-Status: **done 2026-12-11** (approved the same day: "execute M33 end to end, all 9 tasks"; branch `feat/m33-data-command-console`, merged to `dev`). Verified against a fake `algod` only; see [status](status.md). Owner answers (2026-12-11): a **COMMANDS tab inside F6**
+Status: **done 2026-12-11** (approved the same day: "execute M33 end to end, all 9 tasks"; `feat/m33-data-command-console` + `fix/m33-review` merged to `dev`, real NSE/Dhan run + backend restart re-attach verified 2026-12-12; see [status](status.md)). Owner answers (2026-12-11): a **COMMANDS tab inside F6**
 (F6 split into tabs); risky / one-time commands **included behind a typed confirm** (audited); UI-started runs are
-**detached and survive a server restart**; the UI audit after M33 is a **findings doc first**, fixes after approval.
+**detached and survive a server restart**; the UI audit after M33 is a **findings doc first** ([ui-audit-findings.md](ui-audit-findings.md)), fixes after approval.
 
 **Why.** Of the 46 data commands only ~6 can be started from the UI (sync run/pause/resume/retry, instrument master,
 ad-hoc ingest ≈ `fetch-history`, F&O reference sync, legacy backup). Everything else needs a terminal, and the UI
