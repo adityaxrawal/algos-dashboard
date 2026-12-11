@@ -237,7 +237,8 @@ class JobRunner:
 
     @staticmethod
     def recover_stale_jobs(db) -> int:
-        """Mark jobs left `queued/running` by a crash as failed (boot recovery)."""
+        """Mark jobs left `queued/running` by a crash as failed (boot recovery). `command` jobs (M33.3) run in their own
+        process and outlive the server: `CommandRunner.reattach` handles those."""
         with db.transaction() as conn:
             cur = conn.execute(
                 """
@@ -245,11 +246,53 @@ class JobRunner:
                    SET status = 'failed',
                        error = 'interrupted by restart',
                        updated_at = ?
-                 WHERE status IN ('queued', 'running')
+                 WHERE status IN ('queued', 'running') AND job_type != 'command'
                 """,
                 (_utc_now_iso(),),
             )
             return cur.rowcount
+
+    # ---- external jobs (M33.3: an `algod` process the server started or re-attached to) -----------------------
+
+    MAX_LOG_LINES = 500
+
+    def track(self, kind: str, params: dict[str, Any], *, job_id: str | None = None, created_at: str | None = None,
+              status: str = "running") -> JobRecord:
+        """Register a job whose work happens outside the pool (another process); the caller drives its log and end."""
+        rec = JobRecord(job_id=job_id or uuid.uuid4().hex[:10], kind=kind, status=status, params=params)
+        if created_at:
+            rec.created_at = created_at
+        with self._lock:
+            self._jobs[rec.job_id] = rec
+            payload = rec.to_dict()
+        self._persist(rec)
+        TELEMETRY_BUS.emit("job", payload, worker=f"job:{kind}")
+        return rec
+
+    def append_log(self, rec: JobRecord, lines: list[str], progress: int | None = None) -> None:
+        if not lines and progress is None:
+            return
+        stamp = ist_now().strftime("%H:%M:%S")
+        with self._lock:
+            rec.logs.extend(f"[{stamp}] {line}" for line in lines)
+            del rec.logs[: max(0, len(rec.logs) - self.MAX_LOG_LINES)]
+            if progress is not None:
+                rec.progress = progress
+            payload = rec.to_dict()
+        TELEMETRY_BUS.emit("job", payload, worker=f"job:{rec.kind}")
+
+    def finish(self, rec: JobRecord, status: str, *, result: dict[str, Any] | None = None,
+               error: str | None = None) -> None:
+        with self._lock:
+            rec.status = status
+            rec.result = result
+            rec.error = error
+            rec.finished_at = _utc_now_iso()
+            if status == "completed":
+                rec.progress = 100
+            payload = rec.to_dict()
+        self._persist(rec)
+        TELEMETRY_BUS.emit("job", payload, worker=f"job:{rec.kind}")
 
     def get(self, job_id: str) -> dict[str, Any] | None:
         with self._lock:

@@ -85,6 +85,13 @@ async def _lifespan(_app: FastAPI):
             logger.warning("marked %d stale job(s) as failed after restart", stale)
     except Exception:
         logger.warning("stale-job recovery skipped", exc_info=True)
+    try:  # M33.3: dashboard-started `algod` runs outlive the server; follow the ones still running again
+        from .api_v1.data_commands import command_runner as _command_runner
+
+        if n := _command_runner().reattach():
+            logger.warning("re-attached %d data command run(s) after restart", n)
+    except Exception:
+        logger.warning("data command re-attach skipped", exc_info=True)
     try:
         from .services.gate_batch import recover_interrupted
 
