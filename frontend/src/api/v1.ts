@@ -1169,6 +1169,58 @@ export interface LiveBar {
   official_failed: boolean;
 }
 
+// ---- M33 data command console (CMD-*) -------------------------------------------------------------------------
+export type CommandArgKind = "str" | "int" | "float" | "bool" | "date" | "choice";
+export interface CommandArg {
+  name: string; flag: string | null; kind: CommandArgKind; help: string; choices: string[] | null;
+  default: unknown; required: boolean; multiple: boolean; positional: boolean; min: number | null; max: number | null;
+}
+export interface CommandLastRun {
+  started_at: string | null; ended_at: string | null; exit_code: number | null; state: string;
+  source: "ledger" | "dashboard"; job_id: string | null;
+}
+export interface DataCommand {
+  name: string; help: string; group: string; source: "Dhan" | "NSE" | "local"; duration: string; automated: string;
+  needs_token: boolean; lock: "bulk" | "nightly" | null; read_only: boolean; market_hours: boolean;
+  market_hours_when: Record<string, string[]> | null; risk: "safe" | "confirm"; risk_when: Record<string, string[]> | null;
+  dry_run: boolean; args: CommandArg[]; last_run: CommandLastRun | null; active_job: string | null;
+}
+export interface RecipeStep { command: string; fields: Record<string, unknown>; when_file: string | null }
+export interface DataRecipe {
+  name: string; help: string; duration: string; report: string | null; steps: RecipeStep[]; risky: boolean;
+  last_run: CommandLastRun | null; active_job: string | null;
+}
+export interface CommandContext {
+  market_open: boolean; nightly_running: boolean; bulk_lock_holder: string | null;
+  token: { configured?: boolean; valid?: boolean | null; expires_at?: string | null; hours_left?: number | null };
+  active: Record<string, string>;
+}
+export interface DataCommandsResp {
+  groups: string[]; commands: DataCommand[]; recipes: DataRecipe[]; excluded: { name: string; reason: string }[];
+  context: CommandContext;
+}
+export interface LedgerRow {
+  id: number; command: string; started_at: string; ended_at: string | null; exit_code: number | null;
+  requests: number; written: number; skipped: number; failed: number; holes: number; error?: string | null;
+}
+export interface CommandRun {
+  job_id: string; command: string; recipe: boolean; argv: string[][]; preview: string[];
+  fields: Record<string, unknown> | null; risky: boolean;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  progress: number; created_at: string; finished_at: string | null; error: string | null; cancel_requested: boolean;
+  exit_code: number | null; meaning: string | null;
+  summary: { requests: number; written: number; skipped: number; failed: number; holes: number } | null;
+  steps: { argv: string[]; pid: number; exit_code: number; started_at: string; ended_at: string }[] | null;
+  log_file: string | null; ledger?: LedgerRow[];
+  log?: { offset: number; next_offset: number; size: number; truncated: boolean; text: string };
+}
+export interface DataMetrics {
+  window_days: number; since: string;
+  by_command: { command: string; runs: number; failed_runs: number; requests: number; written: number; failed_items: number;
+    last_exit_code: number | null; last_started_at: string | null; avg_seconds: number | null }[];
+  totals: { runs: number; failed_runs: number; requests: number; written: number; failed_items: number };
+}
+
 export const v1 = {
   // MKT
   marketIndices: () => req<IndicesResp>("/api/v1/market/indices"),
@@ -1312,6 +1364,21 @@ export const v1 = {
     req<{ items: EventRow[]; types: string[]; used_by: string[] }>("/api/v1/data/events", { method: "PUT", body: JSON.stringify({ items }) }),
   parseEvents: (csv: string) => req<{ items: EventRow[] }>("/api/v1/data/events/parse", { method: "POST", body: JSON.stringify({ csv }) }),
   dataHealth: () => req<DataHealth>("/api/v1/data/health"),
+  dataMetrics: (days = 7) => req<DataMetrics>(`/api/v1/data/metrics${qs({ days })}`),
+  dataCommands: () => req<DataCommandsResp>("/api/v1/data/commands"),
+  runDataCommand: (name: string, body: { fields: Record<string, unknown>; confirm?: string }) =>
+    req<CommandRun>(`/api/v1/data/commands/${encodeURIComponent(name)}/runs`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body),
+    }),
+  runDataRecipe: (name: string, confirm?: string) =>
+    req<CommandRun>(`/api/v1/data/recipes/${encodeURIComponent(name)}/runs`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(confirm ? { confirm } : {}),
+    }),
+  dataCommandRuns: (params: { command?: string; state?: string; limit?: number } = {}) =>
+    req<{ items: CommandRun[]; ledger: LedgerRow[] }>(`/api/v1/data/commands/runs${qs(params)}`),
+  dataCommandRun: (id: string) => req<CommandRun>(`/api/v1/data/commands/runs/${encodeURIComponent(id)}`),
+  cancelDataCommandRun: (id: string) =>
+    req<CommandRun>(`/api/v1/data/commands/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   dataHealthDetail: (dataset: string, days = 60) => req<DatasetDetail>(`/api/v1/data/health/${encodeURIComponent(dataset)}${qs({ days })}`),
   nifty500History: (date?: string) =>
     req<Nifty500HistoryResp>(`/api/v1/data/nifty500/history${qs({ date })}`),
