@@ -332,3 +332,29 @@ def test_history_joins_the_data_runs_ledger_by_pid(data_dir):
     hist = r.history()
     assert hist[0]["ledger"][0]["requests"] == 5 and hist[0]["ledger"][0]["written"] == 4
     assert r.history(status="failed") == []
+
+
+def test_old_dashboard_run_files_are_pruned_as_a_run(tmp_path):
+    """data/logs/ui: a run's log, plan and exit files go together once all are older than 90 days; a run whose log is
+    still being written (old plan, fresh log) and stray files are left alone."""
+    import os
+
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    now = time.time()
+    old = now - 91 * 86400
+
+    def put(name: str, mtime: float) -> Path:
+        p = ui / name
+        p.write_text("x")
+        os.utime(p, (mtime, mtime))
+        return p
+
+    gone = [put(f"nse-fetch-20260901T000000Z{s}", old) for s in (".log", ".plan.json", ".exit.json")]
+    live = [put("bars-backfill-20260902T000000Z.plan.json", old), put("bars-backfill-20260902T000000Z.log", now)]
+    recent = [put(f"data-status-20261210T000000Z{s}", now - 86400) for s in (".log", ".plan.json", ".exit.json")]
+    stray = put(".x.exit.json.123", old)
+    assert cr.prune_run_files(ui, max_age_days=90, now=now) == {"deleted_runs": 1}
+    assert not any(p.exists() for p in gone)
+    assert all(p.exists() for p in [*live, *recent, stray])
+    assert cr.prune_run_files(tmp_path / "missing") == {"deleted_runs": 0}

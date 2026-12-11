@@ -210,6 +210,7 @@ def test_launchd_plists_and_scheduler_maintenance(tmp_path):
         flush_alerts=False,
     )
     assert Path(maint["backup"]["snapshot_dir"]).exists()
+    assert maint["ui_logs"] == {"deleted_runs": 0}  # M33: dashboard run files are pruned with the logs
 
 
 def test_phase6_ops_http_endpoints(tmp_path, monkeypatch):

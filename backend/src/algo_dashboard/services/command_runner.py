@@ -229,6 +229,30 @@ def read_tail(log: Path, offset: int | None = None, limit: int = TAIL_BYTES) -> 
             "text": text}
 
 
+RUN_FILES_KEEP_DAYS = 90  # as the log archives (`ops.backup.rotate_old_logs`)
+
+
+def prune_run_files(ui_dir: Path, *, max_age_days: int = RUN_FILES_KEEP_DAYS, now: float | None = None) -> dict:
+    """Delete dashboard runs' files in `data/logs/ui` (`<cmd>-<utc>.log`, `.plan.json`, `.exit.json`) once every file of
+    the run is older than `max_age_days`: a run still writing its log keeps its old plan. Not compressed, so the console
+    can show any run it still lists. Daily maintenance calls it."""
+    ui_dir = Path(ui_dir)
+    if not ui_dir.is_dir():
+        return {"deleted_runs": 0}
+    cutoff = (time.time() if now is None else now) - max_age_days * 86400
+    runs: dict[str, list[Path]] = {}
+    for f in ui_dir.iterdir():
+        if f.is_file() and not f.name.startswith("."):
+            runs.setdefault(f.name.split(".", 1)[0], []).append(f)
+    deleted = 0
+    for files in runs.values():
+        if all(f.stat().st_mtime < cutoff for f in files):
+            for f in files:
+                f.unlink(missing_ok=True)
+            deleted += 1
+    return {"deleted_runs": deleted}
+
+
 def _summary(text: str) -> dict[str, int] | None:
     from ..cli.job import uniform_summary
     from ..ops.nightly import summary_from_output

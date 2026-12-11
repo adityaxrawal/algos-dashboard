@@ -271,8 +271,8 @@ run.
 
 **What happens when you press RUN.** The server starts `algod <command> <arguments>` itself, as its own process group,
 with no shell: each value is one argument, checked first (type, range, `YYYY-MM-DD` dates, allowed choices; nothing that
-starts with `-` or holds a shell or control character). Output goes to `data/logs/ui/<command>-<UTC time>.log` and is
-shown live in the run console (the last 64 KiB; tokens are redacted). The run writes its `data_runs` row like a terminal
+starts with `-` or holds a shell or control character). Output goes to `data/logs/ui/<command>-<UTC time>.log` (deleted by the daily maintenance once a
+run's files are 90 days old) and is shown live in the run console (the last 64 KiB; tokens are redacted). The run writes its `data_runs` row like a terminal
 run, so it shows in `algod data-runs` and in the history under the console. A recipe runs its steps in order as one run;
 a failing step does not stop the later ones (as `make` does), and `data-check` also saves the log as
 `data/reports/data-check-<today>.txt`.

@@ -115,11 +115,15 @@ def run_daily_maintenance(
     backup_root: Path | None = None,
     flush_alerts: bool = False,
 ) -> dict[str, Any]:
-    """Run daily EOD report, outbox flush, log rotation, and nightly SQLite backup."""
+    """Run daily EOD report, outbox flush, log rotation (and dashboard run files after 90 days), and nightly SQLite
+    backup."""
     db = Database(settings.data_dir / "algo.db")
     outbox = AlertOutbox(db, settings)
     eod = generate_eod_report(settings.data_dir, outbox=outbox)
     backup = create_backup(settings.data_dir, config_dir, backup_root=backup_root)
     logs = rotate_old_logs(DataLayout(settings.data_dir).logs())
+    from ..services.command_runner import prune_run_files
+
+    ui_logs = prune_run_files(DataLayout(settings.data_dir).logs() / "ui")  # M33: dashboard run files
     flush = outbox.flush() if flush_alerts else {"skipped": True}
-    return {"eod": eod, "backup": backup, "logs": logs, "outbox_flush": flush}
+    return {"eod": eod, "backup": backup, "logs": logs, "ui_logs": ui_logs, "outbox_flush": flush}
