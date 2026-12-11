@@ -289,7 +289,7 @@ sends SIGTERM to the run's process group and SIGKILL 20 s later if it is still t
 |---|---|
 | The same command (or recipe) is already running from the dashboard | One run of each at a time |
 | The nightly run is in progress, unless the command only reads local data | The nightly holds `nightly.lock` and writes the same files |
-| Another process holds the Dhan bulk-fetch lock (`data-sync`, `fetch-history`, `bars-backfill`, `fno-backfill`); the holder is named | The command would exit 3 |
+| Another process holds the Dhan bulk-fetch lock (`data-sync`, `fetch-history`, `bars-backfill`, `fno-backfill`), or a dashboard run of one of them (or a recipe with one) is still going; the holder is named | The command would exit 3 |
 | `option-spreads`, `margin-sample`, `dhan-probe session` outside market hours, unless `force` is ticked | They sample live prices |
 | A Dhan command with no token, or an expired one | The command would exit 2 |
 | A risky command without its name typed (`data-freeze-legacy`, `nse-layout migrate/finalize/compact`, `constituents-apply`, `universe-lock`, `generate-launchd`, and the `data-universe` recipe) | It changes stored data or files outside `data/`; these runs are written to the audit log |

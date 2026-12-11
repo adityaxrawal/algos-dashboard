@@ -208,6 +208,30 @@ def test_refused_while_the_bulk_lock_is_held(data_dir):
     assert bulk_lock_holder(logs) is None
 
 
+def test_a_dashboard_bulk_run_holds_the_lock_from_the_start(data_dir, monkeypatch):
+    """Two bulk commands pressed a moment apart: the first has not taken `bulk-fetch.lock` yet, so the file says free.
+    The dashboard's own running bulk run counts as the holder (the fake algod never takes the lock at all)."""
+    monkeypatch.setenv("FAKE_ALGOD_SLEEP", "60")
+    r = _runner(data_dir)
+    first = r.start("bars-backfill", {"universe": "nifty500-pit"})
+    try:
+        assert f"bars-backfill (dashboard run {first['job_id']})" == r.context()["bulk_lock_holder"]
+        for name, fields in (("fetch-history", {}), ("data-sync", {"once": True})):
+            with pytest.raises(AppError) as e:
+                r.start(name, fields)
+            assert e.value.details["reason"] == "bulk_lock" and first["job_id"] in e.value.message
+        with pytest.raises(AppError) as e:
+            r.start_recipe(RECIPES["data-dhan"])  # its data-sync step takes the lock
+        assert e.value.details["reason"] == "bulk_lock"
+        monkeypatch.setenv("FAKE_ALGOD_SLEEP", "0")
+        dry = r.start("data-sync", {"dry_run": True})  # a dry run takes no lock
+        assert _wait(r, dry["job_id"])["status"] == "completed"
+    finally:
+        r.cancel(first["job_id"])
+        _wait(r, first["job_id"])
+    assert r.context()["bulk_lock_holder"] is None
+
+
 def test_refused_while_the_nightly_runs_except_read_only(data_dir):
     r = _runner(data_dir)
     logs = data_dir / "logs"

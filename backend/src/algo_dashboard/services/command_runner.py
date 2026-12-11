@@ -289,20 +289,38 @@ class CommandRunner:
             out[p.get("command", "")] = r["job_id"]
         return out
 
+    def dashboard_bulk_holder(self) -> str | None:
+        """A dashboard run that will take the Dhan bulk-fetch lock (a bulk command, or a recipe with one, not a dry run),
+        named as the holder. Its process may not have taken `bulk-fetch.lock` yet, so the file alone would say free."""
+        cat = catalog()
+        with self._db().connection() as conn:
+            rows = conn.execute("SELECT job_id, params_json FROM jobs WHERE job_type = ? AND status IN ('queued', "
+                                "'running') ORDER BY created_at", (KIND,)).fetchall()
+        for r in rows:
+            p = json.loads(r["params_json"] or "{}")
+            for argv in p.get("argv") or []:
+                spec = cat.get(argv[0]) if argv else None
+                if spec is not None and spec.lock == "bulk" and "--dry-run" not in argv:
+                    return f"{p.get('command')} (dashboard run {r['job_id']})"
+        return None
+
+    def _bulk_holder(self, logs: Path) -> str | None:
+        from ..data.locks import bulk_lock_holder
+
+        return bulk_lock_holder(logs) or self.dashboard_bulk_holder()
+
     def context(self) -> dict[str, Any]:
         """What the pre-checks look at, for the COMMANDS screen."""
-        from ..data.locks import bulk_lock_holder
         from ..ops.nightly import nightly_running
 
         logs = self.logs_dir()
         tok = self._token_fn()
         return {"market_open": self._market_open_fn(), "nightly_running": nightly_running(logs),
-                "bulk_lock_holder": bulk_lock_holder(logs), "token": tok, "active": self.active()}
+                "bulk_lock_holder": self._bulk_holder(logs), "token": tok, "active": self.active()}
 
     # -- pre-checks --
 
     def precheck(self, name: str, specs: list[tuple[CommandSpec, dict[str, Any]]]) -> None:
-        from ..data.locks import bulk_lock_holder
         from ..ops.nightly import nightly_running
 
         active = self.active()
@@ -314,7 +332,7 @@ class CommandRunner:
         if any(not s.read_only for s, _ in writes) and nightly_running(logs):
             raise AppError("the nightly run is in progress; wait for it to finish (read-only checks may run now)",
                            error_code="CONFLICT", http_status=409, details={"reason": "nightly_running"})
-        if any(s.lock == "bulk" for s, _ in writes) and (holder := bulk_lock_holder(logs)):
+        if any(s.lock == "bulk" for s, _ in writes) and (holder := self._bulk_holder(logs)):
             raise AppError(f"{holder} holds the Dhan bulk-fetch lock; wait for it to finish", error_code="CONFLICT",
                            http_status=409, details={"reason": "bulk_lock", "holder": holder})
         if any(s.needs_market(f) and not f.get("force") for s, f in specs) and not self._market_open_fn():
