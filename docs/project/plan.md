@@ -556,6 +556,51 @@ immutable, backed up incrementally); `live.db` ≈ 200k rows/day, kept 10 tradin
 OPS-1); merging the 36k small F&O files into one partitioned dataset + DuckDB; repositories for the ≈ 35 modules with
 raw SQL; raw tick archive (decided against, §2).
 
+### M33 — Data command console (every data command runnable from F6)
+
+Status: **approved 2026-12-11 (owner: "execute M33 end to end, all 9 tasks"); in progress on `feat/m33-data-command-console`.** Owner answers (2026-12-11): a **COMMANDS tab inside F6**
+(F6 split into tabs); risky / one-time commands **included behind a typed confirm** (audited); UI-started runs are
+**detached and survive a server restart**; the UI audit after M33 is a **findings doc first**, fixes after approval.
+
+**Why.** Of the 46 data commands only ~6 can be started from the UI (sync run/pause/resume/retry, instrument master,
+ad-hoc ingest ≈ `fetch-history`, F&O reference sync, legacy backup). Everything else needs a terminal, and the UI
+never shows the `data_runs` ledger (`GET /data/metrics` has no caller).
+
+**Design.** One allow-listed **command catalog**; argument fields come from the `algod` argparse tree (as `cli/docgen.py`
+does), so the UI form cannot drift from the CLI. A run is `algod <cmd> <argv>` started by the server as its **own process
+group** (`start_new_session`, no shell, argv built only from validated fields), stdout/stderr to
+`data/logs/ui/<cmd>-<utc>.log`, tracked as a `JobRunner` job of kind `command` whose pid, log path and argv live in the
+existing `jobs` row (no migration). `cli.main` already writes the `data_runs` row. On server start, `command` jobs still
+marked running are re-attached by pid (alive → keep tailing; gone → final state from `data_runs` exit code). Cancel =
+SIGTERM to the group, SIGKILL after 20 s. Every data command already holds its own lock (bulk-fetch lock, nightly lock),
+so the server pre-checks and refuses with the holder named instead of starting a run that exits 3.
+
+**Not runnable from the UI (by nature):** `sudo pmset` (root), `db-shell` (interactive), `launchctl load/unload` of
+`com.algod.api` (kills the server issuing it), `db-init` while the server runs (migrates the DB under itself; the server
+already migrates at start). `make` targets are chains of `algod` commands: offered as **recipes** (`data-update` =
+`nightly`; `data-nse`, `data-dhan`, `data-releases`, `data-check`, `data-fno`, `data-universe`, `data-everything` = steps run in
+order by one job). Non-data commands (`signal-test`, `strategy-test`, `library`, `report`, …) are out of scope — they have
+their own screens.
+
+| Task | What | Where | Tests | Done when |
+|---|---|---|---|---|
+| M33.1 | **Command catalog**: per command group (Dhan / NSE & universes / F&O / Checks / Backup & jobs), source, typical duration, automated-by (nightly step / morning check / none), needs market hours, needs Dhan token, takes bulk lock, supports `--dry-run`, risk (`safe` / `confirm`); args introspected from argparse (type, choices, default, required, help, `nargs`); explicit `EXCLUDED` map with reasons | `services/command_catalog.py` | every `cli.job.DATA_COMMANDS` + check/backup command is in the catalog or `EXCLUDED`; schema matches the parser; risky set = `data-freeze-legacy`, `nse-layout migrate/finalize/compact`, `constituents-apply`, `universe-lock`, `generate-launchd` | pytest green |
+| M33.2 | **Argv builder + validation**: fields → argv, unknown/extra fields refused, dates `YYYY-MM-DD`, ints in range, choices enforced, no value starting with `-` as a positional, no shell | `services/command_runner.py` | table tests incl. injection attempts (`; rm`, `--foo` as a symbol, newline) | pytest green |
+| M33.3 | **Runner**: detached process group, log file, job record (pid/argv/log), live tail into job logs, progress from the command's summary lines where present, exit code → meaning (`exit_codes.py`), cancel (TERM → KILL), re-attach on start, pre-checks (lock holder, market hours, token) | `services/command_runner.py`, `jobs.py` (kind `command`), `api.py` lifespan | fake `algod` script (sleeps, prints, exits with a given code): run, tail, cancel, exit codes 0–4, server-restart re-attach, refused while locked | pytest green |
+| M33.4 | **API** `CMD-01..07`: `GET /data/commands` (catalog + last run per command), `POST /data/commands/{name}/runs` (Idempotency-Key; `confirm` = typed name for risky), `GET /data/commands/runs` (history = jobs ⋈ `data_runs`, filter by command/state), `GET /data/commands/runs/{job_id}` (+ log tail, `?offset` paging), `POST …/{job_id}/cancel`, `GET /data/status` (`data_status.compose` JSON), recipes as `POST /data/recipes/{name}/runs`. Risky runs audited (`audit_log`) | `api_v1/data_commands.py`; `docs/api/reference.md`; `openapi.json`; `schema.gen.ts` | `test_api_data_commands.py`; reference/OpenAPI contract tests | pytest green, contract tests green |
+| M33.5 | **F6 tabs**: HEALTH (health + sync + system strip) · COMMANDS · EXPLORE (coverage, candles, gaps, quality, ingest) · INTEGRITY (integrity, NIFTY 500 history); tab in the URL (`useUrlState`) so deep links and F-keys keep working | `views/DataPipelineView.tsx`, `views/data/*` | Vitest (tab state), existing Playwright F6 flows updated | build green |
+| M33.6 | **COMMANDS tab**: left — grouped command list (badges: source, ~duration, automated, last run state + age); centre — form generated from the schema with help text, DRY RUN where supported, typed-confirm for risky; right — run console (live log tail, elapsed, exit code meaning, CANCEL); bottom — run history (`data_runs`: requests / written / failed / holes) + 7-day metrics (`GET /data/metrics`). Recipes listed above the commands | `views/data/commands/*` | Vitest: schema → form, argv preview, confirm gate; Playwright on the fake stack: run a check, see log + exit 0; cancel a long one | `make verify-all` |
+| M33.7 | **Shortcuts from HEALTH**: red/amber dataset row → **FIX** (opens COMMANDS prefilled, e.g. `nse-fetch <ds> --since-last-ok`, `data-sync --once`, `margins-import`, `constituents-build`); nightly card → **RUN NOW** (`nightly`, refused while the 22:00 one runs) and per-step rerun | `views/data/HealthPanel.tsx` | Vitest (dataset → command mapping) | build green |
+| M33.8 | **Small fixes found in the analysis**: default ingest dates use the UTC date (`toISOString`) instead of IST; repeated local `ist()` formatters → `utils/istTime` | `views/DataPipelineView.tsx`, `views/data/*` | Vitest (date at 00:30 IST) | build green |
+| M33.9 | **Docs**: `data-commands.md` §"From the dashboard" (what runs, what is refused and why), `dashboard.md` F6 tabs, runbook (cancel / re-attach), CHANGELOG, status | docs | doc-link test | merged to `dev` |
+
+**Edge cases.** Two UI runs of a bulk command → second refused (lock); UI run while nightly runs → refused for lock
+commands, allowed for read-only checks; market-hours commands (`dhan-probe`, `option-spreads`, `margin-sample`) refused
+outside the session unless the form's "outside hours" box is ticked; token expired → Dhan commands refused before
+start; server restarts mid-run → re-attached; Mac reboot mid-run → job marked `interrupted` (the command resumes when
+re-run); log file grows to GBs (`nse-fetch` 10 h) → tail reads only the last 64 KiB; secrets in output → the
+command's own `config.mask` plus `sanitize_text` on the tail.
+
 ---
 
 ## 8. Operations track (needs a trading day, the real broker, or you)
