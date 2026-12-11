@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DataHealth, DatasetHealth } from "../../api/v1";
-import { hasDrilldown, lagText, tokenLeft, topBarHealth } from "../dataHealth";
+import { hasDrilldown, lagText, tokenLeft, topBarHealth, universeLabel } from "../dataHealth";
 import { statusTone } from "../dataHealthDisplay";
 
 const health = (red: string[], amber: string[] = []) =>
@@ -74,5 +74,15 @@ describe("row helpers", () => {
     expect(hasDrilldown(d("bhavcopy", "NSE"))).toBe(true);
     expect(hasDrilldown(d("press_releases", "NSE"))).toBe(false);
     expect(hasDrilldown(d("dhan_daily", "Dhan"))).toBe(false);
+  });
+});
+
+describe("universeLabel", () => {
+  const row = (id: string, rows: number | null) => ({ id, rows }) as unknown as DatasetHealth;
+  it("counts members on the universe's last day", () => {
+    expect(universeLabel(row("universe_nifty500-pit", 501))).toBe("501 members on the last day · rebuilt nightly");
+  });
+  it("is null for rows that are not universes", () => {
+    expect(universeLabel(row("bhavcopy", 10))).toBeNull();
   });
 });

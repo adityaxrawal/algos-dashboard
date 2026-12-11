@@ -1,4 +1,5 @@
 import type { DataHealth, DatasetHealth } from "../api/v1";
+import { fmtNum } from "./format";
 
 /** The top-bar indicator: amber whenever anything monitored is red or amber (per the plan, not alarm-red), green otherwise. */
 export function topBarHealth(h: DataHealth | undefined): { tone: "pos" | "amber" | "muted"; label: string; title: string } {
@@ -35,3 +36,9 @@ export function tokenLeft(hours: number | null | undefined): string {
 
 /** Only NSE archive datasets have a coverage drill-down (the Dhan bar stores are one file per symbol). */
 export const hasDrilldown = (d: DatasetHealth): boolean => d.group === "NSE" && d.id !== "press_releases";
+
+/** Point-in-time universe rows (`universe_<name>`): members on the universe's last day, or null for other rows. */
+export function universeLabel(d: Pick<DatasetHealth, "id" | "rows">): string | null {
+  if (!d.id.startsWith("universe_")) return null;
+  return `${fmtNum(d.rows ?? 0, 0)} members on the last day · rebuilt nightly`;
+}

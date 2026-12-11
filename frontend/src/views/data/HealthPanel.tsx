@@ -4,7 +4,7 @@ import { v1, type DatasetHealth } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { Badge, HCell, HGrid, Panel } from "../../components/ui";
 import { useDataHealth } from "../../hooks/useDataHealth";
-import { hasDrilldown, lagText, tokenLeft } from "../../utils/dataHealth";
+import { hasDrilldown, lagText, tokenLeft, universeLabel } from "../../utils/dataHealth";
 import { COVERAGE_GLYPH, STATUS_WORD, statusTone } from "../../utils/dataHealthDisplay";
 import { fmtNum } from "../../utils/format";
 
@@ -60,6 +60,8 @@ function storeUnit(d: DatasetHealth): string {
 }
 
 function storeCountLabel(d: DatasetHealth): string {
+  const universe = universeLabel(d);
+  if (universe) return universe;
   if (d.id === "events") return `${fmtNum(d.rows ?? 0, 0)} events · event-aware strategies skip nothing after the last one`;
   if (d.id === "fno_margin_sample") return `${fmtNum(d.rows ?? 0, 0)} underlyings${d.in_session === false ? " · taken outside market hours" : ""} · none = Settings rates`;
   if (d.days_left !== undefined) return `${fmtNum(d.rows ?? 0, 0)} holidays in ${(d.last_date ?? "").slice(0, 4)} · after that every weekday counts as a session`;

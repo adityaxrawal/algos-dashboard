@@ -326,6 +326,34 @@ def _calendar(cal: NSECalendar, now: datetime) -> dict[str, Any]:
     return out
 
 
+def _universes(root: Path, cal: NSECalendar, now: datetime) -> list[dict[str, Any]]:
+    """One row per point-in-time universe (`data/universes/*-pit.csv`). A universe ends on its build date, so one that
+    ends before the last nightly run has no members for today (the nightly rebuilds it: step `universe-<index>`)."""
+    import csv
+
+    folder = root / "universes"
+    if not folder.is_dir():
+        return []
+    expected = _expected_nightly(cal, now)
+    rows = []
+    for path in sorted(folder.glob("*-pit.csv")):
+        out = _base(_Spec(f"universe_{path.stem}", f"Universe {path.stem} (point in time)", "Reference", True), expected)
+        try:
+            with path.open(newline="") as fh:
+                ends = [r.get("valid_to") or "" for r in csv.DictReader(fh)]
+            last = max(date.fromisoformat(e) for e in ends if e) if any(ends) else expected
+        except (OSError, ValueError):
+            logger.warning("data health: unreadable %s", path, exc_info=True)
+            out.update(status="red", errors=1, error_sample=f"unreadable {path.name}")
+            rows.append(out)
+            continue
+        lag = _lag(cal, last, expected)
+        members = sum(1 for e in ends if not e or e >= last.isoformat())
+        out.update(last_date=last.isoformat(), lag_days=lag, rows=members, status=_status(lag, 0))
+        rows.append(out)
+    return rows
+
+
 FNO_MARGIN_SAMPLE_SPEC = _Spec("fno_margin_sample", "F&O margin sample (algod margin-sample)", "Dhan", False)
 
 
@@ -466,7 +494,7 @@ def compute(
     datasets += [_nse_dataset(db, spec, cal, now) for spec in NSE_SPECS]
     datasets += [_press_releases(root), _fno_cache(root), _margins(root, cal, now), _reconciliation(root, cal, now),
                  _data_backup(home or Path.home(), now), _calendar(cal, now),
-                 _fno_margin_sample(root), _events_calendar(root, now)]
+                 _fno_margin_sample(root), _events_calendar(root, now), *_universes(root, cal, now)]
     nightly = _nightly(root, now, home or Path.home())
     tok = token or {}
     return {

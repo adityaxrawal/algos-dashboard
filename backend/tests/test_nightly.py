@@ -32,7 +32,8 @@ class FakeRunner:
 def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync():
     steps = build_steps("algod", TODAY)
     assert [s.name for s in steps] == ["instruments-eq", "instruments-fno", "nse-fetch", "data-sync", "nse-prices",
-                                       "constituents-scan", "margins-import", "data-backup", "data-reconcile", "data-audit"]
+                                       "constituents-scan", "universe-nifty500", "universe-nifty50", "margins-import",
+                                       "data-backup", "data-reconcile", "data-audit"]
     # P2-4: Dhan ids move between EQ and BE; refresh the master before the sync uses it
     assert steps[0].argv == ["algod", "instruments", "--segment", "NSE_EQ"]
     assert steps[1].argv == ["algod", "instruments", "--segment", "NSE_FNO"]
@@ -47,7 +48,7 @@ def test_steps_mirror_the_evening_routine_and_fetch_dhan_bars_through_the_sync()
 def test_run_writes_status_log_and_exit_code(tmp_path):
     r = FakeRunner()
     st = run_nightly(tmp_path, "algod", r, now=lambda: NOW, today=TODAY, sleep=lambda s: None)
-    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 10
+    assert st["state"] == "ok" and st["exit_code"] == 0 and len(st["steps"]) == 12
     saved = json.loads((tmp_path / "logs" / "nightly-status.json").read_text())
     assert saved["state"] == "ok" and saved["log"] == "nightly-2026-12-04.log"
     assert "nse-fetch" in (tmp_path / "logs" / saved["log"]).read_text()

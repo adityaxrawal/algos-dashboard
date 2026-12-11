@@ -127,6 +127,11 @@ def build_steps(algod: str, today: date, cfg: DataCommandSettings | None = None)
         # P8-5: only symbols whose inputs changed; the Friday run rechecks everything
         Step("nse-prices", [algod, "nse-prices", *(["--full"] if today.weekday() == 4 else [])], cfg.step_timeout_s),
         Step("constituents-scan", [algod, "constituents-scan", "--from", window_start, "--to", today.isoformat()], cfg.step_timeout_s),
+        # a point-in-time universe ends on its build date, so rebuild each to today from the reviewed change log
+        # (new releases still change membership only after review; found 2026-12-11, dhan-probe saw no members)
+        *(Step(f"universe-{index}", [algod, "constituents-build", index, "--from", start, "--to", today.isoformat()],
+               cfg.step_timeout_s)
+          for index, _, start in (u.partition(":") for u in cfg.pit_universes)),
         Step("margins-import", [algod, "margins-import"], cfg.step_timeout_s),  # M26.6: Dhan's leverage + surveillance sheet
         # fix plan P8-2 (ADR 0011): after the fetches; hard-links what did not change, so a night costs only what is new
         Step("data-backup", [algod, "backup", "--data"], cfg.nse_timeout_s),

@@ -145,10 +145,11 @@ a time; each step has a timeout and one retry.
 | 4 | `data-sync` | `data-sync --once` |
 | 5 | `nse-prices` | `nse-prices` (`--full` on Fridays) |
 | 6 | `constituents-scan` | `constituents-scan` over the last 60 days |
-| 7 | `margins-import` | `margins-import` |
-| 8 | `data-backup` | `backup --data` |
-| 9 | `data-reconcile` | `data-reconcile` |
-| 10 | `data-audit` | `data-audit` |
+| 7–8 | `universe-nifty500`, `universe-nifty50` | `constituents-build <index> --from 2011-03-01 --to <today>`: a point-in-time universe ends on its build date, so it is rebuilt each night from the reviewed `changes.csv` (new releases change membership only after review). Data health shows one row per universe |
+| 9 | `margins-import` | `margins-import` |
+| 10 | `data-backup` | `backup --data` |
+| 11 | `data-reconcile` | `data-reconcile` |
+| 12 | `data-audit` | `data-audit` |
 
 Install it once:
 
@@ -198,6 +199,7 @@ algod data-sync --once --backfill-cap 50 --workers 3
 | `ALGOD_NIGHTLY_RETRY_WAIT_S` | 300 | Wait before a step's one retry |
 | `ALGOD_NIGHTLY_TOKEN_HORIZON_HOURS` | 3 | Warn when the Dhan token expires within this time |
 | `ALGOD_NIGHTLY_NSE_DATASETS` | all eight | Comma list of datasets the nightly fetches |
+| `ALGOD_NIGHTLY_PIT_UNIVERSES` | `nifty500:2011-03-01,nifty50:2011-03-01` | Universes rebuilt to today each night, as `<index>:<from>` |
 | `ALGOD_NSE_CONTRACTS` | on | `off` stops the ingest checks (row count, duplicate keys, columns). A file that breaks them goes to `data/quarantine/` instead. Switch off only after checking what is quarantined |
 
 A bad value fails the nightly at start. Set them in `.env` or the environment.

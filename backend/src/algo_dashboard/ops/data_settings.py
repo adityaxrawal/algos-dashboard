@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
+from datetime import date
 
 from .launchd import NIGHTLY_NSE_DATASETS
 
@@ -22,6 +24,8 @@ class DataCommandSettings:
     retry_wait_s: int = 300                # the one retry after a retryable exit (D-11)
     token_horizon_hours: int = 3           # warn at the start when the Dhan token lapses within this
     nse_datasets: tuple[str, ...] = NIGHTLY_NSE_DATASETS
+    # point-in-time universes rebuilt to today each night, as `<index>:<from>` (a universe ends on its build date)
+    pit_universes: tuple[str, ...] = ("nifty500:2011-03-01", "nifty50:2011-03-01")
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None) -> DataCommandSettings:
@@ -38,6 +42,9 @@ class DataCommandSettings:
                     raise ValueError(f"ALGOD_NIGHTLY_NSE_DATASETS: unknown dataset(s) {bad or raw!r}")
                 values[f.name] = names
                 continue
+            if f.name == "pit_universes":
+                values[f.name] = _parse_universes(raw)
+                continue
             try:
                 num = int(raw)
             except ValueError as exc:
@@ -46,3 +53,25 @@ class DataCommandSettings:
                 raise ValueError(f"ALGOD_NIGHTLY_{f.name.upper()} must be at least 1, got {num}")
             values[f.name] = num
         return cls(**values)  # type: ignore[arg-type]
+
+
+_UNIVERSE_INDEX = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def _parse_universes(raw: str) -> tuple[str, ...]:
+    """`nifty500:2011-03-01,nifty50:2011-03-01` -> validated entries; an index name is a plain slug (no paths)."""
+    out = []
+    for item in (x.strip() for x in raw.split(",")):
+        if not item:
+            continue
+        index, sep, start = item.partition(":")
+        try:
+            ok = bool(sep) and bool(_UNIVERSE_INDEX.match(index)) and date.fromisoformat(start) is not None
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ValueError(f"ALGOD_NIGHTLY_PIT_UNIVERSES: {item!r} is not <index>:<YYYY-MM-DD>")
+        out.append(item)
+    if not out:
+        raise ValueError("ALGOD_NIGHTLY_PIT_UNIVERSES: no universe given")
+    return tuple(out)
