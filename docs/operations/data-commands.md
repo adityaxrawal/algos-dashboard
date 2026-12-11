@@ -4,7 +4,7 @@ How to fetch, store, check and back up market data. Run everything from the repo
 runs any `algod` command without activating the venv.
 
 - Every flag of every command: [data-commands-reference.md](data-commands-reference.md) (generated from the parser; a test fails when it is stale).
-- How it works, with diagrams (data flow, nightly job, sync queue, storage layout, health rules): [data-commands-details.md](data-commands-details.md).
+- The complete flow as an interactive diagram: [data-commands-flow.html](data-commands-flow.html) (Archify; open in a browser).
 - Decisions behind the design: ADRs 0009–0013 in `docs/architecture/decisions/`.
 
 Sources: **Dhan** needs the credentials in `.env`; **NSE** archives and NSE Indices files are public. Every fetch command is safe to

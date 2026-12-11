@@ -18,7 +18,7 @@ contract tests where possible (API reference ↔ OpenAPI, plugin quality bar ↔
 | | [strategy plugins](guides/strategy-plugins.md) | you write a strategy |
 | | [trading primer](guides/trading-primer.md) | you need the domain background (costs, validation, failure modes) |
 | **Operations** | [runbook](operations/runbook.md) | you run the platform, go live, or respond to an incident |
-| | [data commands](operations/data-commands.md), [how they work](operations/data-commands-details.md) | you fetch, check or back up market data, or want the diagrams of the data flow and the nightly job |
+| | [data commands](operations/data-commands.md), [flow diagram](operations/data-commands-flow.html) | you fetch, check or back up market data, or want the diagram of the data flow |
 | **Development** | [conventions](development/conventions.md) | you write code |
 | | [testing](development/testing.md) | you run or add tests |
 | **Reference** | [Dhan integration](reference/dhan-integration.md) | you touch the broker adapter |
