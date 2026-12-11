@@ -258,6 +258,7 @@ test("F5: blotter filters live in the URL and survive a reload; F7 shows alert h
 test("F6: record a corporate action, store a universe, scan liquidity, and use it from the backtest form", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("F6");
+  await page.getByRole("tab", { name: /INTEGRITY/ }).click(); // M33.5: F6 is in tabs
   await expect(page.getByTestId("data-integrity")).toBeVisible();
 
   // corporate action
@@ -667,7 +668,7 @@ test("F6: the sync chip shows failed tasks; the sync panel retries one and pause
 
   await page.getByRole("button", { name: "PAUSE" }).click();
   await expect(chip).toHaveAttribute("data-state", "paused");
-  await expect(page.getByRole("button", { name: "RUN NOW" })).toBeDisabled();
+  await expect(page.getByLabel("Data sync").getByRole("button", { name: "RUN NOW" })).toBeDisabled(); // the nightly card has one too (M33.7)
   await page.getByRole("button", { name: "RESUME" }).click();
   await expect(chip).not.toHaveAttribute("data-state", "paused");
 
@@ -682,4 +683,52 @@ test("F6: the sync chip shows failed tasks; the sync panel retries one and pause
   await page.reload();
   await page.keyboard.press("F6");
   await expect(page.getByTestId("sync-settings").getByLabel("BACKFILLS / DAY")).toHaveValue("7");
+});
+
+test("F6 tabs: the tab lives in the URL and survives a reload; the top-bar chips open HEALTH (M33.5)", async ({ page }) => {
+  await page.goto("/?ws=F6_DATA&f6=integrity");
+  await expect(page.getByTestId("data-integrity")).toBeVisible();
+  await page.getByRole("tab", { name: /COMMANDS/ }).click();
+  await expect(page).toHaveURL(/f6=commands/);
+  await page.reload();
+  await expect(page.getByTestId("commands-tab")).toBeVisible();
+  await page.getByTestId("sync-chip").click();
+  await expect(page.getByTestId("data-health")).toBeVisible();
+  await expect(page).not.toHaveURL(/f6=/);
+});
+
+test("F6 COMMANDS: run a check and see its log and exit 0; cancel a long run (M33.6)", async ({ page }) => {
+  await page.goto("/?ws=F6_DATA&f6=commands");
+  await page.getByTestId("cmd-data-status").click();
+  await page.getByLabel("--json").check();
+  await expect(page.getByTestId("argv-preview")).toHaveText("algod data-status --json");
+  await page.getByTestId("run-command").click();
+  const consoleBox = page.getByTestId("run-console");
+  await expect(consoleBox).toHaveAttribute("data-status", "completed", { timeout: 20_000 });
+  await expect(page.getByTestId("run-exit")).toContainText("exit 0");
+  await expect(page.getByTestId("run-log")).toContainText("fake algod: data-status --json");
+  await expect(page.getByRole("table", { name: "Dashboard command runs" })).toContainText("data-status");
+
+  await page.getByTestId("cmd-bars-backfill").click();
+  await page.getByLabel(/--universe/).fill("nifty500-pit");
+  await expect(page.getByTestId("dry-run-command")).toBeVisible();
+  await page.getByTestId("run-command").click();
+  await expect(consoleBox).toHaveAttribute("data-status", "running", { timeout: 20_000 });
+  await expect(page.getByTestId("run-log")).toContainText("working");
+  await page.getByTestId("cancel-run").click();
+  await expect(consoleBox).toHaveAttribute("data-status", "cancelled", { timeout: 30_000 });
+});
+
+test("F6 COMMANDS: a risky command needs its typed name; FIX on a stale dataset opens the prefilled command (M33.6/M33.7)", async ({ page }) => {
+  await page.goto("/?ws=F6_DATA&f6=commands");
+  await page.getByTestId("cmd-universe-lock").click();
+  await page.getByLabel(/<name>/).fill("e2e-idx");
+  await expect(page.getByTestId("run-command")).toBeDisabled();
+  await page.getByTestId("confirm-input").fill("universe-lock");
+  await expect(page.getByTestId("run-command")).toBeEnabled();
+
+  await page.getByRole("tab", { name: /HEALTH/ }).click();
+  await page.getByTestId("fix-dhan_daily").click();
+  await expect(page).toHaveURL(/f6=commands/);
+  await expect(page.getByTestId("argv-preview")).toHaveText("algod data-sync --once --timeframes daily");
 });
