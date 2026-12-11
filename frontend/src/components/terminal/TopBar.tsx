@@ -14,6 +14,7 @@ import { sumDec } from "../../utils/decimal";
 import { fmtDec } from "../../utils/decimalFormat";
 import type { ModeTotals } from "../../utils/portfolio";
 import { SystemPopover } from "./SystemPopover";
+import { openDataTab } from "../../utils/dataTabs";
 
 function PnlCell({ label, t, tone }: { label: string; t: ModeTotals; tone: "paper" | "live" }) {
   const idle = t.deployments === 0;
@@ -128,11 +129,11 @@ function TelemetryStrip() {
         <Stat value={sumDec([portfolio.paper.exposure, portfolio.live.exposure])} inr dp={0} />
       </div>
       <RiskStripButton onClick={() => setWorkspace("F5_BLOTTER")} />
-      <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F6_DATA")} title={dataBadge.title} data-testid="data-health-dot">
+      <button className="telem-item strip-cell strip-btn" onClick={() => { setWorkspace("F6_DATA"); openDataTab("health"); }} title={dataBadge.title} data-testid="data-health-dot">
         <span className="strip-label">DATA</span>
         <Badge tone={dataBadge.tone}>{dataBadge.label.replace(/^DATA /, "")}</Badge>
       </button>
-      <SyncChip onClick={() => setWorkspace("F6_DATA")} />
+      <SyncChip onClick={() => { setWorkspace("F6_DATA"); openDataTab("health"); }} />
       <KillStripButton killEngaged={risk.killEngaged} killReason={risk.killReason} onClick={() => setWorkspace("F5_BLOTTER")} />
       <button className="telem-item strip-cell strip-btn" onClick={() => setWorkspace("F9_BROKER")}>
         <DhanStripBadge status={dhanStatus} />

@@ -6,11 +6,9 @@ import { Badge, HCell, Panel } from "../../components/ui";
 import { DATA_SYNC_KEY, useDataSync } from "../../hooks/useDataSync";
 import { useTerminalStore } from "../../store/terminalStore";
 import { syncChip } from "../../utils/dataSync";
-import { fmtIstTime } from "../../utils/istTime";
+import { fmtIstDateTime as ist, fmtIstTime } from "../../utils/istTime";
 import { SyncSettings } from "./SyncSettings";
 
-const ist = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", hour12: false }).replace(",", "") : "—";
 
 function Controls({ s }: { s: SyncStatus }) {
   const qc = useQueryClient();
