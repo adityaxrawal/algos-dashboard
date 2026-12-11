@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 CAFFEINATE = "/usr/bin/caffeinate"
+CANNOT_START = 127  # the step's program could not be started
 
 
 def _keep_awake() -> subprocess.Popen | None:
@@ -61,11 +62,16 @@ def _run(plan: dict) -> int:
         shown = " ".join(["algod", *argv[plan.get("prefix_len", 1):]])
         _say(f"== step {i}/{n}: {shown}")
         started = _now()
-        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=subprocess.STDOUT)
-        code = p.wait()
+        try:
+            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=subprocess.STDOUT)
+        except OSError as exc:  # e.g. algod missing: a failed step (127, as a shell says), not a crashed run
+            p, code = None, CANNOT_START
+            _say(f"== step {i}/{n} could not start: {exc}")
+        else:
+            code = p.wait()
         _say(f"== step {i}/{n} exit {code}")
-        done.append({"argv": argv[plan.get("prefix_len", 1):], "pid": p.pid, "exit_code": code, "started_at": started,
-                     "ended_at": _now()})
+        done.append({"argv": argv[plan.get("prefix_len", 1):], "pid": p.pid if p else None, "exit_code": code,
+                     "started_at": started, "ended_at": _now()})
         if code and not rc:
             rc = code
     if plan.get("report"):

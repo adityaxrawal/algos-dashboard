@@ -63,3 +63,15 @@ def test_no_caffeinate_is_fine(tmp_path, monkeypatch, capfd):
     monkeypatch.setattr(drv, "CAFFEINATE", str(tmp_path / "missing"))
     assert drv.run(_plan(tmp_path, [[*FAKE, "data-status"]])) == 0
 
+
+
+def test_a_step_that_cannot_start_fails_with_127_and_the_rest_still_run(tmp_path, monkeypatch, capfd):
+    monkeypatch.setattr(drv, "CAFFEINATE", str(tmp_path / "missing"))
+    missing = str(tmp_path / "no-such-algod")
+    rc = drv.run(_plan(tmp_path, [[missing, "data-status"], [*FAKE, "data-status"]], prefix_len=1))
+    assert rc == 127
+    out = json.loads((tmp_path / "run.exit.json").read_text())
+    assert out["exit_code"] == 127
+    assert [s["exit_code"] for s in out["steps"]] == [127, 0]
+    assert out["steps"][0]["pid"] is None
+    assert "could not start" in capfd.readouterr().out
