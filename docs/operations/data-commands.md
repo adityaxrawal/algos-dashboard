@@ -277,7 +277,8 @@ run, so it shows in `algod data-runs` and in the history under the console. A re
 a failing step does not stop the later ones (as `make` does), and `data-check` also saves the log as
 `data/reports/data-check-<today>.txt`.
 
-**The run does not depend on the dashboard.** Closing the browser does nothing to it. If the server restarts, it
+**The run does not depend on the dashboard.** Closing the browser does nothing to it. While it runs the Mac is kept awake
+(`caffeinate -is`, as the `make data-*` recipes do), so a long run started in the evening does not stall on sleep. If the server restarts, it
 re-attaches to runs that are still going and keeps showing their output; a run that finished meanwhile shows its result.
 If the Mac restarts, the run is marked **interrupted**; run it again and it resumes (stored days are skipped). **CANCEL**
 sends SIGTERM to the run's process group and SIGKILL 20 s later if it is still there.
