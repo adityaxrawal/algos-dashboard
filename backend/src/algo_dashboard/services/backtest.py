@@ -9,19 +9,18 @@ the platform ships none, so a request for an unregistered id fails with
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..backtest.costs import CostModel
 from ..backtest.engine import BacktestEngine
-from ..backtest.fillmodel import FillModel, FillModelError
+from ..backtest.fillmodel import FillModel
 from ..backtest.repro import save_backtest_run
 from ..clock import utc_iso
 from ..config import Settings
@@ -36,12 +35,35 @@ from ..types import Instrument, Segment
 if TYPE_CHECKING:  # pragma: no cover
     import pandas as pd
 
+from .backtest_request import (  # noqa: F401  (re-exported: callers import these from services.backtest)
+    _FNO_KEYS,
+    INDEX_UNDERLYINGS,
+    MAX_RANGE_DAYS,
+    MAX_SYMBOLS,
+    MAX_UNIVERSE_SYMBOLS,
+    RISK_FIELDS,
+    _fno_bad,
+    _normalise_margin_rates,
+    _parse_date,
+    normalise_fno,
+    normalise_universe,
+    resolve_fno,
+    validate_request,
+)
+from .backtest_runs import (  # noqa: F401  (re-exported: callers import these from services.backtest)
+    _artifact,
+    _segment_stats,
+    _summary_path,
+    delete_run,
+    list_runs,
+    load_manifest,
+    resolve_symbols_from_db,
+    trade_breakdowns,
+)
+
 logger = logging.getLogger(__name__)
 
 TIMEFRAMES = ("1m", "5m", "15m", "25m", "60m", "daily")
-MAX_SYMBOLS = 200  # a hand-picked symbol list
-MAX_UNIVERSE_SYMBOLS = 1000  # a stored point-in-time universe expanded over the run window (NIFTY 500 churns past 500)
-MAX_RANGE_DAYS = {"daily": 3653, "intraday": 1827}
 
 
 def _now_utc():
@@ -53,141 +75,6 @@ def _now_utc():
 def _now() -> str:
 
     return utc_iso()
-
-
-def _parse_date(value: str, field: str) -> date:
-    try:
-        return date.fromisoformat(str(value))
-    except (TypeError, ValueError) as exc:
-        raise AppError(
-            f"{field} must be an ISO date (YYYY-MM-DD)",
-            error_code="INVALID_PARAMS",
-            http_status=400,
-            details={field: "invalid"},
-        ) from exc
-
-
-INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
-_FNO_KEYS = {"underlyings", "options", "futures", "expiry_kind", "expiry_code", "offsets", "types", "interval", "allow_shorts",
-             "short_option_margin_pct", "futures_margin_pct", "expiry_exit_days", "index_expiry_exit_days", "option_spread_ticks",
-             "futures_source", "margin_rates"}
-
-
-def _fno_bad(msg: str) -> AppError:
-    return AppError(msg, error_code="INVALID_PARAMS", http_status=400, details={"field": "fno"})
-
-
-def normalise_fno(raw: Any) -> dict[str, Any]:
-    """`fno` request block -> normalised dict, or {} when absent. Margin/exit-day fields stay None (= use Settings at run time)."""
-    if raw in (None, {}):
-        return {}
-    if not isinstance(raw, dict):
-        raise _fno_bad("fno must be an object")
-    unknown = set(raw) - _FNO_KEYS
-    if unknown:
-        raise _fno_bad(f"Unknown fno field {min(unknown)!r}")
-    ul_in = raw.get("underlyings")
-    if not isinstance(ul_in, list) or not ul_in or len(ul_in) > 20:
-        raise _fno_bad("fno.underlyings must be a list of 1-20 {symbol, security_id[, kind]} objects")
-    uls = []
-    for u in ul_in:
-        if not isinstance(u, dict) or not str(u.get("symbol") or "").strip() or not str(u.get("security_id") or "").strip():
-            raise _fno_bad("each underlying needs a symbol and a security_id")
-        sym = str(u["symbol"]).strip().upper()
-        kind = str(u.get("kind") or ("index" if sym in INDEX_UNDERLYINGS else "stock"))
-        if kind not in ("index", "stock"):
-            raise _fno_bad("underlying kind must be 'index' or 'stock'")
-        uls.append({"symbol": sym, "security_id": str(u["security_id"]).strip(), "kind": kind})
-    options, futures = bool(raw.get("options", True)), bool(raw.get("futures", False))
-    if not (options or futures):
-        raise _fno_bad("enable options and/or futures")
-    expiry_kind = str(raw.get("expiry_kind") or "weekly")
-    if expiry_kind not in ("weekly", "monthly"):
-        raise _fno_bad("expiry_kind must be weekly or monthly")
-    try:
-        code, offsets, interval = int(raw.get("expiry_code", 1)), int(raw.get("offsets", 3)), int(raw.get("interval", 5))
-        margins = {k: (None if raw.get(k) is None else float(raw[k])) for k in ("short_option_margin_pct", "futures_margin_pct")}
-        exits = {k: (None if raw.get(k) is None else int(raw[k])) for k in ("expiry_exit_days", "index_expiry_exit_days")}
-        spread = None if raw.get("option_spread_ticks") is None else int(raw["option_spread_ticks"])
-    except (TypeError, ValueError) as exc:
-        raise _fno_bad("fno numeric fields must be numbers") from exc
-    types = raw.get("types") or ["CE", "PE"]
-    if not (1 <= code <= 3) or not (0 <= offsets <= 10) or interval not in (1, 5, 15, 25, 60):
-        raise _fno_bad("expiry_code 1-3, offsets 0-10, interval one of 1/5/15/25/60")
-    if not isinstance(types, list) or not types or set(types) - {"CE", "PE"}:
-        raise _fno_bad("types must be a non-empty subset of CE, PE")
-    if any(v is not None and not (0 < v <= 1) for v in margins.values()) or any(v is not None and not (0 <= v <= 10) for v in exits.values()):
-        raise _fno_bad("margins must be fractions in (0, 1] and exit days 0-10")
-    if spread is not None and not 0 <= spread <= 100:
-        raise _fno_bad("option_spread_ticks must be 0-100 ticks")
-    fut_src = str(raw.get("futures_source") or "dhan")
-    if fut_src not in ("dhan", "bhavcopy"):
-        raise _fno_bad("futures_source must be dhan (Dhan's near-month daily) or bhavcopy (every NSE contract, 2011 on)")
-    out = {"underlyings": uls, "options": options, "futures": futures, "expiry_kind": expiry_kind, "expiry_code": code,
-           "offsets": offsets, "types": sorted(set(types)), "interval": interval, "allow_shorts": bool(raw.get("allow_shorts", True)),
-           **margins, **exits, "option_spread_ticks": spread, "futures_source": fut_src}
-    if raw.get("margin_rates") is not None:  # M26.5: rates recorded by an earlier run (a reproduction keeps them)
-        out["margin_rates"] = _normalise_margin_rates(raw["margin_rates"], [u["symbol"] for u in uls])
-    return out
-
-
-def _normalise_margin_rates(rec: Any, underlyings: list[str]) -> dict[str, Any]:
-    from ..data.fno_margin_sample import PRODUCTS
-
-    try:
-        out = {"source": {str(k).upper(): str(v) for k, v in dict(rec.get("source") or {}).items()},
-               "sample_date": rec.get("sample_date"),
-               **{kind: {str(ul).upper(): {p: float(v[p]) for p in PRODUCTS} for ul, v in dict(rec[kind]).items()}
-                  for kind in ("futures", "short_option")}}
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise _fno_bad("fno.margin_rates must hold futures and short_option rates per underlying for MARGIN and INTRADAY") from exc
-    rates = [r for kind in ("futures", "short_option") for v in out[kind].values() for r in v.values()]
-    if any(not 0 < r <= 1 for r in rates) or set(underlyings) - set(out["futures"]) or set(underlyings) - set(out["short_option"]):
-        raise _fno_bad("fno.margin_rates: every underlying needs rates, each a fraction in (0, 1]")
-    return out
-
-
-def resolve_fno(fno: dict[str, Any], defaults: dict[str, Any], data_dir: Any = None) -> dict[str, Any]:
-    """Fill the unset margin/exit fields from Settings so the run's config (and hash) records the EFFECTIVE values.
-    With `data_dir`, first record per-underlying margin rates (M26.5: run value > latest Dhan sample > Settings)."""
-    if not fno:
-        return fno
-    if data_dir is not None:
-        from ..data.fno_margin_sample import resolve_margin_rates
-
-        fno = resolve_margin_rates(fno, defaults, data_dir)
-    by_ul = defaults.get("option_spread_ticks_by_underlying") or {}
-    out = {**fno, **{k: (defaults[k] if fno.get(k) is None else fno[k]) for k in defaults if k != "option_spread_ticks_by_underlying"}}
-    if fno.get("option_spread_ticks") is None and by_ul:
-        # one spread per run (the engine prices every option leg with it): the widest of the run's underlyings
-        ticks = [by_ul.get(u["symbol"], defaults.get("option_spread_ticks")) for u in fno.get("underlyings") or []]
-        ticks = [t for t in ticks if t is not None]
-        if ticks:
-            out["option_spread_ticks"] = max(ticks)
-    return out
-
-
-def normalise_universe(raw: Any) -> dict[str, Any]:
-    """`{name, min_adv_inr, min_price, adv_window}`; name = a stored point-in-time universe (optional)."""
-    from .universes import NAME_RE
-
-    if raw in (None, {}):
-        raw = {}
-    if not isinstance(raw, dict):
-        raise AppError("universe must be an object", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
-    unknown = set(raw) - {"name", "min_adv_inr", "min_price", "adv_window"}
-    if unknown:
-        raise AppError(f"Unknown universe field {min(unknown)!r}", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
-    name = raw.get("name") or None
-    if name is not None and not NAME_RE.match(str(name)):
-        raise AppError("universe.name must be 1-40 chars of letters, digits, '_' or '-'", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
-    try:
-        adv, price, window = float(raw.get("min_adv_inr") or 0), float(raw.get("min_price") or 0), int(raw.get("adv_window", 20))
-    except (TypeError, ValueError) as exc:
-        raise AppError("universe values must be numbers", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"}) from exc
-    if adv < 0 or price < 0 or not (2 <= window <= 250):
-        raise AppError("universe: min_adv_inr and min_price must be >= 0, adv_window 2-250", error_code="INVALID_PARAMS", http_status=400, details={"field": "universe"})
-    return {"name": str(name) if name else None, "min_adv_inr": adv, "min_price": price, "adv_window": window}
 
 
 def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
@@ -210,7 +97,6 @@ def build_universe(config: dict[str, Any], data: dict[str, Any], data_dir):
 
 def _surveillance_snapshots(config: dict[str, Any], data_dir) -> list:
     """Surveillance-list snapshots dated within the run (none before the first margins-import)."""
-    from pathlib import Path
 
     from .margins import surveillance_snapshots
 
@@ -218,186 +104,6 @@ def _surveillance_snapshots(config: dict[str, Any], data_dir) -> list:
     if not config.get("to") or not db_path.exists():
         return []
     return surveillance_snapshots(Database(db_path), until=date.fromisoformat(str(config["to"])[:10]))
-
-
-def validate_request(body: dict[str, Any], *, enforce_limits: bool = True) -> dict[str, Any]:
-    """Normalise + validate a BT-01/BT-08 body; raises AppError INVALID_PARAMS.
-
-    ``enforce_limits=False`` lifts the symbol-count and date-range caps that protect the API; only offline research
-    commands (``algod strategy-test`` over a whole point-in-time universe) use it."""
-    from ..services.coverage import validate_timeframe
-
-    strategy_id = str(body.get("strategy_id") or "").strip()
-    if not strategy_id:
-        raise AppError("strategy_id is required", error_code="INVALID_PARAMS", http_status=400)
-
-    timeframe = validate_timeframe(str(body.get("timeframe") or ""))
-
-    fno = normalise_fno(body.get("fno"))
-    universe = normalise_universe(body.get("universe"))
-    has_universe = bool(universe and universe.get("name"))
-    raw_symbols = body.get("symbols")
-    if raw_symbols in (None, []) and (fno or has_universe):
-        raw_symbols = []
-    if not isinstance(raw_symbols, list) or (not raw_symbols and not fno and not has_universe):
-        raise AppError("symbols must be a non-empty list (or provide an fno or universe block)", error_code="INVALID_PARAMS", http_status=400)
-    if enforce_limits and len(raw_symbols) > MAX_SYMBOLS:
-        raise AppError(f"at most {MAX_SYMBOLS} symbols per run", error_code="INVALID_PARAMS", http_status=400)
-    symbols: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for item in raw_symbols:
-        if not isinstance(item, dict):
-            raise AppError("each symbol must be an object", error_code="INVALID_PARAMS", http_status=400)
-        sym = str(item.get("symbol") or "").strip().upper()
-        if not sym or sym in seen:
-            continue
-        seen.add(sym)
-        symbols.append(
-            {
-                "symbol": sym,
-                "segment": str(item.get("segment") or "NSE_EQ").upper(),
-                "instrument": str(item.get("instrument") or "EQUITY").upper(),
-                "security_id": str(item.get("security_id") or ""),
-            }
-        )
-    if not symbols and not fno and not has_universe:
-        raise AppError("no valid symbols", error_code="INVALID_PARAMS", http_status=400)
-
-    from_d = _parse_date(body.get("from"), "from")
-    # M32.7: no `to` = the last session whose official bars are settled (a run never ends on a half-built day)
-    to_d = _parse_date(body["to"], "to") if body.get("to") else NSECalendar().last_official_session(_now_utc())
-    if from_d > to_d:
-        raise AppError("from must be <= to", error_code="INVALID_PARAMS", http_status=400)
-    trade_start = None
-    if body.get("trade_start"):  # M31.4: bars before it only warm the strategy up
-        trade_start = _parse_date(body.get("trade_start"), "trade_start")
-        if not from_d <= trade_start <= to_d:
-            raise AppError("trade_start must fall inside from..to", error_code="INVALID_PARAMS", http_status=400)
-    span = (to_d - from_d).days + 1
-    kind = "daily" if timeframe == "daily" else "intraday"
-    if enforce_limits and span > MAX_RANGE_DAYS[kind]:
-        raise AppError(
-            f"{timeframe} range of {span} days exceeds the {MAX_RANGE_DAYS[kind]}-day limit",
-            error_code="INVALID_PARAMS",
-            http_status=400,
-        )
-
-    cap_raw = str(body.get("initial_capital") or "1000000")
-    try:
-        capital = Decimal(cap_raw)
-    except InvalidOperation as exc:
-        raise AppError("initial_capital must be a decimal string", error_code="INVALID_PARAMS", http_status=400) from exc
-    if capital <= 0:
-        raise AppError("initial_capital must be > 0", error_code="INVALID_PARAMS", http_status=400)
-
-    try:
-        slippage_bps = float(body.get("slippage_bps", 5.0))
-    except (TypeError, ValueError) as exc:
-        raise AppError("slippage_bps must be numeric", error_code="INVALID_PARAMS", http_status=400) from exc
-    if not (0 <= slippage_bps <= 1000):
-        raise AppError("slippage_bps must be within [0, 1000]", error_code="INVALID_PARAMS", http_status=400)
-
-    params = body.get("params") or {}
-    if not isinstance(params, dict):
-        raise AppError("params must be an object", error_code="INVALID_PARAMS", http_status=400)
-    cost_overrides = body.get("cost_overrides") or {}
-    if not isinstance(cost_overrides, dict):
-        raise AppError("cost_overrides must be an object", error_code="INVALID_PARAMS", http_status=400)
-    for k, v in cost_overrides.items():
-        if not isinstance(v, (int, float)) or float(v) < 0:
-            raise AppError(
-                "cost_overrides values must be numbers >= 0",
-                error_code="INVALID_PARAMS",
-                http_status=400,
-                details={str(k): "invalid"},
-            )
-
-    oos_raw = body.get("oos_split_date")
-    oos_split: str | None = None
-    if oos_raw:
-        oos_d = _parse_date(oos_raw, "oos_split_date")
-        if not (from_d < oos_d <= to_d):
-            raise AppError(
-                "oos_split_date must be after 'from' and on/before 'to'",
-                error_code="INVALID_PARAMS",
-                http_status=400,
-            )
-        oos_split = oos_d.isoformat()
-
-    risk_in = body.get("risk") or {}
-    if not isinstance(risk_in, dict):
-        raise AppError("risk must be an object", error_code="INVALID_PARAMS", http_status=400)
-    unknown = sorted(set(risk_in) - RISK_FIELDS)
-    if unknown:
-        raise AppError(
-            f"Unknown risk field {unknown[0]!r}",
-            error_code="INVALID_PARAMS",
-            http_status=400,
-            details={"fields": unknown, "allowed": sorted(RISK_FIELDS)},
-        )
-    for k, v in risk_in.items():
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) < 0:
-            raise AppError(
-                "risk values must be numbers >= 0",
-                error_code="INVALID_PARAMS",
-                http_status=400,
-                details={k: "invalid"},
-            )
-
-    from ..sizing import SizingError
-
-    try:
-        sizing = SizingConfig.from_dict(body.get("sizing")).to_dict()
-    except SizingError as exc:
-        raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "sizing"}) from exc
-
-    try:
-        fill_model = FillModel.from_dict(body.get("fill_model")).to_dict()
-    except FillModelError as exc:
-        raise AppError(str(exc), error_code="INVALID_PARAMS", http_status=400, details={"field": "fill_model"}) from exc
-
-    if fno:
-        if fno["options"] and fno["futures"]:
-            raise _fno_bad("run options and futures separately: expired options are intraday, expired futures are daily only")
-        if fno["futures"] and timeframe != "daily":
-            raise _fno_bad("expired futures are available as daily bars only - set the timeframe to daily")
-        if fno["options"]:
-            # M28: the timeframe is the signal symbols' bars; option contracts may be finer when it divides evenly (e.g. 5m
-            # index signal, 1m contracts) - the engine shows each coarser bar only once it has closed (M27.1)
-            tf_min = int(timeframe[:-1]) if timeframe.endswith("m") and timeframe[:-1].isdigit() else None
-            if tf_min is None or tf_min < fno["interval"] or tf_min % fno["interval"]:
-                raise _fno_bad(f"timeframe {timeframe!r} must be the option interval ({fno['interval']}m) or a multiple of it "
-                               "- expired options are intraday")
-
-    return {
-        "strategy_id": strategy_id,
-        "symbols": symbols,
-        "timeframe": timeframe,
-        "from": from_d.isoformat(),
-        "to": to_d.isoformat(),
-        "initial_capital": str(capital),
-        "slippage_bps": slippage_bps,
-        "params": params,
-        "allow_overnight": bool(body.get("allow_overnight", False)),
-        "force_intraday_squareoff": bool(body.get("force_intraday_squareoff", False)),
-        "order_ttl_bars": int(body.get("order_ttl_bars", 1) or 1),
-        "reject_zero_volume_fills": bool(body.get("reject_zero_volume_fills", False)),
-        "enforce_max_hold": bool(body.get("enforce_max_hold", False)),
-        "max_hold_trading_days": int(body.get("max_hold_trading_days", 5) or 5),
-        "max_hold_calendar_days": int(body.get("max_hold_calendar_days", 7) or 7),
-        "benchmark": str(body["benchmark"]) if body.get("benchmark") else None,
-        "cost_overrides": {str(k): float(v) for k, v in cost_overrides.items()},
-        "risk": {str(k): float(v) for k, v in risk_in.items()},
-        "oos_split_date": oos_split,
-        "sizing": sizing,
-        "fill_model": fill_model,
-        "adjust_volume": bool(body.get("adjust_volume", True)),
-        # M32.7: provisional (live) bars are opt-in; the key is absent when off so earlier config hashes stay the same
-        **({"include_provisional": True} if body.get("include_provisional") else {}),
-        "universe": universe,
-        "fno": fno,
-        **({"trade_start": trade_start.isoformat()} if trade_start else {}),  # absent = the hash of every earlier run
-    }
 
 
 # ---- concurrency limit -----------------------------------------------------
@@ -425,19 +131,6 @@ def backtest_slot():
 
 # ---- risk gate -------------------------------------------------------------
 
-# Numeric RiskLimits fields a request may override. Unset fields are neutral
-# (never bind) so results are driven by the strategy unless the user opts in.
-RISK_FIELDS = frozenset(
-    {
-        "max_loss_per_day_inr",
-        "max_loss_per_week_inr",
-        "max_loss_per_trade_inr",
-        "max_positions",
-        "max_orders_per_min",
-        "max_orders_per_day",
-        "max_loss_per_structure_inr",  # QS-RISK-05: F&O leg group max loss at expiry (0 / unset = no cap)
-    }
-)
 _NEUTRAL_RISK = {
     "max_loss_per_day_inr": 1e18,
     "max_loss_per_week_inr": 1e18,
@@ -674,69 +367,87 @@ def _engine_margin_kwargs(config: dict[str, Any]) -> dict[str, Any]:
 
 def load_run_inputs(config: dict[str, Any], settings: Settings, db: Database) -> RunInputs:
     """Equity bars + (optionally) on-demand F&O contracts, with the instruments and data warnings for a run."""
-    from ..data.fno_data import FnoDataService
-    from ..data.fno_reference import FnoReference
-
     data, pins, reread = load_run_data_pinned(config, settings, db) if config["symbols"] else ({}, {}, [])
-    instruments = _instruments_for(config) if config["symbols"] else {}
-    warnings: list[str] = []
+    inputs = RunInputs(data, _instruments_for(config) if config["symbols"] else {}, [], {}, pins)
     if reread:
-        warnings.append(f"re-read {len(reread)} symbol(s) rewritten while loading ({', '.join(reread[:5])}) - the run used the new bars")
+        inputs.warnings.append(f"re-read {len(reread)} symbol(s) rewritten while loading ({', '.join(reread[:5])}) - the run used the new bars")
     lev_warning = resolve_intraday_margin(config, db)
     if lev_warning:
-        warnings.append(lev_warning)
-    settlement: dict[str, dict[date, float]] = {}
+        inputs.warnings.append(lev_warning)
     fno = config.get("fno") or {}
     if fno:
-        from ..data.fno_margin_sample import FnoMarginRates, margin_rates_warning
-
-        rates = FnoMarginRates.from_fno(fno)
-        rate_warning = margin_rates_warning(fno)
-        if rate_warning:
-            warnings.append(rate_warning)
-        ref = FnoReference(db)
-        svc = FnoDataService(make_dhan_client(settings), settings.data_dir, ref, futures_margin=fno["futures_margin_pct"])
-        start, end = date.fromisoformat(config["from"]), date.fromisoformat(config["to"])
-        for u in fno["underlyings"]:
-            idx = u["kind"] == "index"
-            svc.futures_margin = rates.future(u["symbol"], "MARGIN")  # sizing sees the NRML rate; fills use the product's
-            parts = []
-            if fno["options"]:
-                parts.append(svc.option_contracts(
-                    underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="OPTIDX" if idx else "OPTSTK",
-                    start=start, end=end, expiry_flag="WEEK" if fno["expiry_kind"] == "weekly" else "MONTH",
-                    expiry_code=fno["expiry_code"], offsets=list(range(-fno["offsets"], fno["offsets"] + 1)), types=fno["types"],
-                    interval=fno["interval"]))
-            if fno["futures"] and fno.get("futures_source") == "bhavcopy":
-                parts.append(bhavcopy_futures(settings, db, u["symbol"], "FUTIDX" if idx else "FUTSTK", start, end))
-            elif fno["futures"]:
-                parts.append(svc.future_contracts(
-                    underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="FUTIDX" if idx else "FUTSTK",
-                    start=start, end=end))
-            for fd in parts:
-                if not fd.frames:
-                    first = next(iter(fd.missing.values()), ["no data returned"])
-                    raise AppError(f"No F&O data for {u['symbol']} {start}..{end}: {first[0]} (check the expiry rules and your Dhan Data API access)",
-                                   error_code="PRECONDITION_FAILED", http_status=412)
-                data.update(fd.frames)
-                instruments.update(svc.instruments(fd))
-                warnings += svc.instruments_warnings(fd)
-                if fd.missing:
-                    days = sorted(fd.missing)
-                    warnings.append(f"{u['symbol']}: Dhan had no data for {len(days)} day(s) or offset(s), e.g. {days[0]} ({fd.missing[days[0]][0]}) - those bars are absent, not estimated")
-        index_uls = [u["symbol"] for u in fno["underlyings"] if u["kind"] == "index"]
-        if index_uls:
-            from ..data.index_settlement import official_closes
-            from ..data.nse_archives import NSEArchive
-
-            settlement = official_closes(NSEArchive(settings.data_dir, db), index_uls, start, end)
-            for u in index_uls:
-                if not settlement.get(u.upper()):
-                    warnings.append(f"{u}: no NSE official closing values on file for {start}..{end} - index F&O held to expiry "
-                                    "settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)")
-    if not data:
+        _load_fno_inputs(inputs, fno, date.fromisoformat(config["from"]), date.fromisoformat(config["to"]), settings, db)
+    if not inputs.data:
         raise AppError("No bars to run on", error_code="PRECONDITION_FAILED", http_status=412)
-    return RunInputs(data, instruments, list(dict.fromkeys(warnings)), settlement, pins)
+    inputs.warnings = list(dict.fromkeys(inputs.warnings))
+    return inputs
+
+
+def _load_fno_inputs(inputs: RunInputs, fno: dict[str, Any], start: date, end: date, settings: Settings, db: Database) -> None:
+    """Add every underlying's F&O contracts (bars, instruments, data warnings) and the index settlement closes."""
+    from ..data.fno_data import FnoDataService
+    from ..data.fno_margin_sample import FnoMarginRates, margin_rates_warning
+    from ..data.fno_reference import FnoReference
+
+    rates = FnoMarginRates.from_fno(fno)
+    rate_warning = margin_rates_warning(fno)
+    if rate_warning:
+        inputs.warnings.append(rate_warning)
+    svc = FnoDataService(make_dhan_client(settings), settings.data_dir, FnoReference(db), futures_margin=fno["futures_margin_pct"])
+    for u in fno["underlyings"]:
+        svc.futures_margin = rates.future(u["symbol"], "MARGIN")  # sizing sees the NRML rate; fills use the product's
+        for fd in _fno_parts(svc, fno, u, start, end, settings, db):
+            _add_fno_part(inputs, svc, u["symbol"], fd, start, end)
+    index_uls = [u["symbol"] for u in fno["underlyings"] if u["kind"] == "index"]
+    if index_uls:
+        inputs.settlement_closes = _index_settlement(inputs.warnings, index_uls, start, end, settings, db)
+
+
+def _fno_parts(svc, fno: dict[str, Any], u: dict[str, str], start: date, end: date, settings: Settings, db: Database) -> list:
+    """One underlying's fetched contract sets: its options and/or its futures (Dhan near-month or NSE bhavcopy)."""
+    idx = u["kind"] == "index"
+    parts = []
+    if fno["options"]:
+        parts.append(svc.option_contracts(
+            underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="OPTIDX" if idx else "OPTSTK",
+            start=start, end=end, expiry_flag="WEEK" if fno["expiry_kind"] == "weekly" else "MONTH",
+            expiry_code=fno["expiry_code"], offsets=list(range(-fno["offsets"], fno["offsets"] + 1)), types=fno["types"],
+            interval=fno["interval"]))
+    if fno["futures"] and fno.get("futures_source") == "bhavcopy":
+        parts.append(bhavcopy_futures(settings, db, u["symbol"], "FUTIDX" if idx else "FUTSTK", start, end))
+    elif fno["futures"]:
+        parts.append(svc.future_contracts(
+            underlying=u["symbol"], security_id=u["security_id"], segment="NSE_FNO", instrument="FUTIDX" if idx else "FUTSTK",
+            start=start, end=end))
+    return parts
+
+
+def _add_fno_part(inputs: RunInputs, svc, symbol: str, fd, start: date, end: date) -> None:
+    """Merge one fetched contract set into the run inputs; a set with no bars at all is a 412."""
+    if not fd.frames:
+        first = next(iter(fd.missing.values()), ["no data returned"])
+        raise AppError(f"No F&O data for {symbol} {start}..{end}: {first[0]} (check the expiry rules and your Dhan Data API access)",
+                       error_code="PRECONDITION_FAILED", http_status=412)
+    inputs.data.update(fd.frames)
+    inputs.instruments.update(svc.instruments(fd))
+    inputs.warnings.extend(svc.instruments_warnings(fd))
+    if fd.missing:
+        days = sorted(fd.missing)
+        inputs.warnings.append(f"{symbol}: Dhan had no data for {len(days)} day(s) or offset(s), e.g. {days[0]} ({fd.missing[days[0]][0]}) - those bars are absent, not estimated")
+
+
+def _index_settlement(warnings: list[str], index_uls: list[str], start: date, end: date, settings: Settings,
+                      db: Database) -> dict[str, dict[date, float]]:
+    """NSE official closes per index underlying (the settlement price); warns for an index with none on file."""
+    from ..data.index_settlement import official_closes
+    from ..data.nse_archives import NSEArchive
+
+    settlement = official_closes(NSEArchive(settings.data_dir, db), index_uls, start, end)
+    for u in index_uls:
+        if not settlement.get(u.upper()):
+            warnings.append(f"{u}: no NSE official closing values on file for {start}..{end} - index F&O held to expiry "
+                            "settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)")
+    return settlement
 
 
 def bhavcopy_futures(settings: Settings, db: Database, underlying: str, instrument: str, start: date, end: date):
@@ -811,8 +522,7 @@ def run_backtest(log, params: dict[str, Any]) -> dict[str, Any]:
 
     log("Waiting for a backtest slot…", 25)
     with backtest_slot():
-        return _run_engine(log, params, config, settings, db, store, inputs.data, inputs.instruments, cost_model, strategy, inputs.warnings,
-                           settlement_closes=inputs.settlement_closes, data_pins=inputs.pins)
+        return _run_engine(log, params, _PreparedRun(config, inputs, strategy, cost_model, settings, db, store))
 
 
 def load_benchmark(config: dict[str, Any], settings: Settings, store: BarStore | None = None) -> pd.DataFrame | None:
@@ -874,14 +584,28 @@ def _fno_margin_rates(fno: dict[str, Any]):
     return FnoMarginRates.from_fno(fno)
 
 
-def _run_engine(log, params, config, settings, db, store, data, instruments, cost_model, strategy, input_warnings=(), settlement_closes=None,
-                data_pins=None):
+@dataclass
+class _PreparedRun:
+    """Everything a validated backtest needs to run: its config, loaded inputs, strategy, cost model and storage."""
+
+    config: dict[str, Any]
+    inputs: RunInputs
+    strategy: Any
+    cost_model: CostModel
+    settings: Settings
+    db: Database
+    store: BarStore
+
+
+def _run_engine(log, params: dict[str, Any], run: _PreparedRun) -> dict[str, Any]:
+    config, settings, inputs = run.config, run.settings, run.inputs
+    data, settlement_closes = inputs.data, inputs.settlement_closes
     log(f"Running engine over {len(data)} symbol(s)…", 30)
-    engine = build_engine(config, instruments, cost_model, universe=build_universe(config, data, settings.data_dir),
+    engine = build_engine(config, inputs.instruments, run.cost_model, universe=build_universe(config, data, settings.data_dir),
                           settlement_closes=settlement_closes)
-    benchmark = load_benchmark(config, settings, store)
+    benchmark = load_benchmark(config, settings, run.store)
     bench_kw = {"benchmark_symbol": config["benchmark"]} if benchmark is not None else {}
-    result = engine.run(strategy, data, benchmark=benchmark, trade_start=config.get("trade_start"), **bench_kw)
+    result = engine.run(run.strategy, data, benchmark=benchmark, trade_start=config.get("trade_start"), **bench_kw)
 
     log("Persisting artifacts + hashes…", 85)
     run_id = str(params.get("run_id") or "").strip() or None
@@ -892,11 +616,11 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         data=data,
         timeframe=config["timeframe"],
         data_dir=settings.data_dir,
-        db=db,
+        db=run.db,
         run_id=run_id,
-        warnings=run_warnings(result, list(input_warnings)) + ([HOLDOUT_WARNING] if params.get("holdout_read") else []),
+        warnings=run_warnings(result, list(inputs.warnings)) + ([HOLDOUT_WARNING] if params.get("holdout_read") else []),
         settlement_closes=settlement_closes,
-        data_pins=data_pins,
+        data_pins=inputs.pins,
     )
     log("Backtest complete", 100)
     return {
@@ -906,207 +630,4 @@ def _run_engine(log, params, config, settings, db, store, data, instruments, cos
         "data_version_hash": manifest["data_version_hash"],
         "metrics": manifest["metrics"],
         "trades": len(result.trades),
-    }
-
-
-# ---- artifact readers ------------------------------------------------------
-
-
-def _summary_path(data_dir: Path, run_id: str) -> Path:
-    from ..config import ensure_within
-
-    base = data_dir / "backtests"
-    try:
-        return ensure_within(base / f"{run_id}-summary.json", base)
-    except ValueError as exc:
-        raise AppError("Invalid run id", error_code="INVALID_PARAMS", http_status=400) from exc
-
-
-def _artifact(data_dir: Path, run_id: str, suffix: str) -> Path:
-    from ..config import ensure_within
-
-    base = data_dir / "backtests"
-    try:
-        return ensure_within(base / f"{run_id}{suffix}", base)
-    except ValueError as exc:
-        raise AppError("Invalid run id", error_code="INVALID_PARAMS", http_status=400) from exc
-
-
-def load_manifest(data_dir: Path, run_id: str) -> dict[str, Any]:
-    path = _summary_path(data_dir, run_id)
-    if not path.exists():
-        raise AppError(f"Unknown backtest run {run_id!r}", error_code="NOT_FOUND", http_status=404)
-    try:
-        return json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
-        raise AppError(f"Unreadable manifest for {run_id!r}", error_code="INTERNAL_ERROR", http_status=500) from exc
-
-
-def resolve_symbols_from_db(req: dict[str, Any], db, data_dir: Path) -> None:
-    """Expand universe members when `symbols` is empty (PAR-1) and resolve segments from `instruments` (PAR-2)."""
-    from .universes import load_point_in_time
-
-    if not req["symbols"] and req.get("universe") and req["universe"].get("name"):
-        base = load_point_in_time(data_dir, req["universe"]["name"])
-        members = sorted(base.members_over(date.fromisoformat(req["from"]), date.fromisoformat(req["to"])))
-        if len(members) > MAX_UNIVERSE_SYMBOLS:
-            raise AppError(
-                f"universe {req['universe']['name']!r} has {len(members)} members over {req['from']}..{req['to']}; at most "
-                f"{MAX_UNIVERSE_SYMBOLS} per run — shorten the window or use `algod strategy-test`",
-                error_code="INVALID_PARAMS", http_status=400, details={"field": "universe", "members": len(members)},
-            )
-        req["symbols"] = [{"symbol": s, "segment": "NSE_EQ", "instrument": "EQUITY", "security_id": ""} for s in members]
-
-    if not req["symbols"]:
-        return
-
-    with db.connection() as conn:
-        for item in req["symbols"]:
-            # The requested segment wins when the master has it (RELIANCE stays NSE_EQ even though BSE_EQ:… sorts
-            # first); otherwise NSE cash, then indices (NIFTY typed with the default NSE_EQ resolves to IDX_I).
-            row = conn.execute(
-                "SELECT segment, instrument_type, security_id FROM instruments WHERE symbol = ? ORDER BY "
-                "CASE WHEN upper(segment) = ? THEN 0 WHEN upper(segment) = 'NSE_EQ' THEN 1 WHEN upper(segment) = 'IDX_I' THEN 2 "
-                "ELSE 3 END, instrument_id LIMIT 1",
-                (item["symbol"], str(item.get("segment") or "").upper()),
-            ).fetchone()
-            if row:
-                item["segment"] = str(row["segment"] or item["segment"] or "NSE_EQ").upper()
-                item["instrument"] = str(row["instrument_type"] or item["instrument"] or "EQUITY").upper()
-                if not item.get("security_id"):
-                    item["security_id"] = str(row["security_id"] or "")
-
-
-def list_runs(
-    db,
-    *,
-    strategy: str | None = None,
-    status: str | None = None,
-    date_from: str | None = None,
-    date_to: str | None = None,
-    limit: int = 50,
-    after: tuple[str, str] | None = None,
-) -> tuple[list[dict[str, Any]], bool]:
-    """Keyset page of runs; `after` = (created_at, run_id) of the last row."""
-    where, args = [], []
-    if strategy:
-        where.append("strategy = ?")
-        args.append(strategy)
-    if status:
-        where.append("status = ?")
-        args.append(status)
-    if date_from:
-        where.append("substr(created_at, 1, 10) >= ?")
-        args.append(date_from)
-    if date_to:
-        where.append("substr(created_at, 1, 10) <= ?")
-        args.append(date_to)
-    if after is not None:
-        where.append("(created_at < ? OR (created_at = ? AND run_id < ?))")
-        args.extend([after[0], after[0], after[1]])
-    sql = "SELECT * FROM backtest_runs"
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY created_at DESC, run_id DESC LIMIT ?"
-    args.append(limit + 1)
-    with db.connection() as conn:
-        rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
-    has_more = len(rows) > limit
-    out = []
-    for r in rows[:limit]:
-        metrics = {}
-        try:
-            metrics = json.loads(r.get("metrics_json") or "{}")
-        except (TypeError, json.JSONDecodeError):
-            metrics = {}
-        out.append(
-            {
-                "run_id": r["run_id"],
-                "strategy": r["strategy"],
-                "timeframe": r["timeframe"],
-                "date_from": r["date_from"],
-                "date_to": r["date_to"],
-                "status": r["status"],
-                "config_hash": r["config_hash"],
-                "code_git_hash": r["code_git_hash"],
-                "data_version_hash": r["data_version_hash"],
-                "created_at": r["created_at"],
-                "metrics": metrics,
-            }
-        )
-    return out, has_more
-
-
-def delete_run(db, data_dir: Path, run_id: str) -> None:
-    manifest_path = _summary_path(data_dir, run_id)
-    if not manifest_path.exists():
-        raise AppError(f"Unknown backtest run {run_id!r}", error_code="NOT_FOUND", http_status=404)
-    for path in (data_dir / "backtests").glob(f"{run_id}-*"):
-        try:
-            path.unlink()
-        except OSError:
-            logger.warning("could not delete artifact %s", path)
-    with db.transaction() as conn:
-        conn.execute("DELETE FROM backtest_runs WHERE run_id = ?", (run_id,))
-
-
-def _segment_stats(rows: list[float]) -> dict[str, Any]:
-    from decimal import Decimal
-
-    wins = [r for r in rows if r > 0]
-    losses = [r for r in rows if r < 0]
-    gross_loss = -sum(losses)
-    total = sum((Decimal(str(r)) for r in rows), Decimal(0))
-    return {
-        "trades": len(rows),
-        "net_pnl": f"{total:.2f}",
-        "win_rate": round(len(wins) / len(rows), 4) if rows else None,
-        "avg_pnl": f"{(total / len(rows)):.2f}" if rows else None,
-        "profit_factor": round(sum(wins) / gross_loss, 4) if gross_loss > 0 else None,
-    }
-
-
-def trade_breakdowns(trades: list[dict[str, Any]], oos_split_date: str | None = None) -> dict[str, Any]:
-    """year / month / day-of-week net-PnL buckets (+ IS/OOS by exit date) from trade rows."""
-    from collections import defaultdict
-
-    by_year: dict[str, float] = defaultdict(float)
-    by_month: dict[str, float] = defaultdict(float)
-    by_dow: dict[str, float] = defaultdict(float)
-    is_rows: list[float] = []
-    oos_rows: list[float] = []
-    dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    for t in trades:
-        exit_ts = str(t.get("exit_ts") or "")
-        net = float(t.get("net_pnl") or 0)
-        if len(exit_ts) < 10:
-            continue
-        try:
-            d = date.fromisoformat(exit_ts[:10])
-        except ValueError:
-            continue
-        by_year[d.strftime("%Y")] += net
-        by_month[d.strftime("%Y-%m")] += net
-        by_dow[dow_names[d.weekday()]] += net
-        if oos_split_date:
-            (oos_rows if d >= date.fromisoformat(oos_split_date) else is_rows).append(net)
-
-    def _r(d: dict[str, float]) -> dict[str, float]:
-        return {k: round(v, 2) for k, v in sorted(d.items())}
-
-    ios = (
-        {
-            "split_date": oos_split_date,
-            "rule": "by exit date: OOS = exit on/after split_date",
-            "in_sample": _segment_stats(is_rows),
-            "out_of_sample": _segment_stats(oos_rows),
-        }
-        if oos_split_date
-        else None
-    )
-    return {
-        "by_year": _r(by_year),
-        "by_month": _r(by_month),
-        "by_day_of_week": _r(by_dow),
-        "in_vs_out_of_sample": ios,
     }

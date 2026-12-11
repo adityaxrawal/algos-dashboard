@@ -1,0 +1,2885 @@
+{
+ "inputs/equity": [
+  "ok",
+  {
+   "data": [
+    "GOLD"
+   ],
+   "instruments": [
+    "GOLD"
+   ],
+   "pins": {
+    "GOLD": null
+   },
+   "rows": {
+    "GOLD": 415
+   },
+   "settlement": {},
+   "warnings": [
+    "Intraday leverage: no margin-sheet snapshot on file (run `algod margins-import`) - every intraday entry was sized at 1x (full cash)"
+   ]
+  }
+ ],
+ "inputs/equity_intraday_margin": {
+  "cap": 2.0,
+  "rates": {
+   "GOLD": 1.0
+  },
+  "snapshot_date": null
+ },
+ "inputs/equity_no_bars": [
+  "err",
+  "No bars in store for 2024-01-01..2025-08-01 (run a market-data ingest first)",
+  "PRECONDITION_FAILED",
+  412,
+  {}
+ ],
+ "inputs/futures_dhan": [
+  "ok",
+  {
+   "data": [
+    "TESTIDX-FUT-27MAR2025"
+   ],
+   "instruments": [
+    "TESTIDX-FUT-27MAR2025"
+   ],
+   "pins": {},
+   "rows": {
+    "TESTIDX-FUT-27MAR2025": 2
+   },
+   "settlement": {},
+   "warnings": [
+    "TESTIDX: no NSE official closing values on file for 2025-03-18..2025-03-19 - index F&O held to expiry settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)"
+   ]
+  }
+ ],
+ "inputs/no_data": [
+  "err",
+  "No F&O data for TESTIDX 2025-03-18..2025-03-19: ATM-1/CE (check the expiry rules and your Dhan Data API access)",
+  "PRECONDITION_FAILED",
+  412,
+  {}
+ ],
+ "inputs/options": [
+  "ok",
+  {
+   "data": [
+    "TESTIDX-20MAR2025-24950-CE",
+    "TESTIDX-20MAR2025-24950-PE",
+    "TESTIDX-20MAR2025-25000-CE",
+    "TESTIDX-20MAR2025-25000-PE",
+    "TESTIDX-20MAR2025-25050-CE",
+    "TESTIDX-20MAR2025-25050-PE",
+    "TESTIDX-20MAR2025-25100-CE",
+    "TESTIDX-20MAR2025-25100-PE"
+   ],
+   "instruments": [
+    "TESTIDX-20MAR2025-24950-CE",
+    "TESTIDX-20MAR2025-24950-PE",
+    "TESTIDX-20MAR2025-25000-CE",
+    "TESTIDX-20MAR2025-25000-PE",
+    "TESTIDX-20MAR2025-25050-CE",
+    "TESTIDX-20MAR2025-25050-PE",
+    "TESTIDX-20MAR2025-25100-CE",
+    "TESTIDX-20MAR2025-25100-PE"
+   ],
+   "pins": {},
+   "rows": {
+    "TESTIDX-20MAR2025-24950-CE": 2,
+    "TESTIDX-20MAR2025-24950-PE": 2,
+    "TESTIDX-20MAR2025-25000-CE": 6,
+    "TESTIDX-20MAR2025-25000-PE": 6,
+    "TESTIDX-20MAR2025-25050-CE": 6,
+    "TESTIDX-20MAR2025-25050-PE": 6,
+    "TESTIDX-20MAR2025-25100-CE": 4,
+    "TESTIDX-20MAR2025-25100-PE": 4
+   },
+   "settlement": {},
+   "warnings": [
+    "TESTIDX: no NSE official closing values on file for 2025-03-18..2025-03-19 - index F&O held to expiry settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)"
+   ]
+  }
+ ],
+ "inputs/options_missing_day": [
+  "ok",
+  {
+   "data": [
+    "TESTIDX-20MAR2025-24950-CE",
+    "TESTIDX-20MAR2025-24950-PE",
+    "TESTIDX-20MAR2025-25000-CE",
+    "TESTIDX-20MAR2025-25000-PE",
+    "TESTIDX-20MAR2025-25050-CE",
+    "TESTIDX-20MAR2025-25050-PE",
+    "TESTIDX-20MAR2025-25100-CE",
+    "TESTIDX-20MAR2025-25100-PE"
+   ],
+   "instruments": [
+    "TESTIDX-20MAR2025-24950-CE",
+    "TESTIDX-20MAR2025-24950-PE",
+    "TESTIDX-20MAR2025-25000-CE",
+    "TESTIDX-20MAR2025-25000-PE",
+    "TESTIDX-20MAR2025-25050-CE",
+    "TESTIDX-20MAR2025-25050-PE",
+    "TESTIDX-20MAR2025-25100-CE",
+    "TESTIDX-20MAR2025-25100-PE"
+   ],
+   "pins": {},
+   "rows": {
+    "TESTIDX-20MAR2025-24950-CE": 1,
+    "TESTIDX-20MAR2025-24950-PE": 1,
+    "TESTIDX-20MAR2025-25000-CE": 3,
+    "TESTIDX-20MAR2025-25000-PE": 3,
+    "TESTIDX-20MAR2025-25050-CE": 3,
+    "TESTIDX-20MAR2025-25050-PE": 3,
+    "TESTIDX-20MAR2025-25100-CE": 2,
+    "TESTIDX-20MAR2025-25100-PE": 2
+   },
+   "settlement": {},
+   "warnings": [
+    "TESTIDX: Dhan had no data for 1 day(s) or offset(s), e.g. 2025-03-18 (ATM-1/CE) - those bars are absent, not estimated",
+    "TESTIDX: no NSE official closing values on file for 2025-03-18..2025-03-19 - index F&O held to expiry settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)"
+   ]
+  }
+ ],
+ "inputs/options_missing_offset": [
+  "ok",
+  {
+   "data": [
+    "TESTIDX-20MAR2025-24950-CE",
+    "TESTIDX-20MAR2025-24950-PE",
+    "TESTIDX-20MAR2025-25000-CE",
+    "TESTIDX-20MAR2025-25000-PE",
+    "TESTIDX-20MAR2025-25050-CE",
+    "TESTIDX-20MAR2025-25050-PE"
+   ],
+   "instruments": [
+    "TESTIDX-20MAR2025-24950-CE",
+    "TESTIDX-20MAR2025-24950-PE",
+    "TESTIDX-20MAR2025-25000-CE",
+    "TESTIDX-20MAR2025-25000-PE",
+    "TESTIDX-20MAR2025-25050-CE",
+    "TESTIDX-20MAR2025-25050-PE"
+   ],
+   "pins": {},
+   "rows": {
+    "TESTIDX-20MAR2025-24950-CE": 2,
+    "TESTIDX-20MAR2025-24950-PE": 2,
+    "TESTIDX-20MAR2025-25000-CE": 6,
+    "TESTIDX-20MAR2025-25000-PE": 6,
+    "TESTIDX-20MAR2025-25050-CE": 4,
+    "TESTIDX-20MAR2025-25050-PE": 4
+   },
+   "settlement": {},
+   "warnings": [
+    "TESTIDX: Dhan had no data for 2 day(s) or offset(s), e.g. 2025-03-18 (ATM+1/CE) - those bars are absent, not estimated",
+    "TESTIDX: no NSE official closing values on file for 2025-03-18..2025-03-19 - index F&O held to expiry settles on Dhan's spot instead (run `make data-nse` to fetch the index_close archive)"
+   ]
+  }
+ ],
+ "inputs/stock_options": [
+  "ok",
+  {
+   "data": [
+    "RELIANCE-20MAR2025-24950-CE",
+    "RELIANCE-20MAR2025-24950-PE",
+    "RELIANCE-20MAR2025-25000-CE",
+    "RELIANCE-20MAR2025-25000-PE",
+    "RELIANCE-20MAR2025-25050-CE",
+    "RELIANCE-20MAR2025-25050-PE",
+    "RELIANCE-20MAR2025-25100-CE",
+    "RELIANCE-20MAR2025-25100-PE"
+   ],
+   "instruments": [
+    "RELIANCE-20MAR2025-24950-CE",
+    "RELIANCE-20MAR2025-24950-PE",
+    "RELIANCE-20MAR2025-25000-CE",
+    "RELIANCE-20MAR2025-25000-PE",
+    "RELIANCE-20MAR2025-25050-CE",
+    "RELIANCE-20MAR2025-25050-PE",
+    "RELIANCE-20MAR2025-25100-CE",
+    "RELIANCE-20MAR2025-25100-PE"
+   ],
+   "pins": {},
+   "rows": {
+    "RELIANCE-20MAR2025-24950-CE": 2,
+    "RELIANCE-20MAR2025-24950-PE": 2,
+    "RELIANCE-20MAR2025-25000-CE": 6,
+    "RELIANCE-20MAR2025-25000-PE": 6,
+    "RELIANCE-20MAR2025-25050-CE": 6,
+    "RELIANCE-20MAR2025-25050-PE": 6,
+    "RELIANCE-20MAR2025-25100-CE": 4,
+    "RELIANCE-20MAR2025-25100-PE": 4
+   },
+   "settlement": {},
+   "warnings": []
+  }
+ ],
+ "request/bad_tf": [
+  "err",
+  "Unknown timeframe '7m'; expected one of 1m, 5m, 15m, 25m, 60m, daily",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/blank_strategy": [
+  "err",
+  "strategy_id is required",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/cap_bad": [
+  "err",
+  "initial_capital must be a decimal string",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/cap_neg": [
+  "err",
+  "initial_capital must be > 0",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/cap_zero": [
+  "err",
+  "initial_capital must be > 0",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/cost_list": [
+  "err",
+  "cost_overrides must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/cost_neg": [
+  "err",
+  "cost_overrides values must be numbers >= 0",
+  "INVALID_PARAMS",
+  400,
+  {
+   "stt": "invalid"
+  }
+ ],
+ "request/cost_str": [
+  "err",
+  "cost_overrides values must be numbers >= 0",
+  "INVALID_PARAMS",
+  400,
+  {
+   "stt": "invalid"
+  }
+ ],
+ "request/daily_span": [
+  "err",
+  "daily range of 3654 days exceeds the 3653-day limit",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/fill_bad": [
+  "err",
+  "latency_bars must be an integer in [0, 10]",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fill_model"
+  }
+ ],
+ "request/fill_str": [
+  "err",
+  "fill_model must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fill_model"
+  }
+ ],
+ "request/fno_both": [
+  "err",
+  "run options and futures separately: expired options are intraday, expired futures are daily only",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/fno_fut_intraday": [
+  "err",
+  "expired futures are available as daily bars only - set the timeframe to daily",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/fno_opt_daily": [
+  "err",
+  "timeframe 'daily' must be the option interval (5m) or a multiple of it - expired options are intraday",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/fno_opt_finer": [
+  "err",
+  "timeframe '1m' must be the option interval (5m) or a multiple of it - expired options are intraday",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/fno_opt_nonmultiple": [
+  "err",
+  "timeframe '25m' must be the option interval (15m) or a multiple of it - expired options are intraday",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/from_after_to": [
+  "err",
+  "from must be <= to",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/from_bad": [
+  "err",
+  "from must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "from": "invalid"
+  }
+ ],
+ "request/from_missing": [
+  "err",
+  "from must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "from": "invalid"
+  }
+ ],
+ "request/intraday_span": [
+  "err",
+  "5m range of 1828 days exceeds the 1827-day limit",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/n_code": [
+  "err",
+  "expiry_code 1-3, offsets 0-10, interval one of 1/5/15/25/60",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_empty": [
+  "ok",
+  {}
+ ],
+ "request/n_exit_num": [
+  "err",
+  "fno numeric fields must be numbers",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_exit_range": [
+  "err",
+  "margins must be fractions in (0, 1] and exit days 0-10",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_expiry_kind": [
+  "err",
+  "expiry_kind must be weekly or monthly",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_fut_src": [
+  "err",
+  "futures_source must be dhan (Dhan's near-month daily) or bhavcopy (every NSE contract, 2011 on)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_interval": [
+  "err",
+  "expiry_code 1-3, offsets 0-10, interval one of 1/5/15/25/60",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_margin_num": [
+  "err",
+  "fno numeric fields must be numbers",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_margin_range": [
+  "err",
+  "margins must be fractions in (0, 1] and exit days 0-10",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_margin_zero": [
+  "err",
+  "margins must be fractions in (0, 1] and exit days 0-10",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_neither": [
+  "err",
+  "enable options and/or futures",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_none": [
+  "ok",
+  {}
+ ],
+ "request/n_num": [
+  "err",
+  "fno numeric fields must be numbers",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_kind_before_num": [
+  "err",
+  "expiry_kind must be weekly or monthly",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_margin_before_spread": [
+  "err",
+  "margins must be fractions in (0, 1] and exit days 0-10",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_neither_before_kind": [
+  "err",
+  "enable options and/or futures",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_num_before_range": [
+  "err",
+  "fno numeric fields must be numbers",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_range_before_types": [
+  "err",
+  "expiry_code 1-3, offsets 0-10, interval one of 1/5/15/25/60",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_spread_before_src": [
+  "err",
+  "option_spread_ticks must be 0-100 ticks",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_src_before_rates": [
+  "err",
+  "futures_source must be dhan (Dhan's near-month daily) or bhavcopy (every NSE contract, 2011 on)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_types_before_margin": [
+  "err",
+  "types must be a non-empty subset of CE, PE",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_ul_before_kind": [
+  "err",
+  "fno.underlyings must be a list of 1-20 {symbol, security_id[, kind]} objects",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_prec_unknown_before_ul": [
+  "err",
+  "Unknown fno field 'zz'",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_rates_bad": [
+  "err",
+  "fno.margin_rates must hold futures and short_option rates per underlying for MARGIN and INTRADAY",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_rates_missing_ul": [
+  "err",
+  "fno.margin_rates: every underlying needs rates, each a fraction in (0, 1]",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_rates_ok": [
+  "ok",
+  {
+   "allow_shorts": true,
+   "expiry_code": 1,
+   "expiry_exit_days": null,
+   "expiry_kind": "weekly",
+   "futures": false,
+   "futures_margin_pct": null,
+   "futures_source": "dhan",
+   "index_expiry_exit_days": null,
+   "interval": 5,
+   "margin_rates": {
+    "futures": {
+     "TESTIDX": {
+      "INTRADAY": 0.114,
+      "MARGIN": 0.114
+     }
+    },
+    "sample_date": "2026-12-10",
+    "short_option": {
+     "TESTIDX": {
+      "INTRADAY": 0.117,
+      "MARGIN": 0.117
+     }
+    },
+    "source": {
+     "TESTIDX": "sample"
+    }
+   },
+   "offsets": 1,
+   "option_spread_ticks": null,
+   "options": true,
+   "short_option_margin_pct": null,
+   "types": [
+    "CE",
+    "PE"
+   ],
+   "underlyings": [
+    {
+     "kind": "index",
+     "security_id": "13",
+     "symbol": "TESTIDX"
+    }
+   ]
+  }
+ ],
+ "request/n_rates_range": [
+  "err",
+  "fno.margin_rates: every underlying needs rates, each a fraction in (0, 1]",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_rates_str": [
+  "err",
+  "fno.margin_rates must hold futures and short_option rates per underlying for MARGIN and INTRADAY",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_spread_num": [
+  "err",
+  "fno numeric fields must be numbers",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_spread_range": [
+  "err",
+  "option_spread_ticks must be 0-100 ticks",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_stock_default": [
+  "ok",
+  {
+   "allow_shorts": false,
+   "expiry_code": 1,
+   "expiry_exit_days": null,
+   "expiry_kind": "weekly",
+   "futures": false,
+   "futures_margin_pct": null,
+   "futures_source": "dhan",
+   "index_expiry_exit_days": null,
+   "interval": 5,
+   "offsets": 1,
+   "option_spread_ticks": null,
+   "options": true,
+   "short_option_margin_pct": null,
+   "types": [
+    "CE",
+    "PE"
+   ],
+   "underlyings": [
+    {
+     "kind": "stock",
+     "security_id": "2885",
+     "symbol": "RELIANCE"
+    }
+   ]
+  }
+ ],
+ "request/n_str": [
+  "err",
+  "fno must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_types_bad": [
+  "err",
+  "types must be a non-empty subset of CE, PE",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_types_str": [
+  "err",
+  "types must be a non-empty subset of CE, PE",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_ul_21": [
+  "err",
+  "fno.underlyings must be a list of 1-20 {symbol, security_id[, kind]} objects",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_ul_blank_id": [
+  "err",
+  "each underlying needs a symbol and a security_id",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_ul_kind": [
+  "err",
+  "underlying kind must be 'index' or 'stock'",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_ul_missing": [
+  "err",
+  "fno.underlyings must be a list of 1-20 {symbol, security_id[, kind]} objects",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_ul_str": [
+  "err",
+  "each underlying needs a symbol and a security_id",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/n_unknown": [
+  "err",
+  "Unknown fno field 'bb'",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/no_strategy": [
+  "err",
+  "strategy_id is required",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/no_tf": [
+  "err",
+  "Unknown timeframe ''; expected one of 1m, 5m, 15m, 25m, 60m, daily",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/ok_fno": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {
+    "allow_shorts": true,
+    "expiry_code": 1,
+    "expiry_exit_days": 2,
+    "expiry_kind": "weekly",
+    "futures": false,
+    "futures_margin_pct": null,
+    "futures_source": "dhan",
+    "index_expiry_exit_days": null,
+    "interval": 5,
+    "offsets": 1,
+    "option_spread_ticks": 7,
+    "options": true,
+    "short_option_margin_pct": 0.2,
+    "types": [
+     "CE",
+     "PE"
+    ],
+    "underlyings": [
+     {
+      "kind": "index",
+      "security_id": "13",
+      "symbol": "TESTIDX"
+     }
+    ]
+   },
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [],
+   "timeframe": "5m",
+   "to": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_fno_15m_on_5m": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {
+    "allow_shorts": true,
+    "expiry_code": 1,
+    "expiry_exit_days": null,
+    "expiry_kind": "weekly",
+    "futures": false,
+    "futures_margin_pct": null,
+    "futures_source": "dhan",
+    "index_expiry_exit_days": null,
+    "interval": 5,
+    "offsets": 1,
+    "option_spread_ticks": null,
+    "options": true,
+    "short_option_margin_pct": null,
+    "types": [
+     "CE",
+     "PE"
+    ],
+    "underlyings": [
+     {
+      "kind": "index",
+      "security_id": "13",
+      "symbol": "TESTIDX"
+     }
+    ]
+   },
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [],
+   "timeframe": "15m",
+   "to": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_fno_futures_daily": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {
+    "allow_shorts": true,
+    "expiry_code": 1,
+    "expiry_exit_days": null,
+    "expiry_kind": "weekly",
+    "futures": true,
+    "futures_margin_pct": null,
+    "futures_source": "bhavcopy",
+    "index_expiry_exit_days": null,
+    "interval": 5,
+    "offsets": 1,
+    "option_spread_ticks": null,
+    "options": false,
+    "short_option_margin_pct": null,
+    "types": [
+     "CE",
+     "PE"
+    ],
+    "underlyings": [
+     {
+      "kind": "index",
+      "security_id": "13",
+      "symbol": "TESTIDX"
+     }
+    ]
+   },
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [],
+   "timeframe": "daily",
+   "to": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_full": [
+  "ok",
+  {
+   "adjust_volume": false,
+   "allow_overnight": true,
+   "benchmark": "NIFTY",
+   "cost_overrides": {
+    "stt": 1.0
+   },
+   "enforce_max_hold": true,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {},
+   "force_intraday_squareoff": true,
+   "from": "2025-01-01",
+   "include_provisional": true,
+   "initial_capital": "250000.50",
+   "max_hold_calendar_days": 9,
+   "max_hold_trading_days": 5,
+   "oos_split_date": "2025-01-15",
+   "order_ttl_bars": 1,
+   "params": {
+    "a": 1
+   },
+   "reject_zero_volume_fills": true,
+   "risk": {
+    "max_positions": 3.0
+   },
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 7.0,
+   "strategy_id": "x",
+   "symbols": [
+    {
+     "instrument": "EQUITY",
+     "security_id": "2885",
+     "segment": "NSE_EQ",
+     "symbol": "RELIANCE"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "IDX_I",
+     "symbol": "NIFTY"
+    }
+   ],
+   "timeframe": "5m",
+   "to": "2025-01-31",
+   "trade_start": "2025-01-10",
+   "universe": {
+    "adv_window": 30,
+    "min_adv_inr": 10000000.0,
+    "min_price": 5.0,
+    "name": "nifty500-pit"
+   }
+  }
+ ],
+ "request/ok_min": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {},
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "RELIANCE"
+    }
+   ],
+   "timeframe": "5m",
+   "to": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_nolimit_span": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {},
+   "force_intraday_squareoff": false,
+   "from": "2020-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "RELIANCE"
+    }
+   ],
+   "timeframe": "5m",
+   "to": "2025-01-01",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_nolimit_symbols": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {},
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S0"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S1"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S2"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S3"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S4"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S5"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S6"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S7"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S8"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S9"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S10"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S11"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S12"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S13"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S14"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S15"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S16"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S17"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S18"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S19"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S20"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S21"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S22"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S23"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S24"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S25"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S26"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S27"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S28"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S29"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S30"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S31"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S32"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S33"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S34"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S35"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S36"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S37"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S38"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S39"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S40"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S41"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S42"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S43"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S44"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S45"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S46"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S47"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S48"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S49"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S50"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S51"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S52"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S53"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S54"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S55"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S56"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S57"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S58"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S59"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S60"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S61"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S62"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S63"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S64"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S65"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S66"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S67"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S68"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S69"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S70"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S71"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S72"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S73"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S74"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S75"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S76"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S77"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S78"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S79"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S80"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S81"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S82"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S83"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S84"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S85"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S86"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S87"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S88"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S89"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S90"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S91"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S92"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S93"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S94"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S95"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S96"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S97"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S98"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S99"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S100"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S101"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S102"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S103"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S104"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S105"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S106"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S107"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S108"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S109"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S110"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S111"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S112"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S113"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S114"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S115"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S116"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S117"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S118"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S119"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S120"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S121"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S122"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S123"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S124"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S125"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S126"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S127"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S128"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S129"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S130"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S131"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S132"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S133"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S134"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S135"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S136"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S137"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S138"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S139"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S140"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S141"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S142"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S143"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S144"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S145"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S146"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S147"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S148"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S149"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S150"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S151"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S152"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S153"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S154"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S155"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S156"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S157"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S158"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S159"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S160"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S161"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S162"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S163"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S164"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S165"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S166"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S167"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S168"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S169"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S170"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S171"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S172"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S173"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S174"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S175"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S176"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S177"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S178"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S179"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S180"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S181"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S182"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S183"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S184"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S185"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S186"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S187"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S188"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S189"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S190"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S191"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S192"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S193"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S194"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S195"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S196"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S197"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S198"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S199"
+    },
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "S200"
+    }
+   ],
+   "timeframe": "5m",
+   "to": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_trade_start_edges": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {},
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": "2025-01-31",
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [
+    {
+     "instrument": "EQUITY",
+     "security_id": "",
+     "segment": "NSE_EQ",
+     "symbol": "RELIANCE"
+    }
+   ],
+   "timeframe": "5m",
+   "to": "2025-01-31",
+   "trade_start": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": null
+   }
+  }
+ ],
+ "request/ok_universe_only": [
+  "ok",
+  {
+   "adjust_volume": true,
+   "allow_overnight": false,
+   "benchmark": null,
+   "cost_overrides": {},
+   "enforce_max_hold": false,
+   "fill_model": {
+    "fill_price": "open",
+    "latency_bars": 0,
+    "max_participation": 0.0,
+    "slippage_vol_mult": 0.0,
+    "spread_bps": 0.0
+   },
+   "fno": {},
+   "force_intraday_squareoff": false,
+   "from": "2025-01-01",
+   "initial_capital": "1000000",
+   "max_hold_calendar_days": 7,
+   "max_hold_trading_days": 5,
+   "oos_split_date": null,
+   "order_ttl_bars": 1,
+   "params": {},
+   "reject_zero_volume_fills": false,
+   "risk": {},
+   "sizing": {
+    "max_position_pct": 100.0,
+    "mode": "fixed_qty",
+    "value": 1.0,
+    "vol_lookback": 20
+   },
+   "slippage_bps": 5.0,
+   "strategy_id": "x",
+   "symbols": [],
+   "timeframe": "5m",
+   "to": "2025-01-31",
+   "universe": {
+    "adv_window": 20,
+    "min_adv_inr": 0.0,
+    "min_price": 0.0,
+    "name": "u1"
+   }
+  }
+ ],
+ "request/oos_after_to": [
+  "err",
+  "oos_split_date must be after 'from' and on/before 'to'",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/oos_bad": [
+  "err",
+  "oos_split_date must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "oos_split_date": "invalid"
+  }
+ ],
+ "request/oos_eq_from": [
+  "err",
+  "oos_split_date must be after 'from' and on/before 'to'",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/params_list": [
+  "err",
+  "params must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_cap_before_slip": [
+  "err",
+  "initial_capital must be a decimal string",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_cost_before_oos": [
+  "err",
+  "cost_overrides must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_dates_before_cap": [
+  "err",
+  "to must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "to": "invalid"
+  }
+ ],
+ "request/prec_fill_before_fno_tf": [
+  "err",
+  "fill_model must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fill_model"
+  }
+ ],
+ "request/prec_fno_before_symbols": [
+  "err",
+  "fno must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "fno"
+  }
+ ],
+ "request/prec_oos_before_risk": [
+  "err",
+  "oos_split_date must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "oos_split_date": "invalid"
+  }
+ ],
+ "request/prec_params_before_cost": [
+  "err",
+  "params must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_risk_before_sizing": [
+  "err",
+  "risk must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_sizing_before_fill": [
+  "err",
+  "sizing must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "sizing"
+  }
+ ],
+ "request/prec_slip_before_params": [
+  "err",
+  "slippage_bps must be numeric",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_span_before_cap": [
+  "err",
+  "5m range of 1828 days exceeds the 1827-day limit",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_symbol_cap_before_items": [
+  "err",
+  "at most 200 symbols per run",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_symbols_before_dates": [
+  "err",
+  "each symbol must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_tf_symbols": [
+  "err",
+  "Unknown timeframe '7m'; expected one of 1m, 5m, 15m, 25m, 60m, daily",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_trade_start_before_span": [
+  "err",
+  "trade_start must fall inside from..to",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/prec_universe_before_symbols": [
+  "err",
+  "universe must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "universe"
+  }
+ ],
+ "request/risk_bool": [
+  "err",
+  "risk values must be numbers >= 0",
+  "INVALID_PARAMS",
+  400,
+  {
+   "max_positions": "invalid"
+  }
+ ],
+ "request/risk_list": [
+  "err",
+  "risk must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/risk_neg": [
+  "err",
+  "risk values must be numbers >= 0",
+  "INVALID_PARAMS",
+  400,
+  {
+   "max_positions": "invalid"
+  }
+ ],
+ "request/risk_str": [
+  "err",
+  "risk values must be numbers >= 0",
+  "INVALID_PARAMS",
+  400,
+  {
+   "max_positions": "invalid"
+  }
+ ],
+ "request/risk_unknown": [
+  "err",
+  "Unknown risk field 'aa'",
+  "INVALID_PARAMS",
+  400,
+  {
+   "allowed": [
+    "max_loss_per_day_inr",
+    "max_loss_per_structure_inr",
+    "max_loss_per_trade_inr",
+    "max_loss_per_week_inr",
+    "max_orders_per_day",
+    "max_orders_per_min",
+    "max_positions"
+   ],
+   "fields": [
+    "aa",
+    "zz"
+   ]
+  }
+ ],
+ "request/sizing_bad": [
+  "err",
+  "unknown sizing mode 'nope'; allowed: fixed_qty, fixed_notional, pct_equity, vol_target, risk_per_trade",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "sizing"
+  }
+ ],
+ "request/sizing_str": [
+  "err",
+  "sizing must be an object",
+  "INVALID_PARAMS",
+  400,
+  {
+   "field": "sizing"
+  }
+ ],
+ "request/slip_bad": [
+  "err",
+  "slippage_bps must be numeric",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/slip_big": [
+  "err",
+  "slippage_bps must be within [0, 1000]",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/slip_neg": [
+  "err",
+  "slippage_bps must be within [0, 1000]",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/slip_none": [
+  "err",
+  "slippage_bps must be numeric",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/symbols_201": [
+  "err",
+  "at most 200 symbols per run",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/symbols_all_blank": [
+  "err",
+  "no valid symbols",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/symbols_empty": [
+  "err",
+  "symbols must be a non-empty list (or provide an fno or universe block)",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/symbols_item_str": [
+  "err",
+  "each symbol must be an object",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/symbols_none": [
+  "err",
+  "symbols must be a non-empty list (or provide an fno or universe block)",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/symbols_str": [
+  "err",
+  "symbols must be a non-empty list (or provide an fno or universe block)",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "request/to_bad": [
+  "err",
+  "to must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "to": "invalid"
+  }
+ ],
+ "request/trade_start_bad": [
+  "err",
+  "trade_start must be an ISO date (YYYY-MM-DD)",
+  "INVALID_PARAMS",
+  400,
+  {
+   "trade_start": "invalid"
+  }
+ ],
+ "request/trade_start_out": [
+  "err",
+  "trade_start must fall inside from..to",
+  "INVALID_PARAMS",
+  400,
+  {}
+ ],
+ "resolve/segments": [
+  {
+   "instrument": "EQUITY",
+   "security_id": "2885",
+   "segment": "NSE_EQ",
+   "symbol": "RELIANCE"
+  },
+  {
+   "instrument": "EQUITY",
+   "security_id": "keep",
+   "segment": "BSE_EQ",
+   "symbol": "RELIANCE"
+  },
+  {
+   "instrument": "INDEX",
+   "security_id": "13",
+   "segment": "IDX_I",
+   "symbol": "NIFTY"
+  },
+  {
+   "instrument": "FUTCOM",
+   "security_id": "",
+   "segment": "MCX_COMM",
+   "symbol": "ODD"
+  },
+  {
+   "instrument": "EQUITY",
+   "security_id": "",
+   "segment": "NSE_EQ",
+   "symbol": "UNKNOWN"
+  }
+ ]
+}
