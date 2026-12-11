@@ -138,7 +138,8 @@ def test_shipped_library_probes_parse():
     from algo_dashboard.data.fno_coverage import DEFAULT_PROBES
 
     probes = load_probes(DEFAULT_PROBES)
-    assert len(probes) == 3 + 18 and len({p.id for p in probes}) == 21
+    # L06 wings 2/3/4/6/8 (2 and 3 added 2026-12-11 for the narrower re-prereg) + L07's 18 points
+    assert len(probes) == 5 + 18 and len({p.id for p in probes}) == 23
 
 
 def test_cli_writes_the_report_for_the_gate(tmp_path, capsys):

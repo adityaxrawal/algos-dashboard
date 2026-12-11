@@ -116,3 +116,11 @@ Any §6.2 fail on both underlyings; coverage refusing every point (not testable)
 - 'Loss = 2 × credit' is measured on contract bar closes; the exit fills at the next bar's open, so a fast move overshoots it (a golden-test week overshot to ~2.4 × credit).
 - An event on the entry day itself does not block the entry (only events after today, up to expiry).
 - BANKNIFTY after Nov 2024 has only monthly expiries: '3 sessions before the nearest expiry' then means monthly entries (~12 a year instead of ~50).
+
+## Outcome: set aside, not testable on this data (owner, 2026-12-11)
+Full coverage reports (`data/reports/fno-coverage-{NIFTY,BANKNIFTY}-2026-12-11.json`, back-fill 2021-12-01 → 2026-12-10)
+put every grid point below the 95 % bar: NIFTY 3.9–66.4 % covered (best `put_spread short_delta=0.25 wing_steps=2`),
+BANKNIFTY 0–39.2 %. Almost every miss is a leg leaving Dhan's ATM ± 10 window between entry and exit; Dhan serves no
+wider history, so more fetching cannot raise it. The gate would refuse all 36 points, so **no run, no trials**. The owner
+set L07 aside (not redesigned: a version near enough to ATM to be priceable is a different strategy). Revisit only with
+a full historical option chain from another source.

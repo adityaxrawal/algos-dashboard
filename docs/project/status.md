@@ -141,10 +141,14 @@ from secondary sources, flagged unverified.
      Apr 2021 (lots) / Dec 2021 (rules) stay unverified seeds. A far quarterly traded before its mid-life lot switch gets the later lot.
    - **Leg groups** all-or-none in backtest, paper and live (pre-check incl. Dhan `/margincalculator/multi`, BUY legs first,
      cancel-and-unwind, alerts) — tested against the paper broker and the fake Dhan only; no real order has been sent (item 1).
-   - **Option spread — partly measured (OPS-2).** `algod option-spreads` ran 2026-12-09 09:31–09:51 and 2026-12-10 09:58–10:18
-     (20 samples each, ATM±5). ATM±2 median: **NIFTY 7–8 ticks, BANKNIFTY 54–57 ticks** (far strikes similar), against the 2-tick
-     default, so L01–L07 costs were understated. The 12:30 and 14:45 runs are still to do (one trading day). Since 2026-12-10
-     Settings → F&O holds a spread **per underlying** (owner); set NIFTY and BANKNIFTY from all samples' medians once those runs exist.
+   - **Option spread — measured (OPS-2, done 2026-12-11).** `algod option-spreads` (20 samples, ATM±5) ran 2026-12-10 ~10:00 and
+     2026-12-11 12:30 and 14:45: 2,640 quotes. Median **NIFTY 6 ticks** (p75 10), **BANKNIFTY 57 ticks** (p75 72), steady across
+     the three windows and by moneyness, against the 2-tick default. Set 2026-12-11 in Settings → F&O per underlying (NIFTY 6,
+     BANKNIFTY 57; the global 2 stays the fallback), so every F&O gate from then on pays half of it per fill.
+   - **Coverage (R2, 2026-12-11)** after the full option back-fill (`fno-coverage-{NIFTY,BANKNIFTY}-2026-12-11.json`): no L06 or
+     L07 point reaches 95 % (L06 best: NIFTY wings 4 at 94.07 %; L07 NIFTY ≤ 66 %, BANKNIFTY ≤ 39 %), legs leaving Dhan's ATM±10.
+     Owner: **L07 set aside** (recorded in its prereg; no run, no trials); **L06 to be re-preregistered with wings 2–3** (probes
+     `L06 wing_steps=2/3` added; their coverage comes from the next `fno-coverage` run).
    - **Approximations kept:** hedged margin is the strike-gap worst case, not SPAN; F&O stamp duty secondary-sourced (item 3).
 
 9. **M20 equity sleeve — result (2026-12-05).** Preregs in `docs/research/prereg/` (owner-approved, committed before

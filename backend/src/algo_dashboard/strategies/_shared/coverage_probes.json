@@ -2,6 +2,78 @@
  "_comment": "M25.4 coverage probes for the option-selling library drafts (plan \u00a76 L06, L07). Each probe = the legs one or more grid points hold, entry to exit; read by `algod fno-coverage`. `strategy` = the plugin id the gate's data-coverage check matches (M28: opt-straddle, opt-weekly-credit). Edit with the prereg.",
  "probes": [
   {
+   "id": "L06 wing_steps=2",
+   "grid_points": [
+    "sl_pct=0.25 wing_steps=2",
+    "sl_pct=0.40 wing_steps=2",
+    "sl_pct=0.50 wing_steps=2"
+   ],
+   "entry": {
+    "time": "09:20"
+   },
+   "exit": {
+    "time": "15:15"
+   },
+   "skip_expiry_day": [
+    "MONTH"
+   ],
+   "legs": [
+    {
+     "type": "CE",
+     "offset": 0
+    },
+    {
+     "type": "PE",
+     "offset": 0
+    },
+    {
+     "type": "CE",
+     "offset": 2
+    },
+    {
+     "type": "PE",
+     "offset": -2
+    }
+   ],
+   "strategy": "opt-straddle"
+  },
+  {
+   "id": "L06 wing_steps=3",
+   "grid_points": [
+    "sl_pct=0.25 wing_steps=3",
+    "sl_pct=0.40 wing_steps=3",
+    "sl_pct=0.50 wing_steps=3"
+   ],
+   "entry": {
+    "time": "09:20"
+   },
+   "exit": {
+    "time": "15:15"
+   },
+   "skip_expiry_day": [
+    "MONTH"
+   ],
+   "legs": [
+    {
+     "type": "CE",
+     "offset": 0
+    },
+    {
+     "type": "PE",
+     "offset": 0
+    },
+    {
+     "type": "CE",
+     "offset": 3
+    },
+    {
+     "type": "PE",
+     "offset": -3
+    }
+   ],
+   "strategy": "opt-straddle"
+  },
+  {
    "id": "L06 wing_steps=4",
    "grid_points": [
     "sl_pct=0.25 wing_steps=4",
