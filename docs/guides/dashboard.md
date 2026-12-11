@@ -60,7 +60,7 @@ errors `role="alert"`, the footer status line is `aria-live`; animations stop un
 | F3 | Instruments & watchlists | INS-01..08 |
 | F4 | Backtest lab | BT-01..10, STR-03/04, SET-01 |
 | F5 | Blotter & risk | ORD-01..04, RSK-01..05 |
-| F6 | Market data | MD-01..06 |
+| F6 | Market data (tabs: HEALTH · COMMANDS · EXPLORE · INTEGRITY) | MD-01..06, DHL-01..04, SYN-01..09, CMD-01..07 |
 | F7 | Logs & alert history | SYS, ALR-01 |
 | F8 | Settings (one grid: Defaults · Calendar · Alerts · Cost model · F&O · Advanced) | SET-01..08 |
 | F9 | Broker connection + live reconciliation | BRK-01..04, REC-01..03 |
@@ -144,7 +144,13 @@ Cloning a run restores its parameters as soon as that strategy's schema is avail
   drawer with the state timeline, fills (costs, slippage) and cancel for working orders.
 
 ## F6 Market data
-Coverage matrix, ingest jobs (deduplicated), candles, gaps, quality findings.
+Four tabs (M33.5); the tab is in the URL (`?f6=commands`), so a link or a reload opens the same tab, and the top-bar
+DATA and SYNC chips open HEALTH:
+- **HEALTH** — data health, the data sync and live capture, and the system strip (sections below).
+- **COMMANDS** — run any data command or `make data-*` recipe (section "F6 commands" below).
+- **EXPLORE** — coverage matrix, ingest jobs (deduplicated; the default window is the last 30 IST days), candles, gaps,
+  quality findings.
+- **INTEGRITY** — corporate actions, universes, liquidity scan and the NIFTY 500 history.
 
 ## F7 Logs & alert history
 Live worker telemetry stream and the durable alert outbox (status/severity filters, attempts, last SMTP error).
@@ -203,6 +209,23 @@ The top of F6 answers "is yesterday's data in?" without a terminal:
 - **Nightly job** — last run (per-step result, log tail), next run, and whether the LaunchAgent is installed. **Dhan token** — validity and time left (the Dhan fetch fails once it expires). **OPEN <report>** shows the latest `make data-check` report.
 - The top bar's **DATA** badge is amber when any monitored dataset is stale or the nightly run failed (red is reserved for trading risk) and opens this screen.
 - Email: one message per stale dataset (or failed nightly run) per day through the alert outbox (Settings → Alerts → "Stale or failed data"); sent after each nightly run and by `algod eod-report`.
+- **Shortcuts (M33.7)** — a red or amber dataset has **FIX**, which opens COMMANDS with its refresh command filled in
+  (you still press RUN); the nightly card has **RUN NOW** (refused while a nightly runs) and **RERUN** per step.
+
+## F6 commands (M33, CMD-01..07)
+Every data command, runnable without a terminal ([data commands §9](../operations/data-commands.md) has the details):
+- **Recipes** across the top: the `make data-*` targets, each a list of steps run in order as one job.
+- **Left** — the commands by group (Dhan · NSE & universes · F&O · Checks · Backup & jobs) with source, typical
+  duration, AUTO (runs by itself; hover for when), RISKY, and the last run (from any origin: terminal, nightly or here).
+- **Centre** — a form generated from the `algod` parser (help text, defaults as placeholders, ranges), the exact command
+  line it will run, **DRY RUN** where the command has one, and for risky commands a box where you type the command's
+  name. A line in amber says what the server will refuse and why (nightly running, the bulk-fetch lock holder, market
+  closed, token missing or expired).
+- **Right** — the run console: live log, elapsed time, the exit code and what it means, the run's counters
+  (requests, written, skipped, failed, holes) and **CANCEL**.
+- **Bottom** — run history with each run's `data_runs` counters, the selected command's ledger from every origin, and
+  the last 7 days per command (DHL-04).
+- Runs are detached: they keep going if the browser closes or the server restarts (the console re-attaches).
 
 ## F6 data sync and live capture (M32, SYN-01..09)
 Under the health panel, **DATA SYNC** shows the background sync and the live capture (both off until switched on here):
@@ -220,7 +243,7 @@ Under the health panel, **DATA SYNC** shows the background sync and the live cap
   a red banner on every screen. On 1-minute candles, today's provisional minutes are drawn hollow amber.
 
 ## F6 data integrity (MD-07..10, UNI-01..05)
-Below the market-data panels, F6 has a **Data integrity** grid (corporate actions, universes and liquidity scan side by side, no tabs):
+The **INTEGRITY** tab has a **Data integrity** grid (corporate actions, universes and liquidity scan side by side):
 - **Corporate actions** — Dhan prices are split/bonus-adjusted but DAILY volume is raw, so record each event (factor = new
   shares per old: 10:1 split → 10, 1:1 bonus → 2). Backtests and research re-base daily volume from them (opt out with the
   "re-base daily volume" box in F4/F12). *Check a symbol* looks for persistent steps in raw daily volume and offers **USE** to

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### M33: data command console
+
+- **Added:** F6 is split into tabs (HEALTH · COMMANDS · EXPLORE · INTEGRITY), the tab kept in the URL (`?f6=`).
+- **Added:** F6 → COMMANDS: every data command and `make data-*` recipe runnable from the dashboard, with a form
+  generated from the `algod` parser, the exact command line, DRY RUN, a typed confirmation (audited) for risky commands,
+  a live run console with CANCEL, run history with `data_runs` counters, and 7-day metrics (the first caller of
+  `GET /data/metrics`).
+- **Added:** CMD-01..07 (`/api/v1/data/commands…`, `/data/status`, `/data/recipes/{name}/runs`). Runs are detached
+  process groups (`data/logs/ui/`), tracked as jobs of kind `command`, re-attached after a server restart; a run that
+  ends without reporting is `interrupted`. Pre-checks: same command running, nightly running, bulk-lock holder, market
+  hours, Dhan token.
+- **Added:** HEALTH shortcuts: FIX on a red or amber dataset (COMMANDS prefilled), nightly RUN NOW and per-step RERUN.
+- **Changed:** boot recovery no longer fails `command` jobs (they are re-attached).
+- **Fixed:** F6's default ingest window used the UTC date (a day behind before 05:30 IST); the F6 panels share one IST
+  formatter.
+
 ### Data commands fix plan
 
 - **Removed:** `algod collect-bars`, `backend/scripts/collect_bars.py`, `fetch-history --oi` and

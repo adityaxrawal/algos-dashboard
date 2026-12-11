@@ -1,0 +1,70 @@
+"""M33.3: runs the steps of one dashboard command run in order, detached from the server.
+
+`python -m algo_dashboard.ops.command_driver <plan.json>`. The server starts it as the leader of its own process group
+with stdout and stderr going to the run's log file, so it outlives a server restart and a cancel (SIGTERM to the group)
+stops it and its children together. The plan names the argv of every step (no shell); a step that fails does not stop
+the later ones (as the `make data-*` recipes do). When all steps are done it writes the exit file: the run's exit code
+(a single step's own code; for several, the first non-zero one) and each step's pid, code and times, which is how a
+re-attached server learns the result. No exit file = the run was stopped or the Mac went down."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _now() -> str:
+    from ..clock import utc_iso
+
+    return utc_iso()
+
+
+def _say(text: str) -> None:
+    sys.stdout.write(text + "\n")
+    sys.stdout.flush()
+
+
+def run(plan: dict) -> int:
+    steps: list[list[str]] = plan["steps"]
+    n = len(steps)
+    done = []
+    rc = 0
+    for i, argv in enumerate(steps, 1):
+        shown = " ".join(["algod", *argv[plan.get("prefix_len", 1):]])
+        _say(f"== step {i}/{n}: {shown}")
+        started = _now()
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=subprocess.STDOUT)
+        code = p.wait()
+        _say(f"== step {i}/{n} exit {code}")
+        done.append({"argv": argv[plan.get("prefix_len", 1):], "pid": p.pid, "exit_code": code, "started_at": started,
+                     "ended_at": _now()})
+        if code and not rc:
+            rc = code
+    if plan.get("report"):
+        sys.stdout.flush()
+        try:
+            Path(plan["report"]).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(plan["log"], plan["report"])
+            _say(f"== report: {plan['report']}")
+        except OSError as exc:
+            _say(f"== report not written: {exc}")
+    _say(f"== done, exit {rc}")
+    exit_file = Path(plan["exit_file"])
+    tmp = exit_file.with_name(f".{exit_file.name}.{os.getpid()}")
+    tmp.write_text(json.dumps({"exit_code": rc, "ended_at": _now(), "steps": done}))
+    tmp.replace(exit_file)
+    return rc
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    plan = json.loads(Path(args[0]).read_text())
+    return run(plan)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

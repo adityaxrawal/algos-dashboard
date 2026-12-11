@@ -156,6 +156,33 @@ Background sync of Dhan bars (planner → `sync_tasks` queue → worker) and the
 | DHL-03 | GET `/api/v1/data/reports/{name}` | Text of one `data-check-YYYY-MM-DD.txt` report (name is validated; nothing else is served) | — → text/plain | `NOT_FOUND` (404) | Sync |
 | DHL-04 | GET `/api/v1/data/metrics?days=7` | What the data commands did lately, from the `data_runs` ledger: per command runs, failed runs, requests, rows written, failed items, last exit code, mean duration; `totals`; and `lag[]` (every dataset's status and lag in trading days) for the lag-SLO view. Read-only | — → `{window_days, since, by_command[], totals, lag[]}` | — | Sync |
 
+### Data commands (`CMD-*`, M33)
+
+The F6 COMMANDS tab. A run is `algod <command> <argv>` (or a `make data-*` recipe: its steps in order) started by the
+server as its **own process group**, no shell, argv built only from validated fields; output goes to
+`data/logs/ui/<command>-<utc>.log`. It is a job of kind `command` (pid, argv and log path in the job's params) and
+**survives a server restart**: on start the server re-attaches to runs still marked `running` (process alive → keeps
+tailing; gone → result from the run's exit file; no exit file → `interrupted`). Pre-checks refuse a run the command
+would refuse anyway: the same command already running from the dashboard, any non-read-only command while the nightly
+runs, a bulk-lock command while another process holds the Dhan bulk-fetch lock (holder named), a market-hours command
+outside the session unless `force` is set, a Dhan command with no or an expired token. A dry run skips the lock checks.
+Risky commands (`data-freeze-legacy`, `nse-layout migrate|finalize|compact`, `constituents-apply`, `universe-lock`,
+`generate-launchd`, and recipes containing one) need `confirm` = the command's name and are written to `audit_log`
+(`data_command.run`). Run fields: `{job_id, command, recipe, argv[][], preview[], fields, risky, status:
+queued|running|completed|failed|cancelled|interrupted, progress, created_at, finished_at, error, cancel_requested,
+exit_code, meaning, summary:{requests, written, skipped, failed, holes}|null, steps:[{argv, pid, exit_code, started_at,
+ended_at}]|null, log_file, pid}` (`pid` = the run's process-group leader).
+
+| ID | Endpoint | Purpose | Request → Response | Errors | Mode |
+|---|---|---|---|---|---|
+| CMD-01 | GET `/api/v1/data/commands` | Every runnable command: schema from the `algod` parser (`args:[{name, flag, kind: str\|int\|float\|bool\|date\|choice, help, choices, default, required, multiple, positional, min, max}]`) and catalog facts (group, source, typical duration, automated-by, needs token, lock, read-only, market hours, risk, dry run), its newest run from the `data_runs` ledger or a dashboard job, and its active dashboard run; the recipes; what is excluded and why; the pre-check facts | — → `{groups[], commands:[{name, help, group, source, duration, automated, needs_token, lock, read_only, market_hours, market_hours_when, risk, risk_when, dry_run, args[], last_run:{started_at, ended_at, exit_code, state, source: ledger\|dashboard, job_id}\|null, active_job}], recipes:[{name, help, duration, report, steps[], risky, last_run, active_job}], excluded:[{name, reason}], context:{market_open, nightly_running, bulk_lock_holder, token, active}}` | — | Sync |
+| CMD-02 | POST `/api/v1/data/commands/{name}/runs` | Start a command, detached; header `Idempotency-Key` | `{fields?: {<arg name>: value}, confirm?: string}` → run | `INVALID_PARAMS` (no key; unknown field or body key; bad type, range, date or choice; a value starting with `-` or holding a shell or control character; risky without `confirm`), `NOT_FOUND` (not in the catalog), `CONFLICT` (409: already running, nightly running, bulk lock held, key reused), `PRECONDITION_FAILED` (412: market closed, token missing or expired) | Async |
+| CMD-03 | GET `/api/v1/data/commands/runs?command&state&limit` | Dashboard runs, newest first (≤ 500), each with `ledger[]` = its steps' `data_runs` rows (matched by pid); with `command` also `ledger[]` = that command's last 20 ledger rows from any origin | — → `{items:[run + ledger[]], ledger[]}` | `INVALID_PARAMS` (unknown state) | Sync |
+| CMD-04 | GET `/api/v1/data/commands/runs/{job_id}?offset` | One run with at most 64 KiB of its log: the end, or from `offset` (`next_offset` pages on); secrets redacted | — → run + `log:{offset, next_offset, size, truncated, text}` | `NOT_FOUND` | Sync |
+| CMD-05 | POST `/api/v1/data/commands/runs/{job_id}/cancel` | SIGTERM to the run's process group; SIGKILL after 20 s; the run ends `cancelled` | — → run | `NOT_FOUND`, `CONFLICT` (finished) | Sync |
+| CMD-06 | GET `/api/v1/data/status?section` | `algod data-status --json`: every dataset's freshness and quality by section (repeat `section` for several) | — → `{as_of, summary, sections:{bars\|nse\|fno\|press\|margins\|reference\|nightly: …}}` | `INVALID_PARAMS` (unknown section) | Sync |
+| CMD-07 | POST `/api/v1/data/recipes/{name}/runs` | Run a recipe (`data-update` = `nightly`, `data-nse`, `data-dhan`, `data-releases`, `data-check` (log copied to `data/reports/data-check-<today>.txt`), `data-fno`, `data-universe`, `data-everything`) as one job; a failing step does not stop the later ones; header `Idempotency-Key` | `{confirm?}` → run | as CMD-02 | Async |
+
 ### Strategies (`STR-*`)
 
 | ID | Method & path | Purpose | Request → Response | Errors | Sync/Async |
@@ -341,6 +368,8 @@ queued ──► running ──► completed
   `UPDATE … WHERE status='running'`).
 - Recovery: on boot, `running` jobs whose worker lease is dead → `failed`
   with `error= "interrupted by restart"` (or requeued if `retryable=true`).
+- Kind `command` (CMD-*, M33) runs in its own process and is not failed on boot: it is re-attached (still running) or
+  settled from its exit file; with no exit file it ends `interrupted` (a sixth, terminal state used only by this kind).
 
 ### Backtest run (`backtest_runs.status` + job)
 

@@ -57,3 +57,19 @@ def bulk_fetch_lock(logs: Path, what: str) -> Iterator[None]:
             fh.seek(0)
             fh.truncate()
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def bulk_lock_holder(logs: Path) -> str | None:
+    """M33.3: who holds the bulk-fetch lock right now ("fetch-history daily (pid 123)"), or None when it is free.
+    Probes with a non-blocking lock that is released at once; never waits."""
+    path = Path(logs) / BULK_LOCK_FILE
+    if not path.exists():
+        return None
+    with path.open("a+") as fh:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fh.seek(0)
+            return fh.read().strip() or "another bulk fetch"
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        return None

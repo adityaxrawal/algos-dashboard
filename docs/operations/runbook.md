@@ -127,7 +127,21 @@ On 1-minute charts, today's provisional minutes are drawn hollow amber until the
 provisional days and the live-vs-official agreement (share of minutes whose close is within one tick, volume ratio).
 `live.db` keeps ten trading days. A symbol renamed by NSE keeps its history (files renamed, `data/reference/symbol_renames.jsonl`).
 
-## Research data (M17)
+## Data commands from the dashboard (M33)
+
+F6 → COMMANDS starts the same `algod` commands as the terminal ([data commands §9](data-commands.md)).
+- **Where a run's output is:** the run console, and the full log in `data/logs/ui/<command>-<UTC time>.log` (the console
+  shows the last 64 KiB). Each run is also a row in `algod data-runs` when it is a data command.
+- **Cancel:** CANCEL in the console = SIGTERM to the run's process group, SIGKILL after 20 s. From a terminal:
+  `kill -TERM -<pid>` (`pid` from `GET /api/v1/data/commands/runs/<job id>`; the minus sends it to the whole group).
+- **Server restart:** runs keep going. On start the server re-attaches to `command` jobs still marked running: a live
+  process is followed again, a finished one gets its exit code from `<log>.exit.json`.
+- **Mac restart or a killed run:** no exit file → the run is marked **interrupted**. Run the same command again; data
+  commands skip what is stored.
+- **Refused with 409/412:** the message names the reason (nightly running, the bulk-lock holder, market closed, token).
+  Wait for the other run or renew the token; a read-only check may run while the nightly does.
+
+
 
 Short form: [data commands](commands.md) (`make data-help`). The commands below are what they run.
 

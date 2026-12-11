@@ -6,6 +6,7 @@ runs the real app with SIMULATED_FEED on. usage: python backend/scripts/e2e_serv
 
 import json
 import os
+import shlex
 import sys
 import tempfile
 from pathlib import Path
@@ -19,6 +20,8 @@ data.mkdir(parents=True, exist_ok=True)
 os.environ.update(
     ALGO_DATA_DIR=str(data), SIMULATED_FEED="true", DHAN_CLIENT_ID="1000000001", DHAN_ACCESS_TOKEN="fake-jwt-token",
     LIVE_TRADING_ENABLED="true",
+    # M33: F6 COMMANDS runs a fake `algod` (prints, then exits 0; bars-backfill / fno-backfill sleep until cancelled)
+    ALGOD_COMMAND=shlex.join([sys.executable, "-m", "algo_dashboard.testing.fake_algod"]),
 )
 os.environ.pop("ALGO_API_TOKEN", None)
 # Research discipline (frontend plan F1): a throwaway research dir binds the reference strategy to a prereg whose

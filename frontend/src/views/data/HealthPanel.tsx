@@ -1,14 +1,20 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { v1, type DatasetHealth } from "../../api/v1";
+import { createContext, useContext, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatError } from "../../api/errors";
+import { v1, type CommandRun, type DatasetHealth } from "../../api/v1";
 import { ErrorCard } from "../../components/terminal/QueryStates";
 import { Badge, HCell, HGrid, Panel } from "../../components/ui";
 import { useDataHealth } from "../../hooks/useDataHealth";
 import { hasDrilldown, lagText, tokenLeft, universeLabel } from "../../utils/dataHealth";
 import { COVERAGE_GLYPH, STATUS_WORD, statusTone } from "../../utils/dataHealthDisplay";
+import { fixFor, showFix, type FixAction } from "../../utils/dataFix";
 import { fmtNum } from "../../utils/format";
+import { fmtIstDateTime as ist } from "../../utils/istTime";
+import { useTerminalStore } from "../../store/terminalStore";
 
-const ist = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", hour12: false }).replace(",", "") : "—");
+/** M33.7: what the HEALTH shortcuts do — open COMMANDS prefilled (FIX), or show a run that was just started. */
+interface Shortcuts { onFix?: (fix: FixAction) => void; onStarted?: (run: CommandRun) => void }
+const ShortcutsCtx = createContext<Shortcuts>({});
 
 const GLYPH_CLS: Record<string, string> = { muted: "muted", pos: "pos", amber: "amber" };
 
@@ -92,6 +98,32 @@ function rowDates(d: DatasetHealth) {
   return { lastDate: d.last_date ?? "—", expectedDate: d.expected_date ?? "—" };
 }
 
+function FixButton({ d }: { d: DatasetHealth }) {
+  const { onFix } = useContext(ShortcutsCtx);
+  const fix = fixFor(d);
+  if (!onFix || !fix || !showFix(d)) return null;
+  return (
+    <button className="btn btn-xs btn-pos" onClick={() => onFix(fix)} title={`Open COMMANDS with ${fix.command} filled in`}
+      data-testid={`fix-${d.id}`}>FIX</button>
+  );
+}
+
+/** Start the nightly (or one of its steps) at once and show it in COMMANDS; refused by the server while one runs. */
+function useRunNightly() {
+  const { onStarted } = useContext(ShortcutsCtx);
+  const qc = useQueryClient();
+  const showToast = useTerminalStore((s) => s.showToast);
+  return useMutation({
+    mutationFn: (only?: string) => v1.runDataCommand("nightly", { fields: only ? { only } : {} }),
+    onSuccess: (run) => {
+      showToast(`Started ${run.preview[0] ?? "nightly"}`, "ok");
+      void qc.invalidateQueries({ queryKey: ["v1", "data-commands"] });
+      onStarted?.(run);
+    },
+    onError: (e) => showToast(formatError(e), "err"),
+  });
+}
+
 function Row({ d, open, onToggle }: { d: DatasetHealth; open: boolean; onToggle: () => void }) {
   const drill = hasDrilldown(d);
   const toggleLabel = open ? "HIDE" : "COVERAGE";
@@ -104,7 +136,10 @@ function Row({ d, open, onToggle }: { d: DatasetHealth; open: boolean; onToggle:
       <td className="mono r">{expectedDate}</td>
       <td className="mono">{lagText(d)}</td>
       <RowStoreCell d={d} />
-      <td>{drill && <button className="btn btn-xs" onClick={onToggle} aria-expanded={open}>{toggleLabel}</button>}</td>
+      <td className="u-ws-nowrap">
+        {drill && <button className="btn btn-xs" onClick={onToggle} aria-expanded={open}>{toggleLabel}</button>}
+        <FixButton d={d} />
+      </td>
     </tr>
   );
 }
@@ -130,7 +165,9 @@ type DataHealthData = NonNullable<ReturnType<typeof useDataHealth>["data"]>;
 
 const NIGHTLY_TONE: Record<string, "pos" | "neg"> = { ok: "pos", failed: "neg", interrupted: "neg", missed: "neg" };
 
-function NightlyStepsTable({ steps }: { steps: DataHealthData["nightly"]["steps"] }) {
+function NightlyStepsTable({ steps, running }: { steps: DataHealthData["nightly"]["steps"]; running: boolean }) {
+  const run = useRunNightly();
+  const { onStarted } = useContext(ShortcutsCtx);
   if (steps.length === 0) return null;
   return (
     <table className="term-table"><tbody>{steps.map((s) => (
@@ -138,8 +175,24 @@ function NightlyStepsTable({ steps }: { steps: DataHealthData["nightly"]["steps"
         <td className="mono">{s.name}</td>
         <td><Badge tone={s.rc === 0 ? "pos" : "neg"}>{s.rc === 0 ? "OK" : `FAILED (${s.rc})`}</Badge></td>
         <td className="mono r muted">{fmtNum(s.seconds, 0)} s</td>
+        <td>{onStarted && (
+          <button className="btn btn-xs" disabled={running || run.isPending} onClick={() => run.mutate(s.name)}
+            title={`algod nightly --only ${s.name}`} aria-label={`Rerun nightly step ${s.name}`}>RERUN</button>
+        )}</td>
       </tr>
     ))}</tbody></table>
+  );
+}
+
+function RunNightlyButton({ running }: { running: boolean }) {
+  const run = useRunNightly();
+  const { onStarted } = useContext(ShortcutsCtx);
+  if (!onStarted) return null;
+  return (
+    <button className="btn btn-xs" disabled={running || run.isPending} onClick={() => run.mutate(undefined)}
+      title={running ? "The nightly is running now" : "algod nightly (all steps, as at 22:00)"} data-testid="nightly-run-now">
+      RUN NOW
+    </button>
   );
 }
 
@@ -154,12 +207,19 @@ function NightlyInstallLine({ installed, nextRun }: { installed: boolean; nextRu
 
 function NightlyJobCard({ n }: { n: DataHealthData["nightly"] }) {
   const exitSuffix = n.exit_code !== null ? ` · exit ${n.exit_code}` : "";
+  const running = n.state === "running";
+  const right = (
+    <span className="row u-gap-6px">
+      <RunNightlyButton running={running} />
+      <Badge tone={NIGHTLY_TONE[n.state] ?? "muted"}>{n.state.toUpperCase()}</Badge>
+    </span>
+  );
   return (
-    <Panel title="NIGHTLY JOB" right={<Badge tone={NIGHTLY_TONE[n.state] ?? "muted"}>{n.state.toUpperCase()}</Badge>}>
+    <Panel title="NIGHTLY JOB" right={right}>
       <div className="stack-sm" data-testid="nightly-card">
         <NightlyInstallLine installed={n.installed} nextRun={n.next_run} />
         <div className="mono muted fs-micro">last run {ist(n.started_at)} → {ist(n.ended_at)}{exitSuffix}</div>
-        <NightlyStepsTable steps={n.steps} />
+        <NightlyStepsTable steps={n.steps} running={running} />
         {n.log_tail.length > 0 && <pre className="mono fs-micro u-maxh-220px u-ov-auto" data-testid="nightly-log">{n.log_tail.join("\n")}</pre>}
       </div>
     </Panel>
@@ -237,12 +297,14 @@ function DatasetsHealthPanel({ h, drill, setDrill }: { h: DataHealthData; drill:
   );
 }
 
-/** F6 → DATA HEALTH (MIS-1, PAR-8, MIS-5): is yesterday's data in, without opening a terminal. */
-export function HealthPanel() {
+/** F6 → DATA HEALTH (MIS-1, PAR-8, MIS-5): is yesterday's data in, without opening a terminal. M33.7: FIX on a red or
+ *  amber dataset opens COMMANDS with its refresh command filled in; the nightly card can run the nightly or one step. */
+export function HealthPanel({ onFix, onStarted }: Shortcuts = {}) {
   const q = useDataHealth();
   const [drill, setDrill] = useState<string | null>(null);
   const h = q.data;
   return (
+    <ShortcutsCtx.Provider value={{ onFix, onStarted }}>
     <div className="stack" data-testid="data-health">
       <HealthHeader h={h} />
       {q.isError && <ErrorCard err={q.error} onRetry={() => void q.refetch()} />}
@@ -254,5 +316,6 @@ export function HealthPanel() {
         </HGrid>
       )}
     </div>
+    </ShortcutsCtx.Provider>
   );
 }
