@@ -1,4 +1,4 @@
-import type { CommandArg, CommandContext, DataCommand } from "../api/v1";
+import type { CommandArg, CommandContext, DataCommand, RecipeStep } from "../api/v1";
 
 /** M33.6: the COMMANDS form is generated from the command's argparse schema (CMD-01). Values are kept as the inputs
  *  hold them (text, a tick, ticked choices) and turned into the API's `fields` only on RUN; the server validates
@@ -77,6 +77,19 @@ export function argvPreview(cmd: DataCommand, fields: Record<string, unknown>): 
     else if (a.flag) opts.push(a.flag, ...vals);
   }
   return ["algod", cmd.name, ...pos, ...opts].map(quote).join(" ");
+}
+
+/** A recipe step as the command line it runs (positionals bare, as `argvPreview`); `{today}` / `{tomorrow}` stay as
+ *  they are: the server fills them in when the recipe starts. Without the command's schema, every field reads as a flag. */
+export function recipeStepPreview(cmd: DataCommand | undefined, step: RecipeStep): string {
+  const when = step.when_file ? `   (only if ${step.when_file} exists)` : "";
+  if (cmd) return argvPreview(cmd, step.fields).replace(/'(\{to(?:day|morrow)\})'/g, "$1") + when;
+  const parts = Object.entries(step.fields).flatMap(([k, v]) => {
+    const key = `--${k.replace(/_$/, "").replace(/_/g, "-")}`;
+    if (v === true) return [key];
+    return [key, ...(Array.isArray(v) ? v : [v]).map(String)];
+  });
+  return ["algod", step.command, ...parts].join(" ") + when;
 }
 
 function matches(when: Record<string, string[]> | null, fields: Record<string, unknown>): boolean {

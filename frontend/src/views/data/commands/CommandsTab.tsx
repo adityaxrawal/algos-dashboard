@@ -79,7 +79,7 @@ export function CommandsTab() {
         <Panel title={recipe ? "RECIPE" : "FORM"}>
           {cmd && <CommandForm cmd={cmd} ctx={data.context} prefill={prefill} prefillNonce={prefillNonce} busy={busy}
             onRun={(fields, confirm) => runCmd.mutate({ name: cmd.name, fields, confirm })} />}
-          {recipe && <RecipePanel key={recipe.name} r={recipe} busy={busy} onRun={(confirm) => runRecipe.mutate({ name: recipe.name, confirm })} />}
+          {recipe && <RecipePanel key={recipe.name} r={recipe} commands={data.commands} busy={busy} onRun={(confirm) => runRecipe.mutate({ name: recipe.name, confirm })} />}
           {!cmd && !recipe && <div className="mono muted fs-micro">Pick a command or a recipe.</div>}
         </Panel>
       </HCell>
