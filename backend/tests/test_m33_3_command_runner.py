@@ -125,7 +125,7 @@ def _orphan(r: cr.CommandRunner, monkeypatch) -> list:
     """Start runs whose monitor 'died with the server': only reap the process (launchd would)."""
     procs = []
 
-    def no_watch(rec, *, proc, pid, log, exit_file, pos):
+    def no_watch(rec, *, proc, pid, log, exit_file, pos, plan=None):
         procs.append(proc)
         threading.Thread(target=proc.wait, daemon=True).start()
 
@@ -160,6 +160,36 @@ def test_reattach_after_a_reboot_marks_the_run_interrupted(data_dir, monkeypatch
     new.reattach()
     done = _wait(new, job["job_id"])
     assert done["status"] == "interrupted" and done["exit_code"] is None and "run it again" in done["error"]
+
+
+def test_reattach_ignores_a_reused_pid(data_dir, monkeypatch):
+    """After a reboot the run's old pid can belong to an unrelated process that leads its own group (launchd agents
+    do): re-attach must not take it for the run, and nothing may signal it."""
+    import subprocess
+
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        monkeypatch.setenv("FAKE_ALGOD_SLEEP", "60")
+        old = _runner(data_dir)
+        procs = _orphan(old, monkeypatch)
+        job = old.start("data-audit", {})
+        import os
+
+        os.killpg(procs[0].pid, signal.SIGKILL)  # the Mac went down
+        _wait_for(lambda: procs[0].poll() is not None)
+        db = Database(data_dir / "algo.db")
+        with db.transaction() as conn:  # ...and after the reboot its pid went to `other`
+            row = conn.execute("SELECT params_json FROM jobs WHERE job_id = ?", (job["job_id"],)).fetchone()
+            params = {**json.loads(row[0]), "pid": other.pid}
+            conn.execute("UPDATE jobs SET params_json = ? WHERE job_id = ?", (json.dumps(params), job["job_id"]))
+        new = _runner(data_dir)
+        new.reattach()
+        done = _wait(new, job["job_id"], timeout=5.0)
+        assert done["status"] == "interrupted"
+        assert other.poll() is None  # untouched
+    finally:
+        other.kill()
+        other.wait()
 
 
 def test_refused_while_the_bulk_lock_is_held(data_dir):

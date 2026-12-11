@@ -175,12 +175,36 @@ def default_algod() -> list[str]:
     return [str(sibling if sibling.exists() else "algod")]
 
 
-def _alive(pid: int) -> bool:
+DRIVER = "algo_dashboard.ops.command_driver"
+
+
+def _command_line(pid: int) -> str | None:
+    try:
+        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                             check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def _alive(pid: int, plan: str | Path | None = None) -> bool:
+    """The run's driver is still running. With `plan`, the process must also be the driver of that plan: after a reboot
+    the old pid can belong to an unrelated process that leads its own group, and that one must never be taken for the
+    run (nor signalled on cancel)."""
     try:
         os.kill(pid, 0)
-        return os.getpgid(pid) == pid  # we start every run as its own group leader
+        if os.getpgid(pid) != pid:  # we start every run as its own group leader
+            return False
     except (ProcessLookupError, PermissionError):
         return False
+    if plan is None:
+        return True
+    cmd = _command_line(pid)
+    return cmd is not None and DRIVER in cmd and str(plan) in cmd
+
+
+def _plan_of(params: dict[str, Any]) -> str:
+    return params.get("plan") or str(Path(params["log"]).with_suffix(".plan.json"))
 
 
 def _killpg(pid: int, sig: int) -> None:
@@ -353,14 +377,15 @@ class CommandRunner:
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "ALGOD_STARTED_BY": "dashboard"}
         with log.open("ab") as fh:
             proc = subprocess.Popen(
-                [sys.executable, "-m", "algo_dashboard.ops.command_driver", str(plan_file)], stdin=subprocess.DEVNULL,
+                [sys.executable, "-m", DRIVER, str(plan_file)], stdin=subprocess.DEVNULL,
                 stdout=fh, stderr=subprocess.STDOUT, start_new_session=True, cwd=str(paths.REPO_ROOT), env=env)
         params = {"command": name, "argv": steps, "preview": [preview(a) for a in steps], "pid": proc.pid,
-                  "log": str(log), "exit_file": str(exit_file), "started_by": "dashboard", **extra}
+                  "log": str(log), "plan": str(plan_file), "exit_file": str(exit_file), "started_by": "dashboard",
+                  **extra}
         jobs = self._jobs_fn()
         rec = jobs.track(KIND, params)
         jobs.append_log(rec, [f"started: {p}" for p in params["preview"]], progress=1)
-        self._watch(rec, proc=proc, pid=proc.pid, log=log, exit_file=exit_file, pos=0)
+        self._watch(rec, proc=proc, pid=proc.pid, log=log, exit_file=exit_file, pos=0, plan=str(plan_file))
         if extra.get("risky"):
             self._audit(name, rec.job_id, params)
         return self.payload(rec.job_id) or rec.to_dict()
@@ -376,8 +401,8 @@ class CommandRunner:
 
     # -- monitor --
 
-    def _watch(self, rec, *, proc, pid: int, log: Path, exit_file: Path, pos: int) -> None:
-        t = threading.Thread(target=self._monitor, args=(rec, proc, pid, log, exit_file, pos), daemon=True,
+    def _watch(self, rec, *, proc, pid: int, log: Path, exit_file: Path, pos: int, plan: str | None = None) -> None:
+        t = threading.Thread(target=self._monitor, args=(rec, proc, pid, log, exit_file, pos, plan), daemon=True,
                              name=f"algod-cmd-{rec.job_id}")
         self._threads[rec.job_id] = t
         t.start()
@@ -414,13 +439,13 @@ class CommandRunner:
         jobs.append_log(rec, lines, progress=progress)
         return pos, buf
 
-    def _monitor(self, rec, proc, pid: int, log: Path, exit_file: Path, pos: int) -> None:
+    def _monitor(self, rec, proc, pid: int, log: Path, exit_file: Path, pos: int, plan: str | None = None) -> None:
         buf = ""
         term_at: float | None = None
         jobs = self._jobs_fn()
         try:
             while True:
-                alive = proc.poll() is None if proc is not None else _alive(pid)
+                alive = proc.poll() is None if proc is not None else _alive(pid, plan)
                 pos, buf = self._pump(rec, log, pos, buf)
                 if not alive:
                     break
@@ -497,13 +522,14 @@ class CommandRunner:
             params = json.loads(r["params_json"] or "{}")
             rec = jobs.track(KIND, params, job_id=r["job_id"], created_at=r["created_at"])
             log, exit_file, pid = Path(params["log"]), Path(params["exit_file"]), int(params["pid"])
-            alive = _alive(pid)
+            plan = _plan_of(params)
+            alive = _alive(pid, plan)
             jobs.append_log(rec, [f"re-attached after a server restart (process {'running' if alive else 'gone'})"])
             try:
                 start = max(0, log.stat().st_size - TAIL_BYTES)
             except OSError:
                 start = 0
-            self._watch(rec, proc=None, pid=pid, log=log, exit_file=exit_file, pos=start)
+            self._watch(rec, proc=None, pid=pid, log=log, exit_file=exit_file, pos=start, plan=plan)
         return len(rows)
 
     # -- read --
