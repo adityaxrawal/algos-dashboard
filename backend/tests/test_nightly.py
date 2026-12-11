@@ -7,7 +7,11 @@ import plistlib
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from algo_dashboard.ops.launchd import NIGHTLY_NSE_DATASETS, build_launchd_plists
+from algo_dashboard.ops.launchd import (
+    NIGHTLY_NSE_DATASETS,
+    build_launchd_plists,
+    launcher_commands,
+)
 from algo_dashboard.ops.nightly import build_steps, run_nightly
 
 TODAY = date(2026, 12, 4)
@@ -84,7 +88,8 @@ def test_launchd_runs_algod_nightly_weekdays_at_22_awake(tmp_path):
     plists = build_launchd_plists(repo_dir=Path.cwd(), logs_dir=tmp_path)
     assert "com.algod.nse-nightly.plist" not in plists  # replaced: one job, not two fetching the same NSE files
     job = plistlib.loads(plists["com.algod.nightly.plist"])
-    args = job["ProgramArguments"]
+    assert job["ProgramArguments"][0].endswith("/algod-nightly")  # the launcher (Login Items name)
+    args = launcher_commands(repo_dir=Path.cwd())["algod-nightly"]
     assert args[0] == "/usr/bin/caffeinate" and args[1] == "-is" and args[-1] == "nightly" and args[-2].endswith("algod")
     assert job["StartCalendarInterval"] == [{"Weekday": wd, "Hour": 22, "Minute": 0} for wd in range(1, 6)]
 

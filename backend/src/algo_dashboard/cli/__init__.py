@@ -822,7 +822,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_data_status)
 
     p = sub.add_parser("generate-launchd", help="generate macOS LaunchAgents + caffeinate plists")
-    p.add_argument("--out-dir", default=None, help="target directory (default ~/Library/LaunchAgents)")
+    p.add_argument("--out-dir", default=None, help="target directory (default ~/Library/LaunchAgents; launchers in ~/Library/Application Support/algo-dashboard/bin, or <out-dir>/bin)")
     p.set_defaults(func=cmd_generate_launchd)
 
     return parser

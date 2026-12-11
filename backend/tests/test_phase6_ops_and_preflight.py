@@ -26,6 +26,7 @@ from algo_dashboard.ops import (
     create_backup,
     generate_eod_report,
     install_launchd_plists,
+    launcher_commands,
     rotate_old_logs,
     run_daily_maintenance,
     run_live_preflight,
@@ -181,12 +182,15 @@ def test_sqlite_online_backup_restore_drill_and_log_rotation(tmp_path):
 
 
 def test_launchd_plists_and_scheduler_maintenance(tmp_path):
-    written = install_launchd_plists(repo_dir=Path.cwd(), target_dir=tmp_path / "agents", logs_dir=tmp_path / "logs")
+    written = install_launchd_plists(repo_dir=Path.cwd(), target_dir=tmp_path / "agents", logs_dir=tmp_path / "logs",
+                                    bin_dir=tmp_path / "bin")
     assert len(written) == 5  # + com.algod.morning-check (fix plan P2-6)
     api_plist = plistlib.loads((tmp_path / "agents" / "com.algod.api.plist").read_bytes())
-    assert api_plist["KeepAlive"] is True and "127.0.0.1" in api_plist["ProgramArguments"]
+    cmds = launcher_commands(repo_dir=Path.cwd())
+    assert api_plist["KeepAlive"] is True and "127.0.0.1" in cmds["algod-server"]
     caff_plist = plistlib.loads((tmp_path / "agents" / "com.algod.caffeinate.plist").read_bytes())
-    assert caff_plist["ProgramArguments"] == ["/usr/bin/caffeinate", "-dimsu", "-t", "25200"]
+    assert caff_plist["ProgramArguments"][0].endswith("/algod-keep-awake")
+    assert cmds["algod-keep-awake"] == ["/usr/bin/caffeinate", "-dimsu", "-t", "25200"]
 
     with FakeDhanServer() as srv:
         client = DhanClient("1000000001", "fake-jwt-token", base_url=srv.v2_url)

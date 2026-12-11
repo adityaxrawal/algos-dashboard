@@ -161,6 +161,21 @@ This also installs `com.algod.morning-check` (08:00 IST, `data-health --alert`: 
 interrupted), `com.algod.scheduler`, `com.algod.api` and `com.algod.caffeinate`. To wake a sleeping Mac for the 22:00 run, run
 the `sudo pmset repeat wakeorpoweron MTWRF 21:55:00` line that `generate-launchd` prints.
 
+Each agent runs a launcher script in `~/Library/Application Support/algo-dashboard/bin/`, named after its job, so
+System Settings → General → Login Items shows what each one is (the launchd labels stay `com.algod.*`):
+
+| Login Items name | launchd label | What it does |
+|---|---|---|
+| `algod-server` | `com.algod.api` | The dashboard backend on 127.0.0.1:8000, always on (restarted if it stops) |
+| `algod-keep-awake` | `com.algod.caffeinate` | Keeps the Mac awake 08:45–15:45 IST on weekdays (paper/live, live capture) |
+| `algod-nightly` | `com.algod.nightly` | The nightly data job, 22:00 IST on weekdays |
+| `algod-morning-check` | `com.algod.morning-check` | `data-health --alert` at 08:00 IST on weekdays |
+| `algod-eod-report` | `com.algod.scheduler` | `eod-report --flush-alerts` at 15:40 IST on weekdays (sends queued alert emails) |
+
+After `generate-launchd`, reload an agent so macOS picks up the change:
+`launchctl unload ~/Library/LaunchAgents/<label>.plist && launchctl load ~/Library/LaunchAgents/<label>.plist`
+(reloading `com.algod.api` restarts the backend, which stops active deployments).
+
 ---
 
 ## 6. One-time steps for the two optional speed-ups

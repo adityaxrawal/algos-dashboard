@@ -292,7 +292,7 @@ generate macOS LaunchAgents + caffeinate plists
 
 | Argument | Meaning |
 |---|---|
-| `--out-dir OUT_DIR` | target directory (default ~/Library/LaunchAgents) |
+| `--out-dir OUT_DIR` | target directory (default ~/Library/LaunchAgents; launchers in ~/Library/Application Support/algo-dashboard/bin, or <out-dir>/bin) |
 
 ## `algod index-close-check`
 

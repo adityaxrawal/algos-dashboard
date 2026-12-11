@@ -6,7 +6,7 @@ from .backup import (
     rotate_old_logs,
     verify_backup_restore,
 )
-from .launchd import build_launchd_plists, install_launchd_plists
+from .launchd import build_launchd_plists, install_launchd_plists, launcher_commands
 from .preflight import LivePreflightReport, run_live_preflight
 from .scheduler import check_token_expiry, generate_eod_report, run_daily_maintenance
 
@@ -18,6 +18,7 @@ __all__ = [
     "default_backup_root",
     "generate_eod_report",
     "install_launchd_plists",
+    "launcher_commands",
     "rotate_old_logs",
     "run_daily_maintenance",
     "run_live_preflight",

@@ -139,9 +139,11 @@ def cmd_generate_launchd(args, settings: Settings) -> None:
 
     from ..ops import install_launchd_plists
 
+    out_dir = _Path(args.out_dir) if args.out_dir else None
     written = install_launchd_plists(
         repo_dir=_Path.cwd(),
-        target_dir=_Path(args.out_dir) if args.out_dir else None,
+        target_dir=out_dir,
+        bin_dir=out_dir / "bin" if out_dir else None,  # a preview keeps its launchers beside it
     )
     # P8-1 (ADR 0011): wake the Mac for the nightly. Printed, never run: it needs sudo.
     print(json.dumps({"written": [str(p) for p in written],

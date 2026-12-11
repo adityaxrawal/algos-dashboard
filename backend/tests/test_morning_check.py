@@ -8,7 +8,7 @@ import plistlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from algo_dashboard.ops.launchd import build_launchd_plists
+from algo_dashboard.ops.launchd import build_launchd_plists, launcher_commands
 from algo_dashboard.services.data_health import _nightly, _summary
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -82,5 +82,7 @@ def test_a_run_due_less_than_two_hours_ago_is_not_missed_yet(tmp_path):
 def test_launchd_has_a_morning_check_at_8_on_weekdays(tmp_path):
     plists = build_launchd_plists(repo_dir=tmp_path, python_bin=tmp_path / "bin" / "python")
     p = plistlib.loads(plists["com.algod.morning-check.plist"])
-    assert p["ProgramArguments"] == ["/usr/bin/caffeinate", "-is", str(tmp_path / "bin" / "algod"), "data-health", "--alert"]
+    assert p["ProgramArguments"][0].endswith("/algod-morning-check")  # the launcher (Login Items name)
+    cmd = launcher_commands(repo_dir=tmp_path, python_bin=tmp_path / "bin" / "python")["algod-morning-check"]
+    assert cmd == ["/usr/bin/caffeinate", "-is", str(tmp_path / "bin" / "algod"), "data-health", "--alert"]
     assert p["StartCalendarInterval"] == [{"Weekday": wd, "Hour": 8, "Minute": 0} for wd in range(1, 6)]
